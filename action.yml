@@ -1,5 +1,5 @@
 name: "rattle-guard"
-description: "Formal verification, specification loophole, and Trusted Computing Base (TCB) auditor for Anthropic's Rattle programming language"
+description: "Static TCB, specification loophole, and formal-verification auditor for Anthropic's Rattle"
 author: "Krshs90"
 branding:
   icon: "shield"
