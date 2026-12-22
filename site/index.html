@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none';" />
+  <title>rattle-guard — Live TCB Auditor for Anthropic's Rattle</title>
+  <meta name="description" content="Audit any public GitHub Rattle repository in your browser, or test how 13 static TCB rules catch vacuous specs, unproved targets, axioms, and FFI boundaries." />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img src="logo.png" alt="rattle-guard logo" width="26" height="26" />
+        <span>rattle-guard</span>
+      </a>
+      <nav class="topnav" aria-label="Primary links">
+        <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/ecosystem-report.md" target="_blank" rel="noopener">Day-5 Report</a>
+        <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md" target="_blank" rel="noopener">Rules</a>
+        <a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Marketplace</a>
+        <a href="https://github.com/Krshs90/rattle-guard" target="_blank" rel="noopener">GitHub</a>
+        <button id="theme-toggle" class="theme-btn" type="button" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <span class="icon-sun" aria-hidden="true">Light</span>
+          <span class="icon-moon" aria-hidden="true">Dark</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <p class="kicker">Zero-dependency static TCB auditor &middot; v0.2.0</p>
+      <h1>Audit any Rattle repo in your browser</h1>
+      <p class="subtitle">
+        Paste a public GitHub repository to check for vacuous contracts, <code>proved = False</code> targets,
+        <code>extern</code> FFI axioms, proof holes, and <code>unsafe</code> surfaces &mdash; no install required.
+      </p>
+    </section>
+
+    <div class="tabs-root">
+      <div class="tablist" role="tablist" aria-label="Audit modes">
+        <button type="button" role="tab" id="tab-auditor" aria-selected="true">GitHub Repo Auditor</button>
+        <button type="button" role="tab" id="tab-sandbox" aria-selected="false">Interactive Sandbox</button>
+        <button type="button" role="tab" id="tab-rules" aria-selected="false">Rule Catalog (13)</button>
+      </div>
+
+      <!-- TAB 1: GitHub Repo Auditor -->
+      <section role="tabpanel" id="panel-auditor" aria-labelledby="tab-auditor" tabindex="0">
+        <div class="panel-inner">
+          <form id="audit-form" class="audit-form" novalidate>
+            <label for="repo-input" class="visually-hidden">GitHub repository URL or owner/repo</label>
+            <input
+              id="repo-input"
+              name="repo"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="owner/repo or https://github.com/owner/repo"
+              value="aeyakovenko/percolator-antt"
+            />
+            <button id="audit-submit" type="submit" class="btn-primary">Run Audit</button>
+          </form>
+
+          <div class="presets" aria-label="Quick example repositories">
+            <span class="presets-label">Try:</span>
+            <button type="button" class="preset-btn" data-repo="aeyakovenko/percolator-antt">aeyakovenko/percolator-antt</button>
+            <button type="button" class="preset-btn" data-repo="Amir-BK/FangEngine">Amir-BK/FangEngine</button>
+            <button type="button" class="preset-btn" data-repo="mikamika06/lanternwold">mikamika06/lanternwold</button>
+            <button type="button" class="preset-btn" data-repo="martinshane/rattle-web">martinshane/rattle-web</button>
+            <button type="button" class="preset-btn" data-builtin="ai_cheated">examples/ai_cheated_crate</button>
+          </div>
+
+          <p id="audit-status" class="status-line" role="status" aria-live="polite"></p>
+
+          <div id="audit-results" hidden></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Interactive Sandbox -->
+      <section role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox" hidden="until-found">
+        <div class="panel-inner">
+          <p class="sandbox-intro">
+            Edit the Rattle files below or click a loophole chip to inject it and watch all 13 rules react live.
+          </p>
+
+          <div class="loophole-bar" aria-label="Inject loophole presets">
+            <button type="button" class="chip" data-inject="ensures_true">+ ensures { true }</button>
+            <button type="button" class="chip" data-inject="requires_false">+ requires { false }</button>
+            <button type="button" class="chip" data-inject="panics_true">+ panics_only_if { true }</button>
+            <button type="button" class="chip" data-inject="proved_false">+ proved = False</button>
+            <button type="button" class="chip" data-inject="extern_c">+ extern "C"</button>
+            <button type="button" class="chip" data-inject="sorry">+ sorry</button>
+            <button type="button" class="chip chip-reset" data-inject="reset">Reset Clean</button>
+          </div>
+
+          <div class="sandbox-grid">
+            <div class="editor-card">
+              <div class="file-tabs" role="tablist" aria-label="Sandbox files">
+                <button type="button" role="tab" class="file-tab" data-file="src/lib.rt" aria-selected="true">src/lib.rt</button>
+                <button type="button" role="tab" class="file-tab" data-file="BUILD.bazel" aria-selected="false">BUILD.bazel</button>
+                <button type="button" role="tab" class="file-tab" data-file="proofs/lib.antt" aria-selected="false">proofs/lib.antt</button>
+              </div>
+              <label for="sandbox-editor" class="visually-hidden">Rattle source editor</label>
+              <textarea id="sandbox-editor" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+            </div>
+
+            <div id="sandbox-results" class="sandbox-results"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Rule Catalog -->
+      <section role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden="until-found">
+        <div class="panel-inner">
+          <div id="rules-table-mount"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard v0.2.0</strong> &middot; Static analysis only (does not execute AnTT or compile Rattle).</span>
+      <span>MIT License &middot; Runs 100% locally in your browser &middot; Unofficial community project</span>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

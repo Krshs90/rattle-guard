@@ -16,6 +16,7 @@ Anthropic's Rattle proves code matches its contract.<br />
 [![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-7c3aed?style=flat-square)](docs/rules.md)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
 
+<a href="https://krshs90.github.io/rattle-guard/"><img alt="Try Live Web App" src="https://img.shields.io/badge/Try%20Live%20Web%20App-0369a1?style=for-the-badge" height="38"></a>
 <a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="38"></a>
 <a href="docs/rules.md"><img alt="Rule reference" src="https://img.shields.io/badge/Rule%20reference-16a34a?style=for-the-badge" height="38"></a>
 <a href="https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img alt="Good first issues" src="https://img.shields.io/badge/Good%20first%20issues-7c3aed?style=for-the-badge" height="38"></a>
