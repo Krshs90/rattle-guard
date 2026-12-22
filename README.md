@@ -109,6 +109,20 @@ jobs:
 
 ---
 
+## State of the Rattle Ecosystem — Day 5
+
+We ran `rattle-guard` across **37 public community Rattle repositories** (`3,614` files, `865,567` lines of code, scanned in **24.3s**) from `awesome-rattle`. Nearly **30% (11/37)** had at least one Critical TCB gap (`proved = False` in production Bazel, `extern` FFI boundaries, or `requires { false }`), while **6/37 (16.2%)** passed completely clean.
+
+<p align="center">
+  <a href="docs/ecosystem-report.md">
+    <img src="assets/ecosystem-report.png" alt="State of the Rattle Ecosystem — Day 5 chart" width="100%" />
+  </a>
+</p>
+
+Read the full breakdown, aggregate rule table, and **Cleanest Community Repos Spotlight** (led by `aeyakovenko/percolator-antt` at `100/100 A+` across 165 files) in **[docs/ecosystem-report.md](docs/ecosystem-report.md)**.
+
+---
+
 ## Benchmarked on Real `anthropics/rattle` Crates
 
 `rattle-guard` is tested directly against **526 authentic files** from [`anthropics/rattle`](https://github.com/anthropics/rattle) — including flagship examples and standard library crates:
