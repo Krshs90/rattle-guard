@@ -300,3 +300,184 @@ pub fn bad() -> u32
         "expected RG006:\n{json}"
     );
 }
+
+#[test]
+fn malformed_and_adversarial_inputs_never_panic() {
+    let dir = std::env::temp_dir().join("rattle_guard_adversarial_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("proofs")).unwrap();
+
+    fs::write(dir.join("src/empty.rt"), "").unwrap();
+    fs::write(dir.join("proofs/empty.antt"), "").unwrap();
+    fs::write(dir.join("BUILD.bazel"), "").unwrap();
+
+    let mut raw: Vec<u8> = b"/* unclosed comment\r\n".to_vec();
+    raw.extend_from_slice(&[0xff, 0xfe, 0x00, b'\r', b'\n']);
+    fs::write(dir.join("src/bad_utf8.rt"), &raw).unwrap();
+
+    fs::write(
+        dir.join("src/unclosed_str.rt"),
+        "pub fn f() -> u32 {\r\n    let s = \"unclosed\r\n    0\r\n}\r\n",
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("src/nested.rt"),
+        format!(
+            "#[total]\npub fn d() -> u32 ensures {{ {}true{} }} {{ 0 }}\n",
+            "{".repeat(40),
+            "}".repeat(40)
+        ),
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .expect("run adversarial scan");
+
+    let _ = fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "scanner crashed on adversarial input");
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert!(json.contains("\"tool\": \"rattle-guard\""));
+}
+
+#[test]
+fn html_escapes_xss_payloads_and_includes_csp() {
+    let dir = std::env::temp_dir().join("rattle_guard_xss_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    let html_file = dir.join("out.html");
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        "pub fn x() { let y = unsafe { \"<script>alert('xss')</script>\" }; let _ = y; }\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args([
+            "scan",
+            &dir.to_string_lossy(),
+            "--html",
+            &html_file.to_string_lossy(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run xss scan");
+    assert!(out.status.success());
+
+    let html = fs::read_to_string(&html_file).expect("read html");
+    let _ = fs::remove_dir_all(&dir);
+
+    assert!(html.contains("Content-Security-Policy"));
+    assert!(!html.contains("<script>alert('xss')</script>"));
+    assert!(html.contains("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"));
+}
+
+#[test]
+fn unicode_vacuous_and_contradictory_clauses_are_caught() {
+    let dir = std::env::temp_dir().join("rattle_guard_unicode_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        "#[total]\npub fn a() -> u32\n    requires { ⊥ }\n    ensures { ⊤ }\n{ 0 }\n\n#[total]\npub fn b() -> u32\n    requires { 0 ≡ 1 }\n    ensures { () ≡ () }\n{ 0 }\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .expect("run unicode scan");
+
+    let _ = fs::remove_dir_all(&dir);
+    assert!(out.status.success());
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        json.matches("\"rule_id\": \"RG001\"").count(),
+        2,
+        "json: {json}"
+    );
+    assert_eq!(
+        json.matches("\"rule_id\": \"RG002\"").count(),
+        2,
+        "json: {json}"
+    );
+}
+
+#[test]
+fn cli_exit_codes_and_subcommands() {
+    assert!(Command::new(bin_path())
+        .arg("rules")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(Command::new(bin_path())
+        .arg("version")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(Command::new(bin_path())
+        .arg("help")
+        .output()
+        .unwrap()
+        .status
+        .success());
+
+    let svg = Command::new(bin_path())
+        .args(["badge", "examples/verified_vec", "--svg"])
+        .output()
+        .unwrap();
+    assert!(svg.status.success());
+    assert!(String::from_utf8(svg.stdout).unwrap().contains("<svg"));
+
+    assert_eq!(
+        Command::new(bin_path())
+            .args(["scan", "does_not_exist_12345"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        Command::new(bin_path())
+            .args(["scan", "--bogus-flag"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        Command::new(bin_path())
+            .args(["scan", "examples/ai_cheated_crate", "--fail-on", "critical"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(1)
+    );
+    assert_eq!(
+        Command::new(bin_path())
+            .args([
+                "scan",
+                "examples/verified_vec",
+                "--fail-on",
+                "low",
+                "--min-score",
+                "100"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(0)
+    );
+}

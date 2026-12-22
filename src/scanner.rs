@@ -51,16 +51,16 @@ pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
             .unwrap_or_default();
 
         if ext == "rt" {
-            let content = fs::read_to_string(path)?;
+            let content = read_text_lossy(path)?;
             analyze_rt(&rel, &content, &mut metrics, &mut findings);
         } else if ext == "antt" {
-            let content = fs::read_to_string(path)?;
+            let content = read_text_lossy(path)?;
             analyze_antt(&rel, &content, &mut metrics, &mut findings);
         } else if file_name == "BUILD.bazel" || file_name == "BUILD" || ext == "bzl" {
-            let content = fs::read_to_string(path)?;
+            let content = read_text_lossy(path)?;
             analyze_bazel(&rel, &content, &mut metrics, &mut findings);
         } else if file_name.ends_with(".verdict.axioms") {
-            let content = fs::read_to_string(path)?;
+            let content = read_text_lossy(path)?;
             analyze_verdict_axioms(&rel, &content, &mut metrics, &mut findings);
         }
     }
@@ -86,6 +86,11 @@ pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
         metrics,
         findings,
     })
+}
+
+fn read_text_lossy(path: &Path) -> io::Result<String> {
+    let bytes = fs::read(path)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn collect_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> io::Result<()> {

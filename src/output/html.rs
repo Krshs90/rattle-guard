@@ -109,8 +109,14 @@ pub fn render(report: &AuditReport) -> String {
   .gauge-score {{ font-size: 30px; color: var(--accent); line-height: 1; }}
   .gauge-grade {{ font-size: 13px; color: var(--muted); margin-top: 4px; }}
   .kpis {{
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 14px; margin-bottom: 24px;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px; margin-bottom: 24px;
+  }}
+  @media (max-width: 900px) {{
+    .kpis {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+  }}
+  @media (max-width: 560px) {{
+    .kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   }}
   .kpi {{
     background: var(--card); border: 1px solid var(--border);

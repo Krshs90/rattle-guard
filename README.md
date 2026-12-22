@@ -20,6 +20,12 @@ Anthropic's Rattle proves code matches its contract.<br />
 <a href="docs/rules.md"><img alt="Rule reference" src="https://img.shields.io/badge/Rule%20reference-16a34a?style=for-the-badge" height="38"></a>
 <a href="https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img alt="Good first issues" src="https://img.shields.io/badge/Good%20first%20issues-7c3aed?style=for-the-badge" height="38"></a>
 
+<br /><br />
+
+<img src="assets/demo.gif" alt="rattle-guard scanning verified_vec (100/100 A+), ai_cheated_crate (0/100 F), and opening the interactive HTML TCB Dashboard" width="900" />
+
+<sub>Real <code>rattle-guard</code> output: clean crate (<code>100/100 A+</code>), AI-cheated crate (<code>0/100 F</code>, exit 1), and offline HTML TCB Dashboard.</sub>
+
 </div>
 
 ---
@@ -117,7 +123,17 @@ jobs:
 | `rattle/library/arena` | 42 | **64** | **`D`** | `REVIEW_REQUIRED` | `RG008:24`, `RG009:3`, `RG010:3`, `RG012:1` |
 | `rattle/library/os` | 74 | **60** | **`D`** | `REVIEW_REQUIRED` | `RG008:84`, `RG009:39`, `RG010:40` (OS intrinsics) |
 
-> **Zero false-positive Critical or High findings** across all 526 real `anthropics/rattle` files.
+> **Full 542-file scan completes in ~124 ms** (including `library/global`, where it caught a real `unsafe extern "Rattle" {` boundary at `rattle/library/global/src/lib.rt:11`). Zero false-positive Critical or High findings.
+
+---
+
+## Interactive HTML TCB Dashboard
+
+Generate a single-file, zero-CDN, CSP-hardened dashboard with `rattle-guard scan . --html report.html` featuring a circular Trust Score gauge, KPI strip, severity filters, and live search:
+
+<p align="center">
+  <img src="assets/dashboard.png" alt="rattle-guard interactive HTML TCB Dashboard screenshot" width="920" />
+</p>
 
 ---
 
