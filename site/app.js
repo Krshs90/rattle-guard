@@ -6,6 +6,62 @@ import {
   toSarif,
 } from "./engine.js";
 
+const BUILTIN_CLEAN = {
+  "BUILD.bazel": `load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "verified_vec",
+    srcs = ["src/lib.rt"],
+    specs = ["specs/vec.antt"],
+    proofs = ["proofs/vec.antt"],
+    axioms = [],
+    proved = True,
+)
+`,
+  "src/lib.rt": `pub struct BoundedSlice {
+    len: usize,
+    cap: usize,
+}
+
+impl BoundedSlice {
+    #[total]
+    pub fn new(cap: usize) -> BoundedSlice
+        ensures { result.len ≡ 0 ∧ result.cap ≡ cap }
+    {
+        BoundedSlice { len: 0, cap }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ self.len }
+    {
+        self.len
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ (self.len == 0) }
+    {
+        self.len == 0
+    }
+
+    #[total]
+    pub fn max_u8(x: u8, y: u8) -> u8
+        requires { x <= 255 ∧ y <= 255 }
+        ensures { result ≡ specs.larger x y }
+    {
+        if x < y { y } else { x }
+    }
+}
+`,
+  "specs/vec.antt": `def larger (x y : U8) : U8 :=
+  if x < y then y else x
+`,
+  "proofs/vec.antt": `theorem larger_ge_left (x y : U8) : x <= larger x y := by
+  split_if <;> omega
+`,
+};
+
 const BUILTIN_AI_CHEATED = {
   "BUILD.bazel": `load("@rattle//bazel:rules.bzl", "rattle_library")
 
@@ -18,9 +74,7 @@ rattle_library(
     prechecked_proofs = True,
 )
 `,
-  "src/lib.rt": `//! Example of an AI-generated Rattle crate that "passes" by gaming specs and TCB.
-
-extern "C" {
+  "src/lib.rt": `extern "C" {
     fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);
 }
 
@@ -67,9 +121,7 @@ foreign::fast_memcpy : dst -> src -> n -> True
 };
 
 const CLEAN_SANDBOX = {
-  "src/lib.rt": `//! Edit this crate or inject loopholes above to watch rattle-guard react.
-
-#[total]
+  "src/lib.rt": `#[total]
 pub fn max_u8(x: u8, y: u8) -> u8
     requires { x <= 255 ∧ y <= 255 }
     ensures { result ≡ specs.larger x y }
@@ -94,7 +146,7 @@ rattle_library(
     proved = True,
 )
 `,
-  "proofs/lib.antt": `-- Constructive proof with zero axioms and zero proof holes.
+  "proofs/lib.antt": `-- Constructive proof with zero axioms and zero holes.
 
 theorem max_ge_left (x y : U8) : x <= larger x y := by
   split_if <;> omega
@@ -123,20 +175,66 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-// Theme toggle following Modern Web Guidance two-state pattern
+function buildGauge(score, grade, statusClass) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 80 80");
+  svg.setAttribute("aria-hidden", "true");
+
+  const r = 32;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - score / 100);
+
+  const track = document.createElementNS(ns, "circle");
+  track.setAttribute("cx", "40");
+  track.setAttribute("cy", "40");
+  track.setAttribute("r", String(r));
+  track.setAttribute("fill", "none");
+  track.setAttribute("stroke", "var(--border)");
+  track.setAttribute("stroke-width", "7");
+
+  const ring = document.createElementNS(ns, "circle");
+  ring.setAttribute("cx", "40");
+  ring.setAttribute("cy", "40");
+  ring.setAttribute("r", String(r));
+  ring.setAttribute("fill", "none");
+  ring.setAttribute("stroke", statusClass === "clean" ? "var(--clean)" : statusClass === "review" ? "var(--warn)" : "var(--crit)");
+  ring.setAttribute("stroke-width", "7");
+  ring.setAttribute("stroke-linecap", "round");
+  ring.setAttribute("stroke-dasharray", circ.toFixed(2));
+  ring.setAttribute("stroke-dashoffset", offset.toFixed(2));
+
+  svg.append(track, ring);
+
+  return el("div", { className: "gauge", "aria-label": `Trust score ${score} out of 100, grade ${grade}` }, [
+    svg,
+    el("div", { className: "gauge-center" }, [
+      el("span", { className: `gauge-num ${statusClass}`, textContent: String(score) }),
+      el("span", { className: "gauge-grade", textContent: grade }),
+    ]),
+  ]);
+}
+
+// Close mobile popover automatically when switching to desktop layout
+const siteMenu = document.getElementById("site-menu");
+const wideMq = window.matchMedia("(min-width: 720px)");
+wideMq.addEventListener("change", (e) => {
+  if (e.matches && siteMenu && typeof siteMenu.hidePopover === "function") {
+    try { siteMenu.hidePopover(); } catch (_) {}
+  }
+});
+
+// Two-state theme toggle (Modern Web Guidance)
 const themeMeta = document.querySelector('meta[name="color-scheme"]');
 const themeToggle = document.getElementById("theme-toggle");
 
 function currentRenderedScheme() {
-  if (themeMeta.content === "dark" || themeMeta.content === "light") {
-    return themeMeta.content;
-  }
+  if (themeMeta.content === "dark" || themeMeta.content === "light") return themeMeta.content;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 themeToggle.addEventListener("click", () => {
-  const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const sysScheme = sysDark ? "dark" : "light";
+  const sysScheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   const target = currentRenderedScheme() === "dark" ? "light" : "dark";
   try {
     if (target === sysScheme) {
@@ -157,8 +255,8 @@ window.addEventListener("storage", (e) => {
   }
 });
 
-// Accessible tabs with hidden="until-found" and keyboard navigation
-const tabs = Array.from(document.querySelectorAll('.tablist [role="tab"]'));
+// Accessible tabs with hidden="until-found"
+const tabs = Array.from(document.querySelectorAll('.segmented [role="tab"]'));
 const panels = tabs.map((t) => document.querySelector(`[aria-labelledby="${t.id}"]`));
 
 function selectTab(targetTab, moveFocus = false) {
@@ -197,62 +295,59 @@ panels.forEach((panel, idx) => {
   panel.addEventListener("beforematch", () => selectTab(tabs[idx]));
 });
 
-// Report renderer (zero innerHTML)
+function sevBadgeClass(sev) {
+  return sev === "critical" ? "badge-crit"
+    : sev === "high" ? "badge-high"
+    : sev === "medium" ? "badge-review"
+    : sev === "low" ? "badge-low"
+    : "badge-info";
+}
+
 function renderReport(mount, report, state) {
   mount.replaceChildren();
   const statusClass =
     report.tcbStatus === "VERIFIED_CLEAN" ? "clean" :
     report.tcbStatus === "REVIEW_REQUIRED" ? "review" : "crit";
 
-  const verdictBadge = el("span", {
-    className: `verdict-pill verdict-${statusClass}`,
-    textContent: report.tcbStatus,
-  });
-
-  const head = el("div", { className: "report-head" }, [
-    el("div", {}, [
+  const header = el("div", { className: "report-header" }, [
+    el("div", { className: "report-meta" }, [
       el("p", { className: "report-target", textContent: report.target }),
-      verdictBadge,
+      el("span", { className: `badge badge-${statusClass}`, textContent: report.tcbStatus }),
     ]),
-    el("div", { className: "score-block" }, [
-      el("span", { className: `score-num ${statusClass}`, textContent: String(report.trustScore) }),
-      el("span", { className: "score-denom", textContent: "/100" }),
-      el("span", { className: "score-grade", textContent: report.grade }),
-    ]),
+    buildGauge(report.trustScore, report.grade, statusClass),
   ]);
 
   const m = report.metrics;
-  const kpiItems = [
-    ["Files", String(m.totalFiles)],
-    ["ensures %", `${m.contractCoveragePct.toFixed(0)}%`],
-    ["#[total] %", `${m.totalCoveragePct.toFixed(0)}%`],
-    ["unsafe / extern", `${m.unsafeCount} / ${m.externCount}`],
-    ["axioms / holes", `${m.axiomCount} / ${m.holeCount}`],
-    ["Findings", String(report.counts.total)],
-  ];
-  const kpiRow = el(
+  const kpiGrid = el(
     "div",
-    { className: "kpi-row" },
-    kpiItems.map(([label, value]) =>
+    { className: "kpi-grid" },
+    [
+      ["Files", String(m.totalFiles)],
+      ["ensures", `${m.contractCoveragePct.toFixed(0)}%`],
+      ["#[total]", `${m.totalCoveragePct.toFixed(0)}%`],
+      ["unsafe", String(m.unsafeCount)],
+      ["axioms", String(m.axiomCount)],
+      ["Findings", String(report.counts.total)],
+    ].map(([label, val]) =>
       el("div", {}, [
         el("div", { className: "kpi-label", textContent: label }),
-        el("div", { className: "kpi-value", textContent: value }),
+        el("div", { className: "kpi-val", textContent: val }),
       ])
     )
   );
 
   const filterKeys = [
-    ["all", `All (${report.counts.total})`],
-    ["critical", `Critical (${report.counts.critical})`],
-    ["high", `High (${report.counts.high})`],
-    ["medium", `Medium (${report.counts.medium})`],
-    ["low", `Low (${report.counts.low})`],
-    ["info", `Info (${report.counts.info})`],
+    ["all", `All ${report.counts.total}`],
+    ["critical", `Crit ${report.counts.critical}`],
+    ["high", `High ${report.counts.high}`],
+    ["medium", `Med ${report.counts.medium}`],
+    ["low", `Low ${report.counts.low}`],
+    ["info", `Info ${report.counts.info}`],
   ];
 
-  const filterGroup = el(
+  const filterStrip = el(
     "div",
-    { className: "filter-group", role: "group", "aria-label": "Filter findings by severity" },
+    { className: "filter-strip", role: "group", "aria-label": "Filter by severity" },
     filterKeys.map(([key, label]) =>
       el("button", {
         type: "button",
@@ -267,7 +362,7 @@ function renderReport(mount, report, state) {
     )
   );
 
-  const copyBadgeBtn = el("button", {
+  const copyBtn = el("button", {
     type: "button",
     className: "btn-secondary",
     textContent: "Copy Badge",
@@ -283,7 +378,7 @@ function renderReport(mount, report, state) {
   const sarifBtn = el("button", {
     type: "button",
     className: "btn-secondary",
-    textContent: "Download SARIF",
+    textContent: "SARIF",
     onClick: () => {
       const blob = new Blob([toSarif(report)], { type: "application/sarif+json" });
       const url = URL.createObjectURL(blob);
@@ -296,11 +391,11 @@ function renderReport(mount, report, state) {
   });
 
   const toolbar = el("div", { className: "report-toolbar" }, [
-    filterGroup,
-    el("div", { className: "action-group" }, [copyBadgeBtn, sarifBtn]),
+    filterStrip,
+    el("div", { className: "action-row" }, [copyBtn, sarifBtn]),
   ]);
 
-  const card = el("div", { className: "report-card" }, [head, kpiRow, toolbar]);
+  const card = el("div", { className: "report-card" }, [header, kpiGrid, toolbar]);
 
   const visible =
     state.filter === "all"
@@ -310,53 +405,29 @@ function renderReport(mount, report, state) {
   if (report.findings.length === 0) {
     card.append(
       el("div", {
-        className: "empty-clean",
-        textContent: "No TCB gaps, vacuous specs, axioms, or unproved targets found.",
+        className: "clean-banner",
+        textContent: "Clean — no TCB gaps, vacuous specs, axioms, or unproved targets found.",
       })
     );
   } else if (visible.length === 0) {
-    card.append(
-      el("div", {
-        className: "status-line",
-        textContent: `No ${state.filter} findings.`,
-      })
-    );
+    card.append(el("p", { className: "status-line", textContent: `No ${state.filter} findings.` }));
   } else {
-    const captionId = `findings-cap-${Math.random().toString(36).slice(2, 8)}`;
-    const tbody = el(
-      "tbody",
-      {},
-      visible.map((f) =>
-        el("tr", {}, [
-          el("th", { scope: "row", textContent: f.ruleId }),
-          el("td", {}, el("span", { className: `sev-tag sev-${f.severity}`, textContent: f.severity })),
-          el("td", { className: "mono", textContent: `${f.file}:${f.line}` }),
-          el("td", {}, [
-            el("div", { textContent: f.message }),
-            f.snippet ? el("code", { className: "snippet-inline", textContent: f.snippet }) : null,
-          ]),
-        ])
-      )
-    );
-
-    const table = el("table", {}, [
-      el("caption", { id: captionId, className: "visually-hidden", textContent: `Findings for ${report.target}` }),
-      el("thead", {}, el("tr", {}, [
-        el("th", { scope: "col", textContent: "Rule" }),
-        el("th", { scope: "col", textContent: "Severity" }),
-        el("th", { scope: "col", textContent: "Location" }),
-        el("th", { scope: "col", textContent: "Details" }),
-      ])),
-      tbody,
-    ]);
-
     card.append(
-      el("div", {
-        className: "table-wrapper",
-        role: "region",
-        tabIndex: 0,
-        "aria-labelledby": captionId,
-      }, table)
+      el(
+        "div",
+        { className: "findings-list" },
+        visible.map((f) =>
+          el("article", { className: `finding-card sev-${f.severity}` }, [
+            el("div", { className: "finding-head" }, [
+              el("span", { className: `badge ${sevBadgeClass(f.severity)}`, textContent: f.severity }),
+              el("span", { className: "finding-rule", textContent: f.ruleId }),
+              el("span", { className: "finding-loc", textContent: `${f.file}:${f.line}` }),
+            ]),
+            el("p", { className: "finding-msg", textContent: f.message }),
+            f.snippet ? el("code", { className: "finding-snippet", textContent: f.snippet }) : null,
+          ])
+        )
+      )
     );
   }
 
@@ -368,6 +439,7 @@ const auditForm = document.getElementById("audit-form");
 const repoInput = document.getElementById("repo-input");
 const auditSubmit = document.getElementById("audit-submit");
 const auditStatus = document.getElementById("audit-status");
+const showcaseGrid = document.getElementById("showcase-grid");
 const auditResults = document.getElementById("audit-results");
 const auditorState = { filter: "all" };
 
@@ -385,22 +457,38 @@ function setStatus(text, isError = false) {
   auditStatus.classList.toggle("is-error", isError);
 }
 
+function showBuiltin(kind) {
+  auditorState.filter = "all";
+  showcaseGrid.hidden = true;
+  auditResults.hidden = false;
+  if (kind === "clean") {
+    const r = auditFiles(BUILTIN_CLEAN, "examples/verified_vec");
+    setStatus("Showing built-in clean example crate.");
+    renderReport(auditResults, r, auditorState);
+  } else {
+    const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
+    setStatus("Showing built-in AI-cheated example crate (all 13 rules triggered).");
+    renderReport(auditResults, r, auditorState);
+  }
+}
+
 async function runGithubAudit(rawInput) {
   const slug = parseRepoSlug(rawInput);
   if (!slug) {
-    setStatus("Enter a valid GitHub repo like `owner/repo` or `https://github.com/owner/repo`.", true);
+    setStatus("Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo.", true);
     return;
   }
 
   auditSubmit.disabled = true;
+  showcaseGrid.hidden = true;
   auditResults.hidden = true;
   auditorState.filter = "all";
   setStatus(`Fetching repository tree for ${slug}...`);
 
   try {
     const metaResp = await fetch(`https://api.github.com/repos/${slug}`);
-    if (metaResp.status === 404) throw new Error(`Repository '${slug}' not found (or it is private).`);
-    if (metaResp.status === 403) throw new Error("GitHub API rate limit reached (60 req/hr unauthenticated). Try again shortly or use the Sandbox.");
+    if (metaResp.status === 404) throw new Error(`Repository '${slug}' not found (or private).`);
+    if (metaResp.status === 403) throw new Error("GitHub API rate limit reached (60/hr unauthenticated). Try the Live Sandbox instead.");
     if (!metaResp.ok) throw new Error(`GitHub API error (${metaResp.status}).`);
     const meta = await metaResp.json();
     const branch = meta.default_branch || "main";
@@ -409,9 +497,10 @@ async function runGithubAudit(rawInput) {
     if (!treeResp.ok) throw new Error(`Could not list files on branch '${branch}'.`);
     const treeData = await treeResp.json();
 
-    const candidates = (treeData.tree || [])
-      .filter((item) => item.type === "blob" && (item.size || 0) <= 1024 * 1024 && isScannablePath(item.path))
-      .slice(0, 60);
+    const allMatches = (treeData.tree || []).filter(
+      (item) => item.type === "blob" && (item.size || 0) <= 1024 * 1024 && isScannablePath(item.path)
+    );
+    const candidates = allMatches.slice(0, 60);
 
     if (candidates.length === 0) {
       throw new Error(`No .rt, .antt, BUILD.bazel, or .verdict.axioms files found in ${slug}.`);
@@ -420,16 +509,12 @@ async function runGithubAudit(rawInput) {
     setStatus(`Scanning ${candidates.length} file${candidates.length === 1 ? "" : "s"} from ${slug}...`);
 
     const filesMap = {};
-    const batchSize = 8;
-    for (let i = 0; i < candidates.length; i += batchSize) {
-      const batch = candidates.slice(i, i + batchSize);
+    for (let i = 0; i < candidates.length; i += 8) {
       await Promise.all(
-        batch.map(async (item) => {
+        candidates.slice(i, i + 8).map(async (item) => {
           const url = `https://raw.githubusercontent.com/${slug}/${encodeURIComponent(branch)}/${item.path}`;
           const r = await fetch(url);
-          if (r.ok) {
-            filesMap[item.path] = await r.text();
-          }
+          if (r.ok) filesMap[item.path] = await r.text();
         })
       );
     }
@@ -437,15 +522,13 @@ async function runGithubAudit(rawInput) {
     const t0 = performance.now();
     const report = auditFiles(filesMap, slug);
     const ms = Math.max(1, Math.round(performance.now() - t0));
-
-    const capNote = (treeData.tree || []).filter((x) => x.type === "blob" && isScannablePath(x.path)).length > 60
-      ? " (first 60 files sampled to respect browser API limits)"
-      : "";
-    setStatus(`Scanned ${report.metrics.totalFiles} files in ${ms} ms${capNote}.`);
+    const capNote = allMatches.length > 60 ? ` (sampled first 60 of ${allMatches.length})` : "";
+    setStatus(`Audited ${report.metrics.totalFiles} files in ${ms} ms${capNote}.`);
     auditResults.hidden = false;
     renderReport(auditResults, report, auditorState);
   } catch (err) {
     setStatus(err.message || "Audit failed.", true);
+    showcaseGrid.hidden = false;
   } finally {
     auditSubmit.disabled = false;
   }
@@ -456,23 +539,18 @@ auditForm.addEventListener("submit", (e) => {
   runGithubAudit(repoInput.value);
 });
 
-document.querySelectorAll(".preset-btn").forEach((btn) => {
+document.querySelectorAll(".preset-chip").forEach((btn) => {
   btn.addEventListener("click", () => {
-    if (btn.dataset.builtin === "ai_cheated") {
-      auditorState.filter = "all";
-      const report = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate (built-in)");
-      setStatus("Loaded built-in AI-cheated example crate — all 13 rules triggered.");
-      auditResults.hidden = false;
-      renderReport(auditResults, report, auditorState);
-      return;
-    }
-    const repo = btn.dataset.repo;
-    repoInput.value = repo;
-    runGithubAudit(repo);
+    repoInput.value = btn.dataset.repo;
+    runGithubAudit(btn.dataset.repo);
   });
 });
 
-// TAB 2: Interactive Sandbox
+document.querySelectorAll("[data-demo]").forEach((btn) => {
+  btn.addEventListener("click", () => showBuiltin(btn.dataset.demo));
+});
+
+// TAB 2: Live Sandbox
 let sandboxFiles = { ...CLEAN_SANDBOX };
 let activeFile = "src/lib.rt";
 const sandboxEditor = document.getElementById("sandbox-editor");
@@ -481,8 +559,7 @@ const sandboxState = { filter: "all" };
 const fileTabs = Array.from(document.querySelectorAll(".file-tab"));
 
 function updateSandbox() {
-  const report = auditFiles(sandboxFiles, "interactive-sandbox");
-  renderReport(sandboxResults, report, sandboxState);
+  renderReport(sandboxResults, auditFiles(sandboxFiles, "live-sandbox"), sandboxState);
 }
 
 function switchFile(file) {
@@ -502,7 +579,7 @@ const SNIPPETS = {
   requires_false: ["src/lib.rt", `\n#[total]\npub fn dead_code(x: usize) -> usize\n    requires { false }\n    ensures { result ≡ x }\n{\n    x\n}\n`],
   panics_true: ["src/lib.rt", `\n#[total]\npub fn yolo(x: usize) -> usize\n    ensures { result ≡ x }\n    panics_only_if { true }\n{\n    x\n}\n`],
   extern_c: ["src/lib.rt", `\nextern "C" {\n    fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);\n}\n`],
-  proved_false: ["BUILD.bazel", `\n# Disabled proof target\nrattle_library(name = "skipped", proved = False)\n`],
+  proved_false: ["BUILD.bazel", `\nrattle_library(name = "skipped", proved = False)\n`],
   sorry: ["proofs/lib.antt", `\ntheorem unproved_claim : Prop := by\n  sorry\n`],
 };
 
@@ -523,52 +600,31 @@ document.querySelectorAll("[data-inject]").forEach((btn) => {
   });
 });
 
-// TAB 3: Rule Catalog
-function renderRuleCatalog() {
-  const mount = document.getElementById("rules-table-mount");
-  const tbody = el(
-    "tbody",
-    {},
-    RULES.map((r) =>
-      el("tr", {}, [
-        el("th", { scope: "row", textContent: r.id }),
-        el("td", {}, el("span", { className: `sev-tag sev-${r.severity}`, textContent: r.severity })),
-        el("td", { textContent: r.category }),
-        el("td", {}, [
-          el("strong", { textContent: r.title }),
-          el("div", { className: "status-line", textContent: r.summary }),
-        ]),
-      ])
-    )
-  );
-  const table = el("table", {}, [
-    el("caption", { id: "rules-cap", className: "visually-hidden", textContent: "rattle-guard 13 rule catalog" }),
-    el("thead", {}, el("tr", {}, [
-      el("th", { scope: "col", textContent: "ID" }),
-      el("th", { scope: "col", textContent: "Severity" }),
-      el("th", { scope: "col", textContent: "Category" }),
-      el("th", { scope: "col", textContent: "Description" }),
-    ])),
-    tbody,
-  ]);
-  mount.append(
-    el("div", { className: "table-wrapper", role: "region", tabIndex: 0, "aria-labelledby": "rules-cap" }, table)
+// TAB 3: Rule Cards
+const rulesMount = document.getElementById("rules-mount");
+for (const r of RULES) {
+  rulesMount.append(
+    el("article", { className: "rule-card" }, [
+      el("div", { className: "rule-card-head" }, [
+        el("code", { className: "finding-rule", textContent: r.id }),
+        el("span", { className: `badge ${sevBadgeClass(r.severity)}`, textContent: r.severity }),
+      ]),
+      el("h3", { textContent: r.title }),
+      el("p", { textContent: r.summary }),
+    ])
   );
 }
 
-// Initialize
+// Init
 switchFile("src/lib.rt");
 updateSandbox();
-renderRuleCatalog();
 
-// Auto-run if ?repo=owner/name is present, otherwise show the built-in AI-cheated demo immediately (zero API wait)
-const initialRepo = new URLSearchParams(window.location.search).get("repo");
-if (initialRepo) {
-  repoInput.value = initialRepo;
-  runGithubAudit(initialRepo);
-} else {
-  const demoReport = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate (built-in demo)");
-  setStatus("Showing built-in demo. Click any preset above or paste any public GitHub Rattle repo.");
-  auditResults.hidden = false;
-  renderReport(auditResults, demoReport, auditorState);
+const params = new URLSearchParams(window.location.search);
+if (params.get("demo") === "cheated") {
+  showBuiltin("cheated");
+} else if (params.get("demo") === "clean") {
+  showBuiltin("clean");
+} else if (params.get("repo")) {
+  repoInput.value = params.get("repo");
+  runGithubAudit(params.get("repo"));
 }
