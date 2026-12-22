@@ -13,7 +13,7 @@
     } catch (_) {}
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none';" />
-  <title>rattle-guard — Free TCB Auditor for Anthropic's Rattle</title>
+  <title>rattle-guard — Static TCB Auditor for Anthropic's Rattle</title>
   <meta name="description" content="Free, open-source browser tool to audit any public GitHub Rattle repository for weak contracts, unproved targets, axioms, proof holes, and FFI boundaries." />
   <link rel="icon" type="image/png" href="logo.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -22,15 +22,20 @@
   <header class="site-header" id="site-header">
     <div class="container header-inner">
       <a class="brand" href="./">
-        <img src="logo.png" alt="rattle-guard" width="26" height="26" />
-        <span>rattle-guard</span>
+        <img src="logo.png" alt="rattle-guard" width="24" height="24" />
+        <span>rattle-guard.</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
         <div class="header-actions">
           <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">
-            <span class="theme-label-light" aria-hidden="true">☀</span>
-            <span class="theme-label-dark" aria-hidden="true">☾</span>
+            <svg class="theme-icon-light" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <svg class="theme-icon-dark" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
           </button>
           <button
             id="menu-button"
@@ -41,17 +46,17 @@
             aria-controls="site-menu"
             aria-label="Open navigation menu"
           >
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
               <path d="M2.5 5h13M2.5 9h13M2.5 13h13" />
             </svg>
           </button>
         </div>
 
         <ul id="site-menu" class="site-menu" popover="auto">
-          <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/ecosystem-report.md" target="_blank" rel="noopener">Day-5 Report</a></li>
+          <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/ecosystem-report.md" target="_blank" rel="noopener">Report</a></li>
           <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md" target="_blank" rel="noopener">Docs</a></li>
-          <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">GitHub Action</a></li>
-          <li><a class="nav-cta" href="https://github.com/Krshs90/rattle-guard" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Action</a></li>
+          <li><a class="nav-cta" href="https://github.com/Krshs90/rattle-guard" target="_blank" rel="noopener">GitHub &nearr;</a></li>
         </ul>
       </nav>
     </div>
@@ -59,22 +64,20 @@
 
   <main class="container">
     <section class="hero">
-      <div class="version-pill">
-        <span class="pill-dot" aria-hidden="true"></span>
-        v0.2.0 &middot; Free &amp; Open Source (MIT)
-      </div>
-      <h1>Trust, but verify the verifier.</h1>
+      <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
+      <p class="eyebrow">Static TCB Auditor &middot; v0.2.0 &middot; MIT</p>
+      <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
-        Check any public Anthropic Rattle repo for vacuous contracts,
-        <code>proved&nbsp;=&nbsp;False</code> targets, <code>extern</code> FFI axioms,
-        and proof holes &mdash; free, private, and entirely in your browser.
+        Trust, but verify the verifier. Audit any public Anthropic Rattle repository for
+        <code>ensures&nbsp;{&nbsp;true&nbsp;}</code>, <code>proved&nbsp;=&nbsp;False</code>,
+        <code>extern</code> FFI axioms, and proof holes &mdash; free and entirely in your browser.
       </p>
 
-      <div class="segmented-wrap">
-        <div class="segmented" role="tablist" aria-label="Workspace views">
-          <button type="button" role="tab" id="tab-auditor" aria-selected="true">Repo Auditor</button>
-          <button type="button" role="tab" id="tab-sandbox" aria-selected="false">Live Sandbox</button>
-          <button type="button" role="tab" id="tab-rules" aria-selected="false">13 Rules</button>
+      <div class="tabs-wrap">
+        <div class="underline-tabs" role="tablist" aria-label="Workspace views">
+          <button type="button" role="tab" id="tab-auditor" aria-selected="true"><span class="tab-num">01</span> Auditor</button>
+          <button type="button" role="tab" id="tab-sandbox" aria-selected="false"><span class="tab-num">02</span> Sandbox</button>
+          <button type="button" role="tab" id="tab-rules" aria-selected="false"><span class="tab-num">03</span> Rules</button>
         </div>
       </div>
     </section>
@@ -82,9 +85,14 @@
     <!-- TAB 1: Repo Auditor -->
     <section role="tabpanel" id="panel-auditor" aria-labelledby="tab-auditor" tabindex="0">
       <div class="panel-body">
+        <div class="section-head">
+          <span class="section-index">01</span>
+          <h2 class="section-title">repo auditor.</h2>
+        </div>
+
         <form id="audit-form" class="search-bar" novalidate>
           <label for="repo-input" class="visually-hidden">GitHub repository URL or owner/repo</label>
-          <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
@@ -96,7 +104,7 @@
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
-            placeholder="owner/repo or github.com/owner/repo"
+            placeholder="owner/repo or GitHub URL"
           />
           <button id="audit-submit" type="submit" class="btn-primary">Audit</button>
         </form>
@@ -114,22 +122,34 @@
         <div id="showcase-grid" class="showcase-grid">
           <button type="button" class="showcase-card is-clean" data-demo="clean">
             <div class="showcase-top">
-              <span class="badge badge-clean">VERIFIED_CLEAN</span>
+              <span class="showcase-meta">verified_clean</span>
               <span class="showcase-score clean">100 <span>A+</span></span>
             </div>
-            <h2>examples/verified_vec</h2>
-            <p>4 public functions with 100% <code>ensures</code> and <code>#[total]</code> coverage, 0 axioms, 0 holes.</p>
-            <span class="showcase-link">Inspect clean report &rarr;</span>
+            <h3>examples/verified_vec</h3>
+            <p>4 public functions with 100% <code>ensures</code> and <code>#[total]</code> coverage, zero axioms, zero proof holes.</p>
+            <div class="card-footer">
+              <div class="tag-row">
+                <span class="tag">rattle</span>
+                <span class="tag">0 findings</span>
+              </div>
+              <span class="pill-cta">Inspect &rarr;</span>
+            </div>
           </button>
 
           <button type="button" class="showcase-card is-crit" data-demo="cheated">
             <div class="showcase-top">
-              <span class="badge badge-crit">UNVERIFIED</span>
+              <span class="showcase-meta">unverified</span>
               <span class="showcase-score crit">0 <span>F</span></span>
             </div>
-            <h2>examples/ai_cheated_crate</h2>
+            <h3>examples/ai_cheated_crate</h3>
             <p>Triggers all 13 rules: <code>ensures { true }</code>, <code>proved = False</code>, <code>extern "C"</code>, <code>sorry</code>, and more.</p>
-            <span class="showcase-link">Inspect 15 findings &rarr;</span>
+            <div class="card-footer">
+              <div class="tag-row">
+                <span class="tag">13 rules</span>
+                <span class="tag">15 findings</span>
+              </div>
+              <span class="pill-cta">Inspect &rarr;</span>
+            </div>
           </button>
         </div>
 
@@ -140,8 +160,13 @@
     <!-- TAB 2: Live Sandbox -->
     <section role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox" hidden="until-found">
       <div class="panel-body">
+        <div class="section-head">
+          <span class="section-index">02</span>
+          <h2 class="section-title">live sandbox.</h2>
+        </div>
+
         <p class="section-lead">
-          Edit the Rattle files below or tap a loophole to see how <code>rattle-guard</code> catches it immediately.
+          Edit the Rattle files below or inject a loophole to see how <code>rattle-guard</code> flags it in real time.
         </p>
 
         <div class="chip-strip" aria-label="Inject loophole presets">
@@ -173,6 +198,11 @@
     <!-- TAB 3: 13 Rules -->
     <section role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden="until-found">
       <div class="panel-body">
+        <div class="section-head">
+          <span class="section-index">03</span>
+          <h2 class="section-title">rule catalog.</h2>
+        </div>
+
         <p class="section-lead">
           All 13 static rules mapped directly to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
@@ -183,7 +213,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.2.0</strong> &middot; Free, MIT-licensed, zero external dependencies.</span>
+      <span><strong>rattle-guard v0.2.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Static analysis only &mdash; runs 100% locally in your browser.</span>
     </div>
   </footer>

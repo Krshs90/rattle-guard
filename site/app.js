@@ -256,7 +256,7 @@ window.addEventListener("storage", (e) => {
 });
 
 // Accessible tabs with hidden="until-found"
-const tabs = Array.from(document.querySelectorAll('.segmented [role="tab"]'));
+const tabs = Array.from(document.querySelectorAll('.underline-tabs [role="tab"]'));
 const panels = tabs.map((t) => document.querySelector(`[aria-labelledby="${t.id}"]`));
 
 function selectTab(targetTab, moveFocus = false) {
