@@ -120,6 +120,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'Review the contracts and specifications'",
         remediation: "Remove stale commented-out contracts or restore the intended mathematical specification.",
     },
+    RuleDef {
+        id: "RG013",
+        title: "Vacuous `panics_only_if` Clause",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "Function `panics_only_if` clause is trivially true (`true`, `⊤`, or `() ≡ ()`), effectively waiving panic freedom.",
+        threat_model_ref: "THREAT_MODEL.md — 'Meets main's contract, including never panicking if the contract says so'",
+        remediation: "Tighten `panics_only_if` to the exact condition under which a panic is permitted, or remove it to guarantee panic freedom.",
+    },
 ];
 
 pub fn rule_by_id(id: &str) -> &'static RuleDef {

@@ -57,8 +57,22 @@ cargo build --release
 Audit a crate, gate CI, or generate dashboards and badges:
 
 ```bash
+# Build / install
+git clone https://github.com/Krshs90/rattle-guard.git
+cd rattle-guard
+cargo build --release
+
+# Scaffold a GitHub Action workflow in any Rattle repo
+./target/release/rattle-guard init
+
 # Pretty terminal report
 ./target/release/rattle-guard scan examples/verified_vec
+
+# Audit only files changed in a PR (fast monorepo mode)
+./target/release/rattle-guard scan . --diff origin/main
+
+# Use a project config file (auto-discovers ./rattle-guard.toml)
+./target/release/rattle-guard scan . --config rattle-guard.toml
 
 # Gate CI on Trust Score and severity
 ./target/release/rattle-guard scan examples/ai_cheated_crate --min-score 80 --fail-on high
@@ -77,7 +91,7 @@ Audit a crate, gate CI, or generate dashboards and badges:
 ./target/release/rattle-guard badge examples/verified_vec
 ./target/release/rattle-guard badge examples/verified_vec --svg > badge.svg
 
-# List all 12 rules mapped to THREAT_MODEL.md
+# List all 13 rules mapped to THREAT_MODEL.md
 ./target/release/rattle-guard rules
 ```
 
@@ -98,13 +112,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Krshs90/rattle-guard@main
+      - uses: Krshs90/rattle-guard@v0.2.0
         with:
           path: "."
           min-score: "80"
           fail-on: "high"
           sarif-file: "rattle-guard.sarif"
           html-report: "rattle-guard-report.html"
+          # config: "rattle-guard.toml"
+          # diff-base: "origin/main"
 ```
 
 ---
@@ -198,7 +214,27 @@ flowchart LR
 
 ---
 
-## Rule Matrix (`RG001`–`RG012`)
+## How `rattle-guard` Compares
+
+A quick factual comparison of where `rattle-guard` fits alongside other Rattle auditing tools:
+
+| Capability | **`rattle-guard` (v0.2)** | Python Text Auditors | Mutation / Fuzzing Harnesses |
+| :--- | :---: | :---: | :---: |
+| **Runtime Dependencies** | **0 (pure Rust `std`)** | Python runtime / packages | Built Rattle + Bazel required |
+| **Works Without Rattle Build** | **Yes** | Yes | No (4–6 hr bootstrap) |
+| **Scan Speed (542 real files)** | **~124 ms** | Slower | Minutes–hours |
+| **GitHub Marketplace Action** | **Yes (with SARIF 2.1.0)** | Manual setup | Manual setup |
+| **Offline HTML TCB Dashboard** | **Yes (CSP-hardened)** | No | No |
+| **PR-Only `--diff` Mode** | **Yes (`--diff origin/main`)** | Varies | No |
+| **Per-Repo Config (`TOML`)** | **Yes (`rattle-guard.toml`)** | Varies | Varies |
+| **Catches `panics_only_if { true }`** | **Yes (`RG013`)** | Varies | Via prover |
+| **Proves Semantics via AnTT** | No *(static analysis only)* | No | **Yes** |
+
+> `rattle-guard` complements—and does not replace—running AnTT or mutation testing. Use it as your instant first line of defense in PRs and CI.
+
+---
+
+## Rule Matrix (`RG001`–`RG013`)
 
 Full documentation with Bad/Good examples lives in **[docs/rules.md](docs/rules.md)**.
 
@@ -216,6 +252,7 @@ Full documentation with Bad/Good examples lives in **[docs/rules.md](docs/rules.
 | **`RG010`** | **LOW** | Termination | Public `pub fn` missing `#[total]` or module-level `#![total]` |
 | **`RG011`** | **MEDIUM** | Build Verification | External `prechecked_proofs` trust in Bazel rules |
 | **`RG012`** | **INFO** | Proof Hygiene | Commented-out contract, suppression, or test-only `proved = False` |
+| **`RG013`** | **HIGH** | Spec Soundness | Vacuous `panics_only_if { true }` / `⊤` / `() ≡ ()` clause |
 
 **Scoring:** `CRITICAL` `-25` (hard cap at `49/100`), `HIGH` `-12`, `MEDIUM` `-5` (capped at `-30`), `LOW` `-2` (capped at `-10`), `INFO` `0`.
 

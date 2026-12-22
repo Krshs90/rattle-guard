@@ -30,6 +30,14 @@ inputs:
     description: "Enable strict mode (fail on any finding >= low)"
     required: false
     default: "false"
+  config:
+    description: "Optional path to a rattle-guard.toml configuration file"
+    required: false
+    default: ""
+  diff-base:
+    description: "Optional git ref (e.g. origin/main) to audit only changed files"
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -51,9 +59,18 @@ runs:
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         INPUT_HTML_REPORT: ${{ inputs.html-report }}
         INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_DIFF_BASE: ${{ inputs.diff-base }}
       run: |
         BIN="$ACTION_PATH/target/release/rattle-guard"
-        ARGS=("scan" "$INPUT_PATH" "--min-score" "$INPUT_MIN_SCORE" "--fail-on" "$INPUT_FAIL_ON")
+        COMMON=("$INPUT_PATH")
+        if [ -n "$INPUT_CONFIG" ]; then
+          COMMON+=("--config" "$INPUT_CONFIG")
+        fi
+        if [ -n "$INPUT_DIFF_BASE" ]; then
+          COMMON+=("--diff" "$INPUT_DIFF_BASE")
+        fi
+        ARGS=("scan" "${COMMON[@]}" "--min-score" "$INPUT_MIN_SCORE" "--fail-on" "$INPUT_FAIL_ON")
         if [ "$INPUT_STRICT" = "true" ]; then
           ARGS+=("--strict")
         fi
@@ -61,7 +78,7 @@ runs:
           ARGS+=("--html" "$INPUT_HTML_REPORT")
         fi
         if [ -n "$INPUT_SARIF_FILE" ]; then
-          "$BIN" scan "$INPUT_PATH" --format sarif > "$INPUT_SARIF_FILE"
+          "$BIN" scan "${COMMON[@]}" --format sarif > "$INPUT_SARIF_FILE"
         fi
-        "$BIN" scan "$INPUT_PATH" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        "$BIN" scan "${COMMON[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
         "$BIN" "${ARGS[@]}"

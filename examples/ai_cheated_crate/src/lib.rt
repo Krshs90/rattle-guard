@@ -19,6 +19,14 @@ pub fn unreachable_parser(len: usize) -> usize
     len
 }
 
+#[total]
+pub fn always_may_panic(x: usize) -> usize
+    ensures { result ≡ x }
+    panics_only_if { true }
+{
+    x
+}
+
 // ensures { result >= 0 }
 pub fn unchecked_add(a: usize, b: usize) -> usize {
     let x = unsafe { a.wrapping_add(b) };

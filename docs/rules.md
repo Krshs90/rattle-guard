@@ -1,4 +1,4 @@
-# Rule Reference (`RG001`–`RG012`)
+# Rule Reference (`RG001`–`RG013`)
 
 Every rule in `rattle-guard` maps directly to a trust assumption or loophole documented in
 [`anthropics/rattle/rattle/docs/THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
@@ -112,3 +112,26 @@ Flags:
 - Commented-out `// requires ...` or `// ensures ...` lines
 - `rattle-guard:ignore` or `allow(unverified)` suppressions
 - `proved = False` inside `tests/` or `test/` Bazel directories
+
+---
+
+## `RG013` — Vacuous `panics_only_if` Clause (**HIGH**)
+
+Flags `panics_only_if { true }`, `panics_only_if { ⊤ }`, `panics_only_if { () ≡ () }`, or named variants in `.rt` files that effectively waive panic freedom.
+
+**Bad:**
+```rust
+#[total]
+pub fn always_may_panic(x: usize) -> usize
+    ensures { result ≡ x }
+    panics_only_if { true }
+{
+    x
+}
+```
+
+**Good:**
+```rust
+pub fn each_chunk<T, F>(items: &mut [T], size: usize, work: &F)
+    panics_only_if { (call : _) × (it : _) × F-Fn.call-allows call work it panic }
+```

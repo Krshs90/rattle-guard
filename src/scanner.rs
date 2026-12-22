@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::model::{AuditReport, CrateMetrics, Finding, SeverityCounts};
 use crate::rules::rule_by_id;
@@ -12,7 +14,69 @@ const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".cargo", "__pyca
 const MAX_DEPTH: usize = 64;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB DoS guard
 
+#[derive(Debug, Clone, Default)]
+pub struct ScanOptions {
+    pub ignore_prefixes: Vec<String>,
+    pub disable_rules: Vec<String>,
+    pub only_files: Option<HashSet<String>>,
+}
+
+#[allow(dead_code)]
 pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
+    scan_path_with_options(target, &ScanOptions::default())
+}
+
+pub fn git_changed_files(target: &Path, base_ref: &str) -> Result<HashSet<String>, String> {
+    let dir = if target.is_dir() {
+        target
+    } else {
+        target.parent().unwrap_or_else(|| Path::new("."))
+    };
+
+    // Safely invoke git without shell interpolation.
+    let range = format!("{base_ref}...HEAD");
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["diff", "--name-only", "--diff-filter=ACMRT", &range])
+        .output()
+        .map_err(|e| format!("failed to run git: {e}"))?;
+
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("git diff '{range}' failed: {}", stderr.trim()));
+    }
+
+    let root_out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .map_err(|e| format!("failed to run git rev-parse: {e}"))?;
+    let repo_root = if root_out.status.success() {
+        PathBuf::from(String::from_utf8_lossy(&root_out.stdout).trim())
+    } else {
+        dir.to_path_buf()
+    };
+
+    let target_abs = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let root_abs = fs::canonicalize(&repo_root).unwrap_or(repo_root);
+
+    let mut set = HashSet::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let p = line.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let full = root_abs.join(p);
+        let rel = full.strip_prefix(&target_abs).unwrap_or(&full);
+        set.insert(rel.to_string_lossy().replace('\\', "/"));
+        set.insert(p.replace('\\', "/"));
+    }
+    Ok(set)
+}
+
+pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<AuditReport> {
     if !target.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -41,6 +105,20 @@ pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
 
     for path in &files {
         let rel = display_relative(&base_dir, path);
+
+        if opts.ignore_prefixes.iter().any(|pref| {
+            let norm = pref.trim_end_matches('/').replace('\\', "/");
+            !norm.is_empty() && (rel == norm || rel.starts_with(&format!("{norm}/")))
+        }) {
+            continue;
+        }
+
+        if let Some(ref only) = opts.only_files {
+            if !only.contains(&rel) {
+                continue;
+            }
+        }
+
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -63,6 +141,15 @@ pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
             let content = read_text_lossy(path)?;
             analyze_verdict_axioms(&rel, &content, &mut metrics, &mut findings);
         }
+    }
+
+    if !opts.disable_rules.is_empty() {
+        findings.retain(|f| {
+            !opts
+                .disable_rules
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(f.rule_id))
+        });
     }
 
     findings.sort_by(|a, b| {
@@ -465,6 +552,23 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
     for (i, line) in clean_lines.iter().enumerate() {
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
+
+        // RG013: Vacuous panics_only_if { true }
+        if let Some(body) = extract_clause_body(&clean_lines, i, "panics_only_if") {
+            if is_vacuous_ensures(&body) {
+                push_finding(
+                    findings,
+                    "RG013",
+                    file,
+                    line_no,
+                    find_word(line, "panics_only_if").unwrap_or(0) + 1,
+                    raw_line,
+                    format!(
+                        "Vacuous `panics_only_if {{ {body} }}` effectively waives panic freedom."
+                    ),
+                );
+            }
+        }
 
         // RG001: Vacuous ensures { true }
         if let Some(body) = extract_clause_body(&clean_lines, i, "ensures") {

@@ -5,7 +5,18 @@ All notable changes to `rattle-guard` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
+
+### Added
+- **`RG013` — Vacuous `panics_only_if` Clause** (`High`, `Spec Soundness`): catches `panics_only_if { true }`, `⊤`, and `() ≡ ()` clauses that waive panic freedom (closes #2).
+- **Zero-dependency `rattle-guard.toml` config support** (`--config <FILE>` and auto-discovery) for `ignore`, `disable_rules`, `min_score`, and `fail_on` (closes #1).
+- **PR-only `--diff <BASE_REF>` mode** using safe `Command::new("git")` (no shell interpolation) to audit only changed files in Pull Requests (closes #3).
+- **`rattle-guard init [PATH] [--force]`** command to scaffold `.github/workflows/rattle-guard.yml` with SARIF upload (closes #4).
+- Added `config` and `diff-base` inputs to `action.yml` (passed via `env:`).
+- Added **How `rattle-guard` Compares** table to `README.md`.
+- Added **State of the Rattle Ecosystem — Day 5** audit report (`docs/ecosystem-report.md`) and editorial chart (`assets/ecosystem-report.png`).
+
+## [0.1.1] - 2026-12-22
 
 ### Security
 - **Fixed GitHub Actions script injection** in `action.yml` by passing all `${{ inputs.* }}` via `env:` instead of direct shell interpolation.

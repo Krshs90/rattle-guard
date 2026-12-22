@@ -73,7 +73,7 @@ fn ai_cheated_crate_triggers_all_core_rules_and_fails_gate() {
 
     for rule in [
         "RG001", "RG002", "RG003", "RG004", "RG005", "RG006", "RG007", "RG008", "RG009", "RG010",
-        "RG011", "RG012",
+        "RG011", "RG012", "RG013",
     ] {
         assert!(
             json.contains(&format!("\"rule_id\": \"{rule}\"")),
@@ -480,4 +480,183 @@ fn cli_exit_codes_and_subcommands() {
             .code(),
         Some(0)
     );
+}
+
+#[test]
+fn rg013_catches_vacuous_panics_only_if_and_ignores_real_predicates() {
+    let dir = std::env::temp_dir().join("rattle_guard_rg013_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        r#"
+#[total]
+pub fn bad_panic(x: u32) -> u32
+    ensures { result ≡ x }
+    panics_only_if { true }
+{
+    x
+}
+
+#[total]
+pub fn good_panic(x: u32) -> u32
+    ensures { result ≡ x }
+    panics_only_if { x == 0 }
+{
+    x
+}
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(out.status.success());
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        json.matches("\"rule_id\": \"RG013\"").count(),
+        1,
+        "expected exactly 1 RG013:\n{json}"
+    );
+}
+
+#[test]
+fn config_toml_ignores_paths_and_disables_rules() {
+    let dir = std::env::temp_dir().join("rattle_guard_config_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("vendor")).unwrap();
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    fs::write(
+        dir.join("rattle-guard.toml"),
+        "ignore = [\"vendor/\"]\ndisable_rules = [\"RG010\"]\nmin_score = 90\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("vendor/third_party.rt"),
+        "extern \"C\" { fn f(); }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.rt"),
+        "pub fn clean(x: u32) -> u32\n    ensures { result ≡ x }\n{ x }\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "expected pass with config:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        !json.contains("\"rule_id\": \"RG004\""),
+        "vendor should be ignored:\n{json}"
+    );
+    assert!(
+        !json.contains("\"rule_id\": \"RG010\""),
+        "RG010 should be disabled:\n{json}"
+    );
+    assert!(json.contains("\"trust_score\": 100"), "json: {json}");
+}
+
+#[test]
+fn init_scaffolds_workflow_and_respects_force() {
+    let dir = std::env::temp_dir().join("rattle_guard_init_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let first = Command::new(bin_path())
+        .args(["init", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert!(first.status.success());
+
+    let wf = dir.join(".github/workflows/rattle-guard.yml");
+    assert!(wf.exists());
+    let content = fs::read_to_string(&wf).unwrap();
+    assert!(content.contains("Krshs90/rattle-guard@v0.2.0"));
+
+    // Without --force, must fail with exit 2
+    let second = Command::new(bin_path())
+        .args(["init", &dir.to_string_lossy()])
+        .output()
+        .unwrap();
+    assert_eq!(second.status.code(), Some(2));
+
+    // With --force, must succeed
+    let third = Command::new(bin_path())
+        .args(["init", &dir.to_string_lossy(), "--force"])
+        .output()
+        .unwrap();
+    assert!(third.status.success());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn diff_mode_scans_only_changed_files() {
+    let dir = std::env::temp_dir().join("rattle_guard_diff_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    let git = |args: &[&str]| {
+        let s = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .status()
+            .expect("run git");
+        assert!(s.success(), "git {:?} failed", args);
+    };
+
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+
+    fs::write(dir.join("src/old_bad.rt"), "extern \"C\" { fn old(); }\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "base"]);
+
+    git(&["checkout", "-b", "feat"]);
+    fs::write(
+        dir.join("src/new_clean.rt"),
+        "#[total]\npub fn ok(x: u32) -> u32\n    ensures { result ≡ x }\n{ x }\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "add clean"]);
+
+    let out = Command::new(bin_path())
+        .args([
+            "scan",
+            &dir.to_string_lossy(),
+            "--diff",
+            "main",
+            "--format",
+            "json",
+            "--fail-on",
+            "critical",
+        ])
+        .output()
+        .unwrap();
+
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "diff mode should ignore untouched bad file:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert!(!json.contains("\"rule_id\": \"RG004\""), "json: {json}");
+    assert!(json.contains("\"rt_files\": 1"), "json: {json}");
 }
