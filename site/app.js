@@ -278,6 +278,18 @@ function selectTab(targetTab, moveFocus = false) {
   if (targetTab === tabReports && typeof ensureReportsLoaded === "function") {
     ensureReportsLoaded();
   }
+  try {
+    const u = new URL(window.location.href);
+    if (targetTab === tabReports) {
+      u.searchParams.delete("repo");
+      u.searchParams.delete("demo");
+      u.searchParams.set("tab", "reports");
+      window.history.replaceState(null, "", u.pathname + u.search);
+    } else if (u.searchParams.get("tab") === "reports") {
+      u.searchParams.delete("tab");
+      window.history.replaceState(null, "", u.pathname + u.search);
+    }
+  } catch (_) {}
   if (moveFocus) targetTab.focus();
 }
 
@@ -367,15 +379,40 @@ function renderReport(mount, report, state) {
     )
   );
 
+  const shareUrlForReport = () => {
+    const base = "https://krshs90.github.io/rattle-guard/";
+    if (report.target === "examples/verified_vec") return `${base}?demo=clean`;
+    if (report.target === "examples/ai_cheated_crate") return `${base}?demo=cheated`;
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(report.target || "")) {
+      return `${base}?repo=${encodeURIComponent(report.target).replace(/%2F/g, "/")}`;
+    }
+    return base;
+  };
+
+  const copyLinkBtn = el("button", {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Copy Link",
+    onClick: async (e) => {
+      const btn = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(shareUrlForReport());
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy Link"; }, 1400);
+      } catch (_) {}
+    },
+  });
+
   const copyBtn = el("button", {
     type: "button",
     className: "btn-secondary",
     textContent: "Copy Badge",
     onClick: async (e) => {
+      const btn = e.currentTarget;
       try {
         await navigator.clipboard.writeText(badgeMarkdown(report));
-        e.currentTarget.textContent = "Copied!";
-        setTimeout(() => { e.currentTarget.textContent = "Copy Badge"; }, 1400);
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy Badge"; }, 1400);
       } catch (_) {}
     },
   });
@@ -397,7 +434,7 @@ function renderReport(mount, report, state) {
 
   const toolbar = el("div", { className: "report-toolbar" }, [
     filterStrip,
-    el("div", { className: "action-row" }, [copyBtn, sarifBtn]),
+    el("div", { className: "action-row" }, [copyLinkBtn, copyBtn, sarifBtn]),
   ]);
 
   const card = el("div", { className: "report-card" }, [header, kpiGrid, toolbar]);
@@ -529,6 +566,13 @@ async function runGithubAudit(rawInput) {
     const ms = Math.max(1, Math.round(performance.now() - t0));
     const capNote = allMatches.length > 60 ? ` (sampled first 60 of ${allMatches.length})` : "";
     setStatus(`Audited ${report.metrics.totalFiles} files in ${ms} ms${capNote}.`);
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("tab");
+      u.searchParams.delete("demo");
+      u.searchParams.set("repo", slug);
+      window.history.replaceState(null, "", u.pathname + u.search);
+    } catch (_) {}
     auditResults.hidden = false;
     renderReport(auditResults, report, auditorState);
   } catch (err) {
@@ -679,6 +723,20 @@ function buildReportsView(data) {
     textContent: "Markdown \u2197",
   });
 
+  const copyReportLinkBtn = el("button", {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Copy Link",
+    onClick: async (e) => {
+      const btn = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText("https://krshs90.github.io/rattle-guard/?tab=reports");
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy Link"; }, 1400);
+      } catch (_) {}
+    },
+  });
+
   const headerCard = el("div", { className: "report-block" }, [
     el("div", { className: "report-block-head" }, [
       el("div", {}, [
@@ -693,7 +751,7 @@ function buildReportsView(data) {
           textContent: `Scanned ${fmtNum(agg.total_files)} files and ${fmtNum(agg.total_lines)} lines across community repositories plus ${data.upstream.length} official anthropics/rattle crates in ${(agg.total_scan_ms / 1000).toFixed(1)}s.`,
         }),
       ]),
-      el("div", { className: "action-row" }, [downloadBtn, mdLink]),
+      el("div", { className: "action-row" }, [copyReportLinkBtn, downloadBtn, mdLink]),
     ]),
     el(
       "div",

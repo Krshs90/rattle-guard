@@ -6,10 +6,19 @@ authors = ["Krshs90"]
 description = "Formal verification, specification loophole, and Trusted Computing Base (TCB) auditor for Anthropic's Rattle programming language"
 license = "MIT"
 repository = "https://github.com/Krshs90/rattle-guard"
-homepage = "https://github.com/Krshs90/rattle-guard"
+homepage = "https://krshs90.github.io/rattle-guard/"
+documentation = "https://github.com/Krshs90/rattle-guard#readme"
 keywords = ["rattle", "anthropic", "formal-verification", "security", "sarif"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.{ archive-format }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [[bin]]
 name = "rattle-guard"

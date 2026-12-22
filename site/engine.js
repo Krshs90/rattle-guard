@@ -816,7 +816,15 @@ export function badgeMarkdown(report) {
     report.tcbStatus === "VERIFIED_CLEAN" ? "brightgreen" :
     report.tcbStatus === "REVIEW_REQUIRED" ? "yellow" : "red";
   const grade = report.grade.replace("+", "%2B");
-  return `![rattle-guard](https://img.shields.io/badge/rattle--guard-${report.trustScore}/100%20(${grade})-${color})`;
+  const target = report.target || "";
+  const link =
+    target === "examples/verified_vec" ? "https://krshs90.github.io/rattle-guard/?demo=clean" :
+    target === "examples/ai_cheated_crate" ? "https://krshs90.github.io/rattle-guard/?demo=cheated" :
+    /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target)
+      ? `https://krshs90.github.io/rattle-guard/?repo=${encodeURIComponent(target).replace(/%2F/g, "/")}`
+      : "https://krshs90.github.io/rattle-guard/";
+  const img = `https://img.shields.io/badge/rattle--guard-${report.trustScore}%2F100%20(${grade})-${color}?style=flat-square`;
+  return `[![rattle-guard](${img})](${link})`;
 }
 
 export function toSarif(report) {
