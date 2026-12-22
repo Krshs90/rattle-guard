@@ -12,7 +12,7 @@
       }
     } catch (_) {}
   </script>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none';" />
   <title>rattle-guard — Static TCB Auditor for Anthropic's Rattle</title>
   <meta name="description" content="Free, open-source browser tool to audit any public GitHub Rattle repository for weak contracts, unproved targets, axioms, proof holes, and FFI boundaries." />
   <link rel="icon" type="image/png" href="logo.png" />
@@ -53,7 +53,7 @@
         </div>
 
         <ul id="site-menu" class="site-menu" popover="auto">
-          <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/ecosystem-report.md" target="_blank" rel="noopener">Report</a></li>
+          <li><a href="#reports" id="nav-reports-link">Reports</a></li>
           <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md" target="_blank" rel="noopener">Docs</a></li>
           <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Action</a></li>
           <li><a class="nav-cta" href="https://github.com/Krshs90/rattle-guard" target="_blank" rel="noopener">GitHub &nearr;</a></li>
@@ -78,6 +78,7 @@
           <button type="button" role="tab" id="tab-auditor" aria-selected="true"><span class="tab-num">01</span> Auditor</button>
           <button type="button" role="tab" id="tab-sandbox" aria-selected="false"><span class="tab-num">02</span> Sandbox</button>
           <button type="button" role="tab" id="tab-rules" aria-selected="false"><span class="tab-num">03</span> Rules</button>
+          <button type="button" role="tab" id="tab-reports" aria-selected="false"><span class="tab-num">04</span> Reports</button>
         </div>
       </div>
     </section>
@@ -207,6 +208,20 @@
           All 13 static rules mapped directly to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
         <div id="rules-mount" class="rules-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Reports -->
+    <section role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" hidden="until-found">
+      <div class="panel-body">
+        <div class="section-head">
+          <span class="section-index">04</span>
+          <h2 class="section-title">ecosystem report.</h2>
+        </div>
+
+        <div id="reports-mount">
+          <p class="status-line">Loading ecosystem report data...</p>
+        </div>
       </div>
     </section>
   </main>

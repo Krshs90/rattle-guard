@@ -160,7 +160,9 @@ function el(tag, attrs = {}, children = []) {
     if (v === null || v === undefined || v === false) continue;
     if (k === "textContent") node.textContent = v;
     else if (k === "className") node.className = v;
-    else if (k.startsWith("on") && typeof v === "function") {
+    else if (k === "style" && typeof v === "object") {
+      for (const [sk, sv] of Object.entries(v)) node.style[sk] = sv;
+    } else if (k.startsWith("on") && typeof v === "function") {
       node.addEventListener(k.slice(2).toLowerCase(), v);
     } else if (v === true) {
       node.setAttribute(k, "");
@@ -273,6 +275,9 @@ function selectTab(targetTab, moveFocus = false) {
       panel.removeAttribute("tabindex");
     }
   });
+  if (targetTab === tabReports && typeof ensureReportsLoaded === "function") {
+    ensureReportsLoaded();
+  }
   if (moveFocus) targetTab.focus();
 }
 
@@ -615,12 +620,404 @@ for (const r of RULES) {
   );
 }
 
+// TAB 4: Ecosystem Report
+const reportsMount = document.getElementById("reports-mount");
+const navReportsLink = document.getElementById("nav-reports-link");
+const tabReports = document.getElementById("tab-reports");
+const tabAuditor = document.getElementById("tab-auditor");
+let reportDataCache = null;
+let reportLoadPromise = null;
+const reportsState = { filter: "all", query: "" };
+
+function fmtNum(n) {
+  return Number(n || 0).toLocaleString("en-US");
+}
+
+function statusClassFor(verdict) {
+  return verdict === "VERIFIED_CLEAN" ? "clean"
+    : verdict === "REVIEW_REQUIRED" ? "review"
+    : "crit";
+}
+
+function verdictShort(verdict) {
+  return verdict === "VERIFIED_CLEAN" ? "CLEAN"
+    : verdict === "REVIEW_REQUIRED" ? "REVIEW"
+    : "UNVERIFIED";
+}
+
+function buildReportsView(data) {
+  reportsMount.replaceChildren();
+  const agg = data.aggregate;
+  const totalRepos = agg.repos_audited || 1;
+  const v = agg.verdicts || {};
+  const vc = v.VERIFIED_CLEAN || 0;
+  const rr = v.REVIEW_REQUIRED || 0;
+  const uc = v.UNVERIFIED_OR_COMPROMISED || 0;
+  const sev = agg.severity_totals || {};
+
+  // 1. Header + 6-KPI Summary Card
+  const downloadBtn = el("button", {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Download JSON",
+    onClick: () => {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: `rattle-guard-report-${data.generated_at}.json` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
+  });
+
+  const mdLink = el("a", {
+    className: "btn-secondary report-btn-link",
+    href: "https://github.com/Krshs90/rattle-guard/blob/main/docs/report-2026-12-22.md",
+    target: "_blank",
+    rel: "noopener",
+    textContent: "Markdown \u2197",
+  });
+
+  const headerCard = el("div", { className: "report-block" }, [
+    el("div", { className: "report-block-head" }, [
+      el("div", {}, [
+        el("div", { className: "report-meta-tags" }, [
+          el("span", { className: "tag", textContent: data.generated_at }),
+          el("span", { className: "tag", textContent: `rattle-guard v${data.tool_version}` }),
+          el("span", { className: "tag", textContent: "13 rules" }),
+        ]),
+        el("h3", { textContent: `Static TCB Audit — ${fmtNum(agg.repos_audited)} Public Rattle Repos` }),
+        el("p", {
+          className: "report-block-sub",
+          textContent: `Scanned ${fmtNum(agg.total_files)} files and ${fmtNum(agg.total_lines)} lines across community repositories plus ${data.upstream.length} official anthropics/rattle crates in ${(agg.total_scan_ms / 1000).toFixed(1)}s.`,
+        }),
+      ]),
+      el("div", { className: "action-row" }, [downloadBtn, mdLink]),
+    ]),
+    el(
+      "div",
+      { className: "report-kpi-grid" },
+      [
+        ["Repos", fmtNum(agg.repos_audited), `${fmtNum(agg.repos_attempted)} attempted`],
+        ["Files", fmtNum(agg.total_files), `${fmtNum(agg.rt_files)} .rt`],
+        ["Lines", fmtNum(agg.total_lines), `${fmtNum(agg.spec_files + agg.proof_files)} .antt`],
+        ["Mean / Med", `${agg.mean_score.toFixed(1)} / ${agg.median_score.toFixed(0)}`, "trust score"],
+        ["Findings", fmtNum(agg.total_findings), `${fmtNum(sev.critical)} critical`],
+        ["Speed", `${fmtNum(Math.round(agg.files_per_sec))}/s`, `${fmtNum(agg.lines_per_sec)} ln/s`],
+      ].map(([label, val, note]) =>
+        el("div", {}, [
+          el("div", { className: "kpi-label", textContent: label }),
+          el("div", { className: "kpi-val", textContent: val }),
+          el("div", { className: "report-kpi-note", textContent: note }),
+        ])
+      )
+    ),
+  ]);
+
+  // 2. Verdict & Grade Distribution Card
+  const gradeOrder = ["A+", "A", "B", "C", "D", "F"];
+  const maxGrade = Math.max(1, ...gradeOrder.map((g) => (agg.grades && agg.grades[g]) || 0));
+
+  const distCard = el("div", { className: "report-block" }, [
+    el("div", { className: "report-block-head" }, [
+      el("div", {}, [
+        el("h3", { textContent: "Verdict & Grade Distribution" }),
+        el("p", {
+          className: "report-block-sub",
+          textContent: `Weighted public function coverage: ${agg.avg_contract_coverage_pct.toFixed(1)}% ensures, ${agg.avg_total_coverage_pct.toFixed(1)}% #[total].`,
+        }),
+      ]),
+      el("span", { className: "tag", textContent: `${fmtNum(agg.total_unsafe)} unsafe · ${fmtNum(agg.total_axioms)} axioms` }),
+    ]),
+    el("div", { className: "verdict-bar", role: "img", "aria-label": `${vc} clean, ${rr} review required, ${uc} unverified` }, [
+      vc ? el("div", { className: "verdict-seg is-clean", style: { width: `${(vc * 100 / totalRepos).toFixed(2)}%` } }) : null,
+      rr ? el("div", { className: "verdict-seg is-review", style: { width: `${(rr * 100 / totalRepos).toFixed(2)}%` } }) : null,
+      uc ? el("div", { className: "verdict-seg is-crit", style: { width: `${(uc * 100 / totalRepos).toFixed(2)}%` } }) : null,
+    ]),
+    el("div", { className: "legend-row" }, [
+      el("span", { className: "legend-item" }, [
+        el("span", { className: "legend-swatch is-clean" }),
+        el("strong", { textContent: String(vc) }),
+        ` VERIFIED_CLEAN (${(vc * 100 / totalRepos).toFixed(1)}%)`,
+      ]),
+      el("span", { className: "legend-item" }, [
+        el("span", { className: "legend-swatch is-review" }),
+        el("strong", { textContent: String(rr) }),
+        ` REVIEW_REQUIRED (${(rr * 100 / totalRepos).toFixed(1)}%)`,
+      ]),
+      el("span", { className: "legend-item" }, [
+        el("span", { className: "legend-swatch is-crit" }),
+        el("strong", { textContent: String(uc) }),
+        ` UNVERIFIED (${(uc * 100 / totalRepos).toFixed(1)}%)`,
+      ]),
+    ]),
+    el(
+      "div",
+      { className: "grade-grid" },
+      gradeOrder.map((g) => {
+        const count = (agg.grades && agg.grades[g]) || 0;
+        const barClass = g === "A+" || g === "A" ? "is-clean" : g === "B" || g === "C" ? "sev-medium" : "sev-critical";
+        return el("div", { className: "grade-chip" }, [
+          el("div", { className: "grade-chip-top" }, [
+            el("span", { className: "grade-letter", textContent: g }),
+            el("span", { className: "grade-count", textContent: String(count) }),
+          ]),
+          el("div", { className: "bar-track" }, [
+            el("div", { className: `bar-fill ${barClass}`, style: { width: `${(count * 100 / maxGrade).toFixed(1)}%` } }),
+          ]),
+        ]);
+      })
+    ),
+  ]);
+
+  // 3. All 13 Rules Breakdown Card
+  const rulesCard = el("div", { className: "report-block" }, [
+    el("div", { className: "report-block-head" }, [
+      el("div", {}, [
+        el("h3", { textContent: "All 13 Rules Breakdown (RG001–RG013)" }),
+        el("p", {
+          className: "report-block-sub",
+          textContent: "Percentage of audited community repositories triggering each rule, plus total findings.",
+        }),
+      ]),
+    ]),
+    el(
+      "div",
+      { className: "rule-bar-list" },
+      agg.rules.map((r) =>
+        el("div", { className: "rule-bar-row" }, [
+          el("div", { className: "rule-bar-top" }, [
+            el("div", { className: "rule-bar-left" }, [
+              el("code", { className: "finding-rule", textContent: r.id }),
+              el("span", { className: `badge ${sevBadgeClass(r.severity)}`, textContent: r.severity }),
+              el("span", { className: "rule-bar-title", textContent: r.title }),
+            ]),
+            el("span", {
+              className: "rule-bar-stats",
+              textContent: `${r.repos_triggered}/${agg.repos_audited} (${r.pct_repos.toFixed(1)}%) · ${fmtNum(r.total_findings)} hits`,
+            }),
+          ]),
+          el("div", { className: "bar-track" }, [
+            el("div", {
+              className: `bar-fill sev-${r.severity}`,
+              style: { width: `${Math.max(r.repos_triggered > 0 ? 1.5 : 0, r.pct_repos).toFixed(1)}%` },
+            }),
+          ]),
+        ])
+      )
+    ),
+  ]);
+
+  // 4. Official anthropics/rattle Benchmark Card
+  const upstreamCard = el("div", { className: "report-block" }, [
+    el("div", { className: "report-block-head" }, [
+      el("div", {}, [
+        el("h3", { textContent: "Official anthropics/rattle Benchmark" }),
+        el("p", {
+          className: "report-block-sub",
+          textContent: `${data.upstream.length} upstream crates (${fmtNum(data.upstream.reduce((s, u) => s + u.files, 0))} files) audited with rattle-guard v${data.tool_version}.`,
+        }),
+      ]),
+    ]),
+    el("div", { className: "upstream-head-row", "aria-hidden": "true" }, [
+      el("span", { textContent: "Crate" }),
+      el("span", { textContent: "Files" }),
+      el("span", { textContent: "ensures" }),
+      el("span", { textContent: "#[total]" }),
+      el("span", { textContent: "Score" }),
+      el("span", { textContent: "Verdict", className: "upstream-head-verdict" }),
+    ]),
+    el(
+      "div",
+      { className: "upstream-list" },
+      data.upstream.map((u) => {
+        const sc = statusClassFor(u.tcb_status);
+        return el("div", { className: "upstream-row" }, [
+          el("span", { className: "upstream-name", textContent: u.repo }),
+          el("div", { className: "upstream-metrics" }, [
+            el("span", { className: "upstream-cell" }, [
+              el("span", { className: "upstream-cell-label", textContent: "Files " }),
+              String(u.files),
+            ]),
+            el("span", { className: "upstream-cell" }, [
+              el("span", { className: "upstream-cell-label", textContent: "ensures " }),
+              `${u.contract_coverage_pct.toFixed(0)}%`,
+            ]),
+            el("span", { className: "upstream-cell" }, [
+              el("span", { className: "upstream-cell-label", textContent: "#[total] " }),
+              `${u.total_coverage_pct.toFixed(0)}%`,
+            ]),
+          ]),
+          el("span", { className: `upstream-score ${sc}`, textContent: `${u.trust_score} ${u.grade}` }),
+          el("span", { className: `badge badge-${sc} upstream-verdict`, textContent: verdictShort(u.tcb_status) }),
+        ]);
+      })
+    ),
+  ]);
+
+  // 5. Community Repositories Explorer Card
+  const repoListMount = el("div", { className: "repo-list" });
+  const repoCountLine = el("p", { className: "status-line repo-count-line" });
+
+  function renderRepoList() {
+    repoListMount.replaceChildren();
+    const q = reportsState.query.trim().toLowerCase();
+    const filtered = data.repos.filter((r) => {
+      if (reportsState.filter !== "all" && r.tcb_status !== reportsState.filter) return false;
+      if (q && !r.repo.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    repoCountLine.textContent = `Showing ${filtered.length} of ${data.repos.length} audited community repositories.`;
+
+    if (filtered.length === 0) {
+      repoListMount.append(el("p", { className: "status-line", textContent: "No matching repositories." }));
+      return;
+    }
+
+    for (const r of filtered) {
+      const sc = statusClassFor(r.tcb_status);
+      const auditBtn = el("button", {
+        type: "button",
+        className: "pill-cta",
+        textContent: "Audit Live \u2192",
+        onClick: () => {
+          repoInput.value = r.repo;
+          selectTab(tabAuditor);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          runGithubAudit(r.repo);
+        },
+      });
+
+      repoListMount.append(
+        el("article", { className: "repo-item" }, [
+          el("div", { className: "repo-item-main" }, [
+            el("div", { className: "repo-item-top" }, [
+              el("a", {
+                className: "repo-item-link",
+                href: `https://github.com/${r.repo}`,
+                target: "_blank",
+                rel: "noopener",
+                textContent: r.repo,
+              }),
+              el("span", { className: `badge badge-${sc}`, textContent: verdictShort(r.tcb_status) }),
+            ]),
+            el("div", { className: "repo-item-meta" }, [
+              el("span", { className: "tag", textContent: r.sha }),
+              el("span", { className: "tag", textContent: `${fmtNum(r.files)} files` }),
+              el("span", { className: "tag", textContent: `${fmtNum(r.lines)} ln` }),
+              el("span", { className: "tag", textContent: `${fmtNum(r.summary.total)} findings` }),
+            ]),
+          ]),
+          el("div", { className: "repo-item-right" }, [
+            el("span", { className: `upstream-score ${sc}`, textContent: `${r.trust_score} ${r.grade}` }),
+            auditBtn,
+          ]),
+        ])
+      );
+    }
+  }
+
+  const filterButtons = [
+    ["all", `All ${data.repos.length}`],
+    ["VERIFIED_CLEAN", `Clean ${vc}`],
+    ["REVIEW_REQUIRED", `Review ${rr}`],
+    ["UNVERIFIED_OR_COMPROMISED", `Unverified ${uc}`],
+  ];
+
+  const filterStripEl = el("div", { className: "filter-strip", role: "group", "aria-label": "Filter repositories by verdict" });
+  const filterBtns = filterButtons.map(([key, label]) =>
+    el("button", {
+      type: "button",
+      className: "filter-btn",
+      "aria-pressed": String(reportsState.filter === key),
+      textContent: label,
+      onClick: (e) => {
+        reportsState.filter = key;
+        filterBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+        renderRepoList();
+      },
+    })
+  );
+  filterStripEl.append(...filterBtns);
+
+  const searchInput = el("input", {
+    type: "search",
+    className: "explorer-search",
+    placeholder: "Filter repos...",
+    "aria-label": "Filter audited repositories by name",
+    autocomplete: "off",
+    spellcheck: "false",
+  });
+  searchInput.value = reportsState.query;
+  searchInput.addEventListener("input", () => {
+    reportsState.query = searchInput.value;
+    renderRepoList();
+  });
+
+  const explorerCard = el("div", { className: "report-block" }, [
+    el("div", { className: "report-block-head" }, [
+      el("div", {}, [
+        el("h3", { textContent: "Community Repositories Explorer" }),
+        el("p", {
+          className: "report-block-sub",
+          textContent: "Filter by verdict or name, or re-run any repo live against GitHub's API.",
+        }),
+      ]),
+    ]),
+    el("div", { className: "explorer-controls" }, [filterStripEl, searchInput]),
+    repoCountLine,
+    repoListMount,
+  ]);
+
+  renderRepoList();
+
+  reportsMount.append(el("div", { className: "reports-stack" }, [headerCard, distCard, rulesCard, upstreamCard, explorerCard]));
+}
+
+async function ensureReportsLoaded() {
+  if (reportDataCache) return;
+  if (reportLoadPromise) return reportLoadPromise;
+  reportLoadPromise = (async () => {
+    try {
+      const resp = await fetch("./report-data.json");
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      reportDataCache = await resp.json();
+      buildReportsView(reportDataCache);
+    } catch (err) {
+      reportsMount.replaceChildren(
+        el("p", { className: "status-line is-error", textContent: `Failed to load report-data.json (${err.message || err}).` })
+      );
+    } finally {
+      reportLoadPromise = null;
+    }
+  })();
+  return reportLoadPromise;
+}
+
+tabReports.addEventListener("click", () => { ensureReportsLoaded(); });
+if (navReportsLink) {
+  navReportsLink.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (siteMenu && typeof siteMenu.hidePopover === "function") {
+      try { siteMenu.hidePopover(); } catch (_) {}
+    }
+    selectTab(tabReports);
+    ensureReportsLoaded();
+    document.getElementById("panel-reports").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
 // Init
 switchFile("src/lib.rt");
 updateSandbox();
 
 const params = new URLSearchParams(window.location.search);
-if (params.get("demo") === "cheated") {
+if (params.get("tab") === "reports" || window.location.hash === "#reports") {
+  selectTab(tabReports);
+  ensureReportsLoaded();
+} else if (params.get("demo") === "cheated") {
   showBuiltin("cheated");
 } else if (params.get("demo") === "clean") {
   showBuiltin("clean");

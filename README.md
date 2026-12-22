@@ -138,6 +138,8 @@ We ran `rattle-guard` across **37 public community Rattle repositories** (`3,614
 
 Read the full breakdown, aggregate rule table, and **Cleanest Community Repos Spotlight** (led by `aeyakovenko/percolator-antt` at `100/100 A+` across 165 files) in **[docs/ecosystem-report.md](docs/ecosystem-report.md)**.
 
+> **New (Dec 22, 2026 · v0.2.0):** Expanded audit of **95 public community Rattle repos** (`10,166` files, `2,071,959` lines, `44,523` findings) + 8 official `anthropics/rattle` crates — read **[docs/report-2026-12-22.md](docs/report-2026-12-22.md)** or explore it interactively in the **[04 Reports tab](https://krshs90.github.io/rattle-guard/?tab=reports)**.
+
 ---
 
 ## Benchmarked on Real `anthropics/rattle` Crates
