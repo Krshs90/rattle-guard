@@ -1,0 +1,24 @@
+[package]
+name = "rattle-guard"
+version = "0.1.0"
+edition = "2021"
+authors = ["Krshs90"]
+description = "Formal verification, specification loophole, and Trusted Computing Base (TCB) auditor for Anthropic's Rattle programming language"
+license = "MIT"
+repository = "https://github.com/Krshs90/rattle-guard"
+homepage = "https://github.com/Krshs90/rattle-guard"
+keywords = ["rattle", "anthropic", "formal-verification", "security", "sarif"]
+categories = ["command-line-utilities", "development-tools"]
+readme = "README.md"
+
+[[bin]]
+name = "rattle-guard"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

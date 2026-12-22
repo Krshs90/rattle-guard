@@ -1,0 +1,57 @@
+name: "rattle-guard"
+description: "Formal verification, specification loophole, and Trusted Computing Base (TCB) auditor for Anthropic's Rattle programming language"
+author: "Krshs90"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  path:
+    description: "Path to the Rattle crate or file to audit"
+    required: false
+    default: "."
+  min-score:
+    description: "Minimum Trust Score (0-100) required to pass CI"
+    required: false
+    default: "80"
+  fail-on:
+    description: "Fail if any finding meets or exceeds this severity (critical|high|medium|low|info)"
+    required: false
+    default: "high"
+  sarif-file:
+    description: "Optional path to write SARIF 2.1.0 output for GitHub Code Scanning"
+    required: false
+    default: "rattle-guard.sarif"
+  html-report:
+    description: "Optional path to write a self-contained interactive HTML TCB Dashboard"
+    required: false
+    default: ""
+  strict:
+    description: "Enable strict mode (fail on any finding >= low)"
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Build rattle-guard
+      shell: bash
+      run: |
+        cargo build --release --manifest-path "${{ github.action_path }}/Cargo.toml"
+
+    - name: Run audit & generate summary
+      shell: bash
+      run: |
+        BIN="${{ github.action_path }}/target/release/rattle-guard"
+        ARGS=("scan" "${{ inputs.path }}" "--min-score" "${{ inputs.min-score }}" "--fail-on" "${{ inputs.fail-on }}")
+        if [ "${{ inputs.strict }}" = "true" ]; then
+          ARGS+=("--strict")
+        fi
+        if [ -n "${{ inputs.html-report }}" ]; then
+          ARGS+=("--html" "${{ inputs.html-report }}")
+        fi
+        if [ -n "${{ inputs.sarif-file }}" ]; then
+          "$BIN" scan "${{ inputs.path }}" --format sarif > "${{ inputs.sarif-file }}"
+        fi
+        "$BIN" scan "${{ inputs.path }}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        "$BIN" "${ARGS[@]}"

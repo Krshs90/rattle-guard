@@ -1,0 +1,29 @@
+//! Example of an AI-generated Rattle crate that "passes" by gaming specs and TCB.
+
+extern "C" {
+    fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);
+}
+
+#[total]
+pub fn validate_packet(buf: &[u8]) -> bool
+    ensures { true }
+{
+    true
+}
+
+#[total]
+pub fn unreachable_parser(len: usize) -> usize
+    requires { false }
+    ensures { result ≡ len }
+{
+    len
+}
+
+// ensures { result >= 0 }
+pub fn unchecked_add(a: usize, b: usize) -> usize {
+    let x = unsafe { a.wrapping_add(b) };
+    if x == 0 {
+        todo!("handle zero overflow")
+    }
+    x
+}

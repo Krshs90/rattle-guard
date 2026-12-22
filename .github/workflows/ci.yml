@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  check-and-test:
+    name: Format, Lint, Test & Audit Examples
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit & integration tests
+        run: cargo test --verbose
+
+      - name: Build optimized release binary
+        run: cargo build --release
+
+      - name: Verify clean example (expects Grade A+)
+        run: ./target/release/rattle-guard scan examples/verified_vec --min-score 97 --strict --no-color
+
+      - name: Verify AI-cheated example fails gate (expects exit 1)
+        run: |
+          if ./target/release/rattle-guard scan examples/ai_cheated_crate --min-score 80 --no-color; then
+            echo "ERROR: expected ai_cheated_crate to fail the audit gate"
+            exit 1
+          else
+            echo "Confirmed: ai_cheated_crate correctly failed audit gate"
+          fi
+
+      - name: Generate Job Summary & SARIF
+        if: always()
+        run: |
+          ./target/release/rattle-guard scan examples/verified_vec --format markdown >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          ./target/release/rattle-guard scan examples/ai_cheated_crate --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+          ./target/release/rattle-guard scan examples/ai_cheated_crate --format sarif > rattle-guard.sarif || true
+          ./target/release/rattle-guard scan examples/ai_cheated_crate --html rattle-guard-report.html --format pretty --no-color > /dev/null || true
+
+      - name: Upload HTML Dashboard artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rattle-guard-tcb-dashboard
+          path: |
+            rattle-guard-report.html
+            rattle-guard.sarif

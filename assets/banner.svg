@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="rattle-guard: Formal Verification and TCB Auditor for Anthropic's Rattle">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070a12"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#09131c"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="22%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-width="1" opacity="0.55"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="320" fill="url(#bg)"/>
+  <rect width="1200" height="320" fill="url(#grid)"/>
+  <rect width="1200" height="320" fill="url(#glow)"/>
+
+  <!-- Subtle lattice lines on right -->
+  <g stroke="#1e293b" stroke-width="1.2" opacity="0.6">
+    <line x1="880" y1="0" x2="1200" y2="210"/>
+    <line x1="960" y1="0" x2="1200" y2="160"/>
+    <line x1="860" y1="320" x2="1200" y2="110"/>
+  </g>
+
+  <!-- Shield Icon -->
+  <g transform="translate(115, 72)">
+    <path d="M78 8 L146 34 V92 C146 135 117 166 78 178 C39 166 10 135 10 92 V34 Z"
+          fill="#0b1220" stroke="url(#accent)" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M78 26 L130 46 V90 C130 123 108 148 78 158 C48 148 26 123 26 90 V46 Z"
+          fill="#111d30" opacity="0.9"/>
+    <!-- Checkmark + proof diamond -->
+    <path d="M52 93 L71 112 L106 72" fill="none" stroke="url(#accent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Title & Subtitle -->
+  <text x="315" y="138" fill="#f8fafc" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="66" font-weight="800" letter-spacing="-2">
+    rattle-guard
+  </text>
+  <text x="318" y="182" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="400">
+    Trust, but verify the verifier — TCB &amp; Spec Auditor for Anthropic's Rattle
+  </text>
+
+  <!-- Pill Badges -->
+  <g transform="translate(318, 212)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">
+    <rect x="0" y="0" width="160" height="32" rx="16" fill="#0f291e" stroke="#22c55e" stroke-opacity="0.6"/>
+    <text x="80" y="21" fill="#4ade80" text-anchor="middle">0 Dependencies</text>
+
+    <rect x="176" y="0" width="136" height="32" rx="16" fill="#0f2235" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="244" y="21" fill="#7dd3fc" text-anchor="middle">12 TCB Rules</text>
+
+    <rect x="328" y="0" width="136" height="32" rx="16" fill="#1e1b3a" stroke="#a78bfa" stroke-opacity="0.6"/>
+    <text x="396" y="21" fill="#c4b5fd" text-anchor="middle">SARIF 2.1.0</text>
+
+    <rect x="480" y="0" width="174" height="32" rx="16" fill="#2a1f10" stroke="#f59e0b" stroke-opacity="0.6"/>
+    <text x="567" y="21" fill="#fcd34d" text-anchor="middle">HTML Dashboard</text>
+  </g>
+</svg>

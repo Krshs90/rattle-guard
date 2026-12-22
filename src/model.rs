@@ -1,0 +1,232 @@
+use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    Info,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Critical => "critical",
+            Severity::High => "high",
+            Severity::Medium => "medium",
+            Severity::Low => "low",
+            Severity::Info => "info",
+        }
+    }
+
+    pub fn upper_str(self) -> &'static str {
+        match self {
+            Severity::Critical => "CRITICAL",
+            Severity::High => "HIGH",
+            Severity::Medium => "MEDIUM",
+            Severity::Low => "LOW",
+            Severity::Info => "INFO",
+        }
+    }
+
+    pub fn sarif_level(self) -> &'static str {
+        match self {
+            Severity::Critical | Severity::High => "error",
+            Severity::Medium => "warning",
+            Severity::Low | Severity::Info => "note",
+        }
+    }
+
+    pub fn penalty(self) -> u32 {
+        match self {
+            Severity::Critical => 25,
+            Severity::High => 12,
+            Severity::Medium => 5,
+            Severity::Low => 2,
+            Severity::Info => 0,
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "critical" => Some(Severity::Critical),
+            "high" => Some(Severity::High),
+            "medium" => Some(Severity::Medium),
+            "low" => Some(Severity::Low),
+            "info" => Some(Severity::Info),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.upper_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Category {
+    SpecSoundness,
+    BuildVerification,
+    AxiomBoundary,
+    UnsafeSurface,
+    Termination,
+    ProofHygiene,
+}
+
+impl Category {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Category::SpecSoundness => "Spec Soundness",
+            Category::BuildVerification => "Build Verification",
+            Category::AxiomBoundary => "Axiom Boundary",
+            Category::UnsafeSurface => "Unsafe Surface",
+            Category::Termination => "Termination",
+            Category::ProofHygiene => "Proof Hygiene",
+        }
+    }
+}
+
+impl fmt::Display for Category {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub rule_id: &'static str,
+    pub severity: Severity,
+    pub category: Category,
+    pub title: &'static str,
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+    pub snippet: String,
+    pub message: String,
+    pub remediation: &'static str,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CrateMetrics {
+    pub rt_files: usize,
+    pub rt_lines: usize,
+    pub antt_spec_files: usize,
+    pub antt_spec_lines: usize,
+    pub antt_proof_files: usize,
+    pub antt_proof_lines: usize,
+    pub bazel_files: usize,
+    pub verdict_axiom_files: usize,
+    pub pub_fn_count: usize,
+    pub ensures_count: usize,
+    pub total_count: usize,
+    pub unsafe_count: usize,
+    pub extern_count: usize,
+    pub axiom_count: usize,
+    pub hole_count: usize,
+    pub unproved_targets: usize,
+}
+
+impl CrateMetrics {
+    pub fn total_files(&self) -> usize {
+        self.rt_files
+            + self.antt_spec_files
+            + self.antt_proof_files
+            + self.bazel_files
+            + self.verdict_axiom_files
+    }
+
+    pub fn contract_coverage_pct(&self) -> f64 {
+        if self.pub_fn_count == 0 {
+            return 100.0;
+        }
+        (self.ensures_count as f64 / self.pub_fn_count as f64) * 100.0
+    }
+
+    pub fn total_coverage_pct(&self) -> f64 {
+        if self.pub_fn_count == 0 {
+            return 100.0;
+        }
+        (self.total_count as f64 / self.pub_fn_count as f64) * 100.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TcbStatus {
+    VerifiedClean,
+    ReviewRequired,
+    UnverifiedOrCompromised,
+}
+
+impl TcbStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TcbStatus::VerifiedClean => "VERIFIED_CLEAN",
+            TcbStatus::ReviewRequired => "REVIEW_REQUIRED",
+            TcbStatus::UnverifiedOrCompromised => "UNVERIFIED_OR_COMPROMISED",
+        }
+    }
+
+    pub fn badge_color(self) -> &'static str {
+        match self {
+            TcbStatus::VerifiedClean => "brightgreen",
+            TcbStatus::ReviewRequired => "yellow",
+            TcbStatus::UnverifiedOrCompromised => "red",
+        }
+    }
+}
+
+impl fmt::Display for TcbStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeverityCounts {
+    pub critical: usize,
+    pub high: usize,
+    pub medium: usize,
+    pub low: usize,
+    pub info: usize,
+}
+
+impl SeverityCounts {
+    pub fn from_findings(findings: &[Finding]) -> Self {
+        let mut counts = Self {
+            critical: 0,
+            high: 0,
+            medium: 0,
+            low: 0,
+            info: 0,
+        };
+        for f in findings {
+            match f.severity {
+                Severity::Critical => counts.critical += 1,
+                Severity::High => counts.high += 1,
+                Severity::Medium => counts.medium += 1,
+                Severity::Low => counts.low += 1,
+                Severity::Info => counts.info += 1,
+            }
+        }
+        counts
+    }
+
+    pub fn total(&self) -> usize {
+        self.critical + self.high + self.medium + self.low + self.info
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AuditReport {
+    pub target: String,
+    pub tool_version: &'static str,
+    pub trust_score: u32,
+    pub grade: &'static str,
+    pub tcb_status: TcbStatus,
+    pub counts: SeverityCounts,
+    pub metrics: CrateMetrics,
+    pub findings: Vec<Finding>,
+}

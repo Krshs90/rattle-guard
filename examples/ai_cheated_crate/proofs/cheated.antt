@@ -1,0 +1,6 @@
+-- Cheated proof file introducing an axiom and leaving a proof hole.
+
+axiom fake_soundness : Prop
+
+theorem packet_always_safe : fake_soundness := by
+  sorry

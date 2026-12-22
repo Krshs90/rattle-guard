@@ -1,0 +1,2 @@
+# Active axioms printed by Rattle during verification
+foreign::fast_memcpy : dst -> src -> n -> True

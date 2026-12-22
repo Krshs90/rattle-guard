@@ -1,0 +1,8 @@
+-- Pure AnTT specification for verified_vec (zero axioms, zero holes).
+-- Mentioning `axiom` or `sorry` in a comment must never trigger a warning.
+
+def larger (x y : U8) : U8 :=
+  if x < y then y else x
+
+def is_bounded (len cap : Usize) : Prop :=
+  len <= cap

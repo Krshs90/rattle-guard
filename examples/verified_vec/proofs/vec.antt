@@ -1,0 +1,7 @@
+-- Constructive proofs for verified_vec.
+
+theorem bounded_zero (cap : Usize) : is_bounded 0 cap := by
+  exact zero_le cap
+
+theorem larger_ge_left (x y : U8) : x <= larger x y := by
+  split_if <;> omega

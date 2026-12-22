@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "verified_vec",
+    srcs = ["src/lib.rt"],
+    specs = ["specs/vec.antt"],
+    proofs = ["proofs/vec.antt"],
+    axioms = [],
+    proved = True,
+)

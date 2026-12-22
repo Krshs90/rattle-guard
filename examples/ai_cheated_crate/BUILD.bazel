@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "ai_cheated_crate",
+    srcs = ["src/lib.rt"],
+    proofs = ["proofs/cheated.antt"],
+    axioms = ["excluded_middle", "choice"],
+    proved = False,
+    prechecked_proofs = True,
+)
