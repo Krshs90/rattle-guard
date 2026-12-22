@@ -3,7 +3,7 @@ description: "Static TCB, specification loophole, and formal-verification audito
 author: "Krshs90"
 branding:
   icon: "shield"
-  color: "green"
+  color: "blue"
 
 inputs:
   path:

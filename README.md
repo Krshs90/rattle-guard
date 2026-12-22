@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="rattle-guard banner" width="100%" />
+<img src="assets/logo.png" alt="rattle-guard logo" width="160" />
 
 # rattle-guard
 
