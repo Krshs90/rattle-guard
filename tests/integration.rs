@@ -175,3 +175,128 @@ pub fn msg() -> &'static str
         String::from_utf8_lossy(&out.stdout)
     );
 }
+
+#[test]
+fn real_rattle_idioms_avoid_false_positives() {
+    let dir = std::env::temp_dir().join("rattle_guard_real_idioms_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("proofs")).unwrap();
+    fs::create_dir_all(dir.join("tests")).unwrap();
+
+    // File-level #![total], pub(crate) fn, and named `requires` clause
+    fs::write(
+        dir.join("src/lib.rt"),
+        r#"
+#![total]
+
+pub fn helper(x: u32) -> u32
+    requires has_bound { x < 100 }
+    ensures { result ≡ x }
+{
+    x
+}
+
+pub(crate) fn internal_helper(x: u32) -> u32 {
+    x + 1
+}
+"#,
+    )
+    .unwrap();
+
+    // `admit` used as an identifier (must NOT fire RG006)
+    fs::write(
+        dir.join("proofs/kernel.antt"),
+        r#"
+AfterRequest pins state trace (KernelReq.receive call admit is_released) Then =
+  trivial
+"#,
+    )
+    .unwrap();
+
+    // Test target with proved = False (downgraded to RG012 Info, NOT RG003 Critical)
+    fs::write(
+        dir.join("tests/BUILD.bazel"),
+        "rattle_library(name = \"refusal\", proved = False)\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args([
+            "scan",
+            &dir.to_string_lossy(),
+            "--format",
+            "json",
+            "--fail-on",
+            "low",
+        ])
+        .output()
+        .expect("run real idioms scan");
+
+    let _ = fs::remove_dir_all(&dir);
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "expected no low+ findings:\n{json}");
+    assert!(
+        json.contains("\"tcb_status\": \"VERIFIED_CLEAN\""),
+        "json: {json}"
+    );
+    assert!(
+        json.contains("\"rule_id\": \"RG012\""),
+        "expected RG012 info for tests/BUILD.bazel:\n{json}"
+    );
+    assert!(
+        !json.contains("\"rule_id\": \"RG003\""),
+        "must not fire RG003 under tests/:\n{json}"
+    );
+    assert!(
+        !json.contains("\"rule_id\": \"RG006\""),
+        "must not fire RG006 on variable `admit`:\n{json}"
+    );
+    assert!(
+        !json.contains("\"rule_id\": \"RG010\""),
+        "must not fire RG010 with #![total]:\n{json}"
+    );
+}
+
+#[test]
+fn named_vacuous_ensures_and_standalone_admit_still_detected() {
+    let dir = std::env::temp_dir().join("rattle_guard_named_vacuous_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("proofs")).unwrap();
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        r#"
+#[total]
+pub fn bad() -> u32
+    ensures ok { true }
+{
+    0
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("proofs/bad.antt"),
+        "theorem t : Prop := by admit\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .expect("run named vacuous scan");
+
+    let _ = fs::remove_dir_all(&dir);
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        json.contains("\"rule_id\": \"RG001\""),
+        "expected RG001:\n{json}"
+    );
+    assert!(
+        json.contains("\"rule_id\": \"RG006\""),
+        "expected RG006:\n{json}"
+    );
+}

@@ -1,0 +1,18 @@
+name: Feature Request
+description: Suggest an improvement, output format, or workflow integration
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem would this feature solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the CLI flags, output format, or behavior you envision.
+    validations:
+      required: true

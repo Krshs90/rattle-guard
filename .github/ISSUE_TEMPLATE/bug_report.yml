@@ -1,0 +1,35 @@
+name: Bug Report
+description: Report a crash, false positive, or false negative in rattle-guard
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping improve `rattle-guard`!
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug (include rule ID like `RG006` if applicable).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction snippet (`.rt`, `.antt`, or `BUILD.bazel`)
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Actual vs Expected output
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: rattle-guard version & OS
+      placeholder: "v0.1.0 on Linux x86_64"
+    validations:
+      required: false

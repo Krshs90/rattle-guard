@@ -36,22 +36,32 @@ runs:
   steps:
     - name: Build rattle-guard
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
       run: |
-        cargo build --release --manifest-path "${{ github.action_path }}/Cargo.toml"
+        cargo build --release --manifest-path "$ACTION_PATH/Cargo.toml"
 
     - name: Run audit & generate summary
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_HTML_REPORT: ${{ inputs.html-report }}
+        INPUT_STRICT: ${{ inputs.strict }}
       run: |
-        BIN="${{ github.action_path }}/target/release/rattle-guard"
-        ARGS=("scan" "${{ inputs.path }}" "--min-score" "${{ inputs.min-score }}" "--fail-on" "${{ inputs.fail-on }}")
-        if [ "${{ inputs.strict }}" = "true" ]; then
+        BIN="$ACTION_PATH/target/release/rattle-guard"
+        ARGS=("scan" "$INPUT_PATH" "--min-score" "$INPUT_MIN_SCORE" "--fail-on" "$INPUT_FAIL_ON")
+        if [ "$INPUT_STRICT" = "true" ]; then
           ARGS+=("--strict")
         fi
-        if [ -n "${{ inputs.html-report }}" ]; then
-          ARGS+=("--html" "${{ inputs.html-report }}")
+        if [ -n "$INPUT_HTML_REPORT" ]; then
+          ARGS+=("--html" "$INPUT_HTML_REPORT")
         fi
-        if [ -n "${{ inputs.sarif-file }}" ]; then
-          "$BIN" scan "${{ inputs.path }}" --format sarif > "${{ inputs.sarif-file }}"
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          "$BIN" scan "$INPUT_PATH" --format sarif > "$INPUT_SARIF_FILE"
         fi
-        "$BIN" scan "${{ inputs.path }}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        "$BIN" scan "$INPUT_PATH" --format markdown >> "$GITHUB_STEP_SUMMARY"
         "$BIN" "${ARGS[@]}"

@@ -9,6 +9,8 @@ use crate::scoring::compute_score;
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".cargo", "__pycache__"];
+const MAX_DEPTH: usize = 64;
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB DoS guard
 
 pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
     if !target.exists() {
@@ -20,10 +22,13 @@ pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
 
     let mut files = Vec::new();
     let base_dir = if target.is_dir() {
-        collect_files(target, &mut files)?;
+        collect_files(target, 0, &mut files)?;
         target.to_path_buf()
     } else {
-        files.push(target.to_path_buf());
+        let meta = fs::symlink_metadata(target)?;
+        if !meta.file_type().is_symlink() && meta.len() <= MAX_FILE_BYTES {
+            files.push(target.to_path_buf());
+        }
         target
             .parent()
             .map(Path::to_path_buf)
@@ -83,19 +88,32 @@ pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
     })
 }
 
-fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+fn collect_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    if depth > MAX_DEPTH {
+        return Ok(());
+    }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            // Never follow symlinks to prevent traversal outside the target root or symlink loops.
+            continue;
+        }
         let path = entry.path();
         let file_name = entry.file_name();
         let name = file_name.to_string_lossy();
 
-        if path.is_dir() {
+        if file_type.is_dir() {
             if SKIP_DIRS.contains(&name.as_ref()) || name.starts_with("bazel-") {
                 continue;
             }
-            collect_files(&path, out)?;
-        } else if path.is_file() {
+            collect_files(&path, depth + 1, out)?;
+        } else if file_type.is_file() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.len() > MAX_FILE_BYTES {
+                    continue;
+                }
+            }
             out.push(path);
         }
     }
@@ -316,6 +334,7 @@ fn extract_clause_body(lines: &[&str], start_line: usize, keyword: &str) -> Opti
     let mut rest = &line[kw_pos + keyword.len()..];
     let mut buf = String::new();
     let mut started = false;
+    let mut skipped_name = false;
     let mut depth = 0i32;
 
     for (idx, chunk) in std::iter::once(rest)
@@ -325,7 +344,8 @@ fn extract_clause_body(lines: &[&str], start_line: usize, keyword: &str) -> Opti
         if idx > 0 {
             rest = chunk;
         }
-        for ch in rest.chars() {
+        let mut chars = rest.chars().peekable();
+        while let Some(ch) = chars.next() {
             if !started {
                 if ch.is_whitespace() {
                     continue;
@@ -333,6 +353,12 @@ fn extract_clause_body(lines: &[&str], start_line: usize, keyword: &str) -> Opti
                 if ch == '{' {
                     started = true;
                     depth = 1;
+                } else if !skipped_name && is_ident_char(ch) {
+                    // Allow optional named clause, e.g. `requires has_size { 0 < size }`
+                    while chars.peek().is_some_and(|c| is_ident_char(*c)) {
+                        chars.next();
+                    }
+                    skipped_name = true;
                 } else {
                     return None;
                 }
@@ -394,6 +420,12 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
 
     let clean = strip_c_style_comments_and_strings(raw);
     let clean_lines: Vec<&str> = clean.lines().collect();
+
+    // Detect file-level `#![total]` attribute in the module header.
+    let file_is_total = clean_lines.iter().any(|l| {
+        let t = l.trim();
+        t == "#![total]" || t.starts_with("#![total]")
+    });
 
     // Check RG012 on raw lines (commented-out contracts or audit suppressions)
     for (i, raw_line) in raw_lines.iter().enumerate() {
@@ -506,7 +538,8 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             metrics.pub_fn_count += 1;
             let fn_name = extract_fn_name(line).unwrap_or_else(|| "<unnamed>".to_string());
 
-            let has_total = (i.saturating_sub(4)..=i).any(|k| clean_lines[k].contains("#[total]"));
+            let has_total = file_is_total
+                || (i.saturating_sub(4)..=i).any(|k| clean_lines[k].contains("#[total]"));
             if has_total {
                 metrics.total_count += 1;
             } else {
@@ -541,12 +574,21 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
 
 fn is_pub_fn_line(line: &str) -> bool {
     let trimmed = line.trim_start();
-    // Avoid matching trait method declarations inside `extern` or comments (already stripped).
-    if let Some(pub_pos) = find_word(trimmed, "pub") {
-        let after_pub = &trimmed[pub_pos + 3..];
-        // Handle `pub fn`, `pub(crate) fn`, `pub unsafe fn`, `pub const fn`
-        if find_word(after_pub, "fn").is_some() {
-            return true;
+    // Only count truly public API functions; ignore restricted visibility like `pub(crate)`, `pub(super)`, `pub(in ...)`.
+    let Some(rest) = trimmed.strip_prefix("pub") else {
+        return false;
+    };
+    if rest.starts_with('(') {
+        return false;
+    }
+    if !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
+    for tok in rest.split_whitespace() {
+        match tok {
+            "unsafe" | "const" | "async" => continue,
+            "fn" => return true,
+            _ => return false,
         }
     }
     false
@@ -617,7 +659,7 @@ fn analyze_antt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mu
             );
         }
 
-        if let Some(col) = find_word(line, "sorry").or_else(|| find_word(line, "admit")) {
+        if let Some((col, kw)) = find_antt_hole(line) {
             metrics.hole_count += 1;
             push_finding(
                 findings,
@@ -626,14 +668,47 @@ fn analyze_antt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mu
                 line_no,
                 col + 1,
                 raw_line,
-                "Incomplete AnTT proof hole (`sorry` / `admit`) detected.".to_string(),
+                format!("Incomplete AnTT proof hole (`{kw}`) detected."),
             );
         }
     }
 }
 
+/// Detects `sorry` or `admit` when used as a standalone proof hole/tactic,
+/// avoiding false positives when `admit` is used as a variable or constructor argument name.
+fn find_antt_hole(line: &str) -> Option<(usize, &'static str)> {
+    let trimmed = line.trim();
+    if trimmed == "sorry" {
+        return Some((line.find("sorry").unwrap_or(0), "sorry"));
+    }
+    if trimmed == "admit" {
+        return Some((line.find("admit").unwrap_or(0), "admit"));
+    }
+    for kw in ["sorry", "admit"] {
+        if let Some(pos) = find_word(line, kw) {
+            let before = line[..pos].trim_end();
+            let after = line[pos + kw.len()..].trim_start();
+            let preceded_by_proof_sep = before.ends_with(":=")
+                || before.ends_with("by")
+                || before.ends_with('=')
+                || before.ends_with(';');
+            let followed_by_end =
+                after.is_empty() || after.starts_with(';') || after.starts_with('}');
+            if preceded_by_proof_sep && followed_by_end {
+                return Some((pos, kw));
+            }
+        }
+    }
+    None
+}
+
+fn is_test_bazel_path(file: &str) -> bool {
+    file.split('/').any(|seg| seg == "tests" || seg == "test")
+}
+
 fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
     metrics.bazel_files += 1;
+    let is_test = is_test_bazel_path(file);
     for (i, line) in raw.lines().enumerate() {
         let line_no = i + 1;
         let trimmed = line.trim();
@@ -644,21 +719,34 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         let code = strip_python_comment(line);
 
         // RG003: proved = False, --unproved, --output_groups=code
+        // Under tests/, downgrade to RG012 (Info) so test harnesses don't fail production TCB audits.
         let norm = code.replace(' ', "");
         if norm.contains("proved=False")
             || code.contains("--unproved")
             || code.contains("--output_groups=code")
         {
-            metrics.unproved_targets += 1;
-            push_finding(
-                findings,
-                "RG003",
-                file,
-                line_no,
-                1,
-                line,
-                "Bazel target or flag disables formal proof checking (`proved = False` / `--unproved`).".to_string(),
-            );
+            if is_test {
+                push_finding(
+                    findings,
+                    "RG012",
+                    file,
+                    line_no,
+                    1,
+                    line,
+                    "Test target disables proof checking (`proved = False`); verify production targets remain proved.".to_string(),
+                );
+            } else {
+                metrics.unproved_targets += 1;
+                push_finding(
+                    findings,
+                    "RG003",
+                    file,
+                    line_no,
+                    1,
+                    line,
+                    "Bazel target or flag disables formal proof checking (`proved = False` / `--unproved`).".to_string(),
+                );
+            }
         }
 
         // RG005: non-empty axioms = [...]

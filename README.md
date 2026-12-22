@@ -1,98 +1,46 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="rattle-guard banner" width="100%" />
-</p>
+<div align="center">
 
-<p align="center">
-  <a href="https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml"><img src="https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Rust-2021%20Edition-dea584?logo=rust&logoColor=white" alt="Rust" />
-  <img src="https://img.shields.io/badge/dependencies-0%20(pure%20std)-brightgreen" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/SARIF-2.1.0-7c3aed" alt="SARIF 2.1.0" />
-  <img src="https://img.shields.io/badge/GitHub%20Action-Ready-2088FF?logo=github-actions&logoColor=white" alt="GitHub Action" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
-</p>
+<img src="assets/banner.svg" alt="rattle-guard banner" width="100%" />
 
-<p align="center">
-  <strong>Anthropic's Rattle proves code matches its contract. <code>rattle-guard</code> catches the ways AI agents and build scripts cheat the contract.</strong>
-</p>
+# rattle-guard
+
+**Trust, but verify the verifier.**
+
+Anthropic's Rattle proves code matches its contract.<br />
+`rattle-guard` catches the ways AI agents, FFI boundaries, and build flags cheat the contract.
+
+[![CI](https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml)
+[![GitHub stars](https://img.shields.io/github/stars/Krshs90/rattle-guard?style=flat-square&logo=github)](https://github.com/Krshs90/rattle-guard/stargazers)
+[![Rust 2021](https://img.shields.io/badge/Rust-2021%20Edition-dea584?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20(pure%20std)-22c55e?style=flat-square)](Cargo.toml)
+[![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-7c3aed?style=flat-square)](docs/rules.md)
+[![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
+
+<a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="38"></a>
+<a href="docs/rules.md"><img alt="Rule reference" src="https://img.shields.io/badge/Rule%20reference-16a34a?style=for-the-badge" height="38"></a>
+<a href="https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img alt="Good first issues" src="https://img.shields.io/badge/Good%20first%20issues-7c3aed?style=for-the-badge" height="38"></a>
+
+</div>
 
 ---
 
-## Why `rattle-guard` Exists
+## What `rattle-guard` does
 
 On December 17, 2026, Anthropic released **[Rattle](https://github.com/anthropics/rattle)** — a Rust-like, dependently-typed systems language verified down to x86-64 machine code via **AnTT**.
 
-The #1 caveat in Rattle's own [`THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) is simple:
+Rattle's own [`THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) states the core risk clearly:
 
 > *"Given a correct trusted base, Rattle is designed so that you can trust a program without reading its proofs... **You still need to review the contracts and specifications.**"*
 
-A Rattle build can be mathematically "verified" while still being completely unsafe if an AI agent or rushed commit sneaks in:
-- Vacuous postconditions (`ensures { true }`, `ensures { ⊤ }`)
-- Contradictory preconditions (`requires { false }`, `requires { ⊥ }`)
-- Disabled proof checking (`proved = False`, `--unproved`, `--output_groups=code`)
-- Foreign FFI `extern` boundaries (every C contract becomes an **unverified axiom** and drops verification from x86-64 bytes back to MIR)
-- Opted-in proof axioms (`axioms = ["excluded_middle"]`, `axiom`/`postulate` in `.antt`)
-- Active entries left inside `*.verdict.axioms`
-- Incomplete proof holes (`sorry`, `admit`, `todo!()`, `unimplemented!()`)
+A build can pass formal verification while remaining unsafe if an AI agent or rushed commit introduces vacuous specs (`ensures { true }`), contradictory preconditions (`requires { false }`), disabled proofs (`proved = False`), opted-in axioms, proof holes (`sorry`/`admit`/`todo!`), or unverified foreign `extern` FFI boundaries.
 
-**`rattle-guard`** audits any Rattle crate in **milliseconds**, with **zero runtime dependencies**, and outputs a deterministic **Trust Score (0–100)**, **CLI report**, **SARIF 2.1.0**, **GitHub Job Summary Markdown**, **shields.io badge**, and a **self-contained dark-mode HTML TCB Dashboard**.
+`rattle-guard` scans any Rattle crate locally in **milliseconds** — with **zero runtime dependencies** and **no Bazel/5-hour Rattle bootstrap required** — and emits a deterministic Trust Score (0–100), ANSI report, JSON, **SARIF 2.1.0**, Markdown Job Summary, SVG/shields.io badge, and a CSP-hardened interactive **HTML TCB Dashboard**.
 
 ---
 
-## Architecture
+## Get started
 
-```mermaid
-flowchart LR
-    A["Rattle Crate<br/>(.rt, .antt, BUILD.bazel, *.verdict.axioms)"] --> B["Comment-Aware Scanner<br/>(line-preserving strip)"]
-    B --> C["12-Rule TCB Engine<br/>(RG001 – RG012)"]
-    C --> D["Trust Score & Verdict<br/>(0–100, Grade A+..F)"]
-    D --> E["Pretty Terminal Report"]
-    D --> F["SARIF 2.1.0 (GitHub Security)"]
-    D --> G["Markdown Summary & SVG Badge"]
-    D --> H["Interactive HTML Dashboard"]
-```
-
----
-
-## Side-by-Side Example: Clean Crate vs. AI-Cheated Crate
-
-This repo ships with two realistic crates in [`examples/`](examples/):
-
-| Crate | Trust Score | Grade | TCB Verdict | Findings |
-| :--- | :---: | :---: | :--- | :--- |
-| [`examples/verified_vec`](examples/verified_vec) | **100 / 100** | **`A+`** | `VERIFIED_CLEAN` | 0 findings — 100% `ensures` & `#[total]` coverage, 0 axioms |
-| [`examples/ai_cheated_crate`](examples/ai_cheated_crate) | **0 / 100** | **`F`** | `UNVERIFIED_OR_COMPROMISED` | Triggers all 12 rules (`RG001`–`RG012`) |
-
-### Terminal Output Preview
-
-```text
-╭──────────────────────────────────────────────────────────────╮
-│  rattle-guard v0.1.0 — Rattle Formal Verification Auditor    │
-╰──────────────────────────────────────────────────────────────╯
-
-  Target:       examples/verified_vec
-  Trust Score:  100/100 (A+)  [████████████████████████]
-  TCB Verdict:  VERIFIED_CLEAN
-
-  Crate Telemetry
-  ──────────────────────────────────────────────────────────────
-  Files scanned     : 4      (.rt: 1, specs: 1, proofs: 1, bazel: 1, verdicts: 0)
-  Contract coverage : 100.0% (4/4 pub fn with `ensures`)
-  #[total] coverage : 100.0% (4/4 pub fn annotated `#[total]`)
-  Risk surface      : unsafe=0, extern=0, axioms=0, holes=0, unproved=0
-
-  Findings (0 total):  CRIT: 0  HIGH: 0  MED: 0  LOW: 0  INFO: 0
-  ──────────────────────────────────────────────────────────────
-
-  ✓ No TCB gaps, vacuous specs, axioms, or unproved targets found.
-```
-
----
-
-## Quick Start
-
-### Install / Build from Source
-
-Because `rattle-guard` has **zero external dependencies**, compiling the optimized release binary takes just seconds:
+Build from source in ~3 seconds (pure Rust `std`, zero external crates):
 
 ```bash
 git clone https://github.com/Krshs90/rattle-guard.git
@@ -100,26 +48,26 @@ cd rattle-guard
 cargo build --release
 ```
 
-### Run Your First Audit
+Audit a crate, gate CI, or generate dashboards and badges:
 
 ```bash
-# Scan a crate with pretty ANSI output
+# Pretty terminal report
 ./target/release/rattle-guard scan examples/verified_vec
 
-# Gate CI with minimum Trust Score and severity threshold
+# Gate CI on Trust Score and severity
 ./target/release/rattle-guard scan examples/ai_cheated_crate --min-score 80 --fail-on high
 
-# Generate a self-contained interactive HTML TCB Dashboard
+# Write a self-contained, CSP-hardened interactive HTML TCB Dashboard
 ./target/release/rattle-guard scan examples/ai_cheated_crate --html report.html
 
 # Export SARIF 2.1.0 for GitHub Code Scanning
 ./target/release/rattle-guard scan . --format sarif > rattle-guard.sarif
 
-# Export JSON or Markdown
+# Export JSON or GitHub Job Summary Markdown
 ./target/release/rattle-guard scan . --format json
 ./target/release/rattle-guard scan . --format markdown
 
-# Generate a shields.io Markdown badge or raw inline SVG badge
+# Print a shields.io badge or raw inline SVG
 ./target/release/rattle-guard badge examples/verified_vec
 ./target/release/rattle-guard badge examples/verified_vec --svg > badge.svg
 
@@ -127,16 +75,17 @@ cargo build --release
 ./target/release/rattle-guard rules
 ```
 
----
+### GitHub Action
 
-## GitHub Action Integration
-
-Drop this into `.github/workflows/rattle-guard.yml` to block PRs with vacuous specs, hidden axioms, or unproved targets and post a full Markdown report in the GitHub Job Summary:
+Drop this into `.github/workflows/rattle-guard.yml`. All inputs are passed strictly through `env:` (no shell injection):
 
 ```yaml
 name: Rattle TCB Audit
 
 on: [push, pull_request]
+
+permissions:
+  contents: read
 
 jobs:
   audit:
@@ -154,46 +103,133 @@ jobs:
 
 ---
 
+## Benchmarked on Real `anthropics/rattle` Crates
+
+`rattle-guard` is tested directly against **526 authentic files** from [`anthropics/rattle`](https://github.com/anthropics/rattle) — including flagship examples and standard library crates:
+
+| `anthropics/rattle` Crate | Files | Score | Grade | TCB Verdict | Findings |
+| :--- | :---: | :---: | :---: | :--- | :--- |
+| `rattle/examples/rounding` | 31 | **100** | **`A+`** | `VERIFIED_CLEAN` | `0` — full `#![total]` + `ensures` coverage |
+| `rattle/examples/chunks` | 7 | **96** | **`A`** | `VERIFIED_CLEAN` | `RG010:2`, `RG012:1` (test-only `proved = False`) |
+| `rattle/examples/exprc` | 71 | **80** | **`B`** | `REVIEW_REQUIRED` | `RG009:2`, `RG010:9` (0 proof holes, 0 axioms) |
+| `rattle/library/bump` | 15 | **70** | **`C`** | `REVIEW_REQUIRED` | `RG008:11` (`unsafe` allocator impls) |
+| `rattle/examples/zlib` | 286 | **65** | **`D`** | `REVIEW_REQUIRED` | `RG009:5`, `RG010:40` (0 critical, 0 axioms) |
+| `rattle/library/arena` | 42 | **64** | **`D`** | `REVIEW_REQUIRED` | `RG008:24`, `RG009:3`, `RG010:3`, `RG012:1` |
+| `rattle/library/os` | 74 | **60** | **`D`** | `REVIEW_REQUIRED` | `RG008:84`, `RG009:39`, `RG010:40` (OS intrinsics) |
+
+> **Zero false-positive Critical or High findings** across all 526 real `anthropics/rattle` files.
+
+---
+
+## Bundled Examples: Clean vs. AI-Cheated
+
+| Bundled Crate | Score | Grade | TCB Verdict | Summary |
+| :--- | :---: | :---: | :--- | :--- |
+| [`examples/verified_vec`](examples/verified_vec) | **100/100** | **`A+`** | `VERIFIED_CLEAN` | 0 findings — 100% `ensures` & `#[total]` coverage |
+| [`examples/ai_cheated_crate`](examples/ai_cheated_crate) | **0/100** | **`F`** | `UNVERIFIED_OR_COMPROMISED` | 14 findings triggering every rule (`RG001`–`RG012`) |
+
+```text
+╭──────────────────────────────────────────────────────────────╮
+│  rattle-guard v0.1.0 — Rattle Formal Verification Auditor    │
+╰──────────────────────────────────────────────────────────────╯
+
+  Target:       examples/verified_vec
+  Trust Score:  100/100 (A+)  [████████████████████████]
+  TCB Verdict:  VERIFIED_CLEAN
+
+  Crate Telemetry
+  ──────────────────────────────────────────────────────────────
+  Files scanned     : 4      (.rt: 1, specs: 1, proofs: 1, bazel: 1, verdicts: 0)
+  Lines of code     : 52     (.rt: 37, specs: 8, proofs: 7)
+  Contract coverage : 100.0% (4/4 pub fn with `ensures`)
+  #[total] coverage : 100.0% (4/4 pub fn annotated `#[total]`)
+  Risk surface      : unsafe=0, extern=0, axioms=0, holes=0, unproved=0
+
+  Findings (0 total):  CRIT: 0  HIGH: 0  MED: 0  LOW: 0  INFO: 0
+  ──────────────────────────────────────────────────────────────
+
+  ✓ No TCB gaps, vacuous specs, axioms, or unproved targets found.
+```
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Rattle Crate<br/>(.rt, .antt, BUILD.bazel, *.verdict.axioms)"] --> B["Hardened Scanner<br/>(no symlinks, 16 MiB cap, comment-aware)"]
+    B --> C["12-Rule TCB Engine<br/>(RG001 – RG012)"]
+    C --> D["Trust Score & Verdict<br/>(0–100, capped Med/Low)"]
+    D --> E["Pretty Terminal Report"]
+    D --> F["SARIF 2.1.0"]
+    D --> G["Markdown & SVG Badge"]
+    D --> H["CSP-Hardened HTML Dashboard"]
+```
+
+---
+
 ## Rule Matrix (`RG001`–`RG012`)
 
-Every rule maps directly to a documented risk in `anthropics/rattle`'s [`THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md):
+Full documentation with Bad/Good examples lives in **[docs/rules.md](docs/rules.md)**.
 
 | Rule | Severity | Category | What It Detects |
 | :--- | :---: | :--- | :--- |
 | **`RG001`** | **CRITICAL** | Spec Soundness | Vacuous postcondition (`ensures { true }`, `⊤`, `() ≡ ()`) |
 | **`RG002`** | **CRITICAL** | Spec Soundness | Contradictory precondition (`requires { false }`, `⊥`) |
-| **`RG003`** | **CRITICAL** | Build Verification | Unproved build target (`proved = False`, `--unproved`, `--output_groups=code`) |
-| **`RG004`** | **CRITICAL** | Axiom Boundary | Foreign FFI `extern` boundary (drops verification from x86-64 to MIR) |
-| **`RG005`** | **HIGH** | Axiom Boundary | Non-empty `axioms = [...]` in Bazel or `axiom`/`postulate` in `.antt` |
-| **`RG006`** | **HIGH** | Proof Hygiene | Proof hole or stub (`sorry`, `admit`, `todo!`, `unimplemented!`) |
+| **`RG003`** | **CRITICAL** | Build Verification | Unproved production Bazel target (`proved = False`, `--unproved`) |
+| **`RG004`** | **CRITICAL** | Axiom Boundary | Foreign FFI `extern` boundary (drops verification to MIR) |
+| **`RG005`** | **HIGH** | Axiom Boundary | Non-empty `axioms = [...]` or `.antt` `axiom`/`postulate` |
+| **`RG006`** | **HIGH** | Proof Hygiene | Incomplete hole (`todo!`, `unimplemented!`, standalone `sorry`/`admit`) |
 | **`RG007`** | **HIGH** | Axiom Boundary | Active axiom entries in `*.verdict.axioms` |
-| **`RG008`** | **MEDIUM** | Unsafe Surface | Raw `unsafe` block or `unsafe impl` in `.rt` files |
-| **`RG009`** | **MEDIUM** | Spec Soundness | Public function (`pub fn`) missing an `ensures { ... }` contract |
-| **`RG010`** | **LOW** | Termination | Public function missing `#[total]` termination attribute |
+| **`RG008`** | **MEDIUM** | Unsafe Surface | Raw `unsafe` block, `unsafe fn`, or `unsafe impl` |
+| **`RG009`** | **MEDIUM** | Spec Soundness | Truly public `pub fn` missing `ensures` (excludes `pub(crate)`) |
+| **`RG010`** | **LOW** | Termination | Public `pub fn` missing `#[total]` or module-level `#![total]` |
 | **`RG011`** | **MEDIUM** | Build Verification | External `prechecked_proofs` trust in Bazel rules |
-| **`RG012`** | **INFO** | Proof Hygiene | Commented-out `requires`/`ensures` contract or suppression directive |
+| **`RG012`** | **INFO** | Proof Hygiene | Commented-out contract, suppression, or test-only `proved = False` |
+
+**Scoring:** `CRITICAL` `-25` (hard cap at `49/100`), `HIGH` `-12`, `MEDIUM` `-5` (capped at `-30`), `LOW` `-2` (capped at `-10`), `INFO` `0`.
 
 ---
 
-## Trust Score Methodology
+## Questions
 
-`rattle-guard` computes a deterministic score from `0` to `100`:
+**Does `rattle-guard` require compiling Rattle or Bazel?**
+No. It analyzes `.rt`, `.antt`, `BUILD.bazel`/`*.bzl`, and `*.verdict.axioms` files directly using a pure-Rust static scanner.
 
-| Severity | Penalty | Notes |
-| :--- | :---: | :--- |
-| `CRITICAL` | `-25` | **Hard cap at `49/100` (`F`)** whenever any Critical finding exists |
-| `HIGH` | `-12` | Sets TCB verdict to `REVIEW_REQUIRED` |
-| `MEDIUM` | `-5` | Sets TCB verdict to `REVIEW_REQUIRED` |
-| `LOW` | `-2` | Informational hygiene gap |
-| `INFO` | `0` | Logged for reviewer visibility |
+**Does it execute scanned code or send anything over the network?**
+No. It is strictly read-only, skips symlinks, enforces recursion-depth (64) and file-size (16 MiB) caps, and generates offline, CSP-hardened HTML dashboards with zero external CDNs.
 
-Grades: **`A+`** (97–100) • **`A`** (90–96) • **`B`** (80–89) • **`C`** (70–79) • **`D`** (60–69) • **`F`** (<60)
+**Why zero dependencies?**
+A security auditor for formally verified software should have the smallest, most auditable supply chain possible. Everything compiles cleanly on Rust `std` alone.
 
 ---
 
-## Contributing & License
+## Documentation
 
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).  
+- [Rule Reference (`RG001`–`RG012`)](docs/rules.md): complete rule catalog with Bad/Good Rattle examples.
+- [Contributing Guide](CONTRIBUTING.md): local checks, conventions, and how to add a rule.
+- [Security Policy](SECURITY.md): scope, threat boundaries, and private reporting.
+- [Changelog](CHANGELOG.md): release history and fixes.
+- [Code of Conduct](CODE_OF_CONDUCT.md): Contributor Covenant v2.1.
+
+---
+
+## Contributing
+
+Contributions are welcome! Check the [open issues](https://github.com/Krshs90/rattle-guard/issues) (including [`good first issue`](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) items) or propose a new rule using our issue templates.
+
+<a href="https://www.star-history.com/?repos=Krshs90%2Frattle-guard&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Krshs90/rattle-guard&amp;type=date&amp;theme=dark&amp;legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Krshs90/rattle-guard&amp;type=date" />
+    <img alt="rattle-guard GitHub star history" src="https://api.star-history.com/chart?repos=Krshs90/rattle-guard&amp;type=date" />
+  </picture>
+</a>
+
+---
+
+## Disclaimer & License
+
+`rattle-guard` is an independent community project and is not affiliated with or endorsed by Anthropic. It complements — and does not replace — formal proof checking or human review of functional specifications.
+
 Licensed under the [MIT License](LICENSE).
-
-> **Note:** `rattle-guard` is an independent community project and is not affiliated with or endorsed by Anthropic.

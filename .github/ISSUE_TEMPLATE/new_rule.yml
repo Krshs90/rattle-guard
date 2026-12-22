@@ -1,0 +1,37 @@
+name: Propose Audit Rule
+description: Suggest a new TCB or specification soundness rule (RG0XX)
+labels: ["enhancement", "rule"]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Proposed rule title
+      placeholder: "e.g., Detect vacuous panics_only_if clauses"
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Suggested severity
+      options:
+        - Critical
+        - High
+        - Medium
+        - Low
+        - Info
+    validations:
+      required: true
+  - type: textarea
+    id: threat_model
+    attributes:
+      label: Reference in anthropics/rattle THREAT_MODEL.md
+      description: Explain which trust assumption or verification loophole this rule guards against.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Bad & Good code examples
+      render: rust
+    validations:
+      required: true

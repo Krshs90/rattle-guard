@@ -6,8 +6,30 @@ pub struct ScoreResult {
     pub tcb_status: TcbStatus,
 }
 
+const MAX_MEDIUM_PENALTY: u32 = 30;
+const MAX_LOW_PENALTY: u32 = 10;
+
 pub fn compute_score(findings: &[Finding], counts: &SeverityCounts) -> ScoreResult {
-    let total_penalty: u32 = findings.iter().map(|f| f.severity.penalty()).sum();
+    let mut crit_high_penalty = 0u32;
+    let mut med_penalty = 0u32;
+    let mut low_penalty = 0u32;
+
+    for f in findings {
+        match f.severity {
+            crate::model::Severity::Critical | crate::model::Severity::High => {
+                crit_high_penalty += f.severity.penalty();
+            }
+            crate::model::Severity::Medium => {
+                med_penalty = (med_penalty + f.severity.penalty()).min(MAX_MEDIUM_PENALTY);
+            }
+            crate::model::Severity::Low => {
+                low_penalty = (low_penalty + f.severity.penalty()).min(MAX_LOW_PENALTY);
+            }
+            crate::model::Severity::Info => {}
+        }
+    }
+
+    let total_penalty = crit_high_penalty + med_penalty + low_penalty;
     let mut score = 100u32.saturating_sub(total_penalty);
 
     // Hard cap: any Critical finding prevents a passing grade.
@@ -86,6 +108,23 @@ mod tests {
         let s = compute_score(&findings, &counts);
         assert_eq!(s.trust_score, 88);
         assert_eq!(s.grade, "B");
+        assert_eq!(s.tcb_status, TcbStatus::ReviewRequired);
+    }
+
+    #[test]
+    fn medium_and_low_penalties_are_capped() {
+        let mut findings = Vec::new();
+        for _ in 0..20 {
+            findings.push(make_finding(Severity::Medium));
+        }
+        for _ in 0..50 {
+            findings.push(make_finding(Severity::Low));
+        }
+        let counts = SeverityCounts::from_findings(&findings);
+        let s = compute_score(&findings, &counts);
+        // 100 - 30 (med cap) - 10 (low cap) = 60 (D)
+        assert_eq!(s.trust_score, 60);
+        assert_eq!(s.grade, "D");
         assert_eq!(s.tcb_status, TcbStatus::ReviewRequired);
     }
 }

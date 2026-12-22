@@ -6,9 +6,12 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 jobs:
-  check-and-test:
-    name: Format, Lint, Test & Audit Examples
+  lint-and-audit:
+    name: Format, Lint & Example Audits
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -25,9 +28,6 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Run unit & integration tests
-        run: cargo test --verbose
-
       - name: Build optimized release binary
         run: cargo build --release
 
@@ -43,7 +43,7 @@ jobs:
             echo "Confirmed: ai_cheated_crate correctly failed audit gate"
           fi
 
-      - name: Generate Job Summary & SARIF
+      - name: Generate Job Summary, SARIF & HTML Dashboard
         if: always()
         run: |
           ./target/release/rattle-guard scan examples/verified_vec --format markdown >> "$GITHUB_STEP_SUMMARY"
@@ -52,7 +52,7 @@ jobs:
           ./target/release/rattle-guard scan examples/ai_cheated_crate --format sarif > rattle-guard.sarif || true
           ./target/release/rattle-guard scan examples/ai_cheated_crate --html rattle-guard-report.html --format pretty --no-color > /dev/null || true
 
-      - name: Upload HTML Dashboard artifact
+      - name: Upload HTML Dashboard & SARIF artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -60,3 +60,23 @@ jobs:
           path: |
             rattle-guard-report.html
             rattle-guard.sarif
+
+  test-matrix:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run unit & integration tests
+        run: cargo test --verbose
+
+      - name: Build release binary
+        run: cargo build --release

@@ -7,6 +7,7 @@ fn escape_html(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 pub fn render(report: &AuditReport) -> String {
@@ -66,6 +67,7 @@ pub fn render(report: &AuditReport) -> String {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
 <title>rattle-guard TCB Dashboard — {target}</title>
 <style>
   :root {{

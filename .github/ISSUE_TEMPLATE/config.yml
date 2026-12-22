@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/Krshs90/rattle-guard/security/advisories/new
+    about: Please report security issues privately via GitHub Security Advisories.
+  - name: Rule Reference Documentation
+    url: https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md
+    about: Browse all RG001–RG012 rules and examples.
