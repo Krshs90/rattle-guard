@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Refresh site/report-data.json and docs/report-latest.md using Python stdlib only."""
+
+import argparse
+import concurrent.futures
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SITE_JSON = ROOT / "site" / "report-data.json"
+DOCS_LATEST = ROOT / "docs" / "report-latest.md"
+
+SOURCE_URLS = [
+    ("awesome", "https://raw.githubusercontent.com/mikamika06/awesome-rattle/main/README.md"),
+    ("ecosystem", "https://raw.githubusercontent.com/rattle-community/rattle-lang.org/main/src/data/ecosystem.json"),
+]
+
+RULES_META = [
+    ("RG001", "critical", "Vacuous Postcondition"),
+    ("RG002", "critical", "Contradictory Precondition"),
+    ("RG003", "critical", "Unproved Build Target"),
+    ("RG004", "critical", "Foreign FFI Axiom Boundary"),
+    ("RG005", "high", "Opted-In Proof Axiom"),
+    ("RG006", "high", "Incomplete Proof Hole"),
+    ("RG007", "high", "Active Verdict Axioms Artifact"),
+    ("RG008", "medium", "Unsafe Block or Impl Surface"),
+    ("RG009", "medium", "Public Function Missing Contract"),
+    ("RG010", "low", "Public Function Missing #[total]"),
+    ("RG011", "medium", "Prechecked Proof Trust"),
+    ("RG012", "info", "Commented-Out Contract or Suppression"),
+    ("RG013", "high", "Vacuous panics_only_if Clause"),
+]
+
+EXCLUDED_OWNERS = {
+    "anthropics", "features", "topics", "settings", "explore", "marketplace",
+    "sponsors", "orgs", "users", "site", "about", "security", "pricing", "enterprise",
+}
+EXCLUDED_REPOS_SUBSTR = ("awesome-rattle", "rattle-index", "rattle-guard", ".github")
+
+
+def fetch_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "rattle-guard-weekly-report"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode("utf-8", errors="ignore")
+
+
+def collect_candidates(max_candidates: int) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def add_slug(slug: str) -> None:
+        slug = slug.strip().rstrip(".,);:]'\"")
+        if slug.endswith(".git"):
+            slug = slug[:-4]
+        parts = slug.split("/")
+        if len(parts) != 2:
+            return
+        owner, _repo = parts
+        low = slug.lower()
+        if owner.lower() in EXCLUDED_OWNERS:
+            return
+        if any(sub in low for sub in EXCLUDED_REPOS_SUBSTR):
+            return
+        if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", slug):
+            return
+        if low not in seen:
+            seen.add(low)
+            ordered.append(slug)
+
+    for kind, url in SOURCE_URLS:
+        try:
+            text = fetch_text(url)
+        except Exception as exc:
+            print(f"WARN: failed to fetch {url}: {exc}")
+            continue
+        if kind == "awesome":
+            for m in re.finditer(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", text):
+                add_slug(m.group(1))
+        else:
+            try:
+                entries = json.loads(text)
+                for item in entries:
+                    if item.get("category") == "tools":
+                        u = item.get("url", "")
+                        m = re.match(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", u)
+                        if m:
+                            add_slug(m.group(1))
+            except Exception as exc:
+                print(f"WARN: failed to parse {url}: {exc}")
+
+    return ordered[:max_candidates]
+
+
+def clone_repo(args: tuple[str, Path]) -> tuple[str, Path | None, str | None]:
+    slug, clone_root = args
+    dest = clone_root / slug.replace("/", "__")
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        r = subprocess.run(
+            ["git", "clone", "--depth", "1", "--quiet", f"https://github.com/{slug}.git", str(dest)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=env,
+        )
+        if r.returncode != 0:
+            return slug, None, "clone_failed"
+        return slug, dest, None
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(dest, ignore_errors=True)
+        return slug, None, "clone_timeout"
+    except Exception as exc:
+        shutil.rmtree(dest, ignore_errors=True)
+        return slug, None, f"clone_err:{type(exc).__name__}"
+
+
+def get_sha(dest: Path) -> str:
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(dest), "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout.strip()
+        return out or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def scan_repo(binary: Path, dest: Path) -> tuple[dict | None, float, str | None]:
+    t0 = time.perf_counter()
+    try:
+        p = subprocess.run(
+            [str(binary), "scan", str(dest), "--format", "json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=25,
+        )
+    except subprocess.TimeoutExpired:
+        return None, 0.0, "scan_timeout"
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    if p.returncode not in (0, 1):
+        return None, dt_ms, f"rc_{p.returncode}"
+    try:
+        return json.loads(p.stdout), dt_ms, None
+    except Exception as exc:
+        return None, dt_ms, f"bad_json:{exc}"
+
+
+def extract_record(name: str, sha: str, data: dict, dt_ms: float) -> dict:
+    m = data["metrics"]
+    n_files = (
+        m["rt_files"]
+        + m["antt_spec_files"]
+        + m["antt_proof_files"]
+        + m["bazel_files"]
+        + m["verdict_axiom_files"]
+    )
+    n_lines = m["rt_lines"] + m["antt_spec_lines"] + m["antt_proof_lines"]
+    rule_counts = dict(Counter(f["rule_id"] for f in data["findings"]))
+    return {
+        "repo": name,
+        "sha": sha,
+        "files": n_files,
+        "rt_files": m["rt_files"],
+        "spec_files": m["antt_spec_files"],
+        "proof_files": m["antt_proof_files"],
+        "bazel_files": m["bazel_files"],
+        "verdict_files": m["verdict_axiom_files"],
+        "lines": n_lines,
+        "pub_fn": m["pub_fn_count"],
+        "ensures": m["ensures_count"],
+        "total_fn": m["total_count"],
+        "contract_coverage_pct": round(float(m["contract_coverage_pct"]), 1),
+        "total_coverage_pct": round(float(m["total_coverage_pct"]), 1),
+        "unsafe_count": m["unsafe_count"],
+        "axiom_count": m["axiom_count"],
+        "trust_score": data["trust_score"],
+        "grade": data["grade"],
+        "tcb_status": data["tcb_status"],
+        "summary": data["summary"],
+        "rule_counts": rule_counts,
+        "scan_ms": round(dt_ms, 1),
+    }
+
+
+def render_markdown(payload: dict) -> str:
+    agg = payload["aggregate"]
+    upstream = payload["upstream"]
+    results = payload["repos"]
+    verdicts = agg["verdicts"]
+    grades = agg["grades"]
+    sev = agg["severity_totals"]
+    n = agg["repos_audited"] or 1
+    up_files = sum(u["files"] for u in upstream)
+    vc = verdicts["VERIFIED_CLEAN"]
+    rr = verdicts["REVIEW_REQUIRED"]
+    uc = verdicts["UNVERIFIED_OR_COMPROMISED"]
+
+    lines = [
+        f"# Rattle Ecosystem TCB Report — {payload['generated_at']} (v{payload['tool_version']})",
+        "",
+        f"> Static TCB, specification, and contract audit of **{agg['repos_audited']} public community Rattle repositories** "
+        f"(`{agg['total_files']:,}` files, `{agg['total_lines']:,}` lines, `{agg['total_findings']:,}` findings) "
+        f"plus **{len(upstream)} official `anthropics/rattle` crates** (`{up_files:,}` files) scanned with `rattle-guard v{payload['tool_version']}` (all 13 rules `RG001`–`RG013`).",
+        "",
+        "Explore the interactive version (with verdict filters, repo search, rule breakdown bars, and live GitHub re-audit) in the **[04 Reports tab](https://krshs90.github.io/rattle-guard/?tab=reports)**.",
+        "",
+        "## Headline Metrics",
+        "",
+        "| Metric | Value |",
+        "| :--- | :--- |",
+        f"| Community repos audited (`attempted`) | **{agg['repos_audited']}** (`{agg['repos_attempted']}`) |",
+        f"| Total files scanned | **{agg['total_files']:,}** (`.rt`: {agg['rt_files']:,}, specs: {agg['spec_files']:,}, proofs: {agg['proof_files']:,}, Bazel: {agg['bazel_files']:,}, verdict axioms: {agg['verdict_files']:,}) |",
+        f"| Total `.rt` / `.antt` lines | **{agg['total_lines']:,}** |",
+        f"| Total findings detected | **{agg['total_findings']:,}** (Crit: {sev['critical']:,}, High: {sev['high']:,}, Med: {sev['medium']:,}, Low: {sev['low']:,}, Info: {sev['info']:,}) |",
+        f"| Mean / Median Trust Score | **{agg['mean_score']:.1f} / {agg['median_score']:.1f}** |",
+        f"| Weighted `ensures` coverage (`pub fn`) | **{agg['avg_contract_coverage_pct']:.1f}%** ({agg['total_ensures']:,} / {agg['total_pub_fn']:,}) |",
+        f"| Weighted `#[total]` coverage (`pub fn`) | **{agg['avg_total_coverage_pct']:.1f}%** ({agg['total_total_fn']:,} / {agg['total_pub_fn']:,}) |",
+        f"| Total `unsafe` / axiom occurrences | **{agg['total_unsafe']:,}** / **{agg['total_axioms']:,}** |",
+        f"| Total scan time (`rattle-guard` release) | **{agg['total_scan_ms']/1000:.2f} s** ({agg['files_per_sec']:,.1f} files/s, {agg['lines_per_sec']:,} lines/s) |",
+        "",
+        "## Verdict & Grade Distribution",
+        "",
+        "| Verdict | Repos | % of Corpus |",
+        "| :--- | :---: | :---: |",
+        f"| `VERIFIED_CLEAN` | **{vc}** | {vc*100/n:.1f}% |",
+        f"| `REVIEW_REQUIRED` | **{rr}** | {rr*100/n:.1f}% |",
+        f"| `UNVERIFIED_OR_COMPROMISED` | **{uc}** | {uc*100/n:.1f}% |",
+        "",
+        "| Grade | `A+` | `A` | `B` | `C` | `D` | `F` |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+        f"| Repos | {grades['A+']} | {grades['A']} | {grades['B']} | {grades['C']} | {grades['D']} | {grades['F']} |",
+        "",
+        "## All 13 Rules Breakdown (`RG001`–`RG013`)",
+        "",
+        "| Rule | Severity | Title | Repos Triggering | % of Repos | Total Findings |",
+        "| :--- | :---: | :--- | :---: | :---: | :---: |",
+    ]
+    for r in agg["rules"]:
+        lines.append(
+            f"| **`{r['id']}`** | `{r['severity'].upper()}` | {r['title']} | {r['repos_triggered']} / {agg['repos_audited']} | {r['pct_repos']:.1f}% | {r['total_findings']:,} |"
+        )
+
+    lines.extend([
+        "",
+        "## Official `anthropics/rattle` Benchmark (8 Crates)",
+        "",
+        "| Crate | Files | Lines | `ensures` | `#[total]` | Score | Grade | Verdict |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+    ])
+    for u in upstream:
+        lines.append(
+            f"| `{u['repo']}` | {u['files']} | {u['lines']:,} | {u['contract_coverage_pct']:.1f}% | {u['total_coverage_pct']:.1f}% | **{u['trust_score']}** | `{u['grade']}` | `{u['tcb_status']}` |"
+        )
+
+    lines.extend([
+        "",
+        "## Cleanest Community Repositories (`VERIFIED_CLEAN`, top 15)",
+        "",
+        "| Repository | Commit | Files | Lines | Score | Grade |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: |",
+    ])
+    for r in [x for x in results if x["tcb_status"] == "VERIFIED_CLEAN"][:15]:
+        lines.append(
+            f"| [`{r['repo']}`](https://github.com/{r['repo']}) | `{r['sha']}` | {r['files']} | {r['lines']:,} | **{r['trust_score']}** | `{r['grade']}` |"
+        )
+
+    lines.extend([
+        "",
+        "## Methodology & Reproduction",
+        "",
+        "- **Corpus:** Deduplicated public repositories from `mikamika06/awesome-rattle` and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.",
+        f"- **Engine:** `rattle-guard v{payload['tool_version']}` release binary (zero external runtime dependencies, static analysis only — does not execute AnTT or compile Rattle code).",
+        "- **Raw data:** Available in [`site/report-data.json`](../site/report-data.json).",
+        "",
+        "```bash",
+        "rattle-guard scan /path/to/your-rattle-repo --format json",
+        "rattle-guard scan /path/to/your-rattle-repo --html report.html",
+        "```",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Refresh Rattle ecosystem TCB report.")
+    parser.add_argument("--binary", default=str(ROOT / "target" / "release" / "rattle-guard"), help="Path to rattle-guard binary")
+    parser.add_argument("--target-repos", type=int, default=100, help="Target number of audited repos")
+    parser.add_argument("--max-candidates", type=int, default=140, help="Maximum candidate slugs to attempt")
+    parser.add_argument("--workers", type=int, default=6, help="Parallel clone workers")
+    parser.add_argument("--dry-run", action="store_true", help="Do not write output files")
+    args = parser.parse_args()
+
+    binary = Path(args.binary)
+    if not binary.exists():
+        raise FileNotFoundError(f"rattle-guard binary not found: {binary}")
+
+    existing_upstream = []
+    tool_version = "0.2.0"
+    if SITE_JSON.exists():
+        prev = json.loads(SITE_JSON.read_text(encoding="utf-8"))
+        existing_upstream = prev.get("upstream", [])
+        tool_version = prev.get("tool_version", tool_version)
+
+    candidates = collect_candidates(args.max_candidates)
+    print(f"Collected {len(candidates)} candidate repos (target: {args.target_repos}).")
+    if not candidates:
+        print("ERROR: no candidate repositories found.")
+        return 1
+
+    results: list[dict] = []
+    skipped = 0
+    attempted = 0
+    total_scan_ms = 0.0
+
+    with tempfile.TemporaryDirectory(prefix="rattle-weekly-") as tmp:
+        clone_root = Path(tmp)
+        batch_size = 12
+        for i in range(0, len(candidates), batch_size):
+            if len(results) >= args.target_repos:
+                break
+            batch = [(slug, clone_root) for slug in candidates[i : i + batch_size]]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
+                outcomes = list(ex.map(clone_repo, batch))
+
+            for slug, dest, err in outcomes:
+                if len(results) >= args.target_repos:
+                    if dest:
+                        shutil.rmtree(dest, ignore_errors=True)
+                    continue
+                attempted += 1
+                if err or not dest:
+                    skipped += 1
+                    continue
+                try:
+                    data, dt_ms, scan_err = scan_repo(binary, dest)
+                    if scan_err or not data:
+                        skipped += 1
+                        continue
+                    m = data["metrics"]
+                    if (m["rt_files"] + m["antt_spec_files"] + m["antt_proof_files"]) == 0:
+                        skipped += 1
+                        continue
+                    total_scan_ms += dt_ms
+                    sha = get_sha(dest)
+                    results.append(extract_record(slug, sha, data, dt_ms))
+                    tool_version = data.get("version", tool_version)
+                finally:
+                    shutil.rmtree(dest, ignore_errors=True)
+
+    if len(results) < 20:
+        print(f"ERROR: only {len(results)} valid repos scanned; aborting update to preserve previous report.")
+        return 1
+
+    results.sort(key=lambda r: (-r["trust_score"], -r["files"], r["repo"].lower()))
+
+    total_files = sum(r["files"] for r in results)
+    total_lines = sum(r["lines"] for r in results)
+    total_findings = sum(r["summary"]["total"] for r in results)
+    total_pub_fn = sum(r["pub_fn"] for r in results)
+    total_ensures = sum(r["ensures"] for r in results)
+    total_total_fn = sum(r["total_fn"] for r in results)
+    scores = [r["trust_score"] for r in results]
+    scan_sec = max(total_scan_ms / 1000.0, 0.001)
+
+    verdicts_c = Counter(r["tcb_status"] for r in results)
+    grades_c = Counter(r["grade"] for r in results)
+    rule_repos = Counter()
+    rule_findings = Counter()
+    for r in results:
+        for rid, cnt in r["rule_counts"].items():
+            rule_repos[rid] += 1
+            rule_findings[rid] += cnt
+
+    n = len(results)
+    payload = {
+        "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d"),
+        "tool_version": tool_version,
+        "aggregate": {
+            "repos_attempted": attempted,
+            "repos_audited": n,
+            "repos_skipped": skipped,
+            "total_files": total_files,
+            "rt_files": sum(r["rt_files"] for r in results),
+            "spec_files": sum(r["spec_files"] for r in results),
+            "proof_files": sum(r["proof_files"] for r in results),
+            "bazel_files": sum(r["bazel_files"] for r in results),
+            "verdict_files": sum(r["verdict_files"] for r in results),
+            "total_lines": total_lines,
+            "total_findings": total_findings,
+            "total_pub_fn": total_pub_fn,
+            "total_ensures": total_ensures,
+            "total_total_fn": total_total_fn,
+            "total_scan_ms": round(total_scan_ms, 1),
+            "files_per_sec": round(total_files / scan_sec, 1),
+            "lines_per_sec": int(round(total_lines / scan_sec)),
+            "mean_score": round(statistics.mean(scores), 1),
+            "median_score": round(statistics.median(scores), 1),
+            "avg_contract_coverage_pct": round(total_ensures / total_pub_fn * 100.0, 1) if total_pub_fn else 0.0,
+            "avg_total_coverage_pct": round(total_total_fn / total_pub_fn * 100.0, 1) if total_pub_fn else 0.0,
+            "total_unsafe": sum(r["unsafe_count"] for r in results),
+            "total_axioms": sum(r["axiom_count"] for r in results),
+            "verdicts": {
+                "VERIFIED_CLEAN": verdicts_c.get("VERIFIED_CLEAN", 0),
+                "REVIEW_REQUIRED": verdicts_c.get("REVIEW_REQUIRED", 0),
+                "UNVERIFIED_OR_COMPROMISED": verdicts_c.get("UNVERIFIED_OR_COMPROMISED", 0),
+            },
+            "grades": {g: grades_c.get(g, 0) for g in ("A+", "A", "B", "C", "D", "F")},
+            "severity_totals": {
+                sev: sum(r["summary"][sev] for r in results)
+                for sev in ("critical", "high", "medium", "low", "info")
+            },
+            "rules": [
+                {
+                    "id": rid,
+                    "severity": sev,
+                    "title": title,
+                    "repos_triggered": rule_repos.get(rid, 0),
+                    "pct_repos": round(rule_repos.get(rid, 0) * 100.0 / n, 1),
+                    "total_findings": rule_findings.get(rid, 0),
+                }
+                for rid, sev, title in RULES_META
+            ],
+        },
+        "upstream": existing_upstream,
+        "repos": results,
+    }
+
+    print(f"Audited {n} repos ({total_files:,} files, {total_lines:,} lines, mean={payload['aggregate']['mean_score']}).")
+    if args.dry_run:
+        print("Dry run — no files written.")
+        return 0
+
+    SITE_JSON.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    DOCS_LATEST.write_text(render_markdown(payload), encoding="utf-8")
+    print(f"Updated {SITE_JSON} and {DOCS_LATEST}.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

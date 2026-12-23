@@ -717,7 +717,7 @@ function buildReportsView(data) {
 
   const mdLink = el("a", {
     className: "btn-secondary report-btn-link",
-    href: "https://github.com/Krshs90/rattle-guard/blob/main/docs/report-2026-12-22.md",
+    href: "https://github.com/Krshs90/rattle-guard/blob/main/docs/report-latest.md",
     target: "_blank",
     rel: "noopener",
     textContent: "Markdown \u2197",

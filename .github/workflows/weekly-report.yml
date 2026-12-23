@@ -1,0 +1,62 @@
+name: Weekly Ecosystem Report
+
+on:
+  schedule:
+    # Mondays at 09:00 UTC (~1-2 min/week on free public-repo runners)
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: "weekly-ecosystem-report"
+  cancel-in-progress: false
+
+jobs:
+  refresh-report:
+    name: Refresh Ecosystem Leaderboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build rattle-guard release binary
+        run: cargo build --release
+
+      - name: Run weekly ecosystem audit
+        run: python3 scripts/update_ecosystem_report.py --binary ./target/release/rattle-guard
+
+      - name: Open or update Pull Request if report changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet site/report-data.json docs/report-latest.md; then
+            echo "No report changes detected."
+            exit 0
+          fi
+
+          BRANCH="chore/weekly-ecosystem-report"
+          DATE="$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add site/report-data.json docs/report-latest.md
+          git commit -m "chore(report): weekly Rattle ecosystem audit ($DATE)"
+          git push --force origin "$BRANCH"
+
+          EXISTING="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            echo "Updated existing PR #$EXISTING"
+          else
+            gh pr create \
+              --head "$BRANCH" \
+              --base main \
+              --title "chore(report): weekly Rattle ecosystem audit ($DATE)" \
+              --body "Automated weekly refresh of \`site/report-data.json\` and \`docs/report-latest.md\` powered by \`rattle-guard\`."
+          fi

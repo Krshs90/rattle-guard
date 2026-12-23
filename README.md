@@ -47,6 +47,25 @@ A build can pass formal verification while remaining unsafe if an AI agent or ru
 
 ## Get started
 
+### Quick Install (Prebuilt Binary)
+
+```sh
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.ps1 | iex
+```
+
+```sh
+# Or via cargo-binstall
+cargo binstall rattle-guard
+```
+
+### Build from Source
+
 Build from source in ~3 seconds (pure Rust `std`, zero external crates):
 
 ```bash

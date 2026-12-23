@@ -11,6 +11,14 @@ documentation = "https://github.com/Krshs90/rattle-guard#readme"
 keywords = ["rattle", "anthropic", "formal-verification", "security", "sarif"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
+exclude = [
+  ".github/",
+  "assets/",
+  "site/",
+  "scripts/",
+  "docs/ecosystem-report.md",
+  "docs/report-*.md",
+]
 
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.{ archive-format }"
