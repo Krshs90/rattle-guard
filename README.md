@@ -10,6 +10,7 @@ Anthropic's Rattle proves code matches its contract.<br />
 `rattle-guard` catches the ways AI agents, FFI boundaries, and build flags cheat the contract.
 
 [![CI](https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/rattle-guard.svg?style=flat-square)](https://crates.io/crates/rattle-guard)
 [![GitHub stars](https://img.shields.io/github/stars/Krshs90/rattle-guard?style=flat-square&logo=github)](https://github.com/Krshs90/rattle-guard/stargazers)
 [![Rust 2021](https://img.shields.io/badge/Rust-2021%20Edition-dea584?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20(pure%20std)-22c55e?style=flat-square)](Cargo.toml)
@@ -60,7 +61,8 @@ irm https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.
 ```
 
 ```sh
-# Or via cargo-binstall
+# Or via Cargo / cargo-binstall (from crates.io)
+cargo install rattle-guard
 cargo binstall rattle-guard
 ```
 
