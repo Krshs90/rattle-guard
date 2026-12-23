@@ -184,7 +184,6 @@ fn real_rattle_idioms_avoid_false_positives() {
     fs::create_dir_all(dir.join("proofs")).unwrap();
     fs::create_dir_all(dir.join("tests")).unwrap();
 
-    // File-level #![total], pub(crate) fn, and named `requires` clause
     fs::write(
         dir.join("src/lib.rt"),
         r#"
@@ -204,7 +203,6 @@ pub(crate) fn internal_helper(x: u32) -> u32 {
     )
     .unwrap();
 
-    // `admit` used as an identifier (must NOT fire RG006)
     fs::write(
         dir.join("proofs/kernel.antt"),
         r#"
@@ -214,7 +212,6 @@ AfterRequest pins state trace (KernelReq.receive call admit is_released) Then =
     )
     .unwrap();
 
-    // Test target with proved = False (downgraded to RG012 Info, NOT RG003 Critical)
     fs::write(
         dir.join("tests/BUILD.bazel"),
         "rattle_library(name = \"refusal\", proved = False)\n",
@@ -586,14 +583,12 @@ fn init_scaffolds_workflow_and_respects_force() {
     let content = fs::read_to_string(&wf).unwrap();
     assert!(content.contains("Krshs90/rattle-guard@v0.2.0"));
 
-    // Without --force, must fail with exit 2
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])
         .output()
         .unwrap();
     assert_eq!(second.status.code(), Some(2));
 
-    // With --force, must succeed
     let third = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy(), "--force"])
         .output()

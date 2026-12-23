@@ -32,7 +32,6 @@ pub fn compute_score(findings: &[Finding], counts: &SeverityCounts) -> ScoreResu
     let total_penalty = crit_high_penalty + med_penalty + low_penalty;
     let mut score = 100u32.saturating_sub(total_penalty);
 
-    // Hard cap: any Critical finding prevents a passing grade.
     if counts.critical > 0 && score > 49 {
         score = 49;
     }
@@ -122,7 +121,7 @@ mod tests {
         }
         let counts = SeverityCounts::from_findings(&findings);
         let s = compute_score(&findings, &counts);
-        // 100 - 30 (med cap) - 10 (low cap) = 60 (D)
+
         assert_eq!(s.trust_score, 60);
         assert_eq!(s.grade, "D");
         assert_eq!(s.tcb_status, TcbStatus::ReviewRequired);

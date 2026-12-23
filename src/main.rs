@@ -218,7 +218,6 @@ fn cmd_scan(args: &[String]) -> ExitCode {
 
     let target_path = Path::new(&target);
 
-    // Load explicit --config or auto-discover <target>/rattle-guard.toml
     let cfg = if let Some(ref cp) = config_path {
         match Config::load_file(Path::new(cp)) {
             Ok(c) => c,

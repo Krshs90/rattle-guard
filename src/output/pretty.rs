@@ -46,7 +46,6 @@ pub fn render(report: &AuditReport, use_color: bool) -> String {
     );
     let _ = writeln!(out);
 
-    // Telemetry Table
     let m = &report.metrics;
     let _ = writeln!(out, "  {}Crate Telemetry{}", c.bold, c.reset);
     let _ = writeln!(
@@ -93,7 +92,6 @@ pub fn render(report: &AuditReport, use_color: bool) -> String {
     );
     let _ = writeln!(out);
 
-    // Severity summary
     let _ = writeln!(
         out,
         "  {}Findings ({} total):{}  {}CRIT: {}{}  {}HIGH: {}{}  {}MED: {}{}  {}LOW: {}{}  {}INFO: {}{}",

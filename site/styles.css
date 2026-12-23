@@ -197,7 +197,6 @@ img, svg { max-inline-size: 100%; }
   .container { padding-inline: 24px; }
 }
 
-/* Header & responsive native popover nav */
 .site-header {
   position: sticky;
   top: 0;
@@ -327,7 +326,6 @@ img, svg { max-inline-size: 100%; }
   }
 }
 
-/* Hero */
 .hero {
   text-align: center;
   padding: 40px 0 28px;
@@ -383,7 +381,6 @@ h1 {
   white-space: nowrap;
 }
 
-/* Minimalist underline tabs */
 .tabs-wrap {
   display: flex;
   justify-content: center;
@@ -452,7 +449,6 @@ h1 {
   border-block-end: 2px solid var(--text);
 }
 
-/* Editorial numbered section header */
 .section-head {
   display: flex;
   align-items: baseline;
@@ -480,7 +476,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .panel-body { padding-top: 28px; min-inline-size: 0; }
 [role="tabpanel"]:focus:not(:focus-visible) { outline: none; }
 
-/* Search bar */
 .search-bar {
   display: flex;
   align-items: center;
@@ -533,7 +528,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .btn-primary:hover { background: var(--btn-hover); }
 .btn-primary:disabled { opacity: 0.55; cursor: wait; }
 
-/* Preset / loophole chips */
 .preset-strip, .chip-strip {
   display: flex;
   gap: 6px;
@@ -580,7 +574,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 }
 .status-line.is-error { color: var(--crit); }
 
-/* 2D minimalist flat hairline showcase cards */
 .showcase-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -721,7 +714,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   border-color: var(--text);
 }
 
-/* Badges (clean rectangular monospace pills) */
 .badge {
   display: inline-block;
   padding: 2px 7px;
@@ -741,7 +733,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .badge-low { background: var(--surface-2); color: var(--accent); border-color: var(--border-strong); }
 .badge-info { background: var(--surface-2); color: var(--muted); border-color: var(--border); }
 
-/* Scorecard */
 .report-card {
   margin-top: 12px;
   background: var(--surface);
@@ -873,7 +864,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 }
 .btn-secondary:hover { border-color: var(--text); background: var(--surface-2); }
 
-/* Flat hairline finding cards */
 .findings-list {
   display: flex;
   flex-direction: column;
@@ -942,7 +932,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   text-align: center;
 }
 
-/* Sandbox */
 .section-lead {
   margin: 0 0 10px;
   font-size: 14px;
@@ -1012,7 +1001,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 #sandbox-editor:focus { outline: none; }
 #sandbox-results .report-card { margin-top: 0; }
 
-/* Rule cards */
 .rules-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -1050,7 +1038,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   color: var(--muted);
 }
 
-/* Reports tab */
 .reports-stack {
   display: flex;
   flex-direction: column;
@@ -1125,7 +1112,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   margin-top: 2px;
 }
 
-/* Verdict stacked bar */
 .verdict-bar {
   display: flex;
   width: 100%;
@@ -1220,7 +1206,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .bar-fill.sev-info { background: var(--muted); }
 .bar-fill.is-clean { background: var(--clean); }
 
-/* 13 Rules Breakdown Bars */
 .rule-bar-list {
   display: flex;
   flex-direction: column;
@@ -1258,7 +1243,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Official upstream benchmark rows */
 .upstream-list {
   display: flex;
   flex-direction: column;
@@ -1336,7 +1320,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 
 .repo-count-line { margin: 0 0 10px; }
 
-/* Community Repos Explorer */
 .explorer-controls {
   display: flex;
   flex-direction: column;
@@ -1438,7 +1421,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   text-decoration: none;
 }
 
-/* Footer */
 .footer {
   border-top: 1px solid var(--border);
   padding: 20px 0 max(20px, env(safe-area-inset-bottom, 0px));

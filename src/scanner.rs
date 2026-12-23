@@ -12,7 +12,7 @@ pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".cargo", "__pycache__"];
 const MAX_DEPTH: usize = 64;
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB DoS guard
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
@@ -33,7 +33,6 @@ pub fn git_changed_files(target: &Path, base_ref: &str) -> Result<HashSet<String
         target.parent().unwrap_or_else(|| Path::new("."))
     };
 
-    // Safely invoke git without shell interpolation.
     let range = format!("{base_ref}...HEAD");
     let out = Command::new("git")
         .arg("-C")
@@ -188,7 +187,6 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> io::Result
         let entry = entry?;
         let file_type = entry.file_type()?;
         if file_type.is_symlink() {
-            // Never follow symlinks to prevent traversal outside the target root or symlink loops.
             continue;
         }
         let path = entry.path();
@@ -248,8 +246,6 @@ fn push_finding(
     });
 }
 
-/// Strips `//` line comments, `/* */` block comments, and `"..."` string literals
-/// while preserving exact newlines so 1-based line numbers remain untouched.
 fn strip_c_style_comments_and_strings(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
@@ -331,7 +327,6 @@ fn strip_c_style_comments_and_strings(src: &str) -> String {
     out
 }
 
-/// Strips `--` line comments and `{- -}` block comments (AnTT / Lean / Haskell style).
 fn strip_antt_comments(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
@@ -446,7 +441,6 @@ fn extract_clause_body(lines: &[&str], start_line: usize, keyword: &str) -> Opti
                     started = true;
                     depth = 1;
                 } else if !skipped_name && is_ident_char(ch) {
-                    // Allow optional named clause, e.g. `requires has_size { 0 < size }`
                     while chars.peek().is_some_and(|c| is_ident_char(*c)) {
                         chars.next();
                     }
@@ -513,13 +507,11 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
     let clean = strip_c_style_comments_and_strings(raw);
     let clean_lines: Vec<&str> = clean.lines().collect();
 
-    // Detect file-level `#![total]` attribute in the module header.
     let file_is_total = clean_lines.iter().any(|l| {
         let t = l.trim();
         t == "#![total]" || t.starts_with("#![total]")
     });
 
-    // Check RG012 on raw lines (commented-out contracts or audit suppressions)
     for (i, raw_line) in raw_lines.iter().enumerate() {
         let trimmed = raw_line.trim();
         if let Some(comment) = trimmed.strip_prefix("//") {
@@ -553,7 +545,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
 
-        // RG013: Vacuous panics_only_if { true }
         if let Some(body) = extract_clause_body(&clean_lines, i, "panics_only_if") {
             if is_vacuous_ensures(&body) {
                 push_finding(
@@ -570,7 +561,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             }
         }
 
-        // RG001: Vacuous ensures { true }
         if let Some(body) = extract_clause_body(&clean_lines, i, "ensures") {
             if is_vacuous_ensures(&body) {
                 push_finding(
@@ -585,7 +575,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             }
         }
 
-        // RG002: Contradictory requires { false }
         if let Some(body) = extract_clause_body(&clean_lines, i, "requires") {
             if is_contradictory_requires(&body) {
                 push_finding(
@@ -600,7 +589,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             }
         }
 
-        // RG004: Foreign FFI extern declarations
         if let Some(col) = find_word(line, "extern") {
             metrics.extern_count += 1;
             push_finding(
@@ -614,7 +602,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             );
         }
 
-        // RG006: Incomplete stubs todo! / unimplemented!
         if let Some(col) = line.find("todo!").or_else(|| line.find("unimplemented!")) {
             metrics.hole_count += 1;
             push_finding(
@@ -628,7 +615,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             );
         }
 
-        // RG008: unsafe blocks or unsafe impl
         if let Some(col) = find_word(line, "unsafe") {
             metrics.unsafe_count += 1;
             push_finding(
@@ -642,7 +628,6 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             );
         }
 
-        // RG009 & RG010: Public functions contract & #[total] coverage
         if is_pub_fn_line(line) {
             metrics.pub_fn_count += 1;
             let fn_name = extract_fn_name(line).unwrap_or_else(|| "<unnamed>".to_string());
@@ -683,7 +668,7 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
 
 fn is_pub_fn_line(line: &str) -> bool {
     let trimmed = line.trim_start();
-    // Only count truly public API functions; ignore restricted visibility like `pub(crate)`, `pub(super)`, `pub(in ...)`.
+
     let Some(rest) = trimmed.strip_prefix("pub") else {
         return false;
     };
@@ -711,13 +696,12 @@ fn header_has_ensures(lines: &[&str], fn_line: usize) -> bool {
         if find_word(line, "ensures").is_some() {
             return true;
         }
-        // Track whether we've entered the function body `{` after closing signature parens.
+
         for ch in line.chars() {
             match ch {
                 '(' => paren_depth += 1,
                 ')' => paren_depth = (paren_depth - 1).max(0),
                 '{' if paren_depth == 0 => {
-                    // Check if previous token indicates `requires {` rather than body `{`.
                     let before_brace = line.split('{').next().unwrap_or("");
                     if find_word(before_brace, "requires").is_none()
                         && find_word(before_brace, "ensures").is_none()
@@ -783,8 +767,6 @@ fn analyze_antt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mu
     }
 }
 
-/// Detects `sorry` or `admit` when used as a standalone proof hole/tactic,
-/// avoiding false positives when `admit` is used as a variable or constructor argument name.
 fn find_antt_hole(line: &str) -> Option<(usize, &'static str)> {
     let trimmed = line.trim();
     if trimmed == "sorry" {
@@ -824,11 +806,9 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         if trimmed.starts_with('#') {
             continue;
         }
-        // Strip inline `#` comment conservatively (outside quotes)
+
         let code = strip_python_comment(line);
 
-        // RG003: proved = False, --unproved, --output_groups=code
-        // Under tests/, downgrade to RG012 (Info) so test harnesses don't fail production TCB audits.
         let norm = code.replace(' ', "");
         if norm.contains("proved=False")
             || code.contains("--unproved")
@@ -858,7 +838,6 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             }
         }
 
-        // RG005: non-empty axioms = [...]
         if let Some(pos) = code.find("axioms") {
             let after = code[pos + 6..].trim_start();
             if let Some(after_eq) = after.strip_prefix('=') {
@@ -879,7 +858,6 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             }
         }
 
-        // RG011: prechecked_proofs
         if let Some(pos) = code.find("prechecked_proofs") {
             push_finding(
                 findings,

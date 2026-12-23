@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Refresh site/report-data.json and docs/report-latest.md using Python stdlib only."""
-
 import argparse
 import concurrent.futures
 import datetime as dt
@@ -47,12 +45,10 @@ EXCLUDED_OWNERS = {
 }
 EXCLUDED_REPOS_SUBSTR = ("awesome-rattle", "rattle-index", "rattle-guard", ".github")
 
-
 def fetch_text(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "rattle-guard-weekly-report"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         return resp.read().decode("utf-8", errors="ignore")
-
 
 def collect_candidates(max_candidates: int) -> list[str]:
     ordered: list[str] = []
@@ -100,7 +96,6 @@ def collect_candidates(max_candidates: int) -> list[str]:
 
     return ordered[:max_candidates]
 
-
 def clone_repo(args: tuple[str, Path]) -> tuple[str, Path | None, str | None]:
     slug, clone_root = args
     dest = clone_root / slug.replace("/", "__")
@@ -124,7 +119,6 @@ def clone_repo(args: tuple[str, Path]) -> tuple[str, Path | None, str | None]:
         shutil.rmtree(dest, ignore_errors=True)
         return slug, None, f"clone_err:{type(exc).__name__}"
 
-
 def get_sha(dest: Path) -> str:
     try:
         out = subprocess.run(
@@ -136,7 +130,6 @@ def get_sha(dest: Path) -> str:
         return out or "unknown"
     except Exception:
         return "unknown"
-
 
 def scan_repo(binary: Path, dest: Path) -> tuple[dict | None, float, str | None]:
     t0 = time.perf_counter()
@@ -158,7 +151,6 @@ def scan_repo(binary: Path, dest: Path) -> tuple[dict | None, float, str | None]
         return json.loads(p.stdout), dt_ms, None
     except Exception as exc:
         return None, dt_ms, f"bad_json:{exc}"
-
 
 def extract_record(name: str, sha: str, data: dict, dt_ms: float) -> dict:
     m = data["metrics"]
@@ -195,7 +187,6 @@ def extract_record(name: str, sha: str, data: dict, dt_ms: float) -> dict:
         "rule_counts": rule_counts,
         "scan_ms": round(dt_ms, 1),
     }
-
 
 def render_markdown(payload: dict) -> str:
     agg = payload["aggregate"]
@@ -294,7 +285,6 @@ def render_markdown(payload: dict) -> str:
         "",
     ])
     return "\n".join(lines)
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Refresh Rattle ecosystem TCB report.")
@@ -449,7 +439,6 @@ def main() -> int:
     DOCS_LATEST.write_text(render_markdown(payload), encoding="utf-8")
     print(f"Updated {SITE_JSON} and {DOCS_LATEST}.")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

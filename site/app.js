@@ -153,7 +153,6 @@ theorem max_ge_left (x y : U8) : x <= larger x y := by
 `,
 };
 
-// Safe DOM helper (never uses innerHTML)
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -217,7 +216,6 @@ function buildGauge(score, grade, statusClass) {
   ]);
 }
 
-// Close mobile popover automatically when switching to desktop layout
 const siteMenu = document.getElementById("site-menu");
 const wideMq = window.matchMedia("(min-width: 720px)");
 wideMq.addEventListener("change", (e) => {
@@ -226,7 +224,6 @@ wideMq.addEventListener("change", (e) => {
   }
 });
 
-// Two-state theme toggle (Modern Web Guidance)
 const themeMeta = document.querySelector('meta[name="color-scheme"]');
 const themeToggle = document.getElementById("theme-toggle");
 
@@ -257,7 +254,6 @@ window.addEventListener("storage", (e) => {
   }
 });
 
-// Accessible tabs with hidden="until-found"
 const tabs = Array.from(document.querySelectorAll('.underline-tabs [role="tab"]'));
 const panels = tabs.map((t) => document.querySelector(`[aria-labelledby="${t.id}"]`));
 
@@ -476,7 +472,6 @@ function renderReport(mount, report, state) {
   mount.append(card);
 }
 
-// TAB 1: GitHub Repo Auditor
 const auditForm = document.getElementById("audit-form");
 const repoInput = document.getElementById("repo-input");
 const auditSubmit = document.getElementById("audit-submit");
@@ -599,7 +594,6 @@ document.querySelectorAll("[data-demo]").forEach((btn) => {
   btn.addEventListener("click", () => showBuiltin(btn.dataset.demo));
 });
 
-// TAB 2: Live Sandbox
 let sandboxFiles = { ...CLEAN_SANDBOX };
 let activeFile = "src/lib.rt";
 const sandboxEditor = document.getElementById("sandbox-editor");
@@ -649,7 +643,6 @@ document.querySelectorAll("[data-inject]").forEach((btn) => {
   });
 });
 
-// TAB 3: Rule Cards
 const rulesMount = document.getElementById("rules-mount");
 for (const r of RULES) {
   rulesMount.append(
@@ -664,7 +657,6 @@ for (const r of RULES) {
   );
 }
 
-// TAB 4: Ecosystem Report
 const reportsMount = document.getElementById("reports-mount");
 const navReportsLink = document.getElementById("nav-reports-link");
 const tabReports = document.getElementById("tab-reports");
@@ -699,7 +691,6 @@ function buildReportsView(data) {
   const uc = v.UNVERIFIED_OR_COMPROMISED || 0;
   const sev = agg.severity_totals || {};
 
-  // 1. Header + 6-KPI Summary Card
   const downloadBtn = el("button", {
     type: "button",
     className: "btn-secondary",
@@ -773,7 +764,6 @@ function buildReportsView(data) {
     ),
   ]);
 
-  // 2. Verdict & Grade Distribution Card
   const gradeOrder = ["A+", "A", "B", "C", "D", "F"];
   const maxGrade = Math.max(1, ...gradeOrder.map((g) => (agg.grades && agg.grades[g]) || 0));
 
@@ -829,7 +819,6 @@ function buildReportsView(data) {
     ),
   ]);
 
-  // 3. All 13 Rules Breakdown Card
   const rulesCard = el("div", { className: "report-block" }, [
     el("div", { className: "report-block-head" }, [
       el("div", {}, [
@@ -867,7 +856,6 @@ function buildReportsView(data) {
     ),
   ]);
 
-  // 4. Official anthropics/rattle Benchmark Card
   const upstreamCard = el("div", { className: "report-block" }, [
     el("div", { className: "report-block-head" }, [
       el("div", {}, [
@@ -914,7 +902,6 @@ function buildReportsView(data) {
     ),
   ]);
 
-  // 5. Community Repositories Explorer Card
   const repoListMount = el("div", { className: "repo-list" });
   const repoCountLine = el("p", { className: "status-line repo-count-line" });
 
@@ -1067,7 +1054,6 @@ if (navReportsLink) {
   });
 }
 
-// Init
 switchFile("src/lib.rt");
 updateSandbox();
 

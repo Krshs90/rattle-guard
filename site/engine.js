@@ -1,6 +1,3 @@
-// Zero-dependency browser port of rattle-guard v0.2.0 static TCB auditor.
-// Mirrors src/rules.rs, src/scanner.rs, src/scoring.rs, and src/output/sarif.rs.
-
 export const TOOL_VERSION = "0.2.0";
 
 export const RULES = [
