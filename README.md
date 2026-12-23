@@ -134,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Krshs90/rattle-guard@v0.2.0
+      - uses: Krshs90/rattle-guard@v0.3.0
         with:
           path: "."
           min-score: "80"
@@ -258,9 +258,9 @@ A quick factual comparison of where `rattle-guard` fits alongside other Rattle a
 
 ---
 
-## Rule Matrix (`RG001`–`RG013`)
+## Rule Matrix (`RG001`–`RG016`)
 
-Full documentation with Bad/Good examples lives in **[docs/rules.md](docs/rules.md)**.
+Full documentation with Bad/Good examples lives in **[docs/rules.md](docs/rules.md)** (`v0.3.0` adds the pure-Rust expression tautology/contradiction engine in `src/expr.rs`, `RG014` result-disconnected postconditions, `RG015` `--diff` contract regression checks, and `RG016` redundant unsigned type bounds).
 
 | Rule | Severity | Category | What It Detects |
 | :--- | :---: | :--- | :--- |

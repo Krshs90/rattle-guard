@@ -135,3 +135,25 @@ pub fn always_may_panic(x: usize) -> usize
 pub fn each_chunk<T, F>(items: &mut [T], size: usize, work: &F)
     panics_only_if { (call : _) × (it : _) × F-Fn.call-allows call work it panic }
 ```
+
+---
+
+## `RG014` — Result-Disconnected Postcondition (**HIGH**)
+
+Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`.
+
+---
+
+## `RG015` — Weakened Contract in Diff (**HIGH**)
+
+In `--diff <BASE_REF>` mode, compares modified `.rt` files against `git show <BASE_REF>:<path>` and flags existing `pub fn` declarations that:
+- removed `#[total]` (or module `#![total]`),
+- removed `ensures` completely,
+- dropped postcondition conjuncts (`&&` / `∧`), or
+- added a new `requires` precondition.
+
+---
+
+## `RG016` — Redundant Unsigned Type Bound (**MEDIUM**)
+
+Flags postconditions on unsigned integer return types (`u8`, `u16`, `u32`, `u64`, `u128`, `usize`) that only assert bounds already guaranteed by the type system (e.g. `ensures { result >= 0 }` or `ensures { result <= 255 }` on `-> u8`).

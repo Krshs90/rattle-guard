@@ -5,6 +5,15 @@ All notable changes to `rattle-guard` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-23
+
+### Added
+- **Pure-Rust Expression Tautology & Contradiction Engine (`src/expr.rs`)**: parses contract expressions and evaluates constant arithmetic folding (`1 + 1 == 2`), reflexive identities (`x == x`, `a <= a`, `x - x == 0`), boolean algebra (`P || !P`, `P && !P`, `false => P`), complementary comparisons (`x < y || x >= y`), contradictory bounds (`x > 5 && x < 3`), and unsigned-domain contradictions (`x < 0` on `u32`) for `RG001`, `RG002`, and `RG013`.
+- **`RG014` — Result-Disconnected Postcondition** (`High`, `Spec Soundness`): catches pure `pub fn` return contracts that never mention `result`.
+- **`RG015` — Weakened Contract in Diff** (`High`, `Spec Soundness`): in `--diff <BASE_REF>` mode, detects removed `#[total]`, removed `ensures`, dropped `ensures` conjuncts, or strengthened `requires` compared to the base git ref.
+- **`RG016` — Redundant Unsigned Type Bound** (`Medium`, `Spec Soundness`): flags `ensures` clauses on unsigned integer return types that only restate type bounds (`result >= 0`, `result <= 255` on `u8`).
+- Ported the expression evaluator and `RG014`–`RG016` to the browser auditor (`site/engine.js`) with new Live Sandbox presets.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

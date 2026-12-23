@@ -1,4 +1,5 @@
 mod config;
+mod expr;
 mod model;
 mod output;
 mod rules;
@@ -37,7 +38,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.2.0
+        uses: Krshs90/rattle-guard@v0.3.0
         with:
           path: "."
           min-score: "80"
@@ -271,6 +272,7 @@ fn cmd_scan(args: &[String]) -> ExitCode {
         ignore_prefixes: cfg.ignore,
         disable_rules: cfg.disable_rules,
         only_files,
+        diff_base,
     };
 
     let report = match scan_path_with_options(target_path, &opts) {

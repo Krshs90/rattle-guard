@@ -581,7 +581,7 @@ fn init_scaffolds_workflow_and_respects_force() {
     let wf = dir.join(".github/workflows/rattle-guard.yml");
     assert!(wf.exists());
     let content = fs::read_to_string(&wf).unwrap();
-    assert!(content.contains("Krshs90/rattle-guard@v0.2.0"));
+    assert!(content.contains("Krshs90/rattle-guard@v0.3.0"));
 
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])
@@ -654,4 +654,209 @@ fn diff_mode_scans_only_changed_files() {
     let json = String::from_utf8(out.stdout).unwrap();
     assert!(!json.contains("\"rule_id\": \"RG004\""), "json: {json}");
     assert!(json.contains("\"rt_files\": 1"), "json: {json}");
+}
+
+#[test]
+fn disguised_tautologies_and_contradictions_are_caught() {
+    let dir = std::env::temp_dir().join("rattle_guard_expr_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        r#"#[total]
+pub fn t1(x: usize) -> usize
+    ensures { x == x }
+{ x }
+
+#[total]
+pub fn t2(x: usize) -> usize
+    ensures { result == result }
+{ x }
+
+#[total]
+pub fn t3(x: usize) -> usize
+    ensures { 1 + 1 == 2 }
+{ x }
+
+#[total]
+pub fn t4(flag: bool) -> bool
+    ensures { flag || !flag }
+{ flag }
+
+#[total]
+pub fn t5(x: usize) -> usize
+    ensures { result > 0 || true }
+{ x }
+
+#[total]
+pub fn t6(x: usize) -> usize
+    ensures { false => result == 0 }
+{ x }
+
+#[total]
+pub fn t7(a: usize) -> usize
+    ensures { a <= a }
+{ a }
+
+#[total]
+pub fn c1(x: usize) -> usize
+    requires { x != x }
+    ensures { result == x }
+{ x }
+
+#[total]
+pub fn c2(x: usize) -> usize
+    requires { x < x }
+    ensures { result == x }
+{ x }
+
+#[total]
+pub fn c3(x: usize) -> usize
+    requires { 1 == 2 }
+    ensures { result == x }
+{ x }
+
+#[total]
+pub fn c4(flag: bool) -> bool
+    requires { flag && !flag }
+    ensures { result == flag }
+{ flag }
+
+#[total]
+pub fn c5(x: usize) -> usize
+    requires { x > 5 && x < 3 }
+    ensures { result == x }
+{ x }
+
+#[total]
+pub fn c6(x: u32) -> u32
+    requires { x < 0 }
+    ensures { result == x }
+{ x }
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    let json = String::from_utf8(out.stdout).unwrap();
+    let rg001_hits = json.matches("\"rule_id\": \"RG001\"").count();
+    let rg002_hits = json.matches("\"rule_id\": \"RG002\"").count();
+    assert_eq!(rg001_hits, 7, "expected 7 RG001 hits, json: {json}");
+    assert_eq!(rg002_hits, 6, "expected 6 RG002 hits, json: {json}");
+}
+
+#[test]
+fn rg014_and_rg016_detect_disconnected_and_redundant_specs() {
+    let dir = std::env::temp_dir().join("rattle_guard_rg014_rg016_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        r#"#[total]
+pub fn disconnected(x: usize) -> usize
+    ensures { x > 0 }
+{ x }
+
+#[total]
+pub fn mutator(&mut self, x: usize) -> usize
+    ensures { self.len == x }
+{ x }
+
+#[total]
+pub fn red_usize(x: usize) -> usize
+    ensures { result >= 0 }
+{ x }
+
+#[total]
+pub fn red_u8(x: u8) -> u8
+    ensures { result <= 255 }
+{ x }
+
+#[total]
+pub fn solid(x: u8) -> u8
+    ensures { result == x + 1 }
+{ x + 1 }
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        json.matches("\"rule_id\": \"RG014\"").count(),
+        1,
+        "expected 1 RG014 hit (not mutator), json: {json}"
+    );
+    assert_eq!(
+        json.matches("\"rule_id\": \"RG016\"").count(),
+        2,
+        "expected 2 RG016 hits, json: {json}"
+    );
+}
+
+#[test]
+fn rg015_flags_contract_regressions_in_diff_mode() {
+    let dir = std::env::temp_dir().join("rattle_guard_rg015_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    let git = |args: &[&str]| {
+        let s = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .status()
+            .expect("run git");
+        assert!(s.success(), "git {:?} failed", args);
+    };
+
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+
+    fs::write(
+        dir.join("src/lib.rt"),
+        "#[total]\npub fn compute(x: u32) -> u32\n    ensures { result >= x && result <= 100 }\n{ x }\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "base"]);
+
+    git(&["checkout", "-b", "weaken"]);
+    fs::write(
+        dir.join("src/lib.rt"),
+        "pub fn compute(x: u32) -> u32\n    requires { x < 10 }\n    ensures { result >= x }\n{ x }\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "weaken contract"]);
+
+    let out = Command::new(bin_path())
+        .args([
+            "scan",
+            &dir.to_string_lossy(),
+            "--diff",
+            "main",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    let json = String::from_utf8(out.stdout).unwrap();
+    let rg015_hits = json.matches("\"rule_id\": \"RG015\"").count();
+    assert_eq!(
+        rg015_hits, 3,
+        "expected 3 RG015 hits (total removed, conjunct dropped, requires added), json: {json}"
+    );
 }

@@ -129,6 +129,33 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'Meets main's contract, including never panicking if the contract says so'",
         remediation: "Tighten `panics_only_if` to the exact condition under which a panic is permitted, or remove it to guarantee panic freedom.",
     },
+    RuleDef {
+        id: "RG014",
+        title: "Result-Disconnected Postcondition",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "Pure `pub fn` with a non-unit return type has an `ensures` clause that never mentions `result`, leaving the return value unconstrained.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Constrain `result` in `ensures { ... }` so callers know what the function actually returns.",
+    },
+    RuleDef {
+        id: "RG015",
+        title: "Weakened Contract in Diff",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "Compared against the `--diff` base ref, an existing `pub fn` removed `#[total]`, removed `ensures`, dropped postcondition conjuncts, or added a new `requires`.",
+        threat_model_ref: "THREAT_MODEL.md — 'Review the contracts and specifications'",
+        remediation: "Preserve or strengthen existing public contracts, or document the breaking specification change explicitly.",
+    },
+    RuleDef {
+        id: "RG016",
+        title: "Redundant Unsigned Type Bound",
+        severity: Severity::Medium,
+        category: Category::SpecSoundness,
+        summary: "Postcondition on an unsigned integer return type only states bounds already guaranteed by the type (e.g. `result >= 0` or `result <= 255` on `u8`).",
+        threat_model_ref: "THREAT_MODEL.md — 'Review the contracts and specifications'",
+        remediation: "Replace the type-redundant bound with a relational postcondition linking `result` to the function's inputs.",
+    },
 ];
 
 pub fn rule_by_id(id: &str) -> &'static RuleDef {

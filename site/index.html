@@ -99,7 +99,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static TCB Auditor &middot; v0.2.0 &middot; MIT</p>
+      <p class="eyebrow">Static TCB Auditor &middot; v0.3.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Trust, but verify the verifier. Audit any public Anthropic Rattle repository for
@@ -203,6 +203,8 @@
 
         <div class="chip-strip" aria-label="Inject loophole presets">
           <button type="button" class="chip" data-inject="ensures_true">+ ensures { true }</button>
+          <button type="button" class="chip" data-inject="ensures_tautology">+ ensures { x == x }</button>
+          <button type="button" class="chip" data-inject="ensures_redundant">+ ensures { result &gt;= 0 }</button>
           <button type="button" class="chip" data-inject="requires_false">+ requires { false }</button>
           <button type="button" class="chip" data-inject="panics_true">+ panics_only_if { true }</button>
           <button type="button" class="chip" data-inject="proved_false">+ proved = False</button>
@@ -235,7 +237,7 @@
         </div>
 
         <p class="section-lead">
-          All 13 static rules mapped directly to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
+          All 16 static rules mapped directly to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
         <div id="rules-mount" class="rules-grid"></div>
       </div>
@@ -257,7 +259,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.2.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.3.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Static analysis only &mdash; runs 100% locally in your browser.</span>
     </div>
   </footer>

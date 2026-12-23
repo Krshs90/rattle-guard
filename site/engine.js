@@ -1,4 +1,4 @@
-export const TOOL_VERSION = "0.2.0";
+export const TOOL_VERSION = "0.3.0";
 
 export const RULES = [
   {
@@ -102,8 +102,32 @@ export const RULES = [
     title: "Vacuous `panics_only_if` Clause",
     severity: "high",
     category: "Spec Soundness",
-    summary: "Function `panics_only_if` clause is trivially true (`true`, `⊤`, or `() ≡ ()`).",
+    summary: "Function `panics_only_if` clause is trivially true (`true`, `⊤`, `x == x`, or `P || !P`).",
     remediation: "Tighten `panics_only_if` to the exact condition permitting panic, or remove it.",
+  },
+  {
+    id: "RG014",
+    title: "Result-Disconnected Postcondition",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "Pure `pub fn` with a non-unit return type has an `ensures` clause that never references `result`.",
+    remediation: "Constrain `result` in `ensures { ... }` so callers know what the function returns.",
+  },
+  {
+    id: "RG015",
+    title: "Weakened Contract in Diff",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "In `--diff` mode, an existing `pub fn` removed `#[total]`, removed `ensures`, dropped conjuncts, or added `requires`.",
+    remediation: "Preserve or strengthen existing public contracts, or document the breaking spec change.",
+  },
+  {
+    id: "RG016",
+    title: "Redundant Unsigned Type Bound",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "Postcondition on an unsigned integer return type only asserts bounds guaranteed by the type (`result >= 0`, `result <= 255` on `u8`).",
+    remediation: "Replace the type-redundant bound with a relational postcondition linking `result` to inputs.",
   },
 ];
 
@@ -318,14 +342,412 @@ function normalizeWs(s) {
   return s.trim().replace(/\s+/g, " ");
 }
 
-function isVacuous(body) {
-  const norm = normalizeWs(body);
-  return norm === "true" || norm === "⊤" || norm === "() ≡ ()" || norm === "() == ()" || norm === "()";
+function unsignedTypeMax(ty) {
+  const t = ty.trim();
+  if (t === "u8") return { max: 255n };
+  if (t === "u16") return { max: 65535n };
+  if (t === "u32") return { max: 4294967295n };
+  if (t === "u64") return { max: 18446744073709551615n };
+  if (t === "u128") return { max: 340282366920938463463374607431768211455n };
+  if (t === "usize") return { max: null };
+  return null;
 }
 
-function isContradictory(body) {
+function tokenizeExpr(input) {
+  const toks = [];
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i];
+    if (/\s/.test(ch)) { i += 1; continue; }
+    const two = input.slice(i, i + 2);
+    if (two === "==") { toks.push({ t: "eq" }); i += 2; continue; }
+    if (two === "=>" || two === "->") { toks.push({ t: "imp" }); i += 2; continue; }
+    if (two === "!=") { toks.push({ t: "ne" }); i += 2; continue; }
+    if (two === "<=") { toks.push({ t: "le" }); i += 2; continue; }
+    if (two === ">=") { toks.push({ t: "ge" }); i += 2; continue; }
+    if (two === "&&") { toks.push({ t: "and" }); i += 2; continue; }
+    if (two === "||") { toks.push({ t: "or" }); i += 2; continue; }
+    if (ch === "⊤") { toks.push({ t: "bool", v: true }); i += 1; continue; }
+    if (ch === "⊥") { toks.push({ t: "bool", v: false }); i += 1; continue; }
+    if (ch === "≡" || ch === "=") { toks.push({ t: "eq" }); i += 1; continue; }
+    if (ch === "≠") { toks.push({ t: "ne" }); i += 1; continue; }
+    if (ch === "≤") { toks.push({ t: "le" }); i += 1; continue; }
+    if (ch === "≥") { toks.push({ t: "ge" }); i += 1; continue; }
+    if (ch === "∧") { toks.push({ t: "and" }); i += 1; continue; }
+    if (ch === "∨") { toks.push({ t: "or" }); i += 1; continue; }
+    if (ch === "¬" || ch === "!") { toks.push({ t: "not" }); i += 1; continue; }
+    if (ch === "→" || ch === "⇒") { toks.push({ t: "imp" }); i += 1; continue; }
+    const single = { "(": "lp", ")": "rp", ",": "comma", "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "pct", "<": "lt", ">": "gt" };
+    if (single[ch]) { toks.push({ t: single[ch] }); i += 1; continue; }
+    if (/[0-9]/.test(ch)) {
+      let s = "";
+      while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
+      try { toks.push({ t: "int", v: BigInt(s) }); } catch (_) { toks.push({ t: "id", v: s }); }
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let s = "";
+      while (i < input.length && /[A-Za-z0-9_.]/.test(input[i])) { s += input[i]; i += 1; }
+      if (s === "true") toks.push({ t: "bool", v: true });
+      else if (s === "false") toks.push({ t: "bool", v: false });
+      else toks.push({ t: "id", v: s });
+      continue;
+    }
+    i += 1;
+  }
+  return toks;
+}
+
+function parseExprStr(body) {
+  const toks = tokenizeExpr(body);
+  if (toks.length === 0) return null;
+  let pos = 0;
+  const peek = () => toks[pos] || null;
+  const next = () => toks[pos++] || null;
+
+  function parseImp() {
+    const lhs = parseOr();
+    if (!lhs) return null;
+    if (peek()?.t === "imp") {
+      next();
+      const rhs = parseImp();
+      if (!rhs) return null;
+      return { k: "imp", l: lhs, r: rhs };
+    }
+    return lhs;
+  }
+  function parseOr() {
+    let lhs = parseAnd();
+    if (!lhs) return null;
+    while (peek()?.t === "or") {
+      next();
+      const rhs = parseAnd();
+      if (!rhs) return null;
+      lhs = { k: "or", l: lhs, r: rhs };
+    }
+    return lhs;
+  }
+  function parseAnd() {
+    let lhs = parseNot();
+    if (!lhs) return null;
+    while (peek()?.t === "and") {
+      next();
+      const rhs = parseNot();
+      if (!rhs) return null;
+      lhs = { k: "and", l: lhs, r: rhs };
+    }
+    return lhs;
+  }
+  function parseNot() {
+    if (peek()?.t === "not") {
+      next();
+      const inner = parseNot();
+      return inner ? { k: "not", e: inner } : null;
+    }
+    return parseCmp();
+  }
+  function parseCmp() {
+    const lhs = parseAdd();
+    if (!lhs) return null;
+    const p = peek();
+    if (p && ["eq", "ne", "lt", "le", "gt", "ge"].includes(p.t)) {
+      next();
+      const rhs = parseAdd();
+      if (!rhs) return null;
+      return { k: "cmp", op: p.t, l: lhs, r: rhs };
+    }
+    return lhs;
+  }
+  function parseAdd() {
+    let lhs = parseMul();
+    if (!lhs) return null;
+    while (peek() && (peek().t === "plus" || peek().t === "minus")) {
+      const op = next().t;
+      const rhs = parseMul();
+      if (!rhs) return null;
+      lhs = { k: "bin", op, l: lhs, r: rhs };
+    }
+    return lhs;
+  }
+  function parseMul() {
+    let lhs = parseUnary();
+    if (!lhs) return null;
+    while (peek() && ["star", "slash", "pct"].includes(peek().t)) {
+      const op = next().t;
+      const rhs = parseUnary();
+      if (!rhs) return null;
+      lhs = { k: "bin", op, l: lhs, r: rhs };
+    }
+    return lhs;
+  }
+  function parseUnary() {
+    if (peek()?.t === "minus") { next(); const e = parseUnary(); return e ? { k: "neg", e } : null; }
+    if (peek()?.t === "plus") { next(); return parseUnary(); }
+    return parsePrimary();
+  }
+  function parsePrimary() {
+    const t = next();
+    if (!t) return null;
+    if (t.t === "bool") return { k: "bool", v: t.v };
+    if (t.t === "int") return { k: "int", v: t.v };
+    if (t.t === "id") {
+      if (peek()?.t === "lp") {
+        let atom = t.v;
+        let depth = 0;
+        while (peek()) {
+          const tk = next();
+          if (tk.t === "lp") { depth += 1; atom += "("; }
+          else if (tk.t === "rp") { depth = Math.max(0, depth - 1); atom += ")"; if (depth === 0) break; }
+          else if (tk.t === "id") atom += tk.v;
+          else if (tk.t === "int") atom += tk.v.toString();
+          else if (tk.t === "bool") atom += tk.v ? "true" : "false";
+          else atom += tk.t;
+        }
+        return { k: "atom", v: atom };
+      }
+      return { k: "atom", v: t.v };
+    }
+    if (t.t === "lp") {
+      if (peek()?.t === "rp") { next(); return { k: "atom", v: "()" }; }
+      const inner = parseImp();
+      if (peek()?.t === "rp") next();
+      return inner;
+    }
+    return null;
+  }
+
+  const expr = parseImp();
+  if (!expr || pos !== toks.length) return null;
+  return expr;
+}
+
+const flipOp = (op) => ({ eq: "eq", ne: "ne", lt: "gt", le: "ge", gt: "lt", ge: "le" }[op]);
+const negOp = (op) => ({ eq: "ne", ne: "eq", lt: "ge", le: "gt", gt: "le", ge: "lt" }[op]);
+
+function evalConstBig(e) {
+  if (e.k === "int") return e.v;
+  if (e.k === "neg") { const v = evalConstBig(e.e); return v === null ? null : -v; }
+  if (e.k === "bin") {
+    const l = evalConstBig(e.l);
+    const r = evalConstBig(e.r);
+    if (l === null || r === null) return null;
+    if (e.op === "plus") return l + r;
+    if (e.op === "minus") return l - r;
+    if (e.op === "star") return l * r;
+    if (e.op === "slash" && r !== 0n) return l / r;
+    if (e.op === "pct" && r !== 0n) return l % r;
+  }
+  return null;
+}
+
+function exprEq(a, b) {
+  return JSON.stringify(a, (_, v) => typeof v === "bigint" ? `${v}n` : v) ===
+    JSON.stringify(b, (_, v) => typeof v === "bigint" ? `${v}n` : v);
+}
+
+function simplifyArith(e) {
+  const c = evalConstBig(e);
+  if (c !== null) return { k: "int", v: c };
+  if (e.k === "neg") return { k: "neg", e: simplifyArith(e.e) };
+  if (e.k === "bin") {
+    const l = simplifyArith(e.l);
+    const r = simplifyArith(e.r);
+    if (e.op === "plus" && r.k === "int" && r.v === 0n) return l;
+    if (e.op === "plus" && l.k === "int" && l.v === 0n) return r;
+    if (e.op === "minus" && r.k === "int" && r.v === 0n) return l;
+    if (e.op === "minus" && exprEq(l, r)) return { k: "int", v: 0n };
+    if (e.op === "star" && ((l.k === "int" && l.v === 0n) || (r.k === "int" && r.v === 0n))) return { k: "int", v: 0n };
+    if (e.op === "star" && r.k === "int" && r.v === 1n) return l;
+    if (e.op === "star" && l.k === "int" && l.v === 1n) return r;
+    if (e.op === "slash" && r.k === "int" && r.v === 1n) return l;
+    return { k: "bin", op: e.op, l, r };
+  }
+  return e;
+}
+
+function isNegationOf(a, b) {
+  if (a.k === "not" && exprEq(a.e, b)) return true;
+  if (b.k === "not" && exprEq(b.e, a)) return true;
+  if (a.k === "cmp" && b.k === "cmp") {
+    const l1 = simplifyArith(a.l), r1 = simplifyArith(a.r);
+    const l2 = simplifyArith(b.l), r2 = simplifyArith(b.r);
+    if (exprEq(l1, l2) && exprEq(r1, r2) && negOp(a.op) === b.op) return true;
+    if (exprEq(l1, r2) && exprEq(r1, l2) && negOp(a.op) === flipOp(b.op)) return true;
+  }
+  return false;
+}
+
+function extractVarBound(e) {
+  if (e.k !== "cmp") return null;
+  const l = simplifyArith(e.l), r = simplifyArith(e.r);
+  if (l.k === "atom" && r.k === "int") return { name: l.v, op: e.op, val: r.v };
+  if (l.k === "int" && r.k === "atom") return { name: r.v, op: flipOp(e.op), val: l.v };
+  return null;
+}
+
+function boundsConflict(b1, b2) {
+  const minV = (b) => b.op === "eq" || b.op === "ge" ? [b.val, true] : b.op === "gt" ? [b.val, false] : null;
+  const maxV = (b) => b.op === "eq" || b.op === "le" ? [b.val, true] : b.op === "lt" ? [b.val, false] : null;
+  const lo1 = minV(b1), hi2 = maxV(b2);
+  if (lo1 && hi2 && (lo1[0] > hi2[0] || (lo1[0] === hi2[0] && !(lo1[1] && hi2[1])))) return true;
+  const lo2 = minV(b2), hi1 = maxV(b1);
+  if (lo2 && hi1 && (lo2[0] > hi1[0] || (lo2[0] === hi1[0] && !(lo2[1] && hi1[1])))) return true;
+  if (b1.op === "eq" && b2.op === "ne" && b1.val === b2.val) return true;
+  if (b2.op === "eq" && b1.op === "ne" && b1.val === b2.val) return true;
+  return false;
+}
+
+function collectKind(e, kind, out) {
+  if (e.k === kind) { collectKind(e.l, kind, out); collectKind(e.r, kind, out); }
+  else out.push(e);
+}
+
+function evalTruthNode(e, unsignedSet) {
+  if (e.k === "bool") return e.v ? "true" : "false";
+  if (e.k === "not") {
+    const t = evalTruthNode(e.e, unsignedSet);
+    return t === "true" ? "false" : t === "false" ? "true" : "unknown";
+  }
+  if (e.k === "cmp") {
+    const l = simplifyArith(e.l), r = simplifyArith(e.r);
+    const lv = evalConstBig(l), rv = evalConstBig(r);
+    if (lv !== null && rv !== null) {
+      const b = e.op === "eq" ? lv === rv : e.op === "ne" ? lv !== rv : e.op === "lt" ? lv < rv : e.op === "le" ? lv <= rv : e.op === "gt" ? lv > rv : lv >= rv;
+      return b ? "true" : "false";
+    }
+    if (exprEq(l, r)) return e.op === "eq" || e.op === "le" || e.op === "ge" ? "true" : "false";
+    if (e.op === "lt" && l.k === "atom" && r.k === "int" && r.v <= 0n && unsignedSet.has(l.v)) return "false";
+    if (e.op === "gt" && l.k === "int" && r.k === "atom" && l.v <= 0n && unsignedSet.has(r.v)) return "false";
+    if ((e.op === "le" || e.op === "eq") && l.k === "atom" && r.k === "int" && r.v < 0n && unsignedSet.has(l.v)) return "false";
+    return "unknown";
+  }
+  if (e.k === "and") {
+    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
+    if (lt === "false" || rt === "false") return "false";
+    if (lt === "true" && rt === "true") return "true";
+    const parts = [];
+    collectKind(e, "and", parts);
+    for (let i = 0; i < parts.length; i += 1) {
+      for (let j = i + 1; j < parts.length; j += 1) {
+        if (isNegationOf(parts[i], parts[j])) return "false";
+        const b1 = extractVarBound(parts[i]), b2 = extractVarBound(parts[j]);
+        if (b1 && b2 && b1.name === b2.name && boundsConflict(b1, b2)) return "false";
+      }
+    }
+    return "unknown";
+  }
+  if (e.k === "or") {
+    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
+    if (lt === "true" || rt === "true") return "true";
+    if (lt === "false" && rt === "false") return "false";
+    const parts = [];
+    collectKind(e, "or", parts);
+    for (let i = 0; i < parts.length; i += 1) {
+      for (let j = i + 1; j < parts.length; j += 1) {
+        if (isNegationOf(parts[i], parts[j])) return "true";
+      }
+    }
+    return "unknown";
+  }
+  if (e.k === "imp") {
+    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
+    if (lt === "false" || rt === "true") return "true";
+    if (lt === "true" && rt === "false") return "false";
+    if (exprEq(e.l, e.r)) return "true";
+    return evalTruthNode({ k: "or", l: { k: "not", e: e.l }, r: e.r }, unsignedSet);
+  }
+  return "unknown";
+}
+
+function evalTruth(body, unsignedSet = new Set()) {
   const norm = normalizeWs(body);
-  return norm === "false" || norm === "⊥" || norm === "0 ≡ 1" || norm === "0 == 1";
+  if (norm === "true" || norm === "⊤" || norm === "() ≡ ()" || norm === "() == ()" || norm === "()") return "true";
+  if (norm === "false" || norm === "⊥" || norm === "0 ≡ 1" || norm === "0 == 1") return "false";
+  const expr = parseExprStr(body);
+  return expr ? evalTruthNode(expr, unsignedSet) : "unknown";
+}
+
+function isRedundantUnsignedBound(body, varName, maxVal) {
+  const expr = parseExprStr(body);
+  if (!expr) return false;
+  const parts = [];
+  collectKind(expr, "and", parts);
+  if (parts.length === 0) return false;
+  return parts.every((p) => {
+    const b = extractVarBound(p);
+    if (!b || b.name !== varName) return false;
+    if (b.op === "ge") return b.val <= 0n;
+    if (b.op === "gt") return b.val < 0n;
+    if (b.op === "le") return maxVal !== null && b.val >= maxVal;
+    if (b.op === "lt") return maxVal !== null && b.val > maxVal;
+    return false;
+  });
+}
+
+function parseFnHeaderSig(lines, fnLine) {
+  let sawOpen = false, capturing = false, done = false, depth = 0;
+  let paramsStr = "", afterParams = "";
+  const ensuresBodies = [];
+  for (let off = 0; off < 24 && fnLine + off < lines.length; off += 1) {
+    const abs = fnLine + off;
+    const line = lines[abs];
+    if (off > 0 && (isPubFnLine(line) || findWord(line, "fn") !== -1)) break;
+    const eb = extractClauseBody(lines, abs, "ensures");
+    if (eb !== null) ensuresBodies.push({ line: abs, body: eb });
+    let hitBody = false;
+    for (const ch of line) {
+      if (!done) {
+        if (ch === "(") {
+          if (!sawOpen) { sawOpen = true; capturing = true; }
+          else paramsStr += ch;
+          depth += 1;
+        } else if (ch === ")" && sawOpen) {
+          depth = Math.max(0, depth - 1);
+          if (depth === 0) { capturing = false; done = true; }
+          else paramsStr += ch;
+        } else if (capturing) paramsStr += ch;
+      } else if (ch === "{") {
+        const before = line.split("{")[0];
+        if (findWord(before, "requires") === -1 && findWord(before, "ensures") === -1 && findWord(before, "panics_only_if") === -1) {
+          hitBody = true; break;
+        }
+      } else if (ch === ";" && off > 0) { hitBody = true; break; }
+      else afterParams += ch;
+    }
+    if (hitBody) break;
+  }
+  let hasMutParam = false;
+  const unsignedVars = new Set();
+  for (const part of paramsStr.split(",")) {
+    const p = part.trim();
+    if (!p) continue;
+    if (p.includes("&mut")) hasMutParam = true;
+    const idx = p.indexOf(":");
+    if (idx !== -1) {
+      const pname = p.slice(0, idx).trim().replace(/^mut\s+/, "");
+      const pty = p.slice(idx + 1).trim().replace(/^&\s*/, "");
+      if (unsignedTypeMax(pty)) unsignedVars.add(pname);
+    }
+  }
+  let returnType = null;
+  const arrow = afterParams.indexOf("->");
+  if (arrow !== -1) {
+    let r = afterParams.slice(arrow + 2).trim().split(/[{;\n]/)[0].trim();
+    for (const kw of ["where", "requires", "ensures", "panics_only_if"]) {
+      const ki = findWord(r, kw);
+      if (ki !== -1) r = r.slice(0, ki).trim();
+    }
+    returnType = r;
+  }
+  return { hasMutParam, unsignedVars, returnType, ensuresBodies };
+}
+
+function isVacuous(body, unsignedSet) {
+  return evalTruth(body, unsignedSet) === "true";
+}
+
+function isContradictory(body, unsignedSet) {
+  return evalTruth(body, unsignedSet) === "false";
 }
 
 function isPubFnLine(line) {
@@ -430,13 +852,24 @@ function analyzeRt(file, raw, metrics, findings) {
     }
   }
 
+  let currentUnsigned = new Set();
+  let fnSigEnd = 0;
+
   for (let i = 0; i < cleanLines.length; i += 1) {
     const line = cleanLines[i];
     const rawLine = rawLines[i] ?? "";
     const lineNo = i + 1;
 
+    if (i > fnSigEnd) currentUnsigned = new Set();
+    if (isPubFnLine(line) || findWord(line, "fn") !== -1) {
+      const sig = parseFnHeaderSig(cleanLines, i);
+      currentUnsigned = new Set(sig.unsignedVars);
+      if (sig.returnType && unsignedTypeMax(sig.returnType)) currentUnsigned.add("result");
+      fnSigEnd = i + 16;
+    }
+
     const pBody = extractClauseBody(cleanLines, i, "panics_only_if");
-    if (pBody !== null && isVacuous(pBody)) {
+    if (pBody !== null && isVacuous(pBody, currentUnsigned)) {
       pushFinding(
         findings,
         "RG013",
@@ -449,7 +882,7 @@ function analyzeRt(file, raw, metrics, findings) {
     }
 
     const eBody = extractClauseBody(cleanLines, i, "ensures");
-    if (eBody !== null && isVacuous(eBody)) {
+    if (eBody !== null && isVacuous(eBody, currentUnsigned)) {
       pushFinding(
         findings,
         "RG001",
@@ -462,7 +895,7 @@ function analyzeRt(file, raw, metrics, findings) {
     }
 
     const rBody = extractClauseBody(cleanLines, i, "requires");
-    if (rBody !== null && isContradictory(rBody)) {
+    if (rBody !== null && isContradictory(rBody, currentUnsigned)) {
       pushFinding(
         findings,
         "RG002",
@@ -546,6 +979,43 @@ function analyzeRt(file, raw, metrics, findings) {
 
       if (headerHasEnsures(cleanLines, i)) {
         metrics.ensuresCount += 1;
+        const sig = parseFnHeaderSig(cleanLines, i);
+        const fnUnsigned = new Set(sig.unsignedVars);
+        const retMeta = sig.returnType ? unsignedTypeMax(sig.returnType) : null;
+        if (retMeta) fnUnsigned.add("result");
+        const nonVacuous = sig.ensuresBodies.filter((eb) => !isVacuous(eb.body, fnUnsigned));
+        if (nonVacuous.length > 0) {
+          if (sig.returnType && sig.returnType !== "()" && !sig.hasMutParam) {
+            const mentionsResult = nonVacuous.some((eb) => findWord(eb.body, "result") !== -1);
+            if (!mentionsResult) {
+              const first = nonVacuous[0];
+              pushFinding(
+                findings,
+                "RG014",
+                file,
+                first.line + 1,
+                1,
+                rawLines[first.line] ?? rawLine,
+                `Pure public function \`${fnName}\` returns \`${sig.returnType}\`, but its \`ensures\` never references \`result\`.`
+              );
+            }
+          }
+          if (retMeta) {
+            for (const eb of nonVacuous) {
+              if (isRedundantUnsignedBound(eb.body, "result", retMeta.max)) {
+                pushFinding(
+                  findings,
+                  "RG016",
+                  file,
+                  eb.line + 1,
+                  1,
+                  rawLines[eb.line] ?? rawLine,
+                  `Postcondition \`ensures { ${eb.body} }\` only states bounds already guaranteed by unsigned return type.`
+                );
+              }
+            }
+          }
+        }
       } else {
         pushFinding(
           findings,

@@ -619,6 +619,8 @@ sandboxEditor.addEventListener("input", () => {
 
 const SNIPPETS = {
   ensures_true: ["src/lib.rt", `\n#[total]\npub fn bypass(buf: &[u8]) -> bool\n    ensures { true }\n{\n    true\n}\n`],
+  ensures_tautology: ["src/lib.rt", `\n#[total]\npub fn tautology(x: usize) -> usize\n    ensures { x == x }\n{\n    x\n}\n`],
+  ensures_redundant: ["src/lib.rt", `\n#[total]\npub fn weak_bound(x: usize) -> usize\n    ensures { result >= 0 }\n{\n    x\n}\n`],
   requires_false: ["src/lib.rt", `\n#[total]\npub fn dead_code(x: usize) -> usize\n    requires { false }\n    ensures { result ≡ x }\n{\n    x\n}\n`],
   panics_true: ["src/lib.rt", `\n#[total]\npub fn yolo(x: usize) -> usize\n    ensures { result ≡ x }\n    panics_only_if { true }\n{\n    x\n}\n`],
   extern_c: ["src/lib.rt", `\nextern "C" {\n    fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);\n}\n`],

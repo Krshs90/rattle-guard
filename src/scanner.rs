@@ -4,6 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::expr::{eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::model::{AuditReport, CrateMetrics, Finding, SeverityCounts};
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
@@ -19,6 +20,7 @@ pub struct ScanOptions {
     pub ignore_prefixes: Vec<String>,
     pub disable_rules: Vec<String>,
     pub only_files: Option<HashSet<String>>,
+    pub diff_base: Option<String>,
 }
 
 #[allow(dead_code)]
@@ -130,6 +132,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         if ext == "rt" {
             let content = read_text_lossy(path)?;
             analyze_rt(&rel, &content, &mut metrics, &mut findings);
+            if let Some(ref base_ref) = opts.diff_base {
+                if let Some(old_content) = git_show_file(&base_dir, base_ref, &rel) {
+                    check_contract_regressions(&rel, &old_content, &content, &mut findings);
+                }
+            }
         } else if ext == "antt" {
             let content = read_text_lossy(path)?;
             analyze_antt(&rel, &content, &mut metrics, &mut findings);
@@ -471,18 +478,321 @@ fn extract_clause_body(lines: &[&str], start_line: usize, keyword: &str) -> Opti
     None
 }
 
-fn normalize_ws(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+fn unsigned_type_max(ty: &str) -> Option<Option<u128>> {
+    match ty.trim() {
+        "u8" => Some(Some(u8::MAX as u128)),
+        "u16" => Some(Some(u16::MAX as u128)),
+        "u32" => Some(Some(u32::MAX as u128)),
+        "u64" => Some(Some(u64::MAX as u128)),
+        "u128" => Some(Some(u128::MAX)),
+        "usize" => Some(None),
+        _ => None,
+    }
 }
 
-fn is_vacuous_ensures(body: &str) -> bool {
-    let norm = normalize_ws(body);
-    matches!(norm.as_str(), "true" | "⊤" | "() ≡ ()" | "() == ()" | "()")
+struct FnSig {
+    name: String,
+    has_mut_param: bool,
+    unsigned_params: Vec<(String, Option<u128>)>,
+    return_type: Option<String>,
+    requires_bodies: Vec<String>,
+    ensures_bodies: Vec<(usize, String)>,
 }
 
-fn is_contradictory_requires(body: &str) -> bool {
-    let norm = normalize_ws(body);
-    matches!(norm.as_str(), "false" | "⊥" | "0 ≡ 1" | "0 == 1")
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0i32;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth = (depth - 1).max(0),
+            ',' if depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+fn parse_fn_header_sig(clean_lines: &[&str], fn_line: usize) -> FnSig {
+    let name = extract_fn_name(clean_lines[fn_line]).unwrap_or_else(|| "<unnamed>".to_string());
+    let mut header = String::new();
+    let mut paren_depth = 0i32;
+    let mut saw_open_paren = false;
+    let mut after_params = String::new();
+    let mut params_str = String::new();
+    let mut capturing_params = false;
+    let mut params_done = false;
+
+    let mut requires_bodies = Vec::new();
+    let mut ensures_bodies = Vec::new();
+
+    for (offset, line) in clean_lines[fn_line..].iter().take(24).enumerate() {
+        let abs_line = fn_line + offset;
+        if offset > 0 && (is_pub_fn_line(line) || find_word(line, "fn").is_some()) {
+            break;
+        }
+        if let Some(body) = extract_clause_body(clean_lines, abs_line, "requires") {
+            requires_bodies.push(body);
+        }
+        if let Some(body) = extract_clause_body(clean_lines, abs_line, "ensures") {
+            ensures_bodies.push((abs_line, body));
+        }
+
+        if offset > 0 {
+            header.push(' ');
+        }
+        header.push_str(line);
+
+        let mut hit_body = false;
+        for ch in line.chars() {
+            if !params_done {
+                if ch == '(' {
+                    if !saw_open_paren {
+                        saw_open_paren = true;
+                        capturing_params = true;
+                    } else {
+                        params_str.push(ch);
+                    }
+                    paren_depth += 1;
+                } else if ch == ')' && saw_open_paren {
+                    paren_depth = (paren_depth - 1).max(0);
+                    if paren_depth == 0 {
+                        capturing_params = false;
+                        params_done = true;
+                    } else {
+                        params_str.push(ch);
+                    }
+                } else if capturing_params {
+                    params_str.push(ch);
+                }
+            } else if ch == '{' {
+                let before_brace = line.split('{').next().unwrap_or("");
+                if find_word(before_brace, "requires").is_none()
+                    && find_word(before_brace, "ensures").is_none()
+                    && find_word(before_brace, "panics_only_if").is_none()
+                {
+                    hit_body = true;
+                    break;
+                }
+            } else if ch == ';' && offset > 0 {
+                hit_body = true;
+                break;
+            } else {
+                after_params.push(ch);
+            }
+        }
+        if hit_body {
+            break;
+        }
+    }
+
+    let mut has_mut_param = false;
+    let mut unsigned_params = Vec::new();
+    for raw_param in split_top_level_commas(&params_str) {
+        let p = raw_param.trim();
+        if p.is_empty() {
+            continue;
+        }
+        if p.contains("&mut") {
+            has_mut_param = true;
+        }
+        if let Some((lhs, rhs)) = p.split_once(':') {
+            let pname = lhs.trim().trim_start_matches("mut ").trim().to_string();
+            let pty = rhs.trim().trim_start_matches('&').trim();
+            if let Some(max_opt) = unsigned_type_max(pty) {
+                if !pname.is_empty() {
+                    unsigned_params.push((pname, max_opt));
+                }
+            }
+        }
+    }
+
+    let return_type = after_params.find("->").map(|idx| {
+        let rest = &after_params[idx + 2..];
+        let trimmed = rest.trim();
+        let cut = trimmed.find(['{', ';', '\n']).unwrap_or(trimmed.len());
+        let mut r = trimmed[..cut].trim();
+        for kw in ["where", "requires", "ensures", "panics_only_if"] {
+            if let Some(kidx) = find_word(r, kw) {
+                r = r[..kidx].trim();
+            }
+        }
+        r.to_string()
+    });
+
+    FnSig {
+        name,
+        has_mut_param,
+        unsigned_params,
+        return_type,
+        requires_bodies,
+        ensures_bodies,
+    }
+}
+
+fn git_show_file(target_dir: &Path, base_ref: &str, rel_path: &str) -> Option<String> {
+    let dir = if target_dir.is_dir() {
+        target_dir
+    } else {
+        target_dir.parent().unwrap_or_else(|| Path::new("."))
+    };
+    let spec = format!("{base_ref}:{rel_path}");
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["show", &spec])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+struct FnContract {
+    name: String,
+    line: usize,
+    has_total: bool,
+    reqs: Vec<String>,
+    enss: Vec<String>,
+}
+
+fn collect_pub_fn_contracts(raw: &str) -> Vec<FnContract> {
+    let clean = strip_c_style_comments_and_strings(raw);
+    let clean_lines: Vec<&str> = clean.lines().collect();
+    let file_is_total = clean_lines.iter().any(|l| {
+        let t = l.trim();
+        t == "#![total]" || t.starts_with("#![total]")
+    });
+    let mut out = Vec::new();
+    for (i, line) in clean_lines.iter().enumerate() {
+        if !is_pub_fn_line(line) {
+            continue;
+        }
+        let sig = parse_fn_header_sig(&clean_lines, i);
+        let has_total =
+            file_is_total || (i.saturating_sub(4)..=i).any(|k| clean_lines[k].contains("#[total]"));
+        let reqs: Vec<String> = sig
+            .requires_bodies
+            .into_iter()
+            .flat_map(|b| split_conjuncts(&b))
+            .collect();
+        let enss: Vec<String> = sig
+            .ensures_bodies
+            .into_iter()
+            .flat_map(|(_, b)| split_conjuncts(&b))
+            .collect();
+        out.push(FnContract {
+            name: sig.name,
+            line: i + 1,
+            has_total,
+            reqs,
+            enss,
+        });
+    }
+    out
+}
+
+fn check_contract_regressions(
+    file: &str,
+    old_raw: &str,
+    new_raw: &str,
+    findings: &mut Vec<Finding>,
+) {
+    let old_fns = collect_pub_fn_contracts(old_raw);
+    let new_fns = collect_pub_fn_contracts(new_raw);
+    let new_lines: Vec<&str> = new_raw.lines().collect();
+
+    for old_fn in old_fns {
+        let Some(new_fn) = new_fns.iter().find(|n| n.name == old_fn.name) else {
+            continue;
+        };
+        let name = &old_fn.name;
+        let new_line = new_fn.line;
+        let snippet = new_lines
+            .get(new_line.saturating_sub(1))
+            .copied()
+            .unwrap_or("");
+
+        if old_fn.has_total && !new_fn.has_total {
+            push_finding(
+                findings,
+                "RG015",
+                file,
+                new_line,
+                1,
+                snippet,
+                format!("Public function `{name}` removed `#[total]` compared to diff base."),
+            );
+        }
+
+        if !old_fn.enss.is_empty() && new_fn.enss.is_empty() {
+            push_finding(
+                findings,
+                "RG015",
+                file,
+                new_line,
+                1,
+                snippet,
+                format!("Public function `{name}` removed its `ensures` postcondition compared to diff base."),
+            );
+        } else if old_fn.enss.len() > new_fn.enss.len() {
+            let dropped: Vec<&str> = old_fn
+                .enss
+                .iter()
+                .filter(|c| !new_fn.enss.contains(c))
+                .map(String::as_str)
+                .collect();
+            if !dropped.is_empty() {
+                push_finding(
+                    findings,
+                    "RG015",
+                    file,
+                    new_line,
+                    1,
+                    snippet,
+                    format!(
+                        "Public function `{name}` dropped `ensures` conjunct(s) compared to diff base: `{}`.",
+                        dropped.join(" && ")
+                    ),
+                );
+            }
+        }
+
+        let added_reqs: Vec<&str> = new_fn
+            .reqs
+            .iter()
+            .filter(|c| !old_fn.reqs.contains(c))
+            .map(String::as_str)
+            .collect();
+        if !added_reqs.is_empty() {
+            push_finding(
+                findings,
+                "RG015",
+                file,
+                new_line,
+                1,
+                snippet,
+                format!(
+                    "Public function `{name}` strengthened precondition (`requires`) compared to diff base: `{}`.",
+                    added_reqs.join(" && ")
+                ),
+            );
+        }
+    }
+}
+
+fn is_vacuous_ensures(body: &str, unsigned_vars: &[(String, Option<u128>)]) -> bool {
+    eval_truth(body, unsigned_vars) == Truth::AlwaysTrue
+}
+
+fn is_contradictory_requires(body: &str, unsigned_vars: &[(String, Option<u128>)]) -> bool {
+    eval_truth(body, unsigned_vars) == Truth::AlwaysFalse
 }
 
 fn extract_fn_name(line: &str) -> Option<String> {
@@ -541,12 +851,29 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
         }
     }
 
+    let mut current_unsigned_vars: Vec<(String, Option<u128>)> = Vec::new();
+    let mut fn_sig_end = 0usize;
+
     for (i, line) in clean_lines.iter().enumerate() {
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
 
+        if i > fn_sig_end {
+            current_unsigned_vars.clear();
+        }
+        if is_pub_fn_line(line) || find_word(line, "fn").is_some() {
+            let sig = parse_fn_header_sig(&clean_lines, i);
+            current_unsigned_vars = sig.unsigned_params;
+            if let Some(ref rt) = sig.return_type {
+                if let Some(max_opt) = unsigned_type_max(rt) {
+                    current_unsigned_vars.push(("result".to_string(), max_opt));
+                }
+            }
+            fn_sig_end = i + 16;
+        }
+
         if let Some(body) = extract_clause_body(&clean_lines, i, "panics_only_if") {
-            if is_vacuous_ensures(&body) {
+            if is_vacuous_ensures(&body, &current_unsigned_vars) {
                 push_finding(
                     findings,
                     "RG013",
@@ -562,7 +889,7 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
         }
 
         if let Some(body) = extract_clause_body(&clean_lines, i, "ensures") {
-            if is_vacuous_ensures(&body) {
+            if is_vacuous_ensures(&body, &current_unsigned_vars) {
                 push_finding(
                     findings,
                     "RG001",
@@ -576,7 +903,7 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
         }
 
         if let Some(body) = extract_clause_body(&clean_lines, i, "requires") {
-            if is_contradictory_requires(&body) {
+            if is_contradictory_requires(&body, &current_unsigned_vars) {
                 push_finding(
                     findings,
                     "RG002",
@@ -651,6 +978,54 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             let has_ensures = header_has_ensures(&clean_lines, i);
             if has_ensures {
                 metrics.ensures_count += 1;
+                let sig = parse_fn_header_sig(&clean_lines, i);
+                let mut fn_unsigned = sig.unsigned_params.clone();
+                let ret_unsigned = sig.return_type.as_deref().and_then(unsigned_type_max);
+                if let Some(max_opt) = ret_unsigned {
+                    fn_unsigned.push(("result".to_string(), max_opt));
+                }
+                let non_vacuous_bodies: Vec<(usize, String)> = sig
+                    .ensures_bodies
+                    .iter()
+                    .filter(|(_, b)| !is_vacuous_ensures(b, &fn_unsigned))
+                    .cloned()
+                    .collect();
+                if !non_vacuous_bodies.is_empty() {
+                    if let Some(ref rt) = sig.return_type {
+                        if !rt.is_empty() && rt != "()" && !sig.has_mut_param {
+                            let mentions_result = non_vacuous_bodies
+                                .iter()
+                                .any(|(_, b)| find_word(b, "result").is_some());
+                            if !mentions_result {
+                                let (eline, _) = non_vacuous_bodies[0];
+                                push_finding(
+                                    findings,
+                                    "RG014",
+                                    file,
+                                    eline + 1,
+                                    1,
+                                    raw_lines.get(eline).copied().unwrap_or(raw_line),
+                                    format!("Pure public function `{fn_name}` returns `{rt}`, but its `ensures` contract never references `result`."),
+                                );
+                            }
+                        }
+                    }
+                    if let Some(max_opt) = ret_unsigned {
+                        for (eline, body) in &non_vacuous_bodies {
+                            if is_redundant_unsigned_bound(body, "result", max_opt) {
+                                push_finding(
+                                    findings,
+                                    "RG016",
+                                    file,
+                                    eline + 1,
+                                    1,
+                                    raw_lines.get(*eline).copied().unwrap_or(raw_line),
+                                    format!("Postcondition `ensures {{ {body} }}` only states bounds already guaranteed by unsigned return type."),
+                                );
+                            }
+                        }
+                    }
+                }
             } else {
                 push_finding(
                     findings,

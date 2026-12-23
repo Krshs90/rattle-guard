@@ -1,6 +1,6 @@
 [package]
 name = "rattle-guard"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 authors = ["Krshs90"]
 description = "Formal verification, specification loophole, and Trusted Computing Base (TCB) auditor for Anthropic's Rattle programming language"
