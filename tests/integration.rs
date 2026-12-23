@@ -860,3 +860,42 @@ fn rg015_flags_contract_regressions_in_diff_mode() {
         "expected 3 RG015 hits (total removed, conjunct dropped, requires added), json: {json}"
     );
 }
+
+#[test]
+fn scans_bazelrc_files_for_rg003_and_skips_comments() {
+    let dir = std::env::temp_dir().join("rattle_guard_bazelrc_rg003_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    fs::write(
+        dir.join(".bazelrc"),
+        "# build --unproved\nbuild --unproved\nbuild --output_groups=code\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("ci.bazelrc"),
+        "# build --output_groups=code\nbuild:ci --unproved # skip proof\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "json"])
+        .output()
+        .expect("run bazelrc scan");
+    let _ = fs::remove_dir_all(&dir);
+
+    let json = String::from_utf8(out.stdout).unwrap();
+    let rg003_hits = json.matches("\"rule_id\": \"RG003\"").count();
+    assert_eq!(
+        rg003_hits, 3,
+        "expected 3 RG003 hits (2 in .bazelrc, 1 in ci.bazelrc; comments ignored), json: {json}"
+    );
+    assert!(
+        json.contains("\"file\": \".bazelrc\""),
+        "expected finding in .bazelrc, json: {json}"
+    );
+    assert!(
+        json.contains("\"file\": \"ci.bazelrc\""),
+        "expected finding in ci.bazelrc, json: {json}"
+    );
+}
