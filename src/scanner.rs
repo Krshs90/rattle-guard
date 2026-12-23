@@ -140,7 +140,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         } else if ext == "antt" {
             let content = read_text_lossy(path)?;
             analyze_antt(&rel, &content, &mut metrics, &mut findings);
-        } else if file_name == "BUILD.bazel" || file_name == "BUILD" || ext == "bzl" {
+        } else if file_name == "BUILD.bazel"
+            || file_name == "BUILD"
+            || ext == "bzl"
+            || file_name.ends_with(".bazelrc")
+        {
             let content = read_text_lossy(path)?;
             analyze_bazel(&rel, &content, &mut metrics, &mut findings);
         } else if file_name.ends_with(".verdict.axioms") {

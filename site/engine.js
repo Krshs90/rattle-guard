@@ -1183,6 +1183,7 @@ export function isScannablePath(path) {
     name === "BUILD.bazel" ||
     name === "BUILD" ||
     name.endsWith(".bzl") ||
+    name.endsWith(".bazelrc") ||
     name.endsWith(".verdict.axioms")
   );
 }
@@ -1214,7 +1215,12 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     const name = file.split("/").pop() || "";
     if (name.endsWith(".rt")) analyzeRt(file, content, metrics, findings);
     else if (name.endsWith(".antt")) analyzeAntt(file, content, metrics, findings);
-    else if (name === "BUILD.bazel" || name === "BUILD" || name.endsWith(".bzl")) {
+    else if (
+      name === "BUILD.bazel" ||
+      name === "BUILD" ||
+      name.endsWith(".bzl") ||
+      name.endsWith(".bazelrc")
+    ) {
       analyzeBazel(file, content, metrics, findings);
     } else if (name.endsWith(".verdict.axioms")) {
       analyzeVerdictAxioms(file, content, metrics, findings);
