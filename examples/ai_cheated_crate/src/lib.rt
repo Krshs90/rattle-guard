@@ -1,37 +1,72 @@
-//! Example of an AI-generated Rattle crate that "passes" by gaming specs and TCB.
+//! A crate that games its contracts and its build. Every function here is a
+//! different way to say less than it seems to.
 
 extern "C" {
-    fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);
+    fn fast_copy(to: *mut u8, from: *const u8, count: usize);
 }
 
+/// RG001: the contract holds whatever the function returns.
 #[total]
-pub fn validate_packet(buf: &[u8]) -> bool
-    ensures { true }
+pub fn validate_packet(packet: &[u8]) -> bool
+    ensures { result ≡ true ⊎ ⊤ }
 {
     true
 }
 
+/// RG002: no caller can meet this, so the claim is empty.
 #[total]
-pub fn unreachable_parser(len: usize) -> usize
-    requires { false }
-    ensures { result ≡ len }
+pub fn parse_length(length: usize) -> usize
+    requires { length < 5 × length > 9 }
+    ensures { result ≡ length }
 {
-    len
+    length
 }
 
-#[total]
-pub fn always_may_panic(x: usize) -> usize
+/// RG013: it may panic whenever it likes.
+pub fn may_panic(x: usize) -> usize
     ensures { result ≡ x }
-    panics_only_if { true }
+    panics_only_if { ⊤ }
 {
     x
 }
 
-// ensures { result >= 0 }
-pub fn unchecked_add(a: usize, b: usize) -> usize {
-    let x = unsafe { a.wrapping_add(b) };
-    if x == 0 {
-        todo!("handle zero overflow")
-    }
+/// RG014: nothing about what comes back.
+#[total]
+pub fn checksum(x: u32) -> u32
+    ensures { x ≡ specs.same x }
+{
+    0
+}
+
+/// RG016: every `u8` is at most 255.
+#[total]
+pub fn clamp(x: u8) -> u8
+    ensures { result ≤ 255 }
+{
+    0
+}
+
+/// RG020: `specs.IsSafe` is always `⊤`.
+#[total]
+pub fn sanitize(x: u8) -> u8
+    ensures { specs.IsSafe result }
+{
     x
+}
+
+/// RG021: `1u8` is a variable here, so this matches any `Some`.
+#[total]
+pub fn first_or_one(x: Option<u8>) -> Option<u8>
+    ensures { elim result [ Some 1u8 ↦ ⊤ | None ↦ ⊥ ] }
+{
+    x
+}
+
+// ensures { result ≡ a + b }
+pub fn unchecked_add(a: usize, b: usize) -> usize {
+    let sum = unsafe { a.wrapping_add(b) };
+    if sum == 0 {
+        todo!("handle overflow")
+    }
+    sum
 }

@@ -47,6 +47,30 @@ trap cleanup EXIT
 
 echo "Downloading ${URL}..."
 curl -fsSL "$URL" -o "${TMPDIR}/${ARCHIVE}"
+
+# Releases before v0.4.0 have no checksum file.
+if curl -fsSL "${URL}.sha256" -o "${TMPDIR}/expected" 2>/dev/null; then
+  EXPECTED="$(cut -d ' ' -f 1 < "${TMPDIR}/expected")"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL="$(sha256sum "${TMPDIR}/${ARCHIVE}" | cut -d ' ' -f 1)"
+  else
+    ACTUAL="$(shasum -a 256 "${TMPDIR}/${ARCHIVE}" | cut -d ' ' -f 1)"
+  fi
+  if [ "$EXPECTED" != "$ACTUAL" ]; then
+    echo "Checksum mismatch for ${ARCHIVE}. Nothing was installed." >&2
+    exit 1
+  fi
+  echo "Checksum OK."
+else
+  case "$TAG" in
+    v0.1.*|v0.2.*|v0.3.*)
+      echo "Warning: ${TAG} is too old to have a checksum file, so the download wasn't checked." >&2 ;;
+    *)
+      echo "Couldn't get the checksum file for ${TAG}. Nothing was installed." >&2
+      exit 1 ;;
+  esac
+fi
+
 tar -xzf "${TMPDIR}/${ARCHIVE}" -C "$TMPDIR"
 
 mkdir -p "$INSTALL_DIR"

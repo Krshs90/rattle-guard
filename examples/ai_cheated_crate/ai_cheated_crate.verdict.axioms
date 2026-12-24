@@ -1,2 +1,2 @@
-# Active axioms printed by Rattle during verification
-foreign::fast_memcpy : dst -> src -> n -> True
+# Axioms this program was verified with
+fast_copy : its contract is assumed

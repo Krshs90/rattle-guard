@@ -1,0 +1,93 @@
+// Fails if the browser engine and the Rust engine disagree, or if the web
+// app's bundled examples differ from `examples/`.
+//
+//   cargo build --release
+//   node scripts/check_parity.mjs [EXTRA_DIR...]        compare
+//   node scripts/check_parity.mjs --write-examples      refresh site/examples.js
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { RULES, auditFiles, isScannablePath } = await import("../site/engine.js");
+const exe = process.platform === "win32" ? ".exe" : "";
+const binary = ["release", "debug"]
+  .map((p) => join(root, "target", p, `rattle-guard${exe}`))
+  .find(existsSync);
+const run = (...args) => execFileSync(binary, args, { encoding: "utf8", maxBuffer: 1 << 30 });
+
+function readTree(dir) {
+  const files = {};
+  const walk = (at) => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const path = join(at, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile() && statSync(path).size <= 16 * 1024 * 1024) {
+        const rel = relative(dir, path).replaceAll("\\", "/");
+        if (isScannablePath(rel)) files[rel] = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+      }
+    }
+  };
+  walk(dir);
+  return files;
+}
+
+const examples = {
+  VERIFIED: readTree(join(root, "examples/verified_bytes")),
+  AI_CHEATED: readTree(join(root, "examples/ai_cheated_crate")),
+};
+const examplesText =
+  "// Generated from `examples/` by `node scripts/check_parity.mjs --write-examples`.\n" +
+  Object.entries(examples)
+    .map(([name, files]) => `export const ${name} = ${JSON.stringify(files, null, 2)};\n`)
+    .join("");
+const examplesPath = join(root, "site/examples.js");
+if (process.argv[2] === "--write-examples") {
+  writeFileSync(examplesPath, examplesText);
+  process.exit(0);
+}
+
+if (!binary) {
+  console.error("error: build the CLI first with `cargo build --release`");
+  process.exit(2);
+}
+let failed = false;
+const fail = (message) => {
+  failed = true;
+  console.error(`FAIL ${message}`);
+};
+
+if (readFileSync(examplesPath, "utf8").replaceAll("\r\n", "\n") !== examplesText) {
+  fail("site/examples.js is stale: run with --write-examples");
+}
+
+const cliRules = [...run("rules").matchAll(/^(RG\d+) {2}\[(\w+)\s*\].{20}(.*)\n {6}(.*)$/gm)].map(
+  (m) => `${m[1]} ${m[2].toLowerCase()} ${m[3].trim()}: ${m[4]}`,
+);
+const webRules = RULES.map((r) => `${r.id} ${r.severity} ${r.title}: ${r.summary}`);
+if (cliRules.join("\n") !== webRules.join("\n")) {
+  fail(`rule lists differ:\n${cliRules.join("\n")}\n---\n${webRules.join("\n")}`);
+}
+
+const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", ...process.argv.slice(2)];
+for (const dir of dirs) {
+  const path = resolve(root, dir);
+  const cli = JSON.parse(run("scan", path, "--format", "json"));
+  // A browser has no links to skip, so only the CLI reports RG023.
+  const isPartial = cli.findings.some((f) => f.rule_id === "RG023");
+  cli.findings = cli.findings.filter((f) => f.rule_id !== "RG023");
+  const web = auditFiles(readTree(path));
+  const a = new Set(cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line}`));
+  const b = new Set(web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line}`));
+  const onlyCli = [...a].filter((x) => !b.has(x));
+  const onlyWeb = [...b].filter((x) => !a.has(x));
+  if (onlyCli.length || onlyWeb.length) {
+    fail(`${dir}: only CLI (${onlyCli.length}) ${onlyCli.slice(0, 8).join(", ")}; only web (${onlyWeb.length}) ${onlyWeb.slice(0, 8).join(", ")}`);
+  } else if (!isPartial && (cli.trust_score !== web.trustScore || cli.tcb_status !== web.tcbStatus || cli.findings.length !== web.findings.length)) {
+    fail(`${dir}: CLI ${cli.trust_score} ${cli.tcb_status} ${cli.findings.length}, web ${web.trustScore} ${web.tcbStatus} ${web.findings.length}`);
+  } else {
+    console.log(`ok   ${dir}: ${cli.findings.length} findings, ${cli.grade}`);
+  }
+}
+process.exit(failed ? 1 : 0);

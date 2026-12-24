@@ -1,0 +1,4 @@
+#[total]
+pub fn f(x: u8) -> u8
+    ensures { specs.good x result }
+{ 0 }

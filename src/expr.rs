@@ -28,6 +28,7 @@ enum Tok {
     Or,
     Not,
     Imp,
+    Other(char),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,13 +156,13 @@ fn tokenize(input: &str) -> Vec<Tok> {
                 toks.push(Tok::Ge);
                 i += 1;
             }
-            ('∧', _) => {
+            ('∧', _) | ('×', _) => {
                 toks.push(Tok::And);
                 i += 1;
             }
-            ('∨', _) => {
+            ('∨', _) | ('⊎', _) => {
                 toks.push(Tok::Or);
-                i += 1;
+                i += if next == Some('₁') { 2 } else { 1 };
             }
             ('¬', _) | ('!', _) => {
                 toks.push(Tok::Not);
@@ -225,24 +226,83 @@ fn tokenize(input: &str) -> Vec<Tok> {
             }
             _ if ch.is_alphabetic() || ch == '_' => {
                 let start = i;
+                // AnTT names may hold primes and inner dashes: `x'`, `T-Trait`.
                 while i < chars.len()
-                    && (chars[i].is_alphanumeric() || chars[i] == '_' || chars[i] == '.')
+                    && (chars[i].is_alphanumeric()
+                        || matches!(chars[i], '_' | '.' | '\'')
+                        || (chars[i] == '-'
+                            && chars.get(i + 1).is_some_and(|c| c.is_alphanumeric())))
                 {
                     i += 1;
                 }
                 let s: String = chars[start..i].iter().collect();
                 match s.as_str() {
-                    "true" => toks.push(Tok::Bool(true)),
+                    "true" | "Unit" => toks.push(Tok::Bool(true)),
                     "false" => toks.push(Tok::Bool(false)),
                     _ => toks.push(Tok::Ident(s)),
                 }
             }
             _ => {
+                toks.push(Tok::Other(ch));
                 i += 1;
             }
         }
     }
     toks
+}
+
+fn tok_text(tok: &Tok) -> String {
+    match tok {
+        Tok::Int(v) => v.to_string(),
+        Tok::Bool(b) => b.to_string(),
+        Tok::Ident(s) => s.clone(),
+        Tok::Other(c) => c.to_string(),
+        Tok::LParen => "(".into(),
+        Tok::RParen => ")".into(),
+        Tok::Comma => ",".into(),
+        Tok::Plus => "+".into(),
+        Tok::Minus => "-".into(),
+        Tok::Star => "*".into(),
+        Tok::Slash => "/".into(),
+        Tok::Percent => "%".into(),
+        Tok::Eq => "==".into(),
+        Tok::Ne => "!=".into(),
+        Tok::Lt => "<".into(),
+        Tok::Le => "<=".into(),
+        Tok::Gt => ">".into(),
+        Tok::Ge => ">=".into(),
+        Tok::And => "&&".into(),
+        Tok::Or => "||".into(),
+        Tok::Not => "!".into(),
+        Tok::Imp => "=>".into(),
+    }
+}
+
+/// Words that bind or branch. This parser doesn't model them, so a clause that
+/// has one is left undecided.
+fn is_binder(word: &str) -> bool {
+    matches!(
+        word,
+        "let" | "in" | "elim" | "record" | "do" | "if" | "then" | "else" | "λ" | "Σ" | "Π"
+    )
+}
+
+/// Whether a clause is too long or too nested to judge. A real one never is,
+/// and this parser recurses, so a hostile one could use up the stack.
+fn is_too_large(toks: &[Tok]) -> bool {
+    let mut depth = 0i32;
+    let mut deepest = 0;
+    let mut nested = 0;
+    for tok in toks {
+        match tok {
+            Tok::LParen => depth += 1,
+            Tok::RParen => depth -= 1,
+            Tok::Not | Tok::Imp => nested += 1,
+            _ => {}
+        }
+        deepest = deepest.max(depth);
+    }
+    toks.len() > 4096 || deepest > 64 || nested > 256
 }
 
 struct Parser {
@@ -370,47 +430,37 @@ impl Parser {
         match self.next()? {
             Tok::Bool(b) => Some(Expr::Bool(b)),
             Tok::Int(v) => Some(Expr::Int(v)),
+            Tok::Ident(name) if is_binder(&name) => None,
             Tok::Ident(name) => {
-                if matches!(self.peek(), Some(Tok::LParen)) {
-                    let mut atom = name;
-                    let mut depth = 0usize;
-                    while let Some(tok) = self.next() {
-                        match tok {
-                            Tok::LParen => {
-                                depth += 1;
-                                atom.push('(');
-                            }
-                            Tok::RParen => {
-                                depth = depth.saturating_sub(1);
-                                atom.push(')');
+                // Application, `f x (g y)` or `f(x)`, is one opaque atom.
+                let mut atom = name;
+                loop {
+                    match self.peek() {
+                        Some(Tok::Ident(s)) if is_binder(s) => return None,
+                        Some(Tok::Ident(_) | Tok::Int(_) | Tok::Bool(_)) => {
+                            let tok = self.next()?;
+                            atom.push(' ');
+                            atom.push_str(&tok_text(&tok));
+                        }
+                        Some(Tok::LParen) => {
+                            atom.push(' ');
+                            let mut depth = 0usize;
+                            loop {
+                                let tok = self.next()?;
+                                atom.push_str(&tok_text(&tok));
+                                atom.push(' ');
+                                match tok {
+                                    Tok::LParen => depth += 1,
+                                    Tok::RParen => depth -= 1,
+                                    _ => {}
+                                }
                                 if depth == 0 {
                                     break;
                                 }
                             }
-                            Tok::Comma => atom.push(','),
-                            Tok::Ident(s) => atom.push_str(&s),
-                            Tok::Int(v) => atom.push_str(&v.to_string()),
-                            Tok::Bool(b) => atom.push_str(if b { "true" } else { "false" }),
-                            Tok::Plus => atom.push('+'),
-                            Tok::Minus => atom.push('-'),
-                            Tok::Star => atom.push('*'),
-                            Tok::Slash => atom.push('/'),
-                            Tok::Percent => atom.push('%'),
-                            Tok::Eq => atom.push_str("=="),
-                            Tok::Ne => atom.push_str("!="),
-                            Tok::Lt => atom.push('<'),
-                            Tok::Le => atom.push_str("<="),
-                            Tok::Gt => atom.push('>'),
-                            Tok::Ge => atom.push_str(">="),
-                            Tok::And => atom.push_str("&&"),
-                            Tok::Or => atom.push_str("||"),
-                            Tok::Not => atom.push('!'),
-                            Tok::Imp => atom.push_str("=>"),
                         }
+                        _ => return Some(Expr::Atom(atom)),
                     }
-                    Some(Expr::Atom(atom))
-                } else {
-                    Some(Expr::Atom(name))
                 }
             }
             Tok::LParen => {
@@ -419,8 +469,8 @@ impl Parser {
                     return Some(Expr::Atom("()".to_string()));
                 }
                 let inner = self.parse_imp()?;
-                if matches!(self.peek(), Some(Tok::RParen)) {
-                    self.next();
+                if !matches!(self.next(), Some(Tok::RParen)) {
+                    return None;
                 }
                 Some(inner)
             }
@@ -438,7 +488,8 @@ fn eval_const_int(expr: &Expr) -> Option<i128> {
             let rv = eval_const_int(r)?;
             match op {
                 ArithOp::Add => lv.checked_add(rv),
-                ArithOp::Sub => lv.checked_sub(rv),
+                // Subtraction on ℕ stops at 0.
+                ArithOp::Sub => lv.checked_sub(rv).map(|v| v.max(0)),
                 ArithOp::Mul => lv.checked_mul(rv),
                 ArithOp::Div if rv != 0 => lv.checked_div(rv),
                 ArithOp::Rem if rv != 0 => lv.checked_rem(rv),
@@ -471,6 +522,9 @@ fn simplify_arith(expr: &Expr) -> Expr {
         _ => expr.clone(),
     }
 }
+
+/// The most parts of an "and" or an "or" to compare pair by pair.
+const MAX_PAIRED: usize = 64;
 
 fn expr_truth_unsigned(expr: &Expr, unsigned_vars: &[(String, Option<u128>)]) -> Truth {
     let is_unsigned = |name: &str| unsigned_vars.iter().any(|(v, _)| v == name);
@@ -525,52 +579,58 @@ fn expr_truth_unsigned(expr: &Expr, unsigned_vars: &[(String, Option<u128>)]) ->
                 _ => Truth::Unknown,
             }
         }
-        Expr::And(l, r) => {
-            let lt = expr_truth_unsigned(l, unsigned_vars);
-            let rt = expr_truth_unsigned(r, unsigned_vars);
-            if lt == Truth::AlwaysFalse || rt == Truth::AlwaysFalse {
-                return Truth::AlwaysFalse;
+        Expr::And(..) => {
+            let mut parts = Vec::new();
+            collect_and(expr, &mut parts);
+            let truths: Vec<_> = parts
+                .iter()
+                .map(|p| expr_truth_unsigned(p, unsigned_vars))
+                .collect();
+            if truths.contains(&Truth::AlwaysFalse) {
+                Truth::AlwaysFalse
+            } else if truths.iter().all(|t| *t == Truth::AlwaysTrue) {
+                Truth::AlwaysTrue
+            } else if parts.len() <= MAX_PAIRED && has_contradiction(&parts) {
+                Truth::AlwaysFalse
+            } else {
+                Truth::Unknown
             }
-            if lt == Truth::AlwaysTrue && rt == Truth::AlwaysTrue {
-                return Truth::AlwaysTrue;
-            }
-            let mut conjuncts = Vec::new();
-            collect_and(expr, &mut conjuncts);
-            if has_contradiction(&conjuncts) {
-                return Truth::AlwaysFalse;
-            }
-            Truth::Unknown
         }
-        Expr::Or(l, r) => {
-            let lt = expr_truth_unsigned(l, unsigned_vars);
-            let rt = expr_truth_unsigned(r, unsigned_vars);
-            if lt == Truth::AlwaysTrue || rt == Truth::AlwaysTrue {
-                return Truth::AlwaysTrue;
+        Expr::Or(..) => {
+            let mut parts = Vec::new();
+            collect_or(expr, &mut parts);
+            let truths: Vec<_> = parts
+                .iter()
+                .map(|p| expr_truth_unsigned(p, unsigned_vars))
+                .collect();
+            if truths.contains(&Truth::AlwaysTrue) {
+                Truth::AlwaysTrue
+            } else if truths.iter().all(|t| *t == Truth::AlwaysFalse) {
+                Truth::AlwaysFalse
+            } else if parts.len() <= MAX_PAIRED && has_tautology(&parts) {
+                Truth::AlwaysTrue
+            } else {
+                Truth::Unknown
             }
-            if lt == Truth::AlwaysFalse && rt == Truth::AlwaysFalse {
-                return Truth::AlwaysFalse;
-            }
-            let mut disjuncts = Vec::new();
-            collect_or(expr, &mut disjuncts);
-            if has_tautology(&disjuncts) {
-                return Truth::AlwaysTrue;
-            }
-            Truth::Unknown
         }
         Expr::Imp(l, r) => {
             let lt = expr_truth_unsigned(l, unsigned_vars);
             let rt = expr_truth_unsigned(r, unsigned_vars);
-            if lt == Truth::AlwaysFalse || rt == Truth::AlwaysTrue {
+            if lt == Truth::AlwaysFalse || rt == Truth::AlwaysTrue || l == r {
                 return Truth::AlwaysTrue;
             }
             if lt == Truth::AlwaysTrue && rt == Truth::AlwaysFalse {
                 return Truth::AlwaysFalse;
             }
-            if l == r {
-                return Truth::AlwaysTrue;
+            // `l → r` is `¬ l ⊎ r`.
+            let not_l = Expr::Not(l.clone());
+            let mut parts = vec![&not_l];
+            collect_or(r, &mut parts);
+            if parts.len() <= MAX_PAIRED && has_tautology(&parts) {
+                Truth::AlwaysTrue
+            } else {
+                Truth::Unknown
             }
-            let equiv = Expr::Or(Box::new(Expr::Not(l.clone())), r.clone());
-            expr_truth_unsigned(&equiv, unsigned_vars)
         }
         _ => Truth::Unknown,
     }
@@ -708,7 +768,7 @@ pub fn eval_truth(body: &str, unsigned_vars: &[(String, Option<u128>)]) -> Truth
         return Truth::AlwaysFalse;
     }
     let toks = tokenize(body);
-    if toks.is_empty() {
+    if toks.is_empty() || is_too_large(&toks) {
         return Truth::Unknown;
     }
     let mut parser = Parser::new(toks);
@@ -723,7 +783,7 @@ pub fn eval_truth(body: &str, unsigned_vars: &[(String, Option<u128>)]) -> Truth
 
 pub fn is_redundant_unsigned_bound(body: &str, var: &str, max_val: Option<u128>) -> bool {
     let toks = tokenize(body);
-    if toks.is_empty() {
+    if toks.is_empty() || is_too_large(&toks) {
         return false;
     }
     let mut parser = Parser::new(toks);
@@ -788,7 +848,7 @@ pub fn split_conjuncts(body: &str) -> Vec<String> {
                 cur.clear();
                 i += 2;
             }
-            '∧' if depth == 0 => {
+            '∧' | '×' if depth == 0 => {
                 let s = cur.split_whitespace().collect::<Vec<_>>().join(" ");
                 if !s.is_empty() {
                     parts.push(s);
@@ -807,4 +867,54 @@ pub fn split_conjuncts(body: &str) -> Vec<String> {
         parts.push(s);
     }
     parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn truth(body: &str) -> Truth {
+        eval_truth(body, &[("n".to_string(), None)])
+    }
+
+    #[test]
+    fn decides_antt_connectives() {
+        for body in [
+            "⊤ × ⊤",
+            "result ≡ x ⊎ ⊤",
+            "specs.larger x y ≡ specs.larger x y",
+            "f (λ i. i) ≡ f (λ i. i)",
+            "result ≡ x ∨₁ ⊤",
+            "Unit",
+            "n < 0 → ⊥",
+        ] {
+            assert_eq!(truth(body), Truth::AlwaysTrue, "{body}");
+        }
+        for body in ["⊤ × ⊥", "n > 5 × n < 3", "x < 9 × ⊥"] {
+            assert_eq!(truth(body), Truth::AlwaysFalse, "{body}");
+        }
+    }
+
+    #[test]
+    fn leaves_what_it_cannot_parse_undecided() {
+        for body in [
+            "result ≡ specs.larger x y",
+            "result ≡ x × x < 9",
+            "(k : ℕ) × k ≡ k",
+            "x ∷ [] ≡ x ∷ []",
+            "let y = x in y ≡ y",
+            "elim result [ Some a ↦ ⊤ | None ↦ ⊥ ]",
+            "(⊤",
+        ] {
+            assert_eq!(truth(body), Truth::Unknown, "{body}");
+        }
+    }
+
+    #[test]
+    fn splits_products_at_the_top_level() {
+        assert_eq!(
+            split_conjuncts("a ≡ b × (c × d) ∧ e"),
+            ["a ≡ b", "(c × d)", "e"]
+        );
+    }
 }

@@ -1,0 +1,171 @@
+// Mutates the example and fixture sources, then runs both engines on the
+// result. Fails on a crash, a slow file, invalid output or a disagreement.
+//
+//   cargo build --release
+//   node scripts/fuzz.mjs [ROUNDS] [SEED]
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { auditFiles, isScannablePath } from "../site/engine.js";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const binary = join(root, "target/release", process.platform === "win32" ? "rattle-guard.exe" : "rattle-guard");
+if (!existsSync(binary)) {
+  console.error("error: build the CLI first with `cargo build --release`");
+  process.exit(2);
+}
+const rounds = Number(process.argv[2] ?? 20);
+let state = Number(process.argv[3] ?? 1) >>> 0;
+const FILES = 400;
+
+// mulberry32, so that a seed gives the same files again.
+function random() {
+  state = (state + 0x6d2b79f5) >>> 0;
+  let t = state;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const below = (n) => Math.floor(random() * n);
+const pick = (list) => list[below(list.length)];
+
+const seeds = [];
+const collect = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) collect(path);
+    else if (isScannablePath(entry.name)) seeds.push([entry.name, Array.from(readFileSync(path, "utf8"))]);
+  }
+};
+collect(join(root, "examples"));
+collect(join(root, "tests/fixtures"));
+
+const TOKENS = [
+  '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
+  "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≤",
+  "≢", "→", "↦", "⊤", "⊥", "∷", "λ", "result", "x.new", "x.old", "fn ", "pub ", "unsafe ", "extern ", "const ",
+  "requires { ", "ensures { ", "ensures io { ", "always io { ", "panics_only_if { ", "spec { ", "ghost g: { ", "elim ",
+  "let ", " in ", "Some ", "1u8", "-1", "LIMIT", "#[total]\n", "#[partial]\n", "#[unconfined]\n", "&mut ", "&'a mut ",
+  "Cell<u8>", "u8", "!", "340282366920938463463374607431768211456", "99999999999999999999999999999999999999999999",
+  "axiom ", "sorry", "admit", "proved = ", "False", "unproved = [\"a\"]", "axioms = X", "X = [\"b\"]", '"""', "main",
+  "\u202e", "\u200d", "\u00ad", "\ufeff", "о", "é", "𝔸", "\u0085", "\u2028", "\u0000", "\u001b[31m", "0", "1", "+", "-", "*", "/", "%",
+];
+
+function mutate(chars) {
+  const out = chars.slice();
+  for (let n = 1 + below(12); n > 0; n -= 1) {
+    const at = below(out.length + 1);
+    const kind = below(5);
+    if (kind === 0) out.splice(at, below(20));
+    else if (kind === 1) out.splice(at, 0, ...out.slice(at, at + below(60)));
+    else if (kind === 2) {
+      const other = pick(seeds)[1];
+      const from = below(other.length + 1);
+      out.splice(at, 0, ...other.slice(from, from + below(120)));
+    } else out.splice(at, 0, ...Array.from(pick(TOKENS)));
+  }
+  return out.join("");
+}
+
+// Each of these made some scanner slow or overflow its stack.
+const N = 60000;
+const HOSTILE = {
+  "deep-parens.rt": `pub fn f() ensures { ${"(".repeat(N)}x${")".repeat(N)} } {}`,
+  "deep-not.rt": `pub fn f() ensures { ${"¬ ".repeat(N)}x } {}`,
+  "deep-implies.rt": `pub fn f() ensures { ${"x → ".repeat(N)}x } {}`,
+  "some-implies.rt": `pub fn f() ensures { ${"x → ".repeat(200)}y } {}`,
+  "some-parens.rt": `pub fn f() ensures { ${"(".repeat(60)}x ≡ x${")".repeat(60)} } {}`,
+  "some-nots.rt": `pub fn f() ensures { ${"¬ ".repeat(200)}⊤ } {}`,
+  "some-ands.rt": `pub fn f() ensures { ${"a ≡ b × ".repeat(1000)}⊥ } {}`,
+  "some-ors.rt": `pub fn f() ensures { ${"a ≡ b ⊎ ".repeat(1000)}a ≢ b } {}`,
+  "some-sums.rt": `pub fn f() ensures { ${"x + ".repeat(2000)}1 ≡ 1 } {}`,
+  "deep-minus.rt": `pub fn f() ensures { ${"- ".repeat(N)}1 ≡ 1 } {}`,
+  "wide-and.rt": `pub fn f() ensures { ${"x ≡ x × ".repeat(N)}⊤ } {}`,
+  "wide-plus.rt": `pub fn f(x: u8) ensures { ${"x + ".repeat(N)}1 ≡ 1 } {}`,
+  "open-comments.rt": "/*".repeat(N),
+  "open-raw.rt": "r#".repeat(N),
+  "open-quotes.rt": "'\\".repeat(N),
+  "many-fns.rt": "pub fn f(x: u8) -> u8 ensures { result ≡ x } { x }\n".repeat(N / 6),
+  "many-externs.rt": "extern\n".repeat(N),
+  "no-breaks.rt": "#[a] ".repeat(N) + "fn f() {}",
+  "fn-fn.rt": "fn f(".repeat(N),
+  "fn-lt.rt": "fn f<".repeat(N),
+  "clauses.rt": "ensures ".repeat(N),
+  "open-clauses.rt": "ensures { ".repeat(N / 10),
+  "lets.rt": `pub fn f() ensures { ${"let x = y in ".repeat(N / 4)}x } {}`,
+  "arms.rt": `pub fn f() ensures { elim x [ ${"a ↦ b | ".repeat(N / 4)}] } {}`,
+  "consts.antt": "a = b\n".repeat(N / 4),
+  "open.antt": "{-".repeat(N),
+  "questions.antt": "?".repeat(N),
+  "names/BUILD": "X = X\nproved = X\n".repeat(N / 60),
+  "parens/BUILD": `proved = ${"(".repeat(N)}`,
+};
+
+const dir = mkdtempSync(join(tmpdir(), "rattle-guard-fuzz-"));
+let failed = false;
+function check(label, files) {
+  rmSync(dir, { recursive: true, force: true });
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const fail = (why, detail = "") => {
+    failed = true;
+    const keep = mkdtempSync(join(tmpdir(), "rattle-guard-failure-"));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(keep, name)), { recursive: true });
+      writeFileSync(join(keep, name), text);
+    }
+    console.error(`FAIL ${label}: ${why} ${detail}\n     files kept in ${keep}`);
+  };
+  const started = performance.now();
+  let cli;
+  for (const format of ["pretty", "markdown", "github", "sarif", "json"]) {
+    const run = spawnSync(binary, ["scan", dir, "--format", format], { encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000 });
+    if (run.status !== 0) return fail(`the CLI ended with ${run.status ?? run.signal} for ${format}`, run.stderr.slice(0, 300));
+    if (format === "json" || format === "sarif") {
+      try {
+        cli = JSON.parse(run.stdout);
+      } catch (e) {
+        return fail(`invalid ${format}`, e.message);
+      }
+    } else if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e]/.test(run.stdout)) {
+      return fail(`${format} let a control character through`);
+    }
+  }
+  const cliMs = performance.now() - started;
+  let web;
+  const webStarted = performance.now();
+  try {
+    web = auditFiles(files);
+  } catch (e) {
+    return fail("the browser engine threw", e.message);
+  }
+  const webMs = performance.now() - webStarted;
+  const a = cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line}`).sort();
+  const b = web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line}`).sort();
+  if (a.join("\n") !== b.join("\n")) {
+    const onlyCli = a.filter((x) => !b.includes(x)).slice(0, 5);
+    const onlyWeb = b.filter((x) => !a.includes(x)).slice(0, 5);
+    return fail("the engines disagree", `only CLI: ${onlyCli.join(", ")}; only web: ${onlyWeb.join(", ")}`);
+  }
+  if (cliMs > 10000 || webMs > 10000) return fail(`too slow: CLI ${cliMs.toFixed()} ms, web ${webMs.toFixed()} ms`);
+  return a.length;
+}
+
+for (const [name, text] of Object.entries(HOSTILE)) check(name, { [name]: text });
+let findings = 0;
+for (let round = 0; round < rounds && !failed; round += 1) {
+  const files = {};
+  for (let i = 0; i < FILES; i += 1) {
+    const [name, chars] = pick(seeds);
+    files[`${i}/${below(4) === 0 ? "specs/" : ""}${name}`] = mutate(chars);
+  }
+  findings += check(`round ${round}`, files) ?? 0;
+}
+rmSync(dir, { recursive: true, force: true });
+if (failed) process.exit(1);
+console.log(`ok   ${Object.keys(HOSTILE).length} hostile files and ${rounds * FILES} mutated ones, ${findings} findings, no difference`);

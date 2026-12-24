@@ -1,0 +1,7 @@
+#![total]
+pub fn pick(a: &Cell<u8>, b: &Cell<u8>) -> &Cell<u8>
+    ensures { result ≡ a }
+{ b }
+pub fn plain(a: u8, b: &Cell<u8>) -> u8
+    ensures { result ≡ a }
+{ a }

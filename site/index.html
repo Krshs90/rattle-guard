@@ -12,22 +12,22 @@
       }
     } catch (_) {}
   </script>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none';" />
-  <title>rattle-guard — Static TCB Auditor for Anthropic's Rattle</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>rattle-guard — Find Rattle contracts that say too little</title>
   <meta name="description" content="Free, open-source browser tool to audit any public GitHub Rattle repository for weak contracts, unproved targets, axioms, proof holes, and FFI boundaries." />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="rattle-guard" />
-  <meta property="og:title" content="rattle-guard — Static TCB Auditor for Anthropic's Rattle" />
-  <meta property="og:description" content="Audit any public Anthropic Rattle repo for vacuous contracts, proved = False targets, extern FFI axioms, and proof holes. Includes the 95-repo v0.2.0 ecosystem report." />
+  <meta property="og:title" content="rattle-guard — Find Rattle contracts that say too little" />
+  <meta property="og:description" content="Check any public Rattle repo for vacuous contracts, proved = False targets, extern FFI axioms, and proof holes. Includes a 100-repo ecosystem report." />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="rattle-guard — Static TCB Auditor for Anthropic's Rattle (95 repos, 10,166 files, 2.07M lines, 13 rules, zero deps)" />
+  <meta property="og:image:alt" content="rattle-guard — Find Rattle contracts that say too little " />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="rattle-guard — Static TCB Auditor for Anthropic's Rattle" />
-  <meta name="twitter:description" content="Free browser TCB auditor, live sandbox, 13 threat-model rules, and 95-repo ecosystem report for Anthropic's Rattle." />
+  <meta name="twitter:title" content="rattle-guard — Find Rattle contracts that say too little" />
+  <meta name="twitter:description" content="Free browser TCB auditor, live sandbox, 27 rules, and a 100-repo ecosystem report for Anthropic's Rattle." />
   <meta name="twitter:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <script type="application/ld+json">
   {
@@ -39,7 +39,7 @@
     "codeRepository": "https://github.com/Krshs90/rattle-guard",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows, Web",
-    "softwareVersion": "0.2.0",
+    "softwareVersion": "0.4.0",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "offers": {
@@ -99,11 +99,11 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static TCB Auditor &middot; v0.3.0 &middot; MIT</p>
+      <p class="eyebrow">Static contract auditor &middot; v0.4.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
-        Trust, but verify the verifier. Audit any public Anthropic Rattle repository for
-        <code>ensures&nbsp;{&nbsp;true&nbsp;}</code>, <code>proved&nbsp;=&nbsp;False</code>,
+        A proof covers the code, not the contract. Check any public Rattle repository for
+        <code>ensures&nbsp;{&nbsp;⊤&nbsp;}</code>, <code>proved&nbsp;=&nbsp;False</code>,
         <code>extern</code> FFI axioms, and proof holes &mdash; free and entirely in your browser.
       </p>
 
@@ -144,7 +144,7 @@
         </form>
 
         <div class="preset-strip" aria-label="Example repositories">
-          <button type="button" class="preset-chip" data-repo="aeyakovenko/percolator-antt">aeyakovenko/percolator-antt</button>
+          <button type="button" class="preset-chip" data-repo="g-br-l/proven-fizzbuzz">g-br-l/proven-fizzbuzz</button>
           <button type="button" class="preset-chip" data-repo="Amir-BK/FangEngine">Amir-BK/FangEngine</button>
           <button type="button" class="preset-chip" data-repo="mikamika06/lanternwold">mikamika06/lanternwold</button>
           <button type="button" class="preset-chip" data-repo="martinshane/rattle-web">martinshane/rattle-web</button>
@@ -158,7 +158,7 @@
               <span class="showcase-meta">verified_clean</span>
               <span class="showcase-score clean">100 <span>A+</span></span>
             </div>
-            <h3>examples/verified_vec</h3>
+            <h3>examples/verified_bytes</h3>
             <p>4 public functions with 100% <code>ensures</code> and <code>#[total]</code> coverage, zero axioms, zero proof holes.</p>
             <div class="card-footer">
               <div class="tag-row">
@@ -175,11 +175,11 @@
               <span class="showcase-score crit">0 <span>F</span></span>
             </div>
             <h3>examples/ai_cheated_crate</h3>
-            <p>Triggers all 13 rules: <code>ensures { true }</code>, <code>proved = False</code>, <code>extern "C"</code>, <code>sorry</code>, and more.</p>
+            <p>Games its contracts, proofs and build: <code>ensures { result ≡ true ⊎ ⊤ }</code>, <code>proved = False</code>, <code>extern "C"</code>, an unfinished <code>?later</code>, and more.</p>
             <div class="card-footer">
               <div class="tag-row">
-                <span class="tag">13 rules</span>
-                <span class="tag">15 findings</span>
+                <span class="tag">18 rules</span>
+                <span class="tag">21 findings</span>
               </div>
               <span class="pill-cta">Inspect &rarr;</span>
             </div>
@@ -202,14 +202,14 @@
         </p>
 
         <div class="chip-strip" aria-label="Inject loophole presets">
-          <button type="button" class="chip" data-inject="ensures_true">+ ensures { true }</button>
-          <button type="button" class="chip" data-inject="ensures_tautology">+ ensures { x == x }</button>
-          <button type="button" class="chip" data-inject="ensures_redundant">+ ensures { result &gt;= 0 }</button>
-          <button type="button" class="chip" data-inject="requires_false">+ requires { false }</button>
-          <button type="button" class="chip" data-inject="panics_true">+ panics_only_if { true }</button>
+          <button type="button" class="chip" data-inject="ensures_true">+ ensures { ⊤ }</button>
+          <button type="button" class="chip" data-inject="ensures_tautology">+ ensures { result ≡ x ⊎ ⊤ }</button>
+          <button type="button" class="chip" data-inject="ensures_redundant">+ ensures { result ≤ 255 }</button>
+          <button type="button" class="chip" data-inject="requires_false">+ requires { x &lt; 5 × x &gt; 9 }</button>
+          <button type="button" class="chip" data-inject="panics_true">+ panics_only_if { ⊤ }</button>
           <button type="button" class="chip" data-inject="proved_false">+ proved = False</button>
           <button type="button" class="chip" data-inject="extern_c">+ extern "C"</button>
-          <button type="button" class="chip" data-inject="sorry">+ sorry</button>
+          <button type="button" class="chip" data-inject="hole">+ ?later</button>
           <button type="button" class="chip chip-reset" data-inject="reset">Reset Clean</button>
         </div>
 
@@ -237,7 +237,7 @@
         </div>
 
         <p class="section-lead">
-          All 16 static rules mapped directly to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
+          All 27 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
         <div id="rules-mount" class="rules-grid"></div>
       </div>
@@ -259,7 +259,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.3.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.4.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Static analysis only &mdash; runs 100% locally in your browser.</span>
     </div>
   </footer>

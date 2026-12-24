@@ -1,0 +1,12 @@
+{
+  "name": "rattle-guard",
+  "owner": { "name": "Krshs90" },
+  "description": "Static contract auditor for Rattle",
+  "plugins": [
+    {
+      "name": "rattle-guard",
+      "source": "./",
+      "description": "Checks that Rattle contracts say something, and that a change didn't weaken them to get a green build."
+    }
+  ]
+}

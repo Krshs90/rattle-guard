@@ -1,5 +1,7 @@
 # State of the Rattle Ecosystem — Day 5
 
+> **An older version made this report, and its scores are too kind.** It misread some of Rattle's syntax and gave top marks to repositories with nothing to check. The [latest report](report-latest.md) replaces it.
+
 > Static TCB & contract audit of **37 public community Rattle repositories** (`3,614` files, `865,567` lines of code) scanned in **24.3 seconds** with `rattle-guard v0.1.0`.  
 > **Date:** December 22, 2026 (5 days after `anthropics/rattle` launched).
 

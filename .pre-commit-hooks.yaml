@@ -1,0 +1,7 @@
+- id: rattle-guard
+  name: rattle-guard
+  description: Finds Rattle contracts that say less than they seem to
+  entry: rattle-guard scan . --fail-on high
+  language: rust
+  files: '(\.rt|\.antt|\.bzl|BUILD|BUILD\.bazel|\.bazelrc)$'
+  pass_filenames: false

@@ -1,0 +1,4 @@
+#[total]
+pub fn f(x: u8) -> u8
+    ensures { result ≡ x ⊎ ⊤ }
+{ 0 }

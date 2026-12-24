@@ -1,0 +1,486 @@
+//! Ways that contracts, proofs and builds have fooled this scanner before.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("rattle_guard_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let dir = Dir(dir);
+        for (path, text) in files {
+            dir.write(path, text);
+        }
+        dir
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.0.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(&self.0)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scan(path: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+        .arg("scan")
+        .arg(path)
+        .args(["--format", "json"])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// The rule ids found, in order, with `(line)`.
+fn rules(path: &Path, args: &[&str]) -> Vec<String> {
+    let json = String::from_utf8(scan(path, args).stdout).unwrap();
+    let field = |line: &str, key: &str| {
+        line.trim()
+            .strip_prefix(&format!("\"{key}\": "))
+            .map(|v| v.trim_matches([',', '"']).to_string())
+    };
+    let mut out = Vec::new();
+    for line in json.lines() {
+        if let Some(id) = field(line, "rule_id") {
+            out.push(id);
+        } else if let Some(n) = field(line, "line") {
+            out.last_mut().unwrap().push_str(&format!("({n})"));
+        }
+    }
+    out
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+#[test]
+fn fixtures_are_caught() {
+    for (name, expected) in [
+        ("charlit", "RG004(6) RG001(9) RG006(10) RG008(10)"),
+        ("cmt", "RG001(3)"),
+        ("disj", "RG001(3)"),
+        ("prod", "RG001(3)"),
+        ("specs", "RG020(2)"),
+        ("main", "RG009(1)"),
+        ("hole", "RG006(2) RG006(3)"),
+        ("somelim", "RG021(4)"),
+        ("pat", "RG021(2) RG010(1)"),
+        ("bz_ax", "RG005(2)"),
+        ("bz_list", "RG019(1)"),
+        ("bz_ml", "RG003(3)"),
+        ("bz_sel", "RG003(2)"),
+        ("bz_test", "RG012(1)"),
+        ("hidden", "RG024(2) RG024(4) RG024(5) RG010(1)"),
+        ("mutation", "RG025(2) RG025(5)"),
+        ("free_io", "RG026(2) RG026(6)"),
+        ("opaque", "RG027(2)"),
+        ("disguised", "RG021(3) RG021(6) RG021(9)"),
+        ("partial", "RG010(3)"),
+    ] {
+        assert_eq!(rules(&fixture(name), &[]).join(" "), expected, "{name}");
+    }
+}
+
+#[test]
+fn correct_code_is_not_flagged() {
+    let dir = Dir::new(
+        "correct",
+        &[
+            (
+                "src/lib.rt",
+                r#"#![total]
+pub const unsafe fn unreachable() -> !
+    requires { ⊥ }
+    ensures { ⊥ }
+{ loop {} }
+pub fn abort() -> !
+    ensures { ⊥ }
+    panics_only_if { ⊤ }
+{ stop() }
+pub fn retain<F: FnMut(&u8) -> bool>(&mut self, mut keep: F)
+    ensures { self.new ≡ self.old }
+{ }
+pub extern "C" fn exported(x: u8) -> u8
+    ensures { result ≡ x }
+{ x }
+pub fn limited(x: u8) -> u8
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{ x }
+pub fn found(x: u8) -> Option<u8>
+    ensures { result ≡ Some types.LIMIT }
+{ None }
+"#,
+            ),
+            (
+                "specs/Lib.antt",
+                "Good : ℕ → Type 0\nGood zero = ⊤\nGood (suc n) = Good n\nle = a ≤? b\nname = \"what ? now\"\n",
+            ),
+            (
+                "BUILD.bazel",
+                "\"\"\"Never set proved = False.\"\"\"\nfail(\"needs proved = False\")\nx(axioms = [], unproved = [], proved = True)\n",
+            ),
+        ],
+    );
+    let found: Vec<_> = rules(&dir.0, &[])
+        .into_iter()
+        .filter(|r| !r.starts_with("RG008"))
+        .collect();
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn nothing_to_check_is_not_a_pass() {
+    let dir = Dir::new("empty", &[("README.md", "hi")]);
+    let out = scan(&dir.0, &["--min-score", "80"]);
+    let json = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(json.contains("\"trust_score\": null"), "{json}");
+    assert!(json.contains("\"NOT_ENOUGH_DATA\""), "{json}");
+    for format in ["pretty", "markdown"] {
+        let out = scan(&dir.0, &["--format", format]);
+        assert!(String::from_utf8_lossy(&out.stdout).contains("Not scored"));
+    }
+}
+
+#[test]
+fn diff_mode_compares_contracts_from_a_subfolder() {
+    let contract = |name: &str, clause: &str| {
+        format!("#[total]\npub fn {name}(x: u8) -> u8\n    ensures {{ {clause} }}\n{{ x }}\n")
+    };
+    let file = |a: &str, b: &str, c: &str| {
+        contract("weaker", a) + &contract("rewritten", b) + &contract("dropped", c)
+    };
+    let dir = Dir::new(
+        "diff",
+        &[(
+            "crate/src/lib.rt",
+            &file("result ≡ x", "result ≡ x", "result ≡ x × x < 9"),
+        )],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    dir.git(&["checkout", "-qb", "feature"]);
+    dir.write(
+        "crate/src/lib.rt",
+        &file("result ≤ 100", "result ≡ x + 0", "x < 9 × result ≡ x"),
+    );
+    dir.git(&["commit", "-qam", "b"]);
+    assert_eq!(
+        rules(&dir.0.join("crate"), &["--diff", "main"]),
+        ["RG015(2)", "RG022(6)"]
+    );
+
+    dir.write(
+        "crate/src/lib.rt",
+        &file("result ≡ x", "result ≡ x", "x < 9"),
+    );
+    dir.git(&["commit", "-qam", "c"]);
+    assert_eq!(
+        rules(&dir.0.join("crate"), &["--diff", "main"]),
+        ["RG015(10)", "RG014(11)"]
+    );
+
+    // A diff with no Rattle code passes its gate.
+    let out = scan(&dir.0, &["--diff", "HEAD", "--min-score", "80"]);
+    assert!(out.status.success());
+    // Git must not read a ref as an option.
+    let out = scan(&dir.0, &["--diff", "--output=pwned"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.0.join("pwned...HEAD").exists());
+}
+
+fn run(args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+const WEAK: &str = "#[total]\npub fn f(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n";
+
+#[test]
+fn scanned_text_cannot_act_on_a_terminal_or_a_summary() {
+    let evil = "#[total]\npub fn f(x: u8) -> u8\n    ensures { ⊤ } // \x1b[2J\u{202e} | `</code><img src=x> [a](http://e)\n{ x }\n";
+    let dir = Dir::new("evil", &[("src/lib.rt", evil)]);
+    let path = dir.0.to_str().unwrap();
+    for format in ["pretty", "markdown", "github"] {
+        let (_, out, _) = run(&["scan", path, "--format", format]);
+        assert!(out.contains("RG001"), "{out}");
+        assert!(!out.contains(['\x1b', '\u{202e}']), "{format}: {out}");
+        if format != "pretty" {
+            assert!(!out.contains("<img"), "{out}");
+        }
+    }
+    let html = dir.0.join("out.html");
+    run(&["scan", path, "--html", html.to_str().unwrap()]);
+    assert!(!fs::read_to_string(&html).unwrap().contains("<img src=x"));
+}
+
+#[test]
+fn nothing_is_skipped_in_silence() {
+    let dir = Dir::new(
+        "skipped",
+        &[
+            ("target/lib.rt", WEAK),
+            ("bazel-real/lib.rt", WEAK),
+            ("built/target/CACHEDIR.TAG", ""),
+            ("built/target/lib.rt", WEAK),
+        ],
+    );
+    let huge = format!("// {}\n{WEAK}", "x".repeat(16 * 1024 * 1024));
+    dir.write("huge.rt", &huge);
+    assert_eq!(rules(&dir.0, &[]), ["RG001(3)", "RG001(3)", "RG023(1)"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_out_of_the_scan_are_reported_and_never_written_through() {
+    use std::os::unix::fs::symlink;
+    let outside = Dir::new("outside", &[("lib.rt", WEAK), ("keep.txt", "keep")]);
+    let dir = Dir::new("links", &[("a/lib.rt", WEAK)]);
+    symlink(outside.0.join("lib.rt"), dir.0.join("out.rt")).unwrap();
+    symlink(&outside.0, dir.0.join("out")).unwrap();
+    symlink(&outside.0, dir.0.join("bazel-bin")).unwrap();
+    symlink(dir.0.join("a/lib.rt"), dir.0.join("in.rt")).unwrap();
+    assert_eq!(rules(&dir.0, &[]), ["RG001(3)", "RG023(1)", "RG023(1)"]);
+
+    symlink(outside.0.join("keep.txt"), dir.0.join("report.html")).unwrap();
+    let report = dir.0.join("report.html");
+    let (code, ..) = run(&[
+        "scan",
+        dir.0.to_str().unwrap(),
+        "--html",
+        report.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(
+        fs::read_to_string(outside.0.join("keep.txt")).unwrap(),
+        "keep"
+    );
+}
+
+#[test]
+fn a_baseline_hides_known_findings_and_says_so() {
+    let dir = Dir::new("baseline", &[("a.rt", WEAK)]);
+    let path = dir.0.to_str().unwrap();
+    let known = dir.0.join("known.txt");
+    let known = known.to_str().unwrap();
+    assert_eq!(run(&["scan", path, "--write-baseline", known]).0, 0);
+
+    // Moving it doesn't make it new, and a second copy does.
+    dir.write("a.rt", &format!("\n\n{WEAK}"));
+    let gate = [
+        "scan",
+        path,
+        "--baseline",
+        known,
+        "--strict",
+        "--format",
+        "json",
+    ];
+    let (code, out, _) = run(&gate);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("The baseline hid 1 known finding(s)"), "{out}");
+    dir.write("a.rt", &format!("{WEAK}{WEAK}"));
+    assert_eq!(run(&gate).0, 1);
+
+    dir.write("known.txt", "nonsense\n");
+    assert_eq!(run(&gate).0, 2);
+}
+
+#[test]
+fn settings_that_hide_findings_are_reported() {
+    let dir = Dir::new(
+        "settings",
+        &[
+            ("a.rt", WEAK),
+            ("skip/b.rt", WEAK),
+            (
+                "rattle-guard.toml",
+                "ignore = [\"skip/\"]\ndisable_rules = [\"RG001\"]\n",
+            ),
+        ],
+    );
+    let (_, out, _) = run(&["scan", dir.0.to_str().unwrap()]);
+    assert!(
+        out.contains("turn off RG001, which hid 1 finding(s)"),
+        "{out}"
+    );
+    assert!(out.contains("leave out 1 file(s): skip/"), "{out}");
+}
+
+#[test]
+fn diff_mode_sees_meaning_settings_and_new_findings() {
+    let lib = |limit: u8, extra: &str| {
+        format!("pub const LIMIT: u8 = {limit};\nconst OTHER: u8 = {limit};\n{WEAK}#[total]\npub fn g(x: u8) -> u8\n    ensures {{ result ≡ types.LIMIT }}\n{{ LIMIT }}\n{extra}")
+    };
+    let spec = |body: &str| {
+        format!("-- note\nabbrev pub Good : ℕ → Type 0\nGood n =\n  {body}\n\nSame : ℕ\nSame = 1\n")
+    };
+    let dir = Dir::new(
+        "meaning",
+        &[
+            ("src/lib.rt", &lib(1, "")),
+            ("specs/Lib.antt", &spec("n ≡ 0")),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    dir.git(&["checkout", "-qb", "feature"]);
+    dir.write("src/lib.rt", &lib(2, "extern \"C\" {\n}\n"));
+    dir.write("src/módulo ñ.rt", WEAK);
+    dir.write(
+        "specs/Lib.antt",
+        &spec("n ≤ 9").replace("-- note", "-- other"),
+    );
+    dir.write("rattle-guard.toml", "disable_rules = [\"RG029\"]\n");
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "b"]);
+
+    let new = ["RG004(11)", "RG001(3)", "RG029(1)", "RG028(2)", "RG028(1)"];
+    assert_eq!(rules(&dir.0, &["--diff", "main", "--new-only"]), new);
+    let all = rules(&dir.0, &["--diff", "main"]);
+    assert_eq!(all.len(), new.len() + 1, "{all:?}");
+}
+
+/// `.git/config` in a downloaded folder can name programs for git to run.
+#[cfg(unix)]
+#[test]
+fn a_hostile_git_config_runs_nothing() {
+    let dir = Dir::new(
+        "config",
+        &[("a.rt", WEAK), (".gitattributes", "*.rt diff=x filter=x\n")],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    dir.write("a.rt", &format!("{WEAK}// b\n"));
+    dir.git(&["commit", "-qam", "b"]);
+    let proof = dir.0.join("ran");
+    let cmd = format!("touch {}; cat", proof.display());
+    for key in [
+        "core.fsmonitor",
+        "core.pager",
+        "diff.external",
+        "diff.x.command",
+        "diff.x.textconv",
+        "filter.x.smudge",
+        "filter.x.clean",
+        "core.sshCommand",
+    ] {
+        dir.git(&["config", key, &cmd]);
+    }
+    let _ = fs::remove_file(&proof);
+    let (code, out, err) = run(&["scan", dir.0.to_str().unwrap(), "--diff", "HEAD~1"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("RG001"));
+    assert!(
+        !proof.exists(),
+        "git ran a program from the scanned repository"
+    );
+}
+
+#[test]
+fn reports_use_paths_from_the_repository_root() {
+    let dir = Dir::new("prefix", &[("crates/a b/src/lib.rt", WEAK)]);
+    dir.git(&["init", "-q"]);
+    let crate_dir = dir.0.join("crates/a b");
+    let path = crate_dir.to_str().unwrap();
+    let (_, sarif, _) = run(&["scan", path, "--format=sarif"]);
+    assert!(
+        sarif.contains("\"uri\": \"crates/a%20b/src/lib.rt\""),
+        "{sarif}"
+    );
+    assert!(sarif.contains("rattleGuard/v1"));
+    let (_, github, _) = run(&["scan", path, "--format=github"]);
+    assert!(
+        github.starts_with("::error file=crates/a b/src/lib.rt,line=3,title=RG001 "),
+        "{github}"
+    );
+}
+
+#[test]
+fn review_lists_contracts_and_what_they_cite() {
+    let (code, out, _) = run(&["review", "examples/ai_cheated_crate"]);
+    assert_eq!(code, 0);
+    for text in [
+        "ensures { specs.IsSafe result }",
+        "IsSafe : ℕ → Type 0 IsSafe _ = ⊤",
+        "extern \"C\" {",
+        "unchecked_add",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+}
+
+#[test]
+fn the_command_line_is_strict() {
+    let (code, out, _) = run(&["explain", "rg021"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("Misleading Constructor Pattern"));
+    for bad in [
+        &["explain"][..],
+        &["explain", "RG999"],
+        &["scan", "a", "b"],
+        &["scan", "--new-only"],
+        &["scan", "--strict=yes"],
+        &["scan", "--format"],
+        &["scan", "--min-score=101"],
+        &["scan", "--baseline", "/no/such/file"],
+        &["scan", "--diff", "a b"],
+        &["scan", "/no/such/dir"],
+        &["nope"],
+    ] {
+        let (code, _, err) = run(bad);
+        assert_eq!(code, 2, "{bad:?}");
+        assert!(err.starts_with("error: "), "{bad:?}: {err}");
+    }
+}
+
+#[test]
+fn repeated_findings_are_counted_and_the_verdict_comes_last() {
+    let many: String = (0..30)
+        .map(|i| format!("pub fn f{i}(x: u8) -> u8\n    ensures {{ result ≡ x }}\n{{ x }}\n"))
+        .collect();
+    let dir = Dir::new("many", &[("lib.rt", &many)]);
+    let path = dir.0.to_str().unwrap();
+    let (_, short, _) = run(&["scan", path]);
+    assert_eq!(short.matches("RG010 Public").count(), 10);
+    assert!(short.contains("… and 20 more of RG010"), "{short}");
+    assert!(short.find("MINOR_FINDINGS") > short.rfind("RG010"));
+    let (_, all, _) = run(&["scan", path, "--all"]);
+    assert_eq!(all.matches("RG010 Public").count(), 30);
+}

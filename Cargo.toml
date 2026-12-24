@@ -1,20 +1,24 @@
 [package]
 name = "rattle-guard"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
+rust-version = "1.82"
 authors = ["Krshs90"]
-description = "Formal verification, specification loophole, and Trusted Computing Base (TCB) auditor for Anthropic's Rattle programming language"
+description = "Finds Rattle contracts that say less than they seem to, and builds that skip proofs"
 license = "MIT"
 repository = "https://github.com/Krshs90/rattle-guard"
 homepage = "https://krshs90.github.io/rattle-guard/"
 documentation = "https://github.com/Krshs90/rattle-guard#readme"
-keywords = ["rattle", "anthropic", "formal-verification", "security", "sarif"]
+keywords = ["rattle", "antt", "formal-verification", "contracts", "linter"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
 exclude = [
   ".github/",
   "assets/",
   "site/",
+  "skills/",
+  ".claude-plugin/",
+  "tests/",
   "scripts/",
   "docs/ecosystem-report.md",
   "docs/report-*.md",

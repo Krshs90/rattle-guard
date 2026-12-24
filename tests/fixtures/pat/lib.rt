@@ -1,0 +1,4 @@
+pub fn f(x: u8) -> Option<u8>
+    ensures { let (Some 1u8) = result in x ≡ 1 }
+    ensures { result ≡ Some types.LIMIT }
+{ None }

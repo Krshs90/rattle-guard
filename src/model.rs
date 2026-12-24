@@ -119,6 +119,8 @@ pub struct CrateMetrics {
     pub antt_proof_lines: usize,
     pub bazel_files: usize,
     pub verdict_axiom_files: usize,
+    /// All functions, public or not.
+    pub fn_count: usize,
     pub pub_fn_count: usize,
     pub ensures_count: usize,
     pub total_count: usize,
@@ -155,15 +157,19 @@ impl CrateMetrics {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TcbStatus {
-    VerifiedClean,
+    NoFindings,
+    MinorFindings,
     ReviewRequired,
     UnverifiedOrCompromised,
+    NotEnoughData,
 }
 
 impl TcbStatus {
     pub fn as_str(self) -> &'static str {
         match self {
-            TcbStatus::VerifiedClean => "VERIFIED_CLEAN",
+            TcbStatus::NoFindings => "NO_FINDINGS",
+            TcbStatus::MinorFindings => "MINOR_FINDINGS",
+            TcbStatus::NotEnoughData => "NOT_ENOUGH_DATA",
             TcbStatus::ReviewRequired => "REVIEW_REQUIRED",
             TcbStatus::UnverifiedOrCompromised => "UNVERIFIED_OR_COMPROMISED",
         }
@@ -171,9 +177,20 @@ impl TcbStatus {
 
     pub fn badge_color(self) -> &'static str {
         match self {
-            TcbStatus::VerifiedClean => "brightgreen",
+            TcbStatus::NoFindings => "brightgreen",
+            TcbStatus::MinorFindings => "green",
+            TcbStatus::NotEnoughData => "lightgrey",
             TcbStatus::ReviewRequired => "yellow",
             TcbStatus::UnverifiedOrCompromised => "red",
+        }
+    }
+
+    pub fn hex_color(self) -> &'static str {
+        match self {
+            TcbStatus::NoFindings | TcbStatus::MinorFindings => "#22c55e",
+            TcbStatus::ReviewRequired => "#eab308",
+            TcbStatus::UnverifiedOrCompromised => "#ef4444",
+            TcbStatus::NotEnoughData => "#64748b",
         }
     }
 }
@@ -223,10 +240,26 @@ impl SeverityCounts {
 pub struct AuditReport {
     pub target: String,
     pub tool_version: &'static str,
+    /// False when there was no Rattle function to check. The score is then 0.
+    pub scored: bool,
     pub trust_score: u32,
     pub grade: &'static str,
     pub tcb_status: TcbStatus,
     pub counts: SeverityCounts,
     pub metrics: CrateMetrics,
     pub findings: Vec<Finding>,
+    /// What the settings or a baseline kept out of this report.
+    pub notes: Vec<String>,
+    /// The scanned folder's place in its git repository, such as `crates/a/`.
+    pub repo_prefix: String,
+}
+
+impl AuditReport {
+    pub fn score_text(&self) -> String {
+        if self.scored {
+            format!("{}/100 ({})", self.trust_score, self.grade)
+        } else {
+            "not scored".to_string()
+        }
+    }
 }

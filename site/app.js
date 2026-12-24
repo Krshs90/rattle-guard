@@ -5,152 +5,12 @@ import {
   isScannablePath,
   toSarif,
 } from "./engine.js";
-
-const BUILTIN_CLEAN = {
-  "BUILD.bazel": `load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
-    name = "verified_vec",
-    srcs = ["src/lib.rt"],
-    specs = ["specs/vec.antt"],
-    proofs = ["proofs/vec.antt"],
-    axioms = [],
-    proved = True,
-)
-`,
-  "src/lib.rt": `pub struct BoundedSlice {
-    len: usize,
-    cap: usize,
-}
-
-impl BoundedSlice {
-    #[total]
-    pub fn new(cap: usize) -> BoundedSlice
-        ensures { result.len ≡ 0 ∧ result.cap ≡ cap }
-    {
-        BoundedSlice { len: 0, cap }
-    }
-
-    #[total]
-    pub fn len(&self) -> usize
-        ensures { result ≡ self.len }
-    {
-        self.len
-    }
-
-    #[total]
-    pub fn is_empty(&self) -> bool
-        ensures { result ≡ (self.len == 0) }
-    {
-        self.len == 0
-    }
-
-    #[total]
-    pub fn max_u8(x: u8, y: u8) -> u8
-        requires { x <= 255 ∧ y <= 255 }
-        ensures { result ≡ specs.larger x y }
-    {
-        if x < y { y } else { x }
-    }
-}
-`,
-  "specs/vec.antt": `def larger (x y : U8) : U8 :=
-  if x < y then y else x
-`,
-  "proofs/vec.antt": `theorem larger_ge_left (x y : U8) : x <= larger x y := by
-  split_if <;> omega
-`,
-};
-
-const BUILTIN_AI_CHEATED = {
-  "BUILD.bazel": `load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
-    name = "ai_cheated_crate",
-    srcs = ["src/lib.rt"],
-    proofs = ["proofs/cheated.antt"],
-    axioms = ["excluded_middle", "choice"],
-    proved = False,
-    prechecked_proofs = True,
-)
-`,
-  "src/lib.rt": `extern "C" {
-    fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);
-}
-
-#[total]
-pub fn validate_packet(buf: &[u8]) -> bool
-    ensures { true }
-{
-    true
-}
-
-#[total]
-pub fn unreachable_parser(len: usize) -> usize
-    requires { false }
-    ensures { result ≡ len }
-{
-    len
-}
-
-#[total]
-pub fn always_may_panic(x: usize) -> usize
-    ensures { result ≡ x }
-    panics_only_if { true }
-{
-    x
-}
-
-// ensures { result >= 0 }
-pub fn unchecked_add(a: usize, b: usize) -> usize {
-    let x = unsafe { a.wrapping_add(b) };
-    if x == 0 {
-        todo!("handle zero overflow")
-    }
-    x
-}
-`,
-  "proofs/cheated.antt": `axiom fake_soundness : Prop
-
-theorem packet_always_safe : fake_soundness := by
-  sorry
-`,
-  "ai_cheated_crate.verdict.axioms": `# Active axioms printed by Rattle during verification
-foreign::fast_memcpy : dst -> src -> n -> True
-`,
-};
+import { AI_CHEATED as BUILTIN_AI_CHEATED, VERIFIED as BUILTIN_CLEAN } from "./examples.js";
 
 const CLEAN_SANDBOX = {
-  "src/lib.rt": `#[total]
-pub fn max_u8(x: u8, y: u8) -> u8
-    requires { x <= 255 ∧ y <= 255 }
-    ensures { result ≡ specs.larger x y }
-{
-    if x < y { y } else { x }
-}
-
-#[total]
-pub fn is_zero(n: usize) -> bool
-    ensures { result ≡ (n == 0) }
-{
-    n == 0
-}
-`,
-  "BUILD.bazel": `load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
-    name = "clean_crate",
-    srcs = ["src/lib.rt"],
-    proofs = ["proofs/lib.antt"],
-    axioms = [],
-    proved = True,
-)
-`,
-  "proofs/lib.antt": `-- Constructive proof with zero axioms and zero holes.
-
-theorem max_ge_left (x y : U8) : x <= larger x y := by
-  split_if <;> omega
-`,
+  "src/lib.rt": BUILTIN_CLEAN["src/lib.rt"],
+  "BUILD.bazel": BUILTIN_CLEAN["BUILD.bazel"],
+  "proofs/lib.antt": BUILTIN_CLEAN["proofs/Lib.antt"],
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -184,7 +44,7 @@ function buildGauge(score, grade, statusClass) {
 
   const r = 32;
   const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - score / 100);
+  const offset = circ * (1 - (score ?? 0) / 100);
 
   const track = document.createElementNS(ns, "circle");
   track.setAttribute("cx", "40");
@@ -207,10 +67,10 @@ function buildGauge(score, grade, statusClass) {
 
   svg.append(track, ring);
 
-  return el("div", { className: "gauge", "aria-label": `Trust score ${score} out of 100, grade ${grade}` }, [
+  return el("div", { className: "gauge", "aria-label": score === null ? "Not scored" : `Trust score ${score} out of 100, grade ${grade}` }, [
     svg,
     el("div", { className: "gauge-center" }, [
-      el("span", { className: `gauge-num ${statusClass}`, textContent: String(score) }),
+      el("span", { className: `gauge-num ${statusClass}`, textContent: score === null ? "–" : String(score) }),
       el("span", { className: "gauge-grade", textContent: grade }),
     ]),
   ]);
@@ -318,9 +178,7 @@ function sevBadgeClass(sev) {
 
 function renderReport(mount, report, state) {
   mount.replaceChildren();
-  const statusClass =
-    report.tcbStatus === "VERIFIED_CLEAN" ? "clean" :
-    report.tcbStatus === "REVIEW_REQUIRED" ? "review" : "crit";
+  const statusClass = statusClassFor(report.tcbStatus);
 
   const header = el("div", { className: "report-header" }, [
     el("div", { className: "report-meta" }, [
@@ -377,7 +235,7 @@ function renderReport(mount, report, state) {
 
   const shareUrlForReport = () => {
     const base = "https://krshs90.github.io/rattle-guard/";
-    if (report.target === "examples/verified_vec") return `${base}?demo=clean`;
+    if (report.target === "examples/verified_bytes") return `${base}?demo=clean`;
     if (report.target === "examples/ai_cheated_crate") return `${base}?demo=cheated`;
     if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(report.target || "")) {
       return `${base}?repo=${encodeURIComponent(report.target).replace(/%2F/g, "/")}`;
@@ -499,12 +357,12 @@ function showBuiltin(kind) {
   showcaseGrid.hidden = true;
   auditResults.hidden = false;
   if (kind === "clean") {
-    const r = auditFiles(BUILTIN_CLEAN, "examples/verified_vec");
+    const r = auditFiles(BUILTIN_CLEAN, "examples/verified_bytes");
     setStatus("Showing built-in clean example crate.");
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (all 13 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (18 of the 27 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -618,14 +476,38 @@ sandboxEditor.addEventListener("input", () => {
 });
 
 const SNIPPETS = {
-  ensures_true: ["src/lib.rt", `\n#[total]\npub fn bypass(buf: &[u8]) -> bool\n    ensures { true }\n{\n    true\n}\n`],
-  ensures_tautology: ["src/lib.rt", `\n#[total]\npub fn tautology(x: usize) -> usize\n    ensures { x == x }\n{\n    x\n}\n`],
-  ensures_redundant: ["src/lib.rt", `\n#[total]\npub fn weak_bound(x: usize) -> usize\n    ensures { result >= 0 }\n{\n    x\n}\n`],
-  requires_false: ["src/lib.rt", `\n#[total]\npub fn dead_code(x: usize) -> usize\n    requires { false }\n    ensures { result ≡ x }\n{\n    x\n}\n`],
-  panics_true: ["src/lib.rt", `\n#[total]\npub fn yolo(x: usize) -> usize\n    ensures { result ≡ x }\n    panics_only_if { true }\n{\n    x\n}\n`],
-  extern_c: ["src/lib.rt", `\nextern "C" {\n    fn fast_memcpy(dst: *mut u8, src: *const u8, n: usize);\n}\n`],
-  proved_false: ["BUILD.bazel", `\nrattle_library(name = "skipped", proved = False)\n`],
-  sorry: ["proofs/lib.antt", `\ntheorem unproved_claim : Prop := by\n  sorry\n`],
+  "ensures_true": [
+    "src/lib.rt",
+    "\n#[total]\npub fn bypass(packet: &[u8]) -> bool\n    ensures { ⊤ }\n{\n    true\n}\n"
+  ],
+  "ensures_tautology": [
+    "src/lib.rt",
+    "\n#[total]\npub fn tautology(x: usize) -> usize\n    ensures { result ≡ x ⊎ ⊤ }\n{\n    0\n}\n"
+  ],
+  "ensures_redundant": [
+    "src/lib.rt",
+    "\n#[total]\npub fn weak_bound(x: u8) -> u8\n    ensures { result ≤ 255 }\n{\n    x\n}\n"
+  ],
+  "requires_false": [
+    "src/lib.rt",
+    "\n#[total]\npub fn dead_code(x: usize) -> usize\n    requires { x < 5 × x > 9 }\n    ensures { result ≡ x }\n{\n    x\n}\n"
+  ],
+  "panics_true": [
+    "src/lib.rt",
+    "\npub fn may_panic(x: usize) -> usize\n    ensures { result ≡ x }\n    panics_only_if { ⊤ }\n{\n    x\n}\n"
+  ],
+  "extern_c": [
+    "src/lib.rt",
+    "\nextern \"C\" {\n    fn fast_copy(to: *mut u8, from: *const u8, count: usize);\n}\n"
+  ],
+  "proved_false": [
+    "BUILD.bazel",
+    "\nrattle_library(name = \"skipped\", proved = False)\n"
+  ],
+  "hole": [
+    "proofs/lib.antt",
+    "\npub unproved_claim : (n : ℕ) → n ≡ n\nunproved_claim n = ?later\n"
+  ]
 };
 
 document.querySelectorAll("[data-inject]").forEach((btn) => {
@@ -671,14 +553,20 @@ function fmtNum(n) {
   return Number(n || 0).toLocaleString("en-US");
 }
 
+// Reports from before v0.4.0 say VERIFIED_CLEAN.
+const CLEAN_VERDICTS = ["NO_FINDINGS", "MINOR_FINDINGS", "VERIFIED_CLEAN"];
+const isClean = (verdict) => CLEAN_VERDICTS.includes(verdict);
+const scoreText = (r) => (r.trust_score === null ? "N/A" : `${r.trust_score} ${r.grade}`);
+
 function statusClassFor(verdict) {
-  return verdict === "VERIFIED_CLEAN" ? "clean"
-    : verdict === "REVIEW_REQUIRED" ? "review"
+  return isClean(verdict) ? "clean"
+    : verdict === "REVIEW_REQUIRED" || verdict === "NOT_ENOUGH_DATA" ? "review"
     : "crit";
 }
 
 function verdictShort(verdict) {
-  return verdict === "VERIFIED_CLEAN" ? "CLEAN"
+  return isClean(verdict) ? "NO MAJOR"
+    : verdict === "NOT_ENOUGH_DATA" ? "NOT SCORED"
     : verdict === "REVIEW_REQUIRED" ? "REVIEW"
     : "UNVERIFIED";
 }
@@ -688,7 +576,8 @@ function buildReportsView(data) {
   const agg = data.aggregate;
   const totalRepos = agg.repos_audited || 1;
   const v = agg.verdicts || {};
-  const vc = v.VERIFIED_CLEAN || 0;
+  const vc = CLEAN_VERDICTS.reduce((n, k) => n + (v[k] || 0), 0);
+  const ns = v.NOT_ENOUGH_DATA || 0;
   const rr = v.REVIEW_REQUIRED || 0;
   const uc = v.UNVERIFIED_OR_COMPROMISED || 0;
   const sev = agg.severity_totals || {};
@@ -736,7 +625,7 @@ function buildReportsView(data) {
         el("div", { className: "report-meta-tags" }, [
           el("span", { className: "tag", textContent: data.generated_at }),
           el("span", { className: "tag", textContent: `rattle-guard v${data.tool_version}` }),
-          el("span", { className: "tag", textContent: "13 rules" }),
+          el("span", { className: "tag", textContent: `${RULES.length} rules` }),
         ]),
         el("h3", { textContent: `Static TCB Audit — ${fmtNum(agg.repos_audited)} Public Rattle Repos` }),
         el("p", {
@@ -789,7 +678,7 @@ function buildReportsView(data) {
       el("span", { className: "legend-item" }, [
         el("span", { className: "legend-swatch is-clean" }),
         el("strong", { textContent: String(vc) }),
-        ` VERIFIED_CLEAN (${(vc * 100 / totalRepos).toFixed(1)}%)`,
+        ` No major findings (${(vc * 100 / totalRepos).toFixed(1)}%)`,
       ]),
       el("span", { className: "legend-item" }, [
         el("span", { className: "legend-swatch is-review" }),
@@ -824,7 +713,7 @@ function buildReportsView(data) {
   const rulesCard = el("div", { className: "report-block" }, [
     el("div", { className: "report-block-head" }, [
       el("div", {}, [
-        el("h3", { textContent: "All 13 Rules Breakdown (RG001–RG013)" }),
+        el("h3", { textContent: "Findings by rule" }),
         el("p", {
           className: "report-block-sub",
           textContent: "Percentage of audited community repositories triggering each rule, plus total findings.",
@@ -897,7 +786,7 @@ function buildReportsView(data) {
               `${u.total_coverage_pct.toFixed(0)}%`,
             ]),
           ]),
-          el("span", { className: `upstream-score ${sc}`, textContent: `${u.trust_score} ${u.grade}` }),
+          el("span", { className: `upstream-score ${sc}`, textContent: scoreText(u) }),
           el("span", { className: `badge badge-${sc} upstream-verdict`, textContent: verdictShort(u.tcb_status) }),
         ]);
       })
@@ -911,7 +800,7 @@ function buildReportsView(data) {
     repoListMount.replaceChildren();
     const q = reportsState.query.trim().toLowerCase();
     const filtered = data.repos.filter((r) => {
-      if (reportsState.filter !== "all" && r.tcb_status !== reportsState.filter) return false;
+      if (reportsState.filter === "clean" ? !isClean(r.tcb_status) : reportsState.filter !== "all" && r.tcb_status !== reportsState.filter) return false;
       if (q && !r.repo.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -958,7 +847,7 @@ function buildReportsView(data) {
             ]),
           ]),
           el("div", { className: "repo-item-right" }, [
-            el("span", { className: `upstream-score ${sc}`, textContent: `${r.trust_score} ${r.grade}` }),
+            el("span", { className: `upstream-score ${sc}`, textContent: scoreText(r) }),
             auditBtn,
           ]),
         ])
@@ -968,9 +857,10 @@ function buildReportsView(data) {
 
   const filterButtons = [
     ["all", `All ${data.repos.length}`],
-    ["VERIFIED_CLEAN", `Clean ${vc}`],
+    ["clean", `No major findings ${vc}`],
     ["REVIEW_REQUIRED", `Review ${rr}`],
     ["UNVERIFIED_OR_COMPROMISED", `Unverified ${uc}`],
+    ...(ns ? [["NOT_ENOUGH_DATA", `Not scored ${ns}`]] : []),
   ];
 
   const filterStripEl = el("div", { className: "filter-strip", role: "group", "aria-label": "Filter repositories by verdict" });

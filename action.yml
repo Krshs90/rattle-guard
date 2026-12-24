@@ -1,5 +1,5 @@
 name: "rattle-guard"
-description: "Static TCB, specification loophole, and formal-verification auditor for Anthropic's Rattle"
+description: "Finds Rattle contracts that say less than they seem to, and builds that skip proofs"
 author: "Krshs90"
 branding:
   icon: "shield"
@@ -35,9 +35,21 @@ inputs:
     required: false
     default: ""
   diff-base:
-    description: "Optional git ref (e.g. origin/main) to audit only changed files"
+    description: "Optional git ref (e.g. origin/main) to audit only changed files, and what got weaker. Needs fetch-depth: 0"
     required: false
     default: ""
+  new-only:
+    description: "With diff-base, leave out findings that the base already had"
+    required: false
+    default: "false"
+  baseline:
+    description: "Optional file of known findings to leave out, from scan --write-baseline"
+    required: false
+    default: ""
+  annotations:
+    description: "Show findings on the changed lines of a pull request"
+    required: false
+    default: "true"
 
 runs:
   using: "composite"
@@ -47,7 +59,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        cargo build --release --manifest-path "$ACTION_PATH/Cargo.toml"
+        cargo build --release --locked --manifest-path "$ACTION_PATH/Cargo.toml"
 
     - name: Run audit & generate summary
       shell: bash
@@ -61,24 +73,43 @@ runs:
         INPUT_STRICT: ${{ inputs.strict }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_DIFF_BASE: ${{ inputs.diff-base }}
+        INPUT_NEW_ONLY: ${{ inputs.new-only }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
       run: |
         BIN="$ACTION_PATH/target/release/rattle-guard"
-        COMMON=("$INPUT_PATH")
+        COMMON=()
         if [ -n "$INPUT_CONFIG" ]; then
           COMMON+=("--config" "$INPUT_CONFIG")
         fi
         if [ -n "$INPUT_DIFF_BASE" ]; then
           COMMON+=("--diff" "$INPUT_DIFF_BASE")
+          if [ "$INPUT_NEW_ONLY" = "true" ]; then
+            COMMON+=("--new-only")
+          fi
         fi
-        ARGS=("scan" "${COMMON[@]}" "--min-score" "$INPUT_MIN_SCORE" "--fail-on" "$INPUT_FAIL_ON")
+        if [ -n "$INPUT_BASELINE" ]; then
+          COMMON+=("--baseline" "$INPUT_BASELINE")
+        fi
+
+        # Exit code 1 means that a gate in the settings file failed. The last
+        # run below decides, so these still have to write their reports.
+        report() {
+          "$BIN" scan "${COMMON[@]}" "$@" -- "$INPUT_PATH" || [ "$?" -eq 1 ]
+        }
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          report --format sarif > "$INPUT_SARIF_FILE"
+        fi
+        report --format markdown >> "$GITHUB_STEP_SUMMARY"
+        if [ "$INPUT_ANNOTATIONS" = "true" ]; then
+          report --format github
+        fi
+
+        GATE=("--min-score" "$INPUT_MIN_SCORE" "--fail-on" "$INPUT_FAIL_ON")
         if [ "$INPUT_STRICT" = "true" ]; then
-          ARGS+=("--strict")
+          GATE+=("--strict")
         fi
         if [ -n "$INPUT_HTML_REPORT" ]; then
-          ARGS+=("--html" "$INPUT_HTML_REPORT")
+          GATE+=("--html" "$INPUT_HTML_REPORT")
         fi
-        if [ -n "$INPUT_SARIF_FILE" ]; then
-          "$BIN" scan "${COMMON[@]}" --format sarif > "$INPUT_SARIF_FILE"
-        fi
-        "$BIN" scan "${COMMON[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
-        "$BIN" "${ARGS[@]}"
+        "$BIN" scan "${COMMON[@]}" "${GATE[@]}" -- "$INPUT_PATH"

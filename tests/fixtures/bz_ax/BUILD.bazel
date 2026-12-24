@@ -1,0 +1,2 @@
+AX=["choice"]
+rattle_binary(name="a", axioms = AX)

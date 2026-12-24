@@ -33,7 +33,12 @@ pub fn render(report: &AuditReport) -> String {
         escape_json(report.tool_version)
     );
     let _ = writeln!(out, "  \"target\": \"{}\",", escape_json(&report.target));
-    let _ = writeln!(out, "  \"trust_score\": {},", report.trust_score);
+    let score = if report.scored {
+        report.trust_score.to_string()
+    } else {
+        "null".to_string()
+    };
+    let _ = writeln!(out, "  \"trust_score\": {score},");
     let _ = writeln!(out, "  \"grade\": \"{}\",", escape_json(report.grade));
     let _ = writeln!(out, "  \"tcb_status\": \"{}\",", report.tcb_status.as_str());
     let _ = writeln!(
@@ -59,6 +64,7 @@ pub fn render(report: &AuditReport) -> String {
         "    \"verdict_axiom_files\": {},",
         m.verdict_axiom_files
     );
+    let _ = writeln!(out, "    \"fn_count\": {},", m.fn_count);
     let _ = writeln!(out, "    \"pub_fn_count\": {},", m.pub_fn_count);
     let _ = writeln!(out, "    \"ensures_count\": {},", m.ensures_count);
     let _ = writeln!(out, "    \"total_count\": {},", m.total_count);
@@ -78,6 +84,12 @@ pub fn render(report: &AuditReport) -> String {
     let _ = writeln!(out, "    \"hole_count\": {},", m.hole_count);
     let _ = writeln!(out, "    \"unproved_targets\": {}", m.unproved_targets);
     let _ = writeln!(out, "  }},");
+    let notes: Vec<String> = report
+        .notes
+        .iter()
+        .map(|n| format!("\"{}\"", escape_json(n)))
+        .collect();
+    let _ = writeln!(out, "  \"notes\": [{}],", notes.join(", "));
     let _ = writeln!(out, "  \"findings\": [");
     for (idx, f) in report.findings.iter().enumerate() {
         let comma = if idx + 1 < report.findings.len() {

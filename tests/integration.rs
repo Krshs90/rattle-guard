@@ -7,11 +7,11 @@ fn bin_path() -> String {
 }
 
 #[test]
-fn verified_vec_scores_a_plus_with_no_findings() {
+fn verified_bytes_scores_a_plus_with_no_findings() {
     let out = Command::new(bin_path())
         .args([
             "scan",
-            "examples/verified_vec",
+            "examples/verified_bytes",
             "--format",
             "json",
             "--min-score",
@@ -32,7 +32,7 @@ fn verified_vec_scores_a_plus_with_no_findings() {
     assert!(json.contains("\"trust_score\": 100"), "json: {json}");
     assert!(json.contains("\"grade\": \"A+\""), "json: {json}");
     assert!(
-        json.contains("\"tcb_status\": \"VERIFIED_CLEAN\""),
+        json.contains("\"tcb_status\": \"NO_FINDINGS\""),
         "json: {json}"
     );
     assert!(json.contains("\"pub_fn_count\": 4"), "json: {json}");
@@ -73,7 +73,7 @@ fn ai_cheated_crate_triggers_all_core_rules_and_fails_gate() {
 
     for rule in [
         "RG001", "RG002", "RG003", "RG004", "RG005", "RG006", "RG007", "RG008", "RG009", "RG010",
-        "RG011", "RG012", "RG013",
+        "RG011", "RG012", "RG013", "RG014", "RG016", "RG019", "RG020", "RG021",
     ] {
         assert!(
             json.contains(&format!("\"rule_id\": \"{rule}\"")),
@@ -127,7 +127,7 @@ fn html_dashboard_and_markdown_and_badge_work() {
     let _ = fs::remove_file(&html_file);
 
     let badge_out = Command::new(bin_path())
-        .args(["badge", "examples/verified_vec"])
+        .args(["badge", "examples/verified_bytes"])
         .output()
         .expect("run badge");
     assert!(badge_out.status.success());
@@ -234,7 +234,7 @@ AfterRequest pins state trace (KernelReq.receive call admit is_released) Then =
     let json = String::from_utf8(out.stdout).unwrap();
     assert!(out.status.success(), "expected no low+ findings:\n{json}");
     assert!(
-        json.contains("\"tcb_status\": \"VERIFIED_CLEAN\""),
+        json.contains("\"tcb_status\": \"MINOR_FINDINGS\""),
         "json: {json}"
     );
     assert!(
@@ -428,7 +428,7 @@ fn cli_exit_codes_and_subcommands() {
         .success());
 
     let svg = Command::new(bin_path())
-        .args(["badge", "examples/verified_vec", "--svg"])
+        .args(["badge", "examples/verified_bytes", "--svg"])
         .output()
         .unwrap();
     assert!(svg.status.success());
@@ -465,7 +465,7 @@ fn cli_exit_codes_and_subcommands() {
         Command::new(bin_path())
             .args([
                 "scan",
-                "examples/verified_vec",
+                "examples/verified_bytes",
                 "--fail-on",
                 "low",
                 "--min-score",
@@ -581,7 +581,7 @@ fn init_scaffolds_workflow_and_respects_force() {
     let wf = dir.join(".github/workflows/rattle-guard.yml");
     assert!(wf.exists());
     let content = fs::read_to_string(&wf).unwrap();
-    assert!(content.contains("Krshs90/rattle-guard@v0.3.0"));
+    assert!(content.contains("Krshs90/rattle-guard@v0.4.0"));
 
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])

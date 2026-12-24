@@ -5,6 +5,50 @@ All notable changes to `rattle-guard` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-24
+
+The scanner now reads Rattle's own syntax, and scores will change, mostly down. The terminal report prints findings first and the verdict last, with at most 10 findings for each rule.
+
+### Changed
+- **`VERIFIED_CLEAN` is gone.** This tool verifies nothing, so the verdict is now `NO_FINDINGS`, or `MINOR_FINDINGS` when only low and info rules matched.
+- **No score without code.** With no Rattle function to check, the verdict is `NOT_ENOUGH_DATA`, `trust_score` is `null` in JSON, and `--min-score` fails. It used to be `100 (A+)`.
+- The examples are now written in AnTT's syntax rather than Lean's, and `verified_vec` is now `verified_bytes`.
+
+### Added
+- Eleven rules, most of them from Rattle's own list of contracts that mislead: `RG019` unproved modules, `RG020` trivial specs, `RG021` misleading patterns, `RG022` rewritten contracts, `RG023` unscanned source, `RG024` hidden or look-alike text, `RG025` unspecified mutation, `RG026` unlimited IO, `RG027` equality on opaque types, `RG028` specs and constants that changed beneath a contract, and `RG029` changed audit settings.
+- `scan --baseline` and `--write-baseline`, to fail only on new findings, and `--new-only` for a diff.
+- `review` prints the contracts and definitions that a person has to read. `explain RG001` explains a rule.
+- `--format github` for annotations, `--all`, and `--name=value` options.
+- The action takes `baseline`, `new-only` and `annotations`.
+- A Claude Code plugin and a pre-commit hook.
+- `scripts/fuzz.mjs` runs mutated and hostile files through both engines, also in CI.
+- `RG001`, `RG002` and `RG013` understand `×`, `⊎`, `∨₁`, function application and `--` comments in clauses.
+- `RG006` finds AnTT's holes: `?`, `?name` and `{! e !}`.
+- `RG009` covers a program's `main`, and accepts `spec` as a contract.
+- `scripts/check_parity.mjs` fails CI if the browser and CLI engines disagree.
+- Releases have SHA-256 files, and the install scripts check them.
+
+### Security
+- Escape codes, text-direction marks, HTML and Markdown in scanned files can't act on a terminal, a job summary or an annotation any more.
+- `--diff` turns off the scanned repository's own git hooks, filters, helper programs and lazy fetches.
+- A clause with thousands of nested brackets crashed the scanner, and about 40 chained `→` could hang it.
+- Files under a folder named `target` or `bazel-*`, links and files over 16 MB were skipped without a word.
+- A report says which rules and files its settings hid.
+- `--html` and `--write-baseline` don't write through a link.
+- Workflows pin each action to a commit, and releases have signed build provenance.
+
+### Fixed
+- The action stopped before its summary if `rattle-guard.toml` set `fail_on` or `min_score`.
+- SARIF paths were wrong when the scanned folder was below the repository's root. Alerts now have fingerprints, so they survive moved lines.
+- `--diff` missed files with names that aren't ASCII.
+- `#[partial]` functions counted as total in a `#![total]` crate, and `extern "Rattle"` counted as foreign.
+- Piping into `head` no longer ends in a panic.
+- A `'"'` literal hid the rest of its file from every rule. Raw strings and nested comments are handled too.
+- `proved` set to `False` on the next line or through a variable, and `axioms` set through a variable, were missed.
+- `--diff` compared nothing when the target was below the repo's root, compared with the tip of the base branch rather than the merge base, mixed up functions that share a name, and missed a contract that was replaced by a weaker one.
+- `--diff` refuses a ref that starts with `-`, which git would read as an option.
+- False positives: `-> !` functions with `ensures { ⊥ }`, functions with `Fn(..) -> ..` bounds, `extern "C" fn` with a body, and Bazel docstrings.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

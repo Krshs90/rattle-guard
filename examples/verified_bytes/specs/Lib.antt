@@ -1,0 +1,16 @@
+-- What the contracts in `src/lib.rt` mean. Read this file and those contracts;
+-- the proofs are AnTT's job.
+-- A comment that says `axiom` or `sorry` must never count as a finding.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger x y = cond (ltb x y) y x
+
+abbrev pub smaller : ℕ → ℕ → ℕ
+smaller x y = cond (ltb x y) x y
+
+-- 34 is the ASCII code of `"`.
+abbrev pub is_quote : ℕ → Bool
+is_quote byte = eqb byte 34

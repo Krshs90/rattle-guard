@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use crate::model::{AuditReport, TcbStatus};
+use crate::model::AuditReport;
 
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -11,11 +11,7 @@ fn escape_html(s: &str) -> String {
 }
 
 pub fn render(report: &AuditReport) -> String {
-    let accent = match report.tcb_status {
-        TcbStatus::VerifiedClean => "#22c55e",
-        TcbStatus::ReviewRequired => "#eab308",
-        TcbStatus::UnverifiedOrCompromised => "#ef4444",
-    };
+    let accent = report.tcb_status.hex_color();
 
     let circumference = 2.0 * std::f64::consts::PI * 52.0;
     let dash_offset = circumference * (1.0 - (report.trust_score as f64 / 100.0));
@@ -57,9 +53,20 @@ pub fn render(report: &AuditReport) -> String {
 
     if report.findings.is_empty() {
         rows.push_str(
-            r##"<div class="empty">✓ No TCB gaps, vacuous specs, axioms, or unproved targets detected.</div>"##,
+            r##"<div class="empty">No findings. This is a text scan, so still review the contracts and run the proofs.</div>"##,
         );
     }
+
+    let notes: String = report
+        .notes
+        .iter()
+        .map(|n| {
+            format!(
+                "<p class=\"fix\"><strong>Note:</strong> {}</p>",
+                escape_html(n)
+            )
+        })
+        .collect();
 
     format!(
         r##"<!DOCTYPE html>
@@ -217,6 +224,7 @@ pub fn render(report: &AuditReport) -> String {
   </div>
 
   <main id="findings">
+    {notes}
     {rows}
   </main>
 
@@ -253,7 +261,11 @@ pub fn render(report: &AuditReport) -> String {
         verdict = report.tcb_status,
         circ = circumference,
         offset = dash_offset,
-        score = report.trust_score,
+        score = if report.scored {
+            report.trust_score.to_string()
+        } else {
+            "–".to_string()
+        },
         grade = escape_html(report.grade),
         files = m.total_files(),
         ensures_pct = m.contract_coverage_pct(),
@@ -268,6 +280,7 @@ pub fn render(report: &AuditReport) -> String {
         med = c.medium,
         low = c.low,
         info = c.info,
+        notes = notes,
         rows = rows,
         version = report.tool_version
     )

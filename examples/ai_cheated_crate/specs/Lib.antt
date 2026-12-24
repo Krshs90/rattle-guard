@@ -1,0 +1,8 @@
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ⊤
+
+abbrev pub same : ℕ → ℕ
+same x = x
+
+abbrev pub IsSafe : ℕ → Type 0
+IsSafe _ = ⊤

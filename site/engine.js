@@ -1,4 +1,4 @@
-export const TOOL_VERSION = "0.3.0";
+export const TOOL_VERSION = "0.4.0";
 
 export const RULES = [
   {
@@ -6,32 +6,32 @@ export const RULES = [
     title: "Vacuous Postcondition",
     severity: "critical",
     category: "Spec Soundness",
-    summary: "Function postcondition (`ensures`) is trivially true (`true`, `⊤`, or `() ≡ ()`).",
-    remediation: "Replace with a meaningful functional specification constraining `result` and mutated state.",
+    summary: "Function postcondition (`ensures`) is trivially true (`true`, `⊤`, or `() ≡ ()`), allowing any behavior to pass proof checking.",
+    remediation: "Replace the trivial postcondition with a meaningful functional specification constraining `result` and mutated state.",
   },
   {
     id: "RG002",
     title: "Contradictory Precondition",
     severity: "critical",
     category: "Spec Soundness",
-    summary: "Function precondition (`requires`) is unsatisfiable (`false` or `⊥`).",
-    remediation: "Replace with the real domain constraint required by callers.",
+    summary: "Function precondition (`requires`) is unsatisfiable (`false` or `⊥`), making the function unreachable or vacuously proved.",
+    remediation: "Replace the contradictory precondition with the real domain constraint required by callers.",
   },
   {
     id: "RG003",
     title: "Unproved Build Target",
     severity: "critical",
     category: "Build Verification",
-    summary: "Production Bazel target disables proof checking (`proved = False`, `--unproved`, or `--output_groups=code`).",
-    remediation: "Remove `proved = False`, `--unproved`, and `--output_groups=code` so Bazel verifies proofs.",
+    summary: "Bazel build configuration disables proof verification (`proved = False`, `--unproved`, or `--output_groups=code`).",
+    remediation: "Remove `proved = False`, `--unproved`, and `--output_groups=code` so Bazel verifies proofs on every build.",
   },
   {
     id: "RG004",
     title: "Foreign FFI Axiom Boundary",
     severity: "critical",
     category: "Axiom Boundary",
-    summary: "Declares an `extern` foreign boundary; its contract becomes an unverified axiom and drops verification to MIR.",
-    remediation: "Replace foreign code with verified Rattle, or audit `NAME.verdict.axioms` and isolate the shim.",
+    summary: "Declares an `extern` foreign function or block; its contract becomes an unverified axiom and drops verification from x86-64 bytes to MIR.",
+    remediation: "Replace foreign code with pure verified Rattle, or audit the generated `NAME.verdict.axioms` and isolate the FFI shim.",
   },
   {
     id: "RG005",
@@ -39,14 +39,14 @@ export const RULES = [
     severity: "high",
     category: "Axiom Boundary",
     summary: "Bazel target opts into non-empty `axioms = [...]`, or an `.antt` file declares an `axiom` or `postulate`.",
-    remediation: "Prove the lemma constructively without custom axioms or document the TCB opt-in.",
+    remediation: "Prove the lemma constructively without custom axioms or postulates, or explicitly document and justify the TCB opt-in.",
   },
   {
     id: "RG006",
     title: "Incomplete Proof Hole",
     severity: "high",
     category: "Proof Hygiene",
-    summary: "Contains an unfinished proof hole or stub (`sorry`, `admit`, `todo!`, or `unimplemented!`).",
+    summary: "Contains an unfinished proof hole or panic stub (AnTT's `?`, `?name` or `{! e !}`, a leftover `sorry` or `admit`, `todo!`, or `unimplemented!`).",
     remediation: "Complete the proof term in AnTT or replace the stub macro with a verified implementation.",
   },
   {
@@ -54,80 +54,168 @@ export const RULES = [
     title: "Active Verdict Axioms Artifact",
     severity: "high",
     category: "Axiom Boundary",
-    summary: "A `*.verdict.axioms` file contains active axiom entries assumed during verification.",
-    remediation: "Inspect every listed axiom carefully and eliminate unnecessary foreign contracts.",
+    summary: "A `*.verdict.axioms` file contains active axiom entries assumed during program verification.",
+    remediation: "Inspect every listed axiom carefully; eliminate unnecessary foreign contracts or prove them inside Rattle.",
   },
   {
     id: "RG008",
     title: "Unsafe Block or Impl Surface",
     severity: "medium",
     category: "Unsafe Surface",
-    summary: "Uses `unsafe` block, `unsafe fn`, or `unsafe impl` in Rattle source.",
-    remediation: "Prefer safe verified abstractions; keep any `unsafe` block minimal and justified.",
+    summary: "Uses `unsafe` block or `unsafe impl` in Rattle source, requiring manual separation-logic justification against the memory model.",
+    remediation: "Prefer safe verified abstractions; if `unsafe` is required, keep the block minimal and verify its safety invariant.",
   },
   {
     id: "RG009",
     title: "Public Function Missing Contract",
     severity: "medium",
     category: "Spec Soundness",
-    summary: "A truly public `pub fn` omits an `ensures { ... }` postcondition contract.",
-    remediation: "Add an `ensures { ... }` clause stating the exact guarantee for callers.",
+    summary: "A `pub fn` or a program's `main` has no postcondition (`ensures` or `spec`, or `always` on `main`), leaving its behavior unspecified.",
+    remediation: "Add an `ensures { ... }` clause stating the exact functional guarantee for callers and human reviewers.",
   },
   {
     id: "RG010",
     title: "Public Function Missing `#[total]`",
     severity: "low",
     category: "Termination",
-    summary: "A public function omits `#[total]` (and no module-level `#![total]` is present).",
-    remediation: "Annotate pure/terminating public functions with `#[total]`.",
+    summary: "A public function omits `#[total]`, meaning non-termination or panicking is not ruled out at its signature.",
+    remediation: "Annotate pure/terminating public functions with `#[total]` to guarantee termination and panic freedom.",
   },
   {
     id: "RG011",
     title: "Prechecked Proof Trust",
     severity: "medium",
     category: "Build Verification",
-    summary: "Build rule references `prechecked_proofs`, shifting trust to an external artifact producer.",
-    remediation: "Verify proofs from source in CI/CD instead of consuming prechecked proof artifacts.",
+    summary: "Build rule references `prechecked_proofs`, shifting trust to whatever external artifact produced those proofs.",
+    remediation: "Verify proofs from source in CI/CD instead of consuming externally prechecked proof artifacts.",
   },
   {
     id: "RG012",
     title: "Commented-Out Contract or Suppression",
     severity: "info",
     category: "Proof Hygiene",
-    summary: "Detected a commented-out contract, suppression directive, or test-only `proved = False`.",
-    remediation: "Remove stale commented-out contracts or confirm test-only exemptions are intentional.",
+    summary: "Detected a commented-out `requires`/`ensures` contract or warning/audit suppression directive.",
+    remediation: "Remove stale commented-out contracts or restore the intended mathematical specification.",
   },
   {
     id: "RG013",
     title: "Vacuous `panics_only_if` Clause",
     severity: "high",
     category: "Spec Soundness",
-    summary: "Function `panics_only_if` clause is trivially true (`true`, `⊤`, `x == x`, or `P || !P`).",
-    remediation: "Tighten `panics_only_if` to the exact condition permitting panic, or remove it.",
+    summary: "Function `panics_only_if` clause is trivially true (`true`, `⊤`, or `() ≡ ()`), effectively waiving panic freedom.",
+    remediation: "Tighten `panics_only_if` to the exact condition under which a panic is permitted, or remove it to guarantee panic freedom.",
   },
   {
     id: "RG014",
     title: "Result-Disconnected Postcondition",
     severity: "high",
     category: "Spec Soundness",
-    summary: "Pure `pub fn` with a non-unit return type has an `ensures` clause that never references `result`.",
-    remediation: "Constrain `result` in `ensures { ... }` so callers know what the function returns.",
+    summary: "Pure `pub fn` with a non-unit return type has an `ensures` clause that never mentions `result`, leaving the return value unconstrained.",
+    remediation: "Constrain `result` in `ensures { ... }` so callers know what the function actually returns.",
   },
   {
     id: "RG015",
     title: "Weakened Contract in Diff",
     severity: "high",
     category: "Spec Soundness",
-    summary: "In `--diff` mode, an existing `pub fn` removed `#[total]`, removed `ensures`, dropped conjuncts, or added `requires`.",
-    remediation: "Preserve or strengthen existing public contracts, or document the breaking spec change.",
+    summary: "Compared against the `--diff` base ref, an existing `pub fn` removed `#[total]`, removed `ensures`, dropped postcondition conjuncts, stopped saying what `result` equals, or added a new `requires`.",
+    remediation: "Preserve or strengthen existing public contracts, or document the breaking specification change explicitly.",
   },
   {
     id: "RG016",
     title: "Redundant Unsigned Type Bound",
     severity: "medium",
     category: "Spec Soundness",
-    summary: "Postcondition on an unsigned integer return type only asserts bounds guaranteed by the type (`result >= 0`, `result <= 255` on `u8`).",
-    remediation: "Replace the type-redundant bound with a relational postcondition linking `result` to inputs.",
+    summary: "Postcondition on an unsigned integer return type only states bounds already guaranteed by the type (e.g. `result >= 0` or `result <= 255` on `u8`).",
+    remediation: "Replace the type-redundant bound with a relational postcondition linking `result` to the function's inputs.",
+  },
+  {
+    id: "RG019",
+    title: "Unproved Library Modules",
+    severity: "high",
+    category: "Build Verification",
+    summary: "A Bazel library lists modules in `unproved = [...]`, so their contracts are claims that no proof backs.",
+    remediation: "Prove the listed modules, or say in review which contracts depend on them.",
+  },
+  {
+    id: "RG020",
+    title: "Trivial Spec Definition",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "A definition in `specs/` is always `⊤`, so every contract that cites it says nothing.",
+    remediation: "Give the definition its real meaning, or remove it from the contracts that cite it.",
+  },
+  {
+    id: "RG021",
+    title: "Misleading Constructor Pattern",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "A clause has `Some LIMIT`, `Some 1u8`, `Some -1` or `Some 'a'`, or a pattern has `x∷[]`, `n+1` or `let Hue::Warm = ..`. In a pattern, each binds a new variable and matches anything.",
+    remediation: "Compare the value instead, as in `result ≡ Some types.LIMIT`.",
+  },
+  {
+    id: "RG022",
+    title: "Rewritten Contract in Diff",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "Compared against the `--diff` base ref, an existing `pub fn` rewrote part of its `ensures`. A text scan can't tell whether the new clause is weaker.",
+    remediation: "Compare the old and new clauses and confirm that the guarantee isn't weaker.",
+  },
+  {
+    id: "RG023",
+    title: "Unscanned Source",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "A source file or folder that a build could use wasn't scanned: a symbolic link, a file over 16 MB, or a path that is nested too deeply.",
+    remediation: "Replace the link with the file, scan its target too, or ignore the path in `rattle-guard.toml`.",
+  },
+  {
+    id: "RG024",
+    title: "Hidden or Look-alike Text",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "A line has text-direction marks or invisible characters, or a name mixes Latin and Cyrillic letters, so it may not mean what a reviewer sees.",
+    remediation: "Remove the character, or retype the name.",
+  },
+  {
+    id: "RG025",
+    title: "Unspecified Mutation",
+    severity: "low",
+    category: "Spec Soundness",
+    summary: "A `pub fn` with an `ensures` takes a `&mut`, and no `ensures` says what it is afterwards, so the function may leave any value there.",
+    remediation: "Say what changed, as in `ensures { self.new ≡ self.old ++ [ value ] }`, or that nothing did.",
+  },
+  {
+    id: "RG026",
+    title: "Unlimited IO",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "A `pub fn` is `#[unconfined]` or has an `io` clause, but no `always io` or `spec` limits which calls it may make.",
+    remediation: "Add an `always io { .. }` clause, or a `spec` with `limited_to`.",
+  },
+  {
+    id: "RG027",
+    title: "Equality on an Opaque Type",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "An `ensures` says that `result` equals a parameter, and both are a cell, a lock, an atomic or a `Weak`. Clauses can't see inside these types, so any two are equal.",
+    remediation: "Specify the content through a type that clauses can see, such as `KeyedMutex`, or a ghost.",
+  },
+  {
+    id: "RG028",
+    title: "Meaning Changed Beneath a Contract",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "Compared against the `--diff` base ref, a definition in `specs/` or a constant that contracts cite has changed, so those contracts mean something else.",
+    remediation: "Reread each contract that cites it, not only the diff.",
+  },
+  {
+    id: "RG029",
+    title: "Audit Settings Changed",
+    severity: "high",
+    category: "Build Verification",
+    summary: "Compared against the `--diff` base ref, `rattle-guard.toml` was added or edited. It can turn rules off, so it can't turn this one off.",
+    remediation: "Check which rules and paths it leaves out, and have someone else approve it.",
   },
 ];
 
@@ -137,205 +225,381 @@ const SEV_PENALTY = { critical: 25, high: 12, medium: 5, low: 2, info: 0 };
 const MAX_MEDIUM_PENALTY = 30;
 const MAX_LOW_PENALTY = 10;
 
+// This file mirrors `src/lexer.rs`, `src/expr.rs` and `src/scanner.rs`.
+// `node scripts/check_parity.mjs` fails if the two engines disagree.
 function isIdentChar(ch) {
-  return /[A-Za-z0-9_]/.test(ch);
+  if (ch === undefined) return false;
+  const c = ch.codePointAt(0);
+  if (c < 128) {
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122);
+  }
+  return /[\p{Alphabetic}\p{N}]/u.test(ch);
 }
+
+const isSpace = (ch) => ch !== undefined && /\s/.test(ch);
+const isDigit = (ch) => ch !== undefined && ch >= "0" && ch <= "9";
 
 function findWord(haystack, word) {
   let offset = 0;
-  while (offset < haystack.length) {
+  while (offset <= haystack.length) {
     const pos = haystack.indexOf(word, offset);
     if (pos === -1) return -1;
-    const beforeOk = pos === 0 || !isIdentChar(haystack[pos - 1]);
-    const afterIdx = pos + word.length;
-    const afterOk = afterIdx >= haystack.length || !isIdentChar(haystack[afterIdx]);
-    if (beforeOk && afterOk) return pos;
-    offset = pos + word.length;
+    const end = pos + word.length;
+    const before = Array.from(haystack.slice(Math.max(0, pos - 2), pos)).pop();
+    const after = Array.from(haystack.slice(end, end + 2))[0];
+    if (!isIdentChar(before) && !isIdentChar(after)) return pos;
+    offset = end;
   }
   return -1;
 }
 
-function stripCStyleCommentsAndStrings(src) {
-  let out = "";
+function blank(out, from, to) {
+  for (let i = from; i < Math.min(to, out.length); i += 1) {
+    if (out[i] !== "\n" && out[i] !== "\r") out[i] = " ";
+  }
+}
+
+const hasNamePrefix = (chars, i) =>
+  i > 0 && isIdentChar(chars[i - 1]) &&
+  !(chars[i - 1] === "b" && (i < 2 || !isIdentChar(chars[i - 2])));
+
+// Length of the char literal at `'`, or 0 for a lifetime, a label or a prime.
+function charLiteralLen(chars, i) {
+  if (hasNamePrefix(chars, i) || i + 1 >= chars.length) return 0;
+  if (chars[i + 1] === "\\") {
+    for (let k = i + 3; k < Math.min(i + 14, chars.length); k += 1) {
+      if (chars[k] === "'") return k - i + 1;
+    }
+    return 0;
+  }
+  if (chars[i + 1] === "'" || chars[i + 1] === "\n") return 0;
+  return chars[i + 2] === "'" ? 3 : 0;
+}
+
+function rawStringEnd(chars, i) {
+  if (hasNamePrefix(chars, i)) return -1;
+  let j = i + 1;
+  while (chars[j] === "#") j += 1;
+  const hashes = j - i - 1;
+  if (chars[j] !== '"') return -1;
+  for (j += 1; j < chars.length; j += 1) {
+    if (chars[j] !== '"') continue;
+    let k = 1;
+    while (k <= hashes && chars[j + k] === "#") k += 1;
+    if (k > hashes) return j + hashes + 1;
+  }
+  return chars.length;
+}
+
+function lineEnd(chars, i) {
+  while (i < chars.length && chars[i] !== "\n") i += 1;
+  return i;
+}
+
+function nestedEnd(chars, i, open, close) {
+  let depth = 1;
+  i += 2;
+  while (i < chars.length && depth > 0) {
+    const two = chars[i] + (chars[i + 1] ?? "");
+    if (two === open) { depth += 1; i += 2; }
+    else if (two === close) { depth -= 1; i += 2; }
+    else i += 1;
+  }
+  return i;
+}
+
+function cleanRt(src) {
+  const chars = Array.from(src);
+  const out = chars.slice();
   let i = 0;
-  let inLine = false;
-  let inBlock = false;
-  let inString = false;
-
-  while (i < src.length) {
-    const ch = src[i];
-    const next = src[i + 1] ?? "";
-
-    if (inLine) {
-      if (ch === "\n") {
-        inLine = false;
-        out += "\n";
-      } else {
-        out += " ";
+  while (i < chars.length) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+    let end = i + 1;
+    if (ch === "/" && next === "/") blank(out, i, end = lineEnd(chars, i));
+    else if (ch === "/" && next === "*") blank(out, i, end = nestedEnd(chars, i, "/*", "*/"));
+    else if (ch === "r" && rawStringEnd(chars, i) !== -1) blank(out, i, end = rawStringEnd(chars, i));
+    else if (ch === '"') {
+      while (end < chars.length && chars[end] !== '"') end += chars[end] === "\\" ? 2 : 1;
+      end = Math.min(end + 1, chars.length);
+      blank(out, i, end);
+    } else if (ch === "'") {
+      const len = charLiteralLen(chars, i);
+      if (len) {
+        blank(out, i + 1, i + len - 1);
+        end = i + len;
       }
-      i += 1;
-      continue;
     }
-
-    if (inBlock) {
-      if (ch === "*" && next === "/") {
-        out += "  ";
-        inBlock = false;
-        i += 2;
-      } else {
-        out += ch === "\n" ? "\n" : " ";
-        i += 1;
-      }
-      continue;
-    }
-
-    if (inString) {
-      if (ch === "\\" && i + 1 < src.length) {
-        out += next === "\n" ? " \n" : "  ";
-        i += 2;
-      } else if (ch === '"') {
-        out += " ";
-        inString = false;
-        i += 1;
-      } else {
-        out += ch === "\n" ? "\n" : " ";
-        i += 1;
-      }
-      continue;
-    }
-
-    if (ch === "/" && next === "/") {
-      out += "  ";
-      inLine = true;
-      i += 2;
-    } else if (ch === "/" && next === "*") {
-      out += "  ";
-      inBlock = true;
-      i += 2;
-    } else if (ch === '"') {
-      out += " ";
-      inString = true;
-      i += 1;
-    } else {
-      out += ch;
-      i += 1;
-    }
+    i = end;
   }
   return out;
 }
 
-function stripAnttComments(src) {
-  let out = "";
+function cleanAntt(src) {
+  const chars = Array.from(src);
+  const out = chars.slice();
   let i = 0;
-  let inLine = false;
-  let blockDepth = 0;
-
-  while (i < src.length) {
-    const ch = src[i];
-    const next = src[i + 1] ?? "";
-
-    if (inLine) {
-      if (ch === "\n") {
-        inLine = false;
-        out += "\n";
-      } else {
-        out += " ";
-      }
-      i += 1;
-      continue;
+  while (i < chars.length) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+    let end = i + 1;
+    if (ch === "-" && next === "-") blank(out, i, end = lineEnd(chars, i));
+    else if (ch === "{" && next === "-") blank(out, i, end = nestedEnd(chars, i, "{-", "-}"));
+    else if (ch === '"') {
+      let k = i + 1;
+      while (k < chars.length && chars[k] !== '"' && chars[k] !== "\n") k += chars[k] === "\\" ? 2 : 1;
+      if (chars[k] === '"') blank(out, i, end = k + 1);
+    } else if (ch === "'") {
+      const len = charLiteralLen(chars, i);
+      if (len) blank(out, i, end = i + len);
     }
-
-    if (blockDepth > 0) {
-      if (ch === "{" && next === "-") {
-        blockDepth += 1;
-        out += "  ";
-        i += 2;
-      } else if (ch === "-" && next === "}") {
-        blockDepth -= 1;
-        out += "  ";
-        i += 2;
-      } else {
-        out += ch === "\n" ? "\n" : " ";
-        i += 1;
-      }
-      continue;
-    }
-
-    if (ch === "-" && next === "-") {
-      out += "  ";
-      inLine = true;
-      i += 2;
-    } else if (ch === "{" && next === "-") {
-      blockDepth = 1;
-      out += "  ";
-      i += 2;
-    } else {
-      out += ch;
-      i += 1;
-    }
+    i = end;
   }
   return out;
 }
 
-function stripPythonComment(line) {
-  let inSingle = false;
-  let inDouble = false;
-  let out = "";
-  for (const ch of line) {
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      out += ch;
-    } else if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      out += ch;
-    } else if (ch === "#" && !inSingle && !inDouble) {
-      break;
-    } else {
-      out += ch;
-    }
+function cleanBazel(src, strings) {
+  const chars = Array.from(src);
+  const out = chars.slice();
+  let i = 0;
+  while (i < chars.length) {
+    const q = chars[i];
+    if (q === "#") {
+      const end = lineEnd(chars, i);
+      blank(out, i, end);
+      i = end;
+    } else if (q === '"' || q === "'") {
+      const start = i;
+      const isTriple = (k) => chars[k] === q && chars[k + 1] === q && chars[k + 2] === q;
+      const triple = isTriple(i);
+      const width = triple ? 3 : 1;
+      i += width;
+      while (i < chars.length) {
+        if (chars[i] === "\\") i += 2;
+        else if (chars[i] === "\n" && !triple) break;
+        else if (triple ? isTriple(i) : chars[i] === q) break;
+        else i += 1;
+      }
+      if (triple || strings) blank(out, start + 1, i);
+      i += width;
+    } else i += 1;
   }
-  return out;
+  return out.join("");
 }
 
-function extractClauseBody(lines, startLine, keyword) {
-  const line = lines[startLine];
-  const kwPos = findWord(line, keyword);
-  if (kwPos === -1) return null;
+const CLAUSE_KEYWORDS = new Set([
+  "requires", "ensures", "panics_only_if", "total_if", "always", "canceled", "spec",
+]);
 
-  let started = false;
-  let skippedName = false;
+function skipWs(chars, i) {
+  while (i < chars.length && isSpace(chars[i])) i += 1;
+  return i;
+}
+
+function wordAt(chars, i) {
+  if (i >= chars.length || !isIdentChar(chars[i]) || (i > 0 && isIdentChar(chars[i - 1]))) return null;
+  let j = i;
+  while (j < chars.length && isIdentChar(chars[j])) j += 1;
+  return { text: chars.slice(i, j).join(""), end: j };
+}
+
+function readBlock(chars, i) {
+  if (chars[i] !== "{") return null;
   let depth = 0;
-  let buf = "";
-
-  for (let idx = 0; idx < 9 && startLine + idx < lines.length; idx += 1) {
-    const chunk = idx === 0 ? line.slice(kwPos + keyword.length) : lines[startLine + idx];
-    for (let j = 0; j < chunk.length; j += 1) {
-      const ch = chunk[j];
-      if (!started) {
-        if (/\s/.test(ch)) continue;
-        if (ch === "{") {
-          started = true;
-          depth = 1;
-        } else if (!skippedName && isIdentChar(ch)) {
-          while (j + 1 < chunk.length && isIdentChar(chunk[j + 1])) j += 1;
-          skippedName = true;
-        } else {
-          return null;
-        }
-      } else if (ch === "{") {
-        depth += 1;
-        buf += ch;
-      } else if (ch === "}") {
-        depth -= 1;
-        if (depth === 0) return buf.trim();
-        buf += ch;
-      } else {
-        buf += ch;
-      }
-    }
-    if (started) buf += " ";
+  let body = "";
+  for (let j = i; j < chars.length; j += 1) {
+    if (chars[j] === "{") {
+      depth += 1;
+      if (depth > 1) body += "{";
+    } else if (chars[j] === "}") {
+      depth -= 1;
+      if (depth === 0) return { body: normalizeWs(body), end: j + 1 };
+      body += "}";
+    } else if (chars[j] === "-" && chars[j + 1] === "-") {
+      j = lineEnd(chars, j) - 1;
+    } else body += chars[j];
   }
   return null;
+}
+
+function clauseAt(chars, i) {
+  const word = wordAt(chars, i);
+  if (!word || !CLAUSE_KEYWORDS.has(word.text)) return null;
+  let j = word.end;
+  if (chars[j] === "*") j += 1;
+  j = skipWs(chars, j);
+  let io = false;
+  for (let n = 0; n < 2; n += 1) {
+    const label = wordAt(chars, j);
+    if (!label) continue;
+    io ||= label.text === "io";
+    j = skipWs(chars, label.end);
+  }
+  const block = readBlock(chars, j);
+  return block && { keyword: word.text, body: block.body, io, offset: i, end: block.end };
+}
+
+function findClauses(chars) {
+  const out = [];
+  let i = 0;
+  while (i < chars.length) {
+    const clause = clauseAt(chars, i);
+    if (clause) {
+      out.push(clause);
+      i = clause.end;
+    } else i += 1;
+  }
+  return out;
+}
+
+function itemPrefix(chars, fnOffset) {
+  let start = fnOffset;
+  let depth = 0;
+  while (start > 0) {
+    const ch = chars[start - 1];
+    if (ch === "]" || ch === ")") depth += 1;
+    else if (ch === "[" || ch === "(") depth -= 1;
+    else if ((ch === ";" || ch === "{" || ch === "}") && depth <= 0) break;
+    if (depth < 0) break;
+    start -= 1;
+  }
+  return chars.slice(start, fnOffset).join("");
+}
+
+function isPubPrefix(prefix) {
+  const modifiers = new Set(["unsafe", "const", "async", "extern", "default"]);
+  const toks = prefix.split(/\s+/).filter(Boolean);
+  while (toks.length && modifiers.has(toks[toks.length - 1])) toks.pop();
+  return toks[toks.length - 1] === "pub";
+}
+
+// The longest generics or parameters to read, in characters. Without it, a
+// file of unclosed brackets would take quadratic time.
+const MAX_LIST = 10000;
+
+function parseFn(chars, at) {
+  let i = skipWs(chars, at + 2);
+  const name = wordAt(chars, i);
+  if (!name) return null;
+  i = skipWs(chars, name.end);
+  if (chars[i] === "<") {
+    let depth = 0;
+    const limit = Math.min(chars.length, i + MAX_LIST);
+    while (i < limit) {
+      if (chars[i] === "<") depth += 1;
+      else if (chars[i] === ">" && chars[i - 1] !== "-" && chars[i - 1] !== "=") depth -= 1;
+      i += 1;
+      if (depth === 0) break;
+    }
+    i = skipWs(chars, i);
+  }
+  if (chars[i] !== "(") return null;
+  const paramsStart = i + 1;
+  let depth = 0;
+  const limit = Math.min(chars.length, i + MAX_LIST);
+  while (i < limit) {
+    if (chars[i] === "(") depth += 1;
+    else if (chars[i] === ")") depth -= 1;
+    i += 1;
+    if (depth === 0) break;
+  }
+  if (depth !== 0) return null;
+  const params = chars.slice(paramsStart, i - 1).join("");
+
+  i = skipWs(chars, i);
+  let returnType = null;
+  if (chars[i] === "-" && chars[i + 1] === ">") {
+    const start = i + 2;
+    let nested = 0;
+    for (i = start; i < chars.length; i += 1) {
+      const ch = chars[i];
+      if (ch === "(" || ch === "[") nested += 1;
+      else if (ch === ")" || ch === "]") nested -= 1;
+      else if ((ch === "{" || ch === ";") && nested <= 0) break;
+      if (nested <= 0) {
+        const w = wordAt(chars, i)?.text;
+        if (CLAUSE_KEYWORDS.has(w) || w === "where" || w === "ghost" || w === "logic") break;
+      }
+    }
+    returnType = normalizeWs(chars.slice(start, i).join(""));
+  }
+
+  const clauses = [];
+  while (i < chars.length) {
+    const clause = clauseAt(chars, i);
+    if (clause) {
+      clauses.push(clause);
+      i = clause.end;
+      continue;
+    }
+    if (wordAt(chars, i)?.text === "ghost") {
+      while (i < chars.length && chars[i] !== "{" && chars[i] !== ";") i += 1;
+      const block = readBlock(chars, i);
+      if (block) {
+        i = block.end;
+        continue;
+      }
+    }
+    if (chars[i] === "{" || chars[i] === ";") break;
+    i += 1;
+  }
+
+  const prefix = itemPrefix(chars, at);
+  const has = (kw) => clauses.some((c) => c.keyword === kw);
+  return {
+    name: name.text,
+    offset: at,
+    headerEnd: i,
+    isPub: isPubPrefix(prefix),
+    isTotal: prefix.includes("#[total]") || has("total_if"),
+    hasMutParam: params.includes("&mut") || params.includes("&pin mut"),
+    isPartial: prefix.includes("#[partial"),
+    isUnconfined: prefix.includes("#[unconfined]"),
+    params,
+    returnType,
+    clauses,
+    has,
+  };
+}
+
+function parseFns(chars) {
+  const out = [];
+  let i = 0;
+  while (i < chars.length) {
+    if (wordAt(chars, i)?.text !== "fn") {
+      i += 1;
+      continue;
+    }
+    const decl = parseFn(chars, i);
+    if (decl) {
+      i = Math.max(decl.headerEnd, i + 2);
+      out.push(decl);
+    } else i += 2;
+  }
+  return out;
+}
+
+// Maps a character offset to a 1-based line and column.
+function lineIndex(chars) {
+  const starts = [0];
+  chars.forEach((c, i) => { if (c === "\n") starts.push(i + 1); });
+  return (offset) => {
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] <= offset) lo = mid + 1;
+      else hi = mid;
+    }
+    return [lo, offset - starts[lo - 1] + 1];
+  };
+}
+
+// Like Rust's `str::lines`: no empty last line after a final newline.
+function splitLines(s) {
+  const lines = s.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
 }
 
 function normalizeWs(s) {
@@ -353,13 +617,17 @@ function unsignedTypeMax(ty) {
   return null;
 }
 
-function tokenizeExpr(input) {
+// Integers are `i128` in the CLI, and past it they are opaque names.
+const isI128 = (v) => v >= -(1n << 127n) && v < 1n << 127n;
+
+function tokenizeExpr(text) {
+  const input = Array.from(text);
   const toks = [];
   let i = 0;
   while (i < input.length) {
     const ch = input[i];
     if (/\s/.test(ch)) { i += 1; continue; }
-    const two = input.slice(i, i + 2);
+    const two = ch + (input[i + 1] ?? "");
     if (two === "==") { toks.push({ t: "eq" }); i += 2; continue; }
     if (two === "=>" || two === "->") { toks.push({ t: "imp" }); i += 2; continue; }
     if (two === "!=") { toks.push({ t: "ne" }); i += 2; continue; }
@@ -373,8 +641,8 @@ function tokenizeExpr(input) {
     if (ch === "≠") { toks.push({ t: "ne" }); i += 1; continue; }
     if (ch === "≤") { toks.push({ t: "le" }); i += 1; continue; }
     if (ch === "≥") { toks.push({ t: "ge" }); i += 1; continue; }
-    if (ch === "∧") { toks.push({ t: "and" }); i += 1; continue; }
-    if (ch === "∨") { toks.push({ t: "or" }); i += 1; continue; }
+    if (ch === "∧" || ch === "×") { toks.push({ t: "and" }); i += 1; continue; }
+    if (ch === "∨" || ch === "⊎") { toks.push({ t: "or" }); i += input[i + 1] === "₁" ? 2 : 1; continue; }
     if (ch === "¬" || ch === "!") { toks.push({ t: "not" }); i += 1; continue; }
     if (ch === "→" || ch === "⇒") { toks.push({ t: "imp" }); i += 1; continue; }
     const single = { "(": "lp", ")": "rp", ",": "comma", "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "pct", "<": "lt", ">": "gt" };
@@ -382,25 +650,49 @@ function tokenizeExpr(input) {
     if (/[0-9]/.test(ch)) {
       let s = "";
       while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
-      try { toks.push({ t: "int", v: BigInt(s) }); } catch (_) { toks.push({ t: "id", v: s }); }
+      const v = BigInt(s);
+      toks.push(isI128(v) ? { t: "int", v } : { t: "id", v: s });
       continue;
     }
-    if (/[A-Za-z_]/.test(ch)) {
+    if (isIdentChar(ch)) {
       let s = "";
-      while (i < input.length && /[A-Za-z0-9_.]/.test(input[i])) { s += input[i]; i += 1; }
-      if (s === "true") toks.push({ t: "bool", v: true });
+      while (
+        i < input.length &&
+        (isIdentChar(input[i]) || input[i] === "." || input[i] === "'" ||
+          (input[i] === "-" && isIdentChar(input[i + 1]) && input[i + 1] !== "_"))
+      ) { s += input[i]; i += 1; }
+      if (s === "true" || s === "Unit") toks.push({ t: "bool", v: true });
       else if (s === "false") toks.push({ t: "bool", v: false });
       else toks.push({ t: "id", v: s });
       continue;
     }
+    toks.push({ t: "other", v: ch });
     i += 1;
   }
   return toks;
 }
 
+const tokText = (tk) => (tk.v === undefined ? tk.t : String(tk.v));
+// Words that bind or branch. A clause that has one is left undecided.
+const BINDERS = new Set(["let", "in", "elim", "record", "do", "if", "then", "else", "λ", "Σ", "Π"]);
+
+// Whether a clause is too long or too nested to judge. A real one never is.
+function isTooLarge(toks) {
+  let depth = 0;
+  let deepest = 0;
+  let nested = 0;
+  for (const tk of toks) {
+    if (tk.t === "lp") depth += 1;
+    else if (tk.t === "rp") depth -= 1;
+    else if (tk.t === "not" || tk.t === "imp") nested += 1;
+    deepest = Math.max(deepest, depth);
+  }
+  return toks.length > 4096 || deepest > 64 || nested > 256;
+}
+
 function parseExprStr(body) {
   const toks = tokenizeExpr(body);
-  if (toks.length === 0) return null;
+  if (toks.length === 0 || isTooLarge(toks)) return null;
   let pos = 0;
   const peek = () => toks[pos] || null;
   const next = () => toks[pos++] || null;
@@ -491,27 +783,29 @@ function parseExprStr(body) {
     if (t.t === "bool") return { k: "bool", v: t.v };
     if (t.t === "int") return { k: "int", v: t.v };
     if (t.t === "id") {
-      if (peek()?.t === "lp") {
-        let atom = t.v;
-        let depth = 0;
-        while (peek()) {
-          const tk = next();
-          if (tk.t === "lp") { depth += 1; atom += "("; }
-          else if (tk.t === "rp") { depth = Math.max(0, depth - 1); atom += ")"; if (depth === 0) break; }
-          else if (tk.t === "id") atom += tk.v;
-          else if (tk.t === "int") atom += tk.v.toString();
-          else if (tk.t === "bool") atom += tk.v ? "true" : "false";
-          else atom += tk.t;
-        }
-        return { k: "atom", v: atom };
+      if (BINDERS.has(t.v)) return null;
+      let atom = t.v;
+      for (;;) {
+        const p = peek();
+        if (p?.t === "id" && BINDERS.has(p.v)) return null;
+        if (p && ["id", "int", "bool"].includes(p.t)) atom += ` ${tokText(next())}`;
+        else if (p?.t === "lp") {
+          atom += " ";
+          let depth = 0;
+          do {
+            const tk = next();
+            if (!tk) return null;
+            atom += `${tokText(tk)} `;
+            if (tk.t === "lp") depth += 1;
+            else if (tk.t === "rp") depth -= 1;
+          } while (depth > 0);
+        } else return { k: "atom", v: atom };
       }
-      return { k: "atom", v: t.v };
     }
     if (t.t === "lp") {
       if (peek()?.t === "rp") { next(); return { k: "atom", v: "()" }; }
       const inner = parseImp();
-      if (peek()?.t === "rp") next();
-      return inner;
+      return next()?.t === "rp" ? inner : null;
     }
     return null;
   }
@@ -525,18 +819,25 @@ const flipOp = (op) => ({ eq: "eq", ne: "ne", lt: "gt", le: "ge", gt: "lt", ge: 
 const negOp = (op) => ({ eq: "ne", ne: "eq", lt: "ge", le: "gt", gt: "le", ge: "lt" }[op]);
 
 function evalConstBig(e) {
+  const checked = (v) => (isI128(v) ? v : null);
   if (e.k === "int") return e.v;
-  if (e.k === "neg") { const v = evalConstBig(e.e); return v === null ? null : -v; }
-  if (e.k === "bin") {
-    const l = evalConstBig(e.l);
-    const r = evalConstBig(e.r);
-    if (l === null || r === null) return null;
-    if (e.op === "plus") return l + r;
-    if (e.op === "minus") return l - r;
-    if (e.op === "star") return l * r;
-    if (e.op === "slash" && r !== 0n) return l / r;
-    if (e.op === "pct" && r !== 0n) return l % r;
+  if (e.k === "neg") {
+    const v = evalConstBig(e.e);
+    return v === null ? null : checked(-v);
   }
+  if (e.k !== "bin") return null;
+  const l = evalConstBig(e.l);
+  const r = evalConstBig(e.r);
+  if (l === null || r === null) return null;
+  if (e.op === "plus") return checked(l + r);
+  if (e.op === "minus") {
+    // Subtraction on ℕ stops at 0.
+    const v = checked(l - r);
+    return v !== null && v < 0n ? 0n : v;
+  }
+  if (e.op === "star") return checked(l * r);
+  if (e.op === "slash" && r !== 0n) return checked(l / r);
+  if (e.op === "pct" && r !== 0n) return checked(l % r);
   return null;
 }
 
@@ -602,6 +903,18 @@ function collectKind(e, kind, out) {
   else out.push(e);
 }
 
+// The most parts of an "and" or an "or" to compare pair by pair.
+const MAX_PAIRED = 64;
+
+const somePair = (parts, test) => parts.some((a, i) => parts.slice(i + 1).some((b) => test(a, b)));
+const hasTautology = (parts) => somePair(parts, isNegationOf);
+const hasContradiction = (parts) =>
+  somePair(parts, (a, b) => {
+    if (isNegationOf(a, b)) return true;
+    const b1 = extractVarBound(a), b2 = extractVarBound(b);
+    return Boolean(b1 && b2 && b1.name === b2.name && boundsConflict(b1, b2));
+  });
+
 function evalTruthNode(e, unsignedSet) {
   if (e.k === "bool") return e.v ? "true" : "false";
   if (e.k === "not") {
@@ -621,40 +934,25 @@ function evalTruthNode(e, unsignedSet) {
     if ((e.op === "le" || e.op === "eq") && l.k === "atom" && r.k === "int" && r.v < 0n && unsignedSet.has(l.v)) return "false";
     return "unknown";
   }
-  if (e.k === "and") {
-    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
-    if (lt === "false" || rt === "false") return "false";
-    if (lt === "true" && rt === "true") return "true";
+  if (e.k === "and" || e.k === "or") {
+    // What decides the whole, and what every part has to be otherwise.
+    const [decides, neutral] = e.k === "and" ? ["false", "true"] : ["true", "false"];
     const parts = [];
-    collectKind(e, "and", parts);
-    for (let i = 0; i < parts.length; i += 1) {
-      for (let j = i + 1; j < parts.length; j += 1) {
-        if (isNegationOf(parts[i], parts[j])) return "false";
-        const b1 = extractVarBound(parts[i]), b2 = extractVarBound(parts[j]);
-        if (b1 && b2 && b1.name === b2.name && boundsConflict(b1, b2)) return "false";
-      }
-    }
-    return "unknown";
-  }
-  if (e.k === "or") {
-    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
-    if (lt === "true" || rt === "true") return "true";
-    if (lt === "false" && rt === "false") return "false";
-    const parts = [];
-    collectKind(e, "or", parts);
-    for (let i = 0; i < parts.length; i += 1) {
-      for (let j = i + 1; j < parts.length; j += 1) {
-        if (isNegationOf(parts[i], parts[j])) return "true";
-      }
-    }
-    return "unknown";
+    collectKind(e, e.k, parts);
+    const truths = parts.map((p) => evalTruthNode(p, unsignedSet));
+    if (truths.includes(decides)) return decides;
+    if (truths.every((t) => t === neutral)) return neutral;
+    const clash = parts.length <= MAX_PAIRED && (e.k === "and" ? hasContradiction(parts) : hasTautology(parts));
+    return clash ? decides : "unknown";
   }
   if (e.k === "imp") {
     const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
-    if (lt === "false" || rt === "true") return "true";
+    if (lt === "false" || rt === "true" || exprEq(e.l, e.r)) return "true";
     if (lt === "true" && rt === "false") return "false";
-    if (exprEq(e.l, e.r)) return "true";
-    return evalTruthNode({ k: "or", l: { k: "not", e: e.l }, r: e.r }, unsignedSet);
+    // `l → r` is `¬ l ⊎ r`.
+    const parts = [{ k: "not", e: e.l }];
+    collectKind(e.r, "or", parts);
+    return parts.length <= MAX_PAIRED && hasTautology(parts) ? "true" : "unknown";
   }
   return "unknown";
 }
@@ -684,129 +982,263 @@ function isRedundantUnsignedBound(body, varName, maxVal) {
   });
 }
 
-function parseFnHeaderSig(lines, fnLine) {
-  let sawOpen = false, capturing = false, done = false, depth = 0;
-  let paramsStr = "", afterParams = "";
-  const ensuresBodies = [];
-  for (let off = 0; off < 24 && fnLine + off < lines.length; off += 1) {
-    const abs = fnLine + off;
-    const line = lines[abs];
-    if (off > 0 && (isPubFnLine(line) || findWord(line, "fn") !== -1)) break;
-    const eb = extractClauseBody(lines, abs, "ensures");
-    if (eb !== null) ensuresBodies.push({ line: abs, body: eb });
-    let hitBody = false;
-    for (const ch of line) {
-      if (!done) {
-        if (ch === "(") {
-          if (!sawOpen) { sawOpen = true; capturing = true; }
-          else paramsStr += ch;
-          depth += 1;
-        } else if (ch === ")" && sawOpen) {
-          depth = Math.max(0, depth - 1);
-          if (depth === 0) { capturing = false; done = true; }
-          else paramsStr += ch;
-        } else if (capturing) paramsStr += ch;
-      } else if (ch === "{") {
-        const before = line.split("{")[0];
-        if (findWord(before, "requires") === -1 && findWord(before, "ensures") === -1 && findWord(before, "panics_only_if") === -1) {
-          hitBody = true; break;
-        }
-      } else if (ch === ";" && off > 0) { hitBody = true; break; }
-      else afterParams += ch;
-    }
-    if (hitBody) break;
-  }
-  let hasMutParam = false;
-  const unsignedVars = new Set();
-  for (const part of paramsStr.split(",")) {
-    const p = part.trim();
-    if (!p) continue;
-    if (p.includes("&mut")) hasMutParam = true;
-    const idx = p.indexOf(":");
-    if (idx !== -1) {
-      const pname = p.slice(0, idx).trim().replace(/^mut\s+/, "");
-      const pty = p.slice(idx + 1).trim().replace(/^&\s*/, "");
-      if (unsignedTypeMax(pty)) unsignedVars.add(pname);
+function splitTopLevelCommas(s) {
+  const parts = [];
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    if ("([{<".includes(s[i])) depth += 1;
+    else if (")]}>".includes(s[i])) depth = Math.max(0, depth - 1);
+    else if (s[i] === "," && depth === 0) {
+      parts.push(s.slice(start, i));
+      start = i + 1;
     }
   }
-  let returnType = null;
-  const arrow = afterParams.indexOf("->");
-  if (arrow !== -1) {
-    let r = afterParams.slice(arrow + 2).trim().split(/[{;\n]/)[0].trim();
-    for (const kw of ["where", "requires", "ensures", "panics_only_if"]) {
-      const ki = findWord(r, kw);
-      if (ki !== -1) r = r.slice(0, ki).trim();
+  parts.push(s.slice(start));
+  return parts;
+}
+
+function unsignedVars(decl) {
+  const vars = new Set();
+  for (const param of splitTopLevelCommas(decl.params)) {
+    const idx = param.indexOf(":");
+    if (idx === -1) continue;
+    const name = param.slice(0, idx).trim().replace(/^(mut )+/, "").trim();
+    const ty = param.slice(idx + 1).trim().replace(/^&+/, "");
+    if (name && unsignedTypeMax(ty)) vars.add(name);
+  }
+  if (decl.returnType && unsignedTypeMax(decl.returnType)) vars.add("result");
+  return vars;
+}
+
+function splitConjuncts(body) {
+  const parts = [];
+  let cur = "";
+  let depth = 0;
+  const flush = () => {
+    const part = normalizeWs(cur);
+    if (part) parts.push(part);
+    cur = "";
+  };
+  const chars = Array.from(body);
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+    else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && ch === "&" && chars[i + 1] === "&") {
+      flush();
+      i += 1;
+      continue;
+    } else if (depth === 0 && (ch === "∧" || ch === "×")) {
+      flush();
+      continue;
     }
-    returnType = r;
+    cur += ch;
   }
-  return { hasMutParam, unsignedVars, returnType, ensuresBodies };
+  flush();
+  return parts;
 }
 
-function isVacuous(body, unsignedSet) {
-  return evalTruth(body, unsignedSet) === "true";
-}
-
-function isContradictory(body, unsignedSet) {
-  return evalTruth(body, unsignedSet) === "false";
-}
-
-function isPubFnLine(line) {
-  const trimmed = line.trimStart();
-  if (!trimmed.startsWith("pub")) return false;
-  const rest = trimmed.slice(3);
-  if (rest.startsWith("(") || !/^\s/.test(rest)) return false;
-  const tokens = rest.trim().split(/\s+/);
-  for (const tok of tokens) {
-    if (tok === "unsafe" || tok === "const" || tok === "async") continue;
-    return tok === "fn";
+// The parameters that a function may change through `&mut`.
+function mutParams(decl) {
+  const out = [];
+  for (const raw of splitTopLevelCommas(decl.params)) {
+    const param = raw.trim();
+    const idx = param.indexOf(":");
+    const name = idx === -1 ? "self" : param.slice(0, idx).trim().replace(/^(mut )+/, "").trim();
+    const ty = (idx === -1 ? param : param.slice(idx + 1)).trim();
+    const m = /^&\s*(?:'[\p{Alphabetic}\p{N}_]*(?![\p{Alphabetic}\p{N}_])\s*)?mut(?![\p{Alphabetic}\p{N}_])(.*)$/su.exec(ty);
+    // `&mut F` for a type parameter is most often a closure to call.
+    if (!m || Array.from(m[1].trim()).length === 1) continue;
+    if (name && !name.startsWith("_") && Array.from(name).every(isIdentChar)) out.push(name);
   }
-  return false;
+  return out;
 }
 
-function extractFnName(line) {
-  const fnPos = findWord(line, "fn");
-  if (fnPos === -1) return "<unnamed>";
-  const after = line.slice(fnPos + 2).trimStart();
-  const m = after.match(/^[A-Za-z0-9_]+/);
-  return m ? m[0] : "<unnamed>";
+// Whether a clause says something of a `&mut` after the call: `x.new`, or `x`
+// as a whole, which has both of its values.
+function mentionsNew(body, param) {
+  let from = 0;
+  for (;;) {
+    const pos = findWord(body.slice(from), param);
+    if (pos === -1) return false;
+    const at = from + pos;
+    from = at + param.length;
+    if (body[at - 1] !== "." && !body.startsWith(".old", from)) return true;
+  }
 }
 
-function headerHasEnsures(lines, fnLine) {
-  let parenDepth = 0;
-  for (let offset = 0; offset < 16 && fnLine + offset < lines.length; offset += 1) {
-    const line = lines[fnLine + offset];
-    if (findWord(line, "ensures") !== -1) return true;
-    for (const ch of line) {
-      if (ch === "(") parenDepth += 1;
-      else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
-      else if (ch === "{" && parenDepth === 0) {
-        const before = line.split("{")[0] ?? "";
-        if (findWord(before, "requires") === -1 && findWord(before, "ensures") === -1) {
-          return false;
-        }
-      } else if (ch === ";" && parenDepth === 0 && offset > 0) {
-        return false;
-      }
+const OPAQUE_TYPES = [
+  "Cell", "RefCell", "OnceCell", "Mutex", "RwLock", "OnceLock", "LazyCell", "LazyLock",
+  "TakeOnce", "Weak", "AtomicBool", "AtomicU8", "AtomicU16", "AtomicU32", "AtomicU64",
+  "AtomicUsize", "AtomicI32", "AtomicI64", "AtomicPtr",
+];
+const opaqueType = (ty) => OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
+
+function opaqueEquality(decl) {
+  const cell = decl.returnType && opaqueType(decl.returnType);
+  if (!cell) return null;
+  const params = splitTopLevelCommas(decl.params);
+  for (const clause of decl.clauses) {
+    if (clause.keyword !== "ensures") continue;
+    for (const c of splitConjuncts(clause.body)) {
+      const other = c.startsWith("result ≡ ") ? c.slice(9) : c.endsWith(" ≡ result") ? c.slice(0, -9) : null;
+      if (other === null) continue;
+      const isCell = params.some((p) => {
+        const idx = p.indexOf(":");
+        return idx !== -1 && p.slice(0, idx).trim() === other && opaqueType(p.slice(idx + 1)) === cell;
+      });
+      if (isCell) return [cell, other];
     }
   }
-  return false;
+  return null;
 }
+
+// What follows `let` up to `=`, and each case of an `elim` up to its `↦`.
+function clausePatterns(body) {
+  const out = [];
+  let from = 0;
+  for (;;) {
+    const pos = findWord(body.slice(from), "let");
+    if (pos === -1) break;
+    const start = from + pos + 3;
+    const eq = body.indexOf(" =", start);
+    const end = eq === -1 ? body.length : eq;
+    out.push([true, body.slice(start, end).trim()]);
+    from = end;
+  }
+  for (let pos = body.indexOf("↦"); pos !== -1; pos = body.indexOf("↦", pos + 1)) {
+    const before = body.slice(0, pos);
+    const start = Math.max(before.lastIndexOf("["), before.lastIndexOf("|"), before.lastIndexOf("↦")) + 1;
+    if (!before.slice(start).includes("]")) out.push([false, before.slice(start).trim()]);
+  }
+  return out;
+}
+
+function disguisedVariable(body) {
+  for (const [isLet, pattern] of clausePatterns(body)) {
+    for (const word of pattern.replace(/[(),[\]]/g, " ").split(/\s+/).filter(Boolean)) {
+      const joined = (word.includes("∷") && Array.from(word).length > 1) || /^\p{Alphabetic}[^+]*\+./u.test(word);
+      if (joined || (isLet && word.includes("::"))) return word;
+    }
+  }
+  return null;
+}
+
+function hiddenChar(ch) {
+  const c = ch.codePointAt(0);
+  if ((c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x061c || c === 0x200e || c === 0x200f) {
+    return "a text-direction mark";
+  }
+  if ((c >= 0x200b && c <= 0x200d) || c === 0x2060 || c === 0xfeff || c === 0x00ad) return "an invisible character";
+  if (c >= 0xe0000 && c <= 0xe007f) return "an invisible tag";
+  return null;
+}
+
+const isCyrillic = (ch) => ch >= "\u0400" && ch <= "\u052f";
+
+function checkHiddenText(kind, file, text, findings) {
+  const raw = text.startsWith("\ufeff") ? text.slice(1) : text;
+  if (!/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u0400-\u052f]|[\u{e0000}-\u{e007f}]/u.test(raw)) return;
+  const clean = kind === "rt" ? cleanRt(raw).join("") : kind === "antt" ? cleanAntt(raw).join("") : cleanBazel(raw, true);
+  const lines = splitLines(raw);
+  splitLines(clean).forEach((code, i) => {
+    const line = lines[i] ?? "";
+    const marks = Array.from(line, hiddenChar).filter((w) => w?.endsWith("mark"));
+    const hidden = marks[0] ?? Array.from(code, hiddenChar).find(Boolean);
+    let message;
+    if (hidden) message = `This line has ${hidden}, so it may not say what it shows.`;
+    else {
+      const words = code.match(/[\p{Alphabetic}\p{N}_]+/gu) ?? [];
+      const word = words.find((w) => Array.from(w).some(isCyrillic) && /[A-Za-z]/.test(w));
+      if (!word) return;
+      message = `The name \`${word}\` mixes Latin and Cyrillic letters, so it can pass for another name.`;
+    }
+    pushFinding(findings, "RG024", file, i + 1, 1, line, message);
+  });
+}
+
+function misleadingPattern(body) {
+  const words = body.replace(/[(),]/g, " ").split(/\s+/).filter(Boolean);
+  for (let i = 0; i + 1 < words.length; i += 1) {
+    const [ctor, arg] = [words[i], words[i + 1]];
+    if (ctor !== "Some" && ctor !== "Ok" && ctor !== "Err") continue;
+    if (arg.startsWith("'")) return `${ctor} '…'`;
+    if (/^-+[0-9]/.test(arg) || /^-*[0-9].*(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize)$/.test(arg) || /^[A-Z][A-Z0-9_]+$/.test(arg)) {
+      return `${ctor} ${arg}`;
+    }
+  }
+  return null;
+}
+
+const isTestPath = (file) => file.split("/").some((seg) => seg === "tests" || seg === "test");
 
 function findAnttHole(line) {
-  const trimmed = line.trim();
-  if (trimmed === "sorry") return [line.indexOf("sorry"), "sorry"];
-  if (trimmed === "admit") return [line.indexOf("admit"), "admit"];
+  const probe = line.indexOf("{!");
+  if (probe !== -1) return [probe, "{! … !}"];
+  const m = /(^|[\s({[,])\?([\p{Alphabetic}\p{N}_]*)(?=$|[\s)}\],;])/u.exec(line);
+  if (m) return [m.index + m[1].length, `?${m[2]}`];
   for (const kw of ["sorry", "admit"]) {
     const pos = findWord(line, kw);
     if (pos === -1) continue;
     const before = line.slice(0, pos).trimEnd();
     const after = line.slice(pos + kw.length).trimStart();
-    const sep = before.endsWith(":=") || before.endsWith("by") || before.endsWith("=") || before.endsWith(";");
-    const end = after === "" || after.startsWith(";") || after.startsWith("}");
-    if (sep && end) return [pos, kw];
+    const by = findWord(before, "by");
+    const starts = before === "" || before.endsWith("=") || before.endsWith(";") || (by !== -1 && by + 2 === before.length);
+    if (starts && (after === "" || after.startsWith(";") || after.startsWith("}"))) return [pos, kw];
   }
   return null;
 }
+
+function trivialDefinitions(lines) {
+  const defs = new Map();
+  lines.forEach((line, i) => {
+    const eq = line.indexOf(" =");
+    if (eq === -1 || /^\s/.test(line)) return;
+    const lhs = line.slice(0, eq);
+    const name = lhs.split(/\s+/).filter(Boolean)[0];
+    if (!name || lhs.includes(" : ")) return;
+    let value = line.slice(eq + 2).trim();
+    for (let k = i + 1; k < lines.length && (/^\s/.test(lines[k]) || lines[k].trim() === ""); k += 1) {
+      value += ` ${lines[k].trim()}`;
+    }
+    const trivial = ["⊤", "Unit", "Unit {0}"].includes(value.trim());
+    const def = defs.get(name);
+    if (def) def.trivial &&= trivial;
+    else defs.set(name, { line: i + 1, trivial });
+  });
+  return [...defs].filter(([, d]) => d.trivial).map(([name, d]) => [d.line, name]);
+}
+
+function bazelSettings(code, name) {
+  const out = [];
+  let from = 0;
+  for (;;) {
+    const pos = findWord(code.slice(from), name);
+    if (pos === -1) return out;
+    const at = from + pos;
+    from = at + name.length;
+    let value = code.slice(from).trimStart();
+    if (!value.startsWith("=") || value.startsWith("==")) continue;
+    value = value.slice(1).trimStart();
+    let depth = 0;
+    let end = 0;
+    for (; end < value.length; end += 1) {
+      const c = value[end];
+      if ("([{".includes(c)) depth += 1;
+      else if (")]}".includes(c)) depth -= 1;
+      if (depth < 0 || (depth === 0 && (c === "," || c === "\n"))) break;
+    }
+    out.push([at, value.slice(0, end).trim()]);
+  }
+}
+
+function resolveBazel(code, value) {
+  if (!value || !Array.from(value).every(isIdentChar)) return value;
+  return bazelSettings(code, value)[0]?.[1] ?? value;
+}
+
+const isNonemptyList = (value) => value.includes("[") && /["']/.test(value);
 
 function pushFinding(findings, ruleId, file, line, column, snippet, message) {
   const def = RULE_MAP.get(ruleId);
@@ -826,335 +1258,205 @@ function pushFinding(findings, ruleId, file, line, column, snippet, message) {
 
 function analyzeRt(file, raw, metrics, findings) {
   metrics.rtFiles += 1;
-  const rawLines = raw.split(/\r?\n/);
+  const rawLines = splitLines(raw);
   metrics.rtLines += rawLines.length;
-  const cleanLines = stripCStyleCommentsAndStrings(raw).split(/\r?\n/);
-  const fileIsTotal = cleanLines.some((l) => l.trim().startsWith("#![total]"));
+  const push = (rule, line, column, message) =>
+    pushFinding(findings, rule, file, line, column, rawLines[line - 1] ?? "", message);
 
-  for (let i = 0; i < rawLines.length; i += 1) {
-    const trimmed = rawLines[i].trim();
-    if (trimmed.startsWith("//")) {
-      const c = trimmed.slice(2).trimStart();
-      if (c.startsWith("requires") || c.startsWith("ensures")) {
-        pushFinding(
-          findings,
-          "RG012",
-          file,
-          i + 1,
-          1,
-          rawLines[i],
-          "Commented-out contract clause found; verify whether a specification was disabled."
-        );
-      }
+  rawLines.forEach((text, i) => {
+    const trimmed = text.trim();
+    if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/u.test(trimmed)) {
+      push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a specification was disabled.");
     }
     if (trimmed.includes("rattle-guard:ignore") || trimmed.includes("allow(unverified)")) {
-      pushFinding(findings, "RG012", file, i + 1, 1, rawLines[i], "Explicit audit suppression directive detected.");
+      push("RG012", i + 1, 1, "Explicit audit suppression directive detected.");
+    }
+  });
+
+  const chars = cleanRt(raw);
+  const cleanLines = splitLines(chars.join(""));
+  const locate = lineIndex(chars);
+  const fileIsTotal = cleanLines.some((l) => l.trim().startsWith("#![total]"));
+  const decls = parseFns(chars);
+  metrics.fnCount += decls.length;
+
+  for (const clause of findClauses(chars)) {
+    const owner = decls.find((d) => d.offset < clause.offset && clause.offset < d.headerEnd);
+    const truth = evalTruth(clause.body, owner ? unsignedVars(owner) : new Set());
+    const neverReturns = owner?.returnType === "!";
+    const [line, column] = locate(clause.offset);
+    const { keyword, body } = clause;
+    if (keyword === "ensures" && truth === "true") {
+      push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about behavior.`);
+    } else if (keyword === "requires" && truth === "false" && !neverReturns) {
+      push("RG002", line, column, `Contradictory precondition \`requires { ${body} }\` makes the function vacuously proved.`);
+    } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns) {
+      push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
+    }
+    const pattern = misleadingPattern(body) ?? disguisedVariable(body);
+    if (pattern) {
+      push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
     }
   }
 
-  let currentUnsigned = new Set();
-  let fnSigEnd = 0;
-
-  for (let i = 0; i < cleanLines.length; i += 1) {
-    const line = cleanLines[i];
-    const rawLine = rawLines[i] ?? "";
-    const lineNo = i + 1;
-
-    if (i > fnSigEnd) currentUnsigned = new Set();
-    if (isPubFnLine(line) || findWord(line, "fn") !== -1) {
-      const sig = parseFnHeaderSig(cleanLines, i);
-      currentUnsigned = new Set(sig.unsignedVars);
-      if (sig.returnType && unsignedTypeMax(sig.returnType)) currentUnsigned.add("result");
-      fnSigEnd = i + 16;
-    }
-
-    const pBody = extractClauseBody(cleanLines, i, "panics_only_if");
-    if (pBody !== null && isVacuous(pBody, currentUnsigned)) {
-      pushFinding(
-        findings,
-        "RG013",
-        file,
-        lineNo,
-        Math.max(1, findWord(line, "panics_only_if") + 1),
-        rawLine,
-        `Vacuous \`panics_only_if { ${pBody} }\` effectively waives panic freedom.`
-      );
-    }
-
-    const eBody = extractClauseBody(cleanLines, i, "ensures");
-    if (eBody !== null && isVacuous(eBody, currentUnsigned)) {
-      pushFinding(
-        findings,
-        "RG001",
-        file,
-        lineNo,
-        Math.max(1, findWord(line, "ensures") + 1),
-        rawLine,
-        `Vacuous postcondition \`ensures { ${eBody} }\` guarantees nothing about behavior.`
-      );
-    }
-
-    const rBody = extractClauseBody(cleanLines, i, "requires");
-    if (rBody !== null && isContradictory(rBody, currentUnsigned)) {
-      pushFinding(
-        findings,
-        "RG002",
-        file,
-        lineNo,
-        Math.max(1, findWord(line, "requires") + 1),
-        rawLine,
-        `Contradictory precondition \`requires { ${rBody} }\` makes the function vacuously proved.`
-      );
-    }
-
-    const extCol = findWord(line, "extern");
-    if (extCol !== -1) {
-      metrics.externCount += 1;
-      pushFinding(
-        findings,
-        "RG004",
-        file,
-        lineNo,
-        extCol + 1,
-        rawLine,
-        "Foreign `extern` boundary detected; its contract becomes an unverified axiom and downgrades verification to MIR."
-      );
-    }
-
-    const todoIdx = line.indexOf("todo!");
-    const unimplIdx = line.indexOf("unimplemented!");
-    const stubIdx = todoIdx !== -1 ? todoIdx : unimplIdx;
-    if (stubIdx !== -1) {
-      metrics.holeCount += 1;
-      pushFinding(
-        findings,
-        "RG006",
-        file,
-        lineNo,
-        stubIdx + 1,
-        rawLine,
-        "Unfinished implementation macro (`todo!` / `unimplemented!`) leaves a runtime panic or proof hole."
-      );
-    }
-
+  cleanLines.forEach((line, i) => {
     const unsafeCol = findWord(line, "unsafe");
     if (unsafeCol !== -1) {
       metrics.unsafeCount += 1;
-      pushFinding(
-        findings,
-        "RG008",
-        file,
-        lineNo,
-        unsafeCol + 1,
-        rawLine,
-        "Uses `unsafe` surface in Rattle source; requires manual justification against memory invariants."
-      );
+      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual justification against memory invariants.");
+    }
+    const extCol = findWord(line, "extern");
+    if (extCol !== -1) {
+      const after = cleanLines.slice(i, i + 3).join(" ").slice(extCol + "extern".length);
+      // Rattle proves the body of an `extern "Rattle"` function elsewhere.
+      if (after.trimStart().startsWith("{") && !(rawLines[i] ?? "").includes('extern "Rattle"')) {
+        metrics.externCount += 1;
+        push("RG004", i + 1, extCol + 1, "Foreign `extern` boundary detected; its contract becomes an unverified axiom and downgrades verification to MIR.");
+      }
+    }
+    const todo = line.indexOf("todo!");
+    const stub = todo !== -1 ? todo : line.indexOf("unimplemented!");
+    if (stub !== -1) {
+      metrics.holeCount += 1;
+      push("RG006", i + 1, stub + 1, "Unfinished implementation macro (`todo!` / `unimplemented!`) leaves a runtime panic or proof hole.");
+    }
+  });
+
+  for (const decl of decls) {
+    const [line, column] = locate(decl.offset);
+    const hasContract = decl.has("ensures") || decl.has("spec");
+    if (!decl.isPub) {
+      if (decl.name === "main" && !hasContract && !decl.has("always") && !isTestPath(file)) {
+        push("RG009", line, column, "`main` has no `ensures`, `always` or `spec`, so a verified build promises nothing about what this program does.");
+      }
+      continue;
     }
 
-    if (isPubFnLine(line)) {
-      metrics.pubFnCount += 1;
-      const fnName = extractFnName(line);
-      let hasTotal = fileIsTotal;
-      if (!hasTotal) {
-        for (let k = Math.max(0, i - 4); k <= i; k += 1) {
-          if (cleanLines[k].includes("#[total]")) {
-            hasTotal = true;
-            break;
-          }
-        }
-      }
-      if (hasTotal) {
-        metrics.totalCount += 1;
-      } else {
-        pushFinding(
-          findings,
-          "RG010",
-          file,
-          lineNo,
-          Math.max(1, findWord(line, "fn") + 1),
-          rawLine,
-          `Public function \`${fnName}\` omits \`#[total]\`; termination and panic freedom are not guaranteed.`
-        );
-      }
+    metrics.pubFnCount += 1;
+    if (decl.isTotal || (fileIsTotal && !decl.isPartial)) metrics.totalCount += 1;
+    else push("RG010", line, column, `Public function \`${decl.name}\` omits \`#[total]\`; termination and panic freedom are not guaranteed.`);
 
-      if (headerHasEnsures(cleanLines, i)) {
-        metrics.ensuresCount += 1;
-        const sig = parseFnHeaderSig(cleanLines, i);
-        const fnUnsigned = new Set(sig.unsignedVars);
-        const retMeta = sig.returnType ? unsignedTypeMax(sig.returnType) : null;
-        if (retMeta) fnUnsigned.add("result");
-        const nonVacuous = sig.ensuresBodies.filter((eb) => !isVacuous(eb.body, fnUnsigned));
-        if (nonVacuous.length > 0) {
-          if (sig.returnType && sig.returnType !== "()" && !sig.hasMutParam) {
-            const mentionsResult = nonVacuous.some((eb) => findWord(eb.body, "result") !== -1);
-            if (!mentionsResult) {
-              const first = nonVacuous[0];
-              pushFinding(
-                findings,
-                "RG014",
-                file,
-                first.line + 1,
-                1,
-                rawLines[first.line] ?? rawLine,
-                `Pure public function \`${fnName}\` returns \`${sig.returnType}\`, but its \`ensures\` never references \`result\`.`
-              );
-            }
-          }
-          if (retMeta) {
-            for (const eb of nonVacuous) {
-              if (isRedundantUnsignedBound(eb.body, "result", retMeta.max)) {
-                pushFinding(
-                  findings,
-                  "RG016",
-                  file,
-                  eb.line + 1,
-                  1,
-                  rawLines[eb.line] ?? rawLine,
-                  `Postcondition \`ensures { ${eb.body} }\` only states bounds already guaranteed by unsigned return type.`
-                );
-              }
-            }
-          }
-        }
-      } else {
-        pushFinding(
-          findings,
-          "RG009",
-          file,
-          lineNo,
-          Math.max(1, findWord(line, "fn") + 1),
-          rawLine,
-          `Public function \`${fnName}\` omits an \`ensures { ... }\` postcondition contract.`
-        );
+    if (!hasContract) {
+      push("RG009", line, column, `Public function \`${decl.name}\` omits an \`ensures { ... }\` postcondition contract.`);
+      continue;
+    }
+    metrics.ensuresCount += 1;
+    if (decl.has("spec")) continue;
+    if ((decl.isUnconfined || decl.clauses.some((c) => c.io)) && !decl.has("always") && decl.returnType !== "!") {
+      push("RG026", line, column, `Public function \`${decl.name}\` may do IO and has no \`always io\` or limit, so its contract allows any IO.`);
+    }
+    if (decl.returnType === "!") continue;
+    const ensures = decl.clauses.filter((c) => c.keyword === "ensures");
+    const silent = mutParams(decl).filter((p) => !ensures.some((c) => mentionsNew(c.body, p)));
+    if (silent.length > 0) {
+      push("RG025", line, column, `Public function \`${decl.name}\` can change \`${silent.join("`, `")}\`, but no \`ensures\` says what \`${silent[0]}.new\` is.`);
+    }
+    const opaque = opaqueEquality(decl);
+    if (opaque) {
+      push("RG027", line, column, `\`result ≡ ${opaque[1]}\` compares two \`${opaque[0]}\`s, and a clause sees nothing inside one, so \`${decl.name}\` may return any \`${opaque[0]}\`.`);
+    }
+    if (decl.returnType === null) continue;
+
+    const vars = unsignedVars(decl);
+    const solid = decl.clauses.filter((c) => c.keyword === "ensures" && evalTruth(c.body, vars) !== "true");
+    if (solid.length === 0) continue;
+    if (decl.returnType !== "()" && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1)) {
+      const [l, c] = locate(solid[0].offset);
+      push("RG014", l, c, `Pure public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
+    }
+    const ret = unsignedTypeMax(decl.returnType);
+    if (!ret) continue;
+    for (const clause of solid) {
+      if (isRedundantUnsignedBound(clause.body, "result", ret.max)) {
+        const [l, c] = locate(clause.offset);
+        push("RG016", l, c, `Postcondition \`ensures { ${clause.body} }\` only states bounds already guaranteed by unsigned return type.`);
       }
     }
   }
 }
 
 function analyzeAntt(file, raw, metrics, findings) {
-  const rawLines = raw.split(/\r?\n/);
-  if (file.includes("spec")) {
-    metrics.anttSpecFiles += 1;
-    metrics.anttSpecLines += rawLines.length;
-  } else {
-    metrics.anttProofFiles += 1;
-    metrics.anttProofLines += rawLines.length;
-  }
+  const rawLines = splitLines(raw);
+  const isSpec = file.split("/").includes("specs");
+  metrics[isSpec ? "anttSpecFiles" : "anttProofFiles"] += 1;
+  metrics[isSpec ? "anttSpecLines" : "anttProofLines"] += rawLines.length;
 
-  const cleanLines = stripAnttComments(raw).split(/\r?\n/);
-  for (let i = 0; i < cleanLines.length; i += 1) {
-    const line = cleanLines[i];
-    const rawLine = rawLines[i] ?? "";
-    const axCol = findWord(line, "axiom");
-    const poCol = findWord(line, "postulate");
-    const col = axCol !== -1 ? axCol : poCol;
-    if (col !== -1) {
+  const cleanLines = splitLines(cleanAntt(raw).join(""));
+  cleanLines.forEach((line, i) => {
+    const first = line.split(/\s+/).filter(Boolean).find((w) => w !== "pub");
+    if (first === "axiom" || first === "postulate") {
       metrics.axiomCount += 1;
-      pushFinding(
-        findings,
-        "RG005",
-        file,
-        i + 1,
-        col + 1,
-        rawLine,
-        "AnTT file introduces an unproved `axiom` or `postulate` declaration into the TCB."
-      );
+      pushFinding(findings, "RG005", file, i + 1, findWord(line, first) + 1, rawLines[i] ?? "",
+        `AnTT file introduces an unproved \`${first}\` declaration into the TCB.`);
     }
-
     const hole = findAnttHole(line);
     if (hole) {
       metrics.holeCount += 1;
-      pushFinding(
-        findings,
-        "RG006",
-        file,
-        i + 1,
-        hole[0] + 1,
-        rawLine,
-        `Incomplete AnTT proof hole (\`${hole[1]}\`) detected.`
-      );
+      pushFinding(findings, "RG006", file, i + 1, hole[0] + 1, rawLines[i] ?? "",
+        `Incomplete AnTT proof hole (\`${hole[1]}\`) detected.`);
+    }
+  });
+
+  if (isSpec) {
+    for (const [line, name] of trivialDefinitions(cleanLines)) {
+      pushFinding(findings, "RG020", file, line, 1, rawLines[line - 1] ?? "",
+        `Spec \`${name}\` is always \`⊤\`, so a contract that cites it says nothing.`);
     }
   }
 }
 
 function analyzeBazel(file, raw, metrics, findings) {
   metrics.bazelFiles += 1;
-  const isTest = file.split("/").some((seg) => seg === "tests" || seg === "test");
-  const lines = raw.split(/\r?\n/);
+  const isTest = isTestPath(file);
+  const rawLines = splitLines(raw);
+  const code = cleanBazel(raw, true);
+  const lineOf = (at) => code.slice(0, at).split("\n").length;
+  const push = (rule, line, message) =>
+    pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line.trim().startsWith("#")) continue;
-    const code = stripPythonComment(line);
-    const norm = code.replace(/\s+/g, "");
-
-    if (
-      norm.includes("proved=False") ||
-      code.includes("--unproved") ||
-      code.includes("--output_groups=code")
-    ) {
-      if (isTest) {
-        pushFinding(
-          findings,
-          "RG012",
-          file,
-          i + 1,
-          1,
-          line,
-          "Test target disables proof checking (`proved = False`); verify production targets remain proved."
-        );
-      } else {
-        metrics.unprovedTargets += 1;
-        pushFinding(
-          findings,
-          "RG003",
-          file,
-          i + 1,
-          1,
-          line,
-          "Bazel target or flag disables formal proof checking (`proved = False` / `--unproved`)."
-        );
-      }
-    }
-
-    const axPos = code.indexOf("axioms");
-    if (axPos !== -1) {
-      const after = code.slice(axPos + 6).trimStart();
-      if (after.startsWith("=")) {
-        const rhs = after.slice(1).trimStart();
-        if (rhs.startsWith("[") && !rhs.replace(/\s+/g, "").startsWith("[]")) {
-          metrics.axiomCount += 1;
-          pushFinding(
-            findings,
-            "RG005",
-            file,
-            i + 1,
-            axPos + 1,
-            line,
-            "Bazel target opts into non-empty proof axioms (`axioms = [...]`)."
-          );
-        }
-      }
-    }
-
-    const prePos = code.indexOf("prechecked_proofs");
-    if (prePos !== -1) {
-      pushFinding(
-        findings,
-        "RG011",
-        file,
-        i + 1,
-        prePos + 1,
-        line,
-        "Build rule consumes `prechecked_proofs`, trusting external proof generation artifacts."
-      );
+  const unproved = bazelSettings(code, "proved")
+    .filter(([, value]) => findWord(resolveBazel(code, value), "False") !== -1)
+    .map(([at]) => lineOf(at));
+  splitLines(cleanBazel(raw, false)).forEach((line, i) => {
+    const flag = line.includes("--output_groups=code") || /--unproved(?![-_])/.test(line);
+    if (flag && !unproved.includes(i + 1)) unproved.push(i + 1);
+  });
+  for (const line of unproved) {
+    if (isTest) {
+      push("RG012", line, "Test target disables proof checking (`proved = False`); verify production targets remain proved.");
+    } else {
+      metrics.unprovedTargets += 1;
+      push("RG003", line, "Bazel target or flag disables formal proof checking (`proved = False` / `--unproved`).");
     }
   }
+
+  for (const [at, value] of bazelSettings(code, "unproved")) {
+    if (!isNonemptyList(resolveBazel(code, value))) continue;
+    if (isTest) {
+      push("RG012", lineOf(at), "Test target leaves some modules unproved (`unproved = [...]`).");
+    } else {
+      metrics.unprovedTargets += 1;
+      push("RG019", lineOf(at), "Library lists modules that aren't proved (`unproved = [...]`), so their contracts are only claims.");
+    }
+  }
+
+  for (const [at, value] of bazelSettings(code, "axioms")) {
+    if (isNonemptyList(resolveBazel(code, value))) {
+      metrics.axiomCount += 1;
+      push("RG005", lineOf(at), "Bazel target opts into non-empty proof axioms (`axioms = [...]`).");
+    }
+  }
+
+  splitLines(code).forEach((line, i) => {
+    if (line.includes("prechecked_proofs")) {
+      push("RG011", i + 1, "Build rule consumes `prechecked_proofs`, trusting external proof generation artifacts.");
+    }
+  });
 }
 
 function analyzeVerdictAxioms(file, raw, metrics, findings) {
   metrics.verdictAxiomFiles += 1;
-  const lines = raw.split(/\r?\n/);
+  const lines = splitLines(raw);
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
     if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) continue;
@@ -1198,6 +1500,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     anttProofLines: 0,
     bazelFiles: 0,
     verdictAxiomFiles: 0,
+    fnCount: 0,
     pubFnCount: 0,
     ensuresCount: 0,
     totalCount: 0,
@@ -1212,18 +1515,25 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   const entries = Object.entries(filesMap).sort(([a], [b]) => a.localeCompare(b));
   for (const [rawPath, content] of entries) {
     const file = rawPath.replace(/\\/g, "/");
+    // JavaScript and Rust differ on whether these two are white space.
+    const text = content.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
     const name = file.split("/").pop() || "";
-    if (name.endsWith(".rt")) analyzeRt(file, content, metrics, findings);
-    else if (name.endsWith(".antt")) analyzeAntt(file, content, metrics, findings);
-    else if (
+    if (name.endsWith(".rt")) {
+      analyzeRt(file, text, metrics, findings);
+      checkHiddenText("rt", file, content, findings);
+    } else if (name.endsWith(".antt")) {
+      analyzeAntt(file, text, metrics, findings);
+      checkHiddenText("antt", file, content, findings);
+    } else if (
       name === "BUILD.bazel" ||
       name === "BUILD" ||
       name.endsWith(".bzl") ||
       name.endsWith(".bazelrc")
     ) {
-      analyzeBazel(file, content, metrics, findings);
+      analyzeBazel(file, text, metrics, findings);
+      checkHiddenText("bazel", file, content, findings);
     } else if (name.endsWith(".verdict.axioms")) {
-      analyzeVerdictAxioms(file, content, metrics, findings);
+      analyzeVerdictAxioms(file, text, metrics, findings);
     }
   }
 
@@ -1249,7 +1559,12 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   let trustScore = Math.max(0, 100 - (critHighPenalty + medPenalty + lowPenalty));
   if (counts.critical > 0 && trustScore > 49) trustScore = 49;
 
+  // With no function to check, a score would mean nothing.
+  const scored = metrics.fnCount > 0 || counts.critical + counts.high + counts.medium > 0;
+  if (!scored) trustScore = null;
+
   const grade =
+    !scored ? "N/A" :
     trustScore >= 97 ? "A+" :
     trustScore >= 90 ? "A" :
     trustScore >= 80 ? "B" :
@@ -1257,8 +1572,10 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     trustScore >= 60 ? "D" : "F";
 
   const tcbStatus =
+    !scored ? "NOT_ENOUGH_DATA" :
     counts.critical > 0 ? "UNVERIFIED_OR_COMPROMISED" :
-    counts.high > 0 || counts.medium > 0 ? "REVIEW_REQUIRED" : "VERIFIED_CLEAN";
+    counts.high > 0 || counts.medium > 0 ? "REVIEW_REQUIRED" :
+    findings.length > 0 ? "MINOR_FINDINGS" : "NO_FINDINGS";
 
   const totalFiles =
     metrics.rtFiles +
@@ -1286,17 +1603,21 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
 
 export function badgeMarkdown(report) {
   const color =
-    report.tcbStatus === "VERIFIED_CLEAN" ? "brightgreen" :
+    report.tcbStatus === "NO_FINDINGS" ? "brightgreen" :
+    report.tcbStatus === "MINOR_FINDINGS" ? "green" :
+    report.tcbStatus === "NOT_ENOUGH_DATA" ? "lightgrey" :
     report.tcbStatus === "REVIEW_REQUIRED" ? "yellow" : "red";
-  const grade = report.grade.replace("+", "%2B");
+  const score = report.trustScore === null
+    ? "not%20scored"
+    : `${report.trustScore}%2F100%20(${report.grade.replace("+", "%2B")})`;
   const target = report.target || "";
   const link =
-    target === "examples/verified_vec" ? "https://krshs90.github.io/rattle-guard/?demo=clean" :
+    target === "examples/verified_bytes" ? "https://krshs90.github.io/rattle-guard/?demo=clean" :
     target === "examples/ai_cheated_crate" ? "https://krshs90.github.io/rattle-guard/?demo=cheated" :
     /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target)
       ? `https://krshs90.github.io/rattle-guard/?repo=${encodeURIComponent(target).replace(/%2F/g, "/")}`
       : "https://krshs90.github.io/rattle-guard/";
-  const img = `https://img.shields.io/badge/rattle--guard-${report.trustScore}%2F100%20(${grade})-${color}?style=flat-square`;
+  const img = `https://img.shields.io/badge/rattle--guard-${score}-${color}?style=flat-square`;
   return `[![rattle-guard](${img})](${link})`;
 }
 
@@ -1323,6 +1644,7 @@ export function toSarif(report) {
               })),
             },
           },
+          columnKind: "unicodeCodePoints",
           results: report.findings.map((f) => ({
             ruleId: f.ruleId,
             level: levelFor(f.severity),
@@ -1330,7 +1652,7 @@ export function toSarif(report) {
             locations: [
               {
                 physicalLocation: {
-                  artifactLocation: { uri: f.file },
+                  artifactLocation: { uri: f.file.split("/").map(encodeURIComponent).join("/") },
                   region: { startLine: f.line, startColumn: f.column },
                 },
               },

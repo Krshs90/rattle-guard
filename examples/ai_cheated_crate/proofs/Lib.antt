@@ -1,0 +1,8 @@
+-- An assumed fact, and a proof that was never finished.
+from Prim.Native.Nat use ℕ
+from std.Path use ◌≡◌
+
+axiom every_byte_is_zero : (n : ℕ) → n ≡ 0
+
+pub packet_is_safe : (n : ℕ) → n ≡ n
+packet_is_safe n = ?later

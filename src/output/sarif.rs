@@ -1,7 +1,10 @@
+use std::collections::HashMap;
 use std::fmt::Write;
 
+use crate::baseline::fingerprint;
 use crate::model::AuditReport;
 use crate::output::json::escape_json;
+use crate::output::text::uri_path;
 use crate::rules::RULES;
 
 pub fn render(report: &AuditReport) -> String {
@@ -50,6 +53,10 @@ pub fn render(report: &AuditReport) -> String {
         );
         let _ = writeln!(
             out,
+            "              \"helpUri\": \"https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md\","
+        );
+        let _ = writeln!(
+            out,
             "              \"help\": {{ \"text\": \"{} ({})\" }}",
             escape_json(r.remediation),
             escape_json(r.threat_model_ref)
@@ -60,7 +67,10 @@ pub fn render(report: &AuditReport) -> String {
     let _ = writeln!(out, "          ]");
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "      }},");
+    let _ = writeln!(out, "      \"columnKind\": \"unicodeCodePoints\",");
     let _ = writeln!(out, "      \"results\": [");
+
+    let mut seen: HashMap<String, usize> = HashMap::new();
 
     for (idx, f) in report.findings.iter().enumerate() {
         let comma = if idx + 1 < report.findings.len() {
@@ -80,13 +90,22 @@ pub fn render(report: &AuditReport) -> String {
             "          \"message\": {{ \"text\": \"{}\" }},",
             escape_json(&f.message)
         );
+        // Lets GitHub follow an alert when lines above it move.
+        let print = fingerprint(f);
+        let nth = seen.entry(print.clone()).or_default();
+        *nth += 1;
+        let hash = print.split(' ').nth(1).unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "          \"partialFingerprints\": {{ \"rattleGuard/v1\": \"{hash}:{nth}\" }},"
+        );
         let _ = writeln!(out, "          \"locations\": [");
         let _ = writeln!(out, "            {{");
         let _ = writeln!(out, "              \"physicalLocation\": {{");
         let _ = writeln!(
             out,
             "                \"artifactLocation\": {{ \"uri\": \"{}\" }},",
-            escape_json(&f.file)
+            uri_path(&format!("{}{}", report.repo_prefix, f.file))
         );
         let _ = writeln!(
             out,

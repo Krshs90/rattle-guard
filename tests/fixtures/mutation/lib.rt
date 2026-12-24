@@ -1,0 +1,11 @@
+#![total]
+pub fn silent(items: &mut Vec<u8>, x: u8) -> u8
+    ensures { result ≡ x }
+{ x }
+pub fn only_old(self: &mut Self, n: &'a mut u8)
+    ensures { n.new ≡ self.old.n }
+{ }
+pub fn said(&mut self, out: &mut Vec<u8>, work: &mut F)
+    ensures { self.new ≡ self.old }
+    ensures { specs.Grew out }
+{ }

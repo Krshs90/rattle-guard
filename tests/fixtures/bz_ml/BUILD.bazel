@@ -1,0 +1,5 @@
+rattle_binary(
+  name="a",
+  proved =
+    False,
+)

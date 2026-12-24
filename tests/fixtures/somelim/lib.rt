@@ -1,0 +1,5 @@
+const LIMIT: u8 = 5;
+#[total]
+pub fn f(x: u8) -> Option<u8>
+    ensures { case result of λ { (Some LIMIT) → ⊤ ; None → ⊤ } }
+{ None }

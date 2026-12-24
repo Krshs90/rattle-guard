@@ -1,0 +1,9 @@
+pub fn a(x: u8) -> u8
+    ensures { result ≡ specs.dоuble x }
+{ x }
+// ‮ hidden
+#[cfg‎(any())]
+fn b() {}
+// emoji 👨‍👩 is fine
+// flag: 🏴󠁧󠁢󠁿
+const F: &str = "🏴󠁧󠁿";

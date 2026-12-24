@@ -1,6 +1,7 @@
 use crate::model::{Finding, SeverityCounts, TcbStatus};
 
 pub struct ScoreResult {
+    pub scored: bool,
     pub trust_score: u32,
     pub grade: &'static str,
     pub tcb_status: TcbStatus,
@@ -9,7 +10,20 @@ pub struct ScoreResult {
 const MAX_MEDIUM_PENALTY: u32 = 30;
 const MAX_LOW_PENALTY: u32 = 10;
 
-pub fn compute_score(findings: &[Finding], counts: &SeverityCounts) -> ScoreResult {
+pub fn compute_score(
+    findings: &[Finding],
+    counts: &SeverityCounts,
+    fn_count: usize,
+) -> ScoreResult {
+    if fn_count == 0 && counts.critical + counts.high + counts.medium == 0 {
+        return ScoreResult {
+            scored: false,
+            trust_score: 0,
+            grade: "N/A",
+            tcb_status: TcbStatus::NotEnoughData,
+        };
+    }
+
     let mut crit_high_penalty = 0u32;
     let mut med_penalty = 0u32;
     let mut low_penalty = 0u32;
@@ -49,11 +63,14 @@ pub fn compute_score(findings: &[Finding], counts: &SeverityCounts) -> ScoreResu
         TcbStatus::UnverifiedOrCompromised
     } else if counts.high > 0 || counts.medium > 0 {
         TcbStatus::ReviewRequired
+    } else if counts.low > 0 || counts.info > 0 {
+        TcbStatus::MinorFindings
     } else {
-        TcbStatus::VerifiedClean
+        TcbStatus::NoFindings
     };
 
     ScoreResult {
+        scored: true,
         trust_score: score,
         grade,
         tcb_status,
@@ -84,17 +101,26 @@ mod tests {
     fn clean_crate_gets_a_plus() {
         let findings = vec![];
         let counts = SeverityCounts::from_findings(&findings);
-        let s = compute_score(&findings, &counts);
+        let s = compute_score(&findings, &counts, 1);
         assert_eq!(s.trust_score, 100);
         assert_eq!(s.grade, "A+");
-        assert_eq!(s.tcb_status, TcbStatus::VerifiedClean);
+        assert_eq!(s.tcb_status, TcbStatus::NoFindings);
+    }
+
+    #[test]
+    fn nothing_to_check_is_not_scored() {
+        let counts = SeverityCounts::from_findings(&[]);
+        let s = compute_score(&[], &counts, 0);
+        assert!(!s.scored);
+        assert_eq!(s.grade, "N/A");
+        assert_eq!(s.tcb_status, TcbStatus::NotEnoughData);
     }
 
     #[test]
     fn single_critical_caps_score_at_49() {
         let findings = vec![make_finding(Severity::Critical)];
         let counts = SeverityCounts::from_findings(&findings);
-        let s = compute_score(&findings, &counts);
+        let s = compute_score(&findings, &counts, 1);
         assert_eq!(s.trust_score, 49);
         assert_eq!(s.grade, "F");
         assert_eq!(s.tcb_status, TcbStatus::UnverifiedOrCompromised);
@@ -104,7 +130,7 @@ mod tests {
     fn high_finding_triggers_review_required() {
         let findings = vec![make_finding(Severity::High)];
         let counts = SeverityCounts::from_findings(&findings);
-        let s = compute_score(&findings, &counts);
+        let s = compute_score(&findings, &counts, 1);
         assert_eq!(s.trust_score, 88);
         assert_eq!(s.grade, "B");
         assert_eq!(s.tcb_status, TcbStatus::ReviewRequired);
@@ -120,7 +146,7 @@ mod tests {
             findings.push(make_finding(Severity::Low));
         }
         let counts = SeverityCounts::from_findings(&findings);
-        let s = compute_score(&findings, &counts);
+        let s = compute_score(&findings, &counts, 1);
 
         assert_eq!(s.trust_score, 60);
         assert_eq!(s.grade, "D");

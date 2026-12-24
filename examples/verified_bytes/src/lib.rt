@@ -1,0 +1,34 @@
+//! Small byte helpers with full contracts.
+
+/// The larger of two bytes.
+#[total]
+pub fn larger(x: u8, y: u8) -> u8
+    ensures { result ≡ specs.larger x y }
+{
+    if x < y { y } else { x }
+}
+
+/// The smaller of two bytes.
+#[total]
+pub fn smaller(x: u8, y: u8) -> u8
+    ensures { result ≡ specs.smaller x y }
+{
+    if x < y { x } else { y }
+}
+
+/// The next byte. The caller shows that there is one.
+#[total]
+pub fn next(x: u8) -> u8
+    requires { x < 255 }
+    ensures { result ≡ x + 1 }
+{
+    x + 1
+}
+
+/// Whether this byte is a double quote.
+#[total]
+pub fn is_quote(byte: u8) -> bool
+    ensures { result ≡ specs.is_quote byte }
+{
+    byte == b'"'
+}

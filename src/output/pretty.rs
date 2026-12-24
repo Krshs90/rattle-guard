@@ -1,137 +1,51 @@
+use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::model::{AuditReport, Severity, TcbStatus};
+use crate::output::text::visible;
 
-pub fn render(report: &AuditReport, use_color: bool) -> String {
+/// How many findings of one rule to print before only counting the rest.
+const MAX_PER_RULE: usize = 10;
+
+/// Findings first and the verdict last, where a terminal leaves it in view.
+pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
     let c = Palette::new(use_color);
     let mut out = String::new();
-
-    let bar = score_bar(report.trust_score, 24);
-    let status_color = match report.tcb_status {
-        TcbStatus::VerifiedClean => c.green,
-        TcbStatus::ReviewRequired => c.yellow,
-        TcbStatus::UnverifiedOrCompromised => c.red,
-    };
-
     let _ = writeln!(
         out,
-        "{}╭──────────────────────────────────────────────────────────────╮{}",
-        c.dim, c.reset
-    );
-    let _ = writeln!(
-        out,
-        "{}│{}  {}rattle-guard{} v{} — Rattle Formal Verification Auditor    {}│{}",
-        c.dim, c.reset, c.bold, c.reset, report.tool_version, c.dim, c.reset
-    );
-    let _ = writeln!(
-        out,
-        "{}╰──────────────────────────────────────────────────────────────╯{}",
-        c.dim, c.reset
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "  {}Target:{}       {}",
-        c.bold, c.reset, report.target
-    );
-    let _ = writeln!(
-        out,
-        "  {}Trust Score:{}  {}{}/100 ({}){}  {}",
-        c.bold, c.reset, status_color, report.trust_score, report.grade, c.reset, bar
-    );
-    let _ = writeln!(
-        out,
-        "  {}TCB Verdict:{}  {}{}{}",
-        c.bold, c.reset, status_color, report.tcb_status, c.reset
-    );
-    let _ = writeln!(out);
-
-    let m = &report.metrics;
-    let _ = writeln!(out, "  {}Crate Telemetry{}", c.bold, c.reset);
-    let _ = writeln!(
-        out,
-        "  {}──────────────────────────────────────────────────────────────{}",
-        c.dim, c.reset
-    );
-    let _ = writeln!(
-        out,
-        "  Files scanned     : {:<6} (.rt: {}, specs: {}, proofs: {}, bazel: {}, verdicts: {})",
-        m.total_files(),
-        m.rt_files,
-        m.antt_spec_files,
-        m.antt_proof_files,
-        m.bazel_files,
-        m.verdict_axiom_files
-    );
-    let _ = writeln!(
-        out,
-        "  Lines of code     : {:<6} (.rt: {}, specs: {}, proofs: {})",
-        m.rt_lines + m.antt_spec_lines + m.antt_proof_lines,
-        m.rt_lines,
-        m.antt_spec_lines,
-        m.antt_proof_lines
-    );
-    let _ = writeln!(
-        out,
-        "  Contract coverage : {:.1}% ({}/{} pub fn with `ensures`)",
-        m.contract_coverage_pct(),
-        m.ensures_count,
-        m.pub_fn_count
-    );
-    let _ = writeln!(
-        out,
-        "  #[total] coverage : {:.1}% ({}/{} pub fn annotated `#[total]`)",
-        m.total_coverage_pct(),
-        m.total_count,
-        m.pub_fn_count
-    );
-    let _ = writeln!(
-        out,
-        "  Risk surface      : unsafe={}, extern={}, axioms={}, holes={}, unproved={}",
-        m.unsafe_count, m.extern_count, m.axiom_count, m.hole_count, m.unproved_targets
-    );
-    let _ = writeln!(out);
-
-    let _ = writeln!(
-        out,
-        "  {}Findings ({} total):{}  {}CRIT: {}{}  {}HIGH: {}{}  {}MED: {}{}  {}LOW: {}{}  {}INFO: {}{}",
+        "\n{}rattle-guard{} {} {}{}{}\n",
         c.bold,
-        report.counts.total(),
         c.reset,
-        c.red,
-        report.counts.critical,
-        c.reset,
-        c.magenta,
-        report.counts.high,
-        c.reset,
-        c.yellow,
-        report.counts.medium,
-        c.reset,
-        c.cyan,
-        report.counts.low,
-        c.reset,
+        report.tool_version,
         c.dim,
-        report.counts.info,
+        visible(&report.target),
         c.reset
     );
-    let _ = writeln!(
-        out,
-        "  {}──────────────────────────────────────────────────────────────{}",
-        c.dim, c.reset
-    );
 
-    if report.findings.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n  {}✓ No TCB gaps, vacuous specs, axioms, or unproved targets found.{}",
-            c.green, c.reset
-        );
-        return out;
-    }
-
-    let _ = writeln!(out);
+    let mut totals: HashMap<&str, usize> = HashMap::new();
     for f in &report.findings {
-        let sev_color = match f.severity {
+        *totals.entry(f.rule_id).or_default() += 1;
+    }
+    let mut shown: HashMap<&str, usize> = HashMap::new();
+    let mut hidden = 0usize;
+    for f in &report.findings {
+        let nth = shown.entry(f.rule_id).or_default();
+        *nth += 1;
+        if !show_all && *nth > MAX_PER_RULE {
+            hidden += 1;
+            if *nth == totals[f.rule_id] {
+                let _ = writeln!(
+                    out,
+                    "  {}… and {} more of {}{}\n",
+                    c.dim,
+                    *nth - MAX_PER_RULE,
+                    f.rule_id,
+                    c.reset
+                );
+            }
+            continue;
+        }
+        let color = match f.severity {
             Severity::Critical => c.red,
             Severity::High => c.magenta,
             Severity::Medium => c.yellow,
@@ -140,26 +54,75 @@ pub fn render(report: &AuditReport, use_color: bool) -> String {
         };
         let _ = writeln!(
             out,
-            "  {}[{}]{} {}{}{} {} — {}:{}:{}",
-            sev_color,
+            "  {color}{:<8}{} {}{}{} {}  {}{}:{}:{}{}",
             f.severity.upper_str(),
             c.reset,
             c.bold,
             f.rule_id,
             c.reset,
             f.title,
-            f.file,
+            c.dim,
+            visible(&f.file),
             f.line,
-            f.column
+            f.column,
+            c.reset
         );
-        let _ = writeln!(out, "      {}", f.message);
         if !f.snippet.is_empty() {
-            let _ = writeln!(out, "      {}│{} {}", c.dim, c.reset, f.snippet);
+            let _ = writeln!(out, "  {color}│{} {}", c.reset, visible(&f.snippet));
         }
-        let _ = writeln!(out, "      {}fix:{} {}", c.dim, c.reset, f.remediation);
-        let _ = writeln!(out);
+        let _ = writeln!(out, "  {}", visible(&f.message));
+        let _ = writeln!(out, "  {}Fix: {}{}\n", c.dim, f.remediation, c.reset);
     }
 
+    let status_color = match report.tcb_status {
+        TcbStatus::NoFindings | TcbStatus::MinorFindings => c.green,
+        TcbStatus::NotEnoughData => c.dim,
+        TcbStatus::ReviewRequired => c.yellow,
+        TcbStatus::UnverifiedOrCompromised => c.red,
+    };
+    let _ = writeln!(out, "{}{}{}", c.dim, "─".repeat(72), c.reset);
+    let _ = writeln!(
+        out,
+        "{status_color}{}{}  {}  {status_color}{}{}",
+        report.score_text(),
+        c.reset,
+        score_bar(report.trust_score, 24),
+        report.tcb_status,
+        c.reset
+    );
+    let n = &report.counts;
+    let _ = writeln!(
+        out,
+        "{} critical, {} high, {} medium, {} low, {} info",
+        n.critical, n.high, n.medium, n.low, n.info
+    );
+    let m = &report.metrics;
+    let _ = writeln!(
+        out,
+        "{} file(s). {} of {} public functions have a postcondition, and {} are total.",
+        m.total_files(),
+        m.ensures_count,
+        m.pub_fn_count,
+        m.total_count
+    );
+    if hidden > 0 {
+        let _ = writeln!(
+            out,
+            "{hidden} repeated finding(s) not shown. Use --all to see them."
+        );
+    }
+    for note in &report.notes {
+        let _ = writeln!(out, "{}Note: {}{}", c.yellow, visible(note), c.reset);
+    }
+    if !report.scored {
+        let _ = writeln!(out, "Not scored: no Rattle functions were found to check.");
+    } else if report.findings.is_empty() {
+        let _ = writeln!(
+            out,
+            "No findings. This is a text scan, so still review the contracts and run the proofs."
+        );
+    }
+    let _ = writeln!(out);
     out
 }
 

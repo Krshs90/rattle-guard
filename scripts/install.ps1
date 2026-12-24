@@ -25,6 +25,26 @@ try {
   $ZipPath = Join-Path $TmpDir $Archive
   Write-Host "Downloading $Url..."
   Invoke-WebRequest -Uri $Url -OutFile $ZipPath -UseBasicParsing
+
+  # Releases before v0.4.0 have no checksum file.
+  $SumPath = "$ZipPath.sha256"
+  try {
+    Invoke-WebRequest -Uri "$Url.sha256" -OutFile $SumPath -UseBasicParsing
+  } catch {
+    if ($Tag -notmatch '^v0\.[123]\.') {
+      throw "Couldn't get the checksum file for $Tag. Nothing was installed."
+    }
+    Write-Warning "$Tag is too old to have a checksum file, so the download wasn't checked."
+  }
+  if (Test-Path $SumPath) {
+    $Expected = ((Get-Content $SumPath -Raw).Trim() -split "\s+")[0]
+    $Actual = (Get-FileHash $ZipPath -Algorithm SHA256).Hash
+    if ($Expected -ne $Actual) {
+      throw "Checksum mismatch for $Archive. Nothing was installed."
+    }
+    Write-Host "Checksum OK."
+  }
+
   Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
 
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null

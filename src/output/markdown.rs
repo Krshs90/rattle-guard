@@ -1,14 +1,14 @@
 use std::fmt::Write;
 
 use crate::model::AuditReport;
+use crate::output::text::{markdown, markdown_code};
+
+/// GitHub drops a job summary over 1 MB, so a long table stops early.
+const MAX_ROWS: usize = 1000;
 
 pub fn badge_url(report: &AuditReport) -> String {
     let label = "rattle--guard";
-    let message = format!(
-        "{}/100%20({})",
-        report.trust_score,
-        report.grade.replace('+', "%2B")
-    );
+    let message = report.score_text().replace(' ', "%20").replace('+', "%2B");
     let color = report.tcb_status.badge_color();
     format!("https://img.shields.io/badge/{label}-{message}-{color}")
 }
@@ -22,12 +22,8 @@ pub fn render(report: &AuditReport) -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "![rattle-guard score]({})", badge_url(report));
     let _ = writeln!(out);
-    let _ = writeln!(out, "- **Target:** `{}`", report.target);
-    let _ = writeln!(
-        out,
-        "- **Trust Score:** **{}/100 ({})**",
-        report.trust_score, report.grade
-    );
+    let _ = writeln!(out, "- **Target:** {}", markdown_code(&report.target));
+    let _ = writeln!(out, "- **Trust Score:** **{}**", report.score_text());
     let _ = writeln!(out, "- **TCB Verdict:** `{}`", report.tcb_status);
     let _ = writeln!(out);
     let _ = writeln!(out, "### Telemetry");
@@ -68,26 +64,43 @@ pub fn render(report: &AuditReport) -> String {
     );
     let _ = writeln!(out);
 
-    if report.findings.is_empty() {
+    for note in &report.notes {
+        let _ = writeln!(out, "> {}\n", markdown(note));
+    }
+
+    if !report.scored {
         let _ = writeln!(
             out,
-            "No TCB gaps, vacuous specs, axioms, or unproved targets found."
+            "Not scored: no Rattle functions were found to check.\n"
+        );
+    } else if report.findings.is_empty() {
+        let _ = writeln!(
+            out,
+            "No findings. This is a text scan, so still review the contracts and run the proofs."
         );
         return out;
     }
 
+    if report.findings.is_empty() {
+        return out;
+    }
     let _ = writeln!(out, "| Severity | Rule | Location | Message |");
     let _ = writeln!(out, "| :--- | :--- | :--- | :--- |");
-    for f in &report.findings {
-        let msg = f.message.replace('|', "\\|");
+    for f in report.findings.iter().take(MAX_ROWS) {
         let _ = writeln!(
             out,
-            "| **{}** | `{}` | `{}:{}` | {} |",
+            "| **{}** | `{}` | {} | {} |",
             f.severity.upper_str(),
             f.rule_id,
-            f.file,
-            f.line,
-            msg
+            markdown_code(&format!("{}:{}", f.file, f.line)),
+            markdown(&f.message)
+        );
+    }
+    if report.findings.len() > MAX_ROWS {
+        let _ = writeln!(
+            out,
+            "\nThis shows the first {MAX_ROWS} of {} findings, the most severe first.",
+            report.findings.len()
         );
     }
 
@@ -96,12 +109,8 @@ pub fn render(report: &AuditReport) -> String {
 
 pub fn render_svg_badge(report: &AuditReport) -> String {
     let label = "rattle-guard";
-    let value = format!("{}/100 ({})", report.trust_score, report.grade);
-    let hex_color = match report.tcb_status {
-        crate::model::TcbStatus::VerifiedClean => "#22c55e",
-        crate::model::TcbStatus::ReviewRequired => "#eab308",
-        crate::model::TcbStatus::UnverifiedOrCompromised => "#ef4444",
-    };
+    let value = report.score_text();
+    let hex_color = report.tcb_status.hex_color();
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="196" height="20" role="img" aria-label="{label}: {value}">
   <linearGradient id="s" x2="0" y2="100%">

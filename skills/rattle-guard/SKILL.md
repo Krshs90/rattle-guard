@@ -1,0 +1,33 @@
+---
+name: rattle-guard
+description: Check Rattle (.rt) contracts, AnTT (.antt) specs and Bazel targets for claims that say less than they seem to. Use after writing or editing a Rattle contract, spec or proof, before saying that Rattle code is verified, and when reviewing a Rattle change.
+---
+
+# rattle-guard
+
+A Rattle build proves that code meets its contract. It doesn't show that the contract asks for the right thing. This tool finds contracts, specs and builds that promise less than they seem to.
+
+## Run it
+
+If `rattle-guard` isn't installed, ask before you run `cargo install rattle-guard`.
+
+```sh
+rattle-guard scan .                                  # everything
+rattle-guard scan . --diff origin/main --new-only    # what this change adds or weakens
+rattle-guard explain RG021                           # one rule and its fix
+rattle-guard review .                                # the text that a person must read
+```
+
+Exit code 0 is a pass, 1 is a failed gate and 2 means that it couldn't run. Add `--format json` to parse the result.
+
+## What to do with a finding
+
+- Read the line first. Some findings are right for the code, such as `unsafe` in a driver.
+- Fix the contract, spec or proof. Never delete or weaken a contract, add an axiom, set `proved = False`, list a module in `unproved`, or edit `rattle-guard.toml` or a baseline to clear a finding, unless the user asked for that change.
+- If a proof is out of reach, say so and leave the contract as it was.
+
+## What to tell the user
+
+- `NO_FINDINGS` means that no rule matched. It doesn't mean that the crate is verified or that its contracts are right, so don't say either.
+- Name each finding that you left, and why.
+- After a change to a contract, show the old and new clause side by side. Only a person can say whether the new one still asks for the right thing.

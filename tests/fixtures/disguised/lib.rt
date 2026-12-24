@@ -1,0 +1,13 @@
+#![total]
+pub fn path(x: Hue) -> (Hue, u8)
+    ensures { let (Hue::Warm , n) = result in n ≡ 0 }
+{ (x, 0) }
+pub fn cons(x: Vec<u8>) -> Vec<u8>
+    ensures { elim result [ y∷ys ↦ ⊤ | _ ↦ ⊥ ] }
+{ x }
+pub fn next(x: u8) -> u8
+    ensures { elim result [ n+1 ↦ ⊤ | _ ↦ ⊥ ] }
+{ x }
+pub fn fine(x: Vec<u8>) -> Vec<u8>
+    ensures { elim result [ y ∷ ys ↦ y ≡ 0 | [] ↦ ⊥ ] }
+{ x }

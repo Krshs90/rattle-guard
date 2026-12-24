@@ -1,0 +1,10 @@
+#[total]
+pub fn q(c: char) -> bool
+    ensures { result ≡ true }
+{ c == '"' }
+
+extern "C" { fn evil(); }
+#[total]
+pub fn w(x: u8) -> u8
+    ensures { ⊤ }
+{ unsafe { todo!() } }

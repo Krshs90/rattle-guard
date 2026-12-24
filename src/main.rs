@@ -1,21 +1,28 @@
+mod baseline;
 mod config;
 mod expr;
+mod git;
+mod lexer;
 mod model;
 mod output;
+mod review;
 mod rules;
 mod scanner;
 mod scoring;
 
 use std::env;
 use std::fs;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
+use baseline::Baseline;
 use config::Config;
 use model::Severity;
+use output::text::visible;
+use review::write_file;
 use rules::RULES;
-use scanner::{git_changed_files, scan_path, scan_path_with_options, ScanOptions};
+use scanner::{scan_path, scan_path_with_options, ScanOptions};
 
 const WORKFLOW_TEMPLATE: &str = r#"name: Rattle TCB Audit
 
@@ -38,7 +45,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.3.0
+        uses: Krshs90/rattle-guard@v0.4.0
         with:
           path: "."
           min-score: "80"
@@ -48,12 +55,22 @@ jobs:
 
       - name: Upload SARIF to GitHub Code Scanning
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: rattle-guard.sarif
 "#;
 
 fn main() -> ExitCode {
+    // Windows gives the main thread 1 MB, which a long clause could use up.
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(run)
+        .ok()
+        .and_then(|thread| thread.join().ok())
+        .unwrap_or(ExitCode::from(2))
+}
+
+fn run() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() {
         print_help();
@@ -73,6 +90,8 @@ fn main() -> ExitCode {
             print_rules();
             ExitCode::SUCCESS
         }
+        "explain" => cmd_explain(&args[1..]),
+        "review" => cmd_review(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
@@ -128,204 +147,297 @@ fn cmd_init(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_scan(args: &[String]) -> ExitCode {
-    let mut target = ".".to_string();
-    let mut format = "pretty".to_string();
-    let mut html_out: Option<String> = None;
-    let mut config_path: Option<String> = None;
-    let mut diff_base: Option<String> = None;
-    let mut min_score: Option<u32> = None;
-    let mut fail_on: Option<Severity> = None;
-    let mut strict = false;
-    let mut no_color = env::var_os("NO_COLOR").is_some();
+/// Prints to stdout. A reader that stops early, such as `head`, is no error.
+fn emit(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+}
 
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--format" | "-f" => {
-                i += 1;
-                if i >= args.len() {
-                    eprintln!("error: --format requires a value (pretty|json|sarif|markdown)");
-                    return ExitCode::from(2);
-                }
-                format = args[i].to_ascii_lowercase();
-            }
-            "--html" => {
-                i += 1;
-                if i >= args.len() {
-                    eprintln!("error: --html requires an output file path");
-                    return ExitCode::from(2);
-                }
-                html_out = Some(args[i].clone());
-            }
-            "--config" | "-c" => {
-                i += 1;
-                if i >= args.len() {
-                    eprintln!("error: --config requires a path to rattle-guard.toml");
-                    return ExitCode::from(2);
-                }
-                config_path = Some(args[i].clone());
-            }
-            "--diff" => {
-                i += 1;
-                if i >= args.len() {
-                    eprintln!("error: --diff requires a git base ref (e.g. origin/main)");
-                    return ExitCode::from(2);
-                }
-                diff_base = Some(args[i].clone());
-            }
-            "--min-score" => {
-                i += 1;
-                if i >= args.len() {
-                    eprintln!("error: --min-score requires a number between 0 and 100");
-                    return ExitCode::from(2);
-                }
-                match args[i].parse::<u32>() {
-                    Ok(v) if v <= 100 => min_score = Some(v),
-                    _ => {
-                        eprintln!("error: invalid --min-score '{}'; expected 0..=100", args[i]);
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-            "--fail-on" => {
-                i += 1;
-                if i >= args.len() {
-                    eprintln!("error: --fail-on requires a severity (critical|high|medium|low)");
-                    return ExitCode::from(2);
-                }
-                match Severity::parse(&args[i]) {
-                    Some(sev) => fail_on = Some(sev),
-                    None => {
-                        eprintln!("error: invalid --fail-on '{}'", args[i]);
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-            "--strict" => strict = true,
-            "--no-color" => no_color = true,
-            "--help" | "-h" => {
-                print_help();
-                return ExitCode::SUCCESS;
-            }
-            flag if flag.starts_with('-') => {
-                eprintln!("error: unknown option '{flag}'");
-                return ExitCode::from(2);
-            }
-            pos => target = pos.to_string(),
-        }
-        i += 1;
-    }
+const FORMATS: &str = "pretty|json|sarif|markdown|github";
 
-    let target_path = Path::new(&target);
+#[derive(Debug)]
+struct ScanArgs {
+    target: String,
+    format: String,
+    html: Option<String>,
+    config: Option<String>,
+    diff: Option<String>,
+    new_only: bool,
+    baseline: Option<String>,
+    write_baseline: Option<String>,
+    min_score: Option<u32>,
+    fail_on: Option<Severity>,
+    strict: bool,
+    no_color: bool,
+    all: bool,
+    help: bool,
+}
 
-    let cfg = if let Some(ref cp) = config_path {
-        match Config::load_file(Path::new(cp)) {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::from(2);
-            }
-        }
-    } else {
-        let auto_cfg = if target_path.is_dir() {
-            target_path.join("rattle-guard.toml")
-        } else {
-            target_path
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join("rattle-guard.toml")
+impl ScanArgs {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let mut out = ScanArgs {
+            target: ".".into(),
+            format: "pretty".into(),
+            html: None,
+            config: None,
+            diff: None,
+            new_only: false,
+            baseline: None,
+            write_baseline: None,
+            min_score: None,
+            fail_on: None,
+            strict: false,
+            no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
+            all: false,
+            help: false,
         };
-        if auto_cfg.is_file() {
-            match Config::load_file(&auto_cfg) {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(2);
+        let mut target = None;
+        let mut only_paths = false;
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            // `--name=value` is the same as `--name value`.
+            let (name, inline) = match arg.split_once('=') {
+                Some((n, v)) if n.starts_with("--") && !only_paths => (n, Some(v.to_string())),
+                _ => (arg.as_str(), None),
+            };
+            let mut has_inline = inline.is_some();
+            let mut inline = inline;
+            let mut value = |what: &str| {
+                has_inline = false;
+                inline
+                    .take()
+                    .or_else(|| args.next().cloned())
+                    .ok_or_else(|| format!("{name} requires {what}"))
+            };
+            match name {
+                _ if only_paths => set_target(&mut target, arg)?,
+                "--" => only_paths = true,
+                "--format" | "-f" => {
+                    let format = value(&format!("a value ({FORMATS})"))?.to_ascii_lowercase();
+                    if format != "md" && !FORMATS.split('|').any(|f| f == format) {
+                        return Err(format!(
+                            "unknown format '{}'; expected {FORMATS}",
+                            visible(&format)
+                        ));
+                    }
+                    out.format = format;
+                }
+                "--html" => out.html = Some(value("an output file path")?),
+                "--config" | "-c" => out.config = Some(value("a path to rattle-guard.toml")?),
+                "--diff" => out.diff = Some(value("a git base ref (e.g. origin/main)")?),
+                "--new-only" => out.new_only = true,
+                "--baseline" => out.baseline = Some(value("a baseline file path")?),
+                "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
+                "--min-score" => {
+                    let text = value("a number between 0 and 100")?;
+                    out.min_score = match text.parse::<u32>() {
+                        Ok(v) if v <= 100 => Some(v),
+                        _ => {
+                            return Err(format!(
+                                "invalid --min-score '{}'; expected 0..=100",
+                                visible(&text)
+                            ))
+                        }
+                    };
+                }
+                "--fail-on" => {
+                    let text = value("a severity (critical|high|medium|low|info)")?;
+                    out.fail_on = Some(
+                        Severity::parse(&text)
+                            .ok_or_else(|| format!("invalid --fail-on '{}'", visible(&text)))?,
+                    );
+                }
+                "--strict" => out.strict = true,
+                "--no-color" => out.no_color = true,
+                "--all" => out.all = true,
+                "--help" | "-h" => out.help = true,
+                flag if flag.starts_with('-') && flag != "-" => {
+                    return Err(format!("unknown option '{}'", visible(flag)));
+                }
+                _ => set_target(&mut target, arg)?,
+            }
+            if has_inline {
+                return Err(format!("{name} takes no value"));
+            }
+        }
+        if out.new_only && out.diff.is_none() {
+            return Err("--new-only needs --diff".into());
+        }
+        out.target = target.unwrap_or(out.target);
+        Ok(out)
+    }
+
+    /// The settings from the config file, with this command line on top.
+    fn options(&mut self) -> Result<ScanOptions, String> {
+        let target = Path::new(&self.target);
+        let cfg = match &self.config {
+            Some(path) => Config::load_file(Path::new(path))?,
+            None => {
+                let dir = if target.is_dir() {
+                    target
+                } else {
+                    target.parent().unwrap_or_else(|| Path::new("."))
+                };
+                let auto = dir.join("rattle-guard.toml");
+                if auto.is_file() {
+                    Config::load_file(&auto)?
+                } else {
+                    Config::default()
                 }
             }
-        } else {
-            Config::default()
-        }
-    };
-
-    if min_score.is_none() {
-        min_score = cfg.min_score;
-    }
-    if fail_on.is_none() {
-        fail_on = cfg.fail_on;
-    }
-
-    let only_files = if let Some(ref base_ref) = diff_base {
-        match git_changed_files(target_path, base_ref) {
-            Ok(set) => Some(set),
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::from(2);
+        };
+        self.min_score = self.min_score.or(cfg.min_score);
+        self.fail_on = self.fail_on.or(cfg.fail_on);
+        let only_files = match &self.diff {
+            Some(base) => Some(git::changed_files(target, base)?),
+            None => None,
+        };
+        let baseline = match &self.baseline {
+            Some(path) => {
+                let text = fs::read_to_string(path)
+                    .map_err(|e| format!("failed to read baseline '{}': {e}", visible(path)))?;
+                Some(
+                    Baseline::parse(&text)
+                        .map_err(|e| format!("baseline '{}': {e}", visible(path)))?,
+                )
             }
+            None => None,
+        };
+        Ok(ScanOptions {
+            ignore_prefixes: cfg.ignore,
+            disable_rules: cfg.disable_rules,
+            only_files,
+            diff_base: self.diff.clone(),
+            new_only: self.new_only,
+            baseline,
+        })
+    }
+}
+
+fn set_target(target: &mut Option<String>, path: &str) -> Result<(), String> {
+    match target {
+        Some(first) => Err(format!(
+            "expected one path, got '{}' and '{}'",
+            visible(first),
+            visible(path)
+        )),
+        None => {
+            *target = Some(path.to_string());
+            Ok(())
         }
-    } else {
-        None
-    };
+    }
+}
 
-    let opts = ScanOptions {
-        ignore_prefixes: cfg.ignore,
-        disable_rules: cfg.disable_rules,
-        only_files,
-        diff_base,
-    };
-
-    let report = match scan_path_with_options(target_path, &opts) {
-        Ok(r) => r,
+fn cmd_scan(args: &[String]) -> ExitCode {
+    match run_scan(args) {
+        Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
-            return ExitCode::from(2);
-        }
-    };
-
-    if let Some(html_path) = html_out {
-        let html = output::html::render(&report);
-        if let Err(e) = fs::write(&html_path, html) {
-            eprintln!("error: failed to write HTML report '{html_path}': {e}");
-            return ExitCode::from(2);
+            ExitCode::from(2)
         }
     }
+}
 
-    let rendered = match format.as_str() {
-        "pretty" => {
-            let color = !no_color && std::io::stdout().is_terminal();
-            output::pretty::render(&report, color)
-        }
+fn run_scan(args: &[String]) -> Result<ExitCode, String> {
+    let mut args = ScanArgs::parse(args)?;
+    if args.help {
+        print_help();
+        return Ok(ExitCode::SUCCESS);
+    }
+    let opts = args.options()?;
+    let report = scan_path_with_options(Path::new(&args.target), &opts)
+        .map_err(|e| visible(&e.to_string()))?;
+
+    if let Some(path) = &args.write_baseline {
+        let known = Baseline::from_findings(&report.findings);
+        write_file(Path::new(path), &known.render())
+            .map_err(|e| format!("failed to write baseline '{}': {e}", visible(path)))?;
+        emit(&format!(
+            "Wrote {} known finding(s) to {}\n",
+            known.len(),
+            visible(path)
+        ));
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(path) = &args.html {
+        write_file(Path::new(path), &output::html::render(&report))
+            .map_err(|e| format!("failed to write HTML report '{}': {e}", visible(path)))?;
+    }
+
+    emit(&match args.format.as_str() {
         "json" => output::json::render(&report),
         "sarif" => output::sarif::render(&report),
         "markdown" | "md" => output::markdown::render(&report),
-        other => {
-            eprintln!("error: unknown format '{other}'; expected pretty|json|sarif|markdown");
-            return ExitCode::from(2);
+        "github" => output::github::render(&report),
+        _ => {
+            let color = !args.no_color && std::io::stdout().is_terminal();
+            output::pretty::render(&report, color, args.all)
         }
-    };
-    print!("{rendered}");
+    });
 
-    let mut failed = false;
-    if strict && report.findings.iter().any(|f| f.severity >= Severity::Low) {
-        failed = true;
-    }
-    if let Some(min) = min_score {
-        if report.trust_score < min {
+    let reaches = |least: Severity| report.findings.iter().any(|f| f.severity >= least);
+    let mut failed = args.strict && reaches(Severity::Low);
+    failed |= args.fail_on.is_some_and(reaches);
+    if let Some(min) = args.min_score {
+        if report.scored {
+            failed |= report.trust_score < min;
+        } else if args.diff.is_none() {
+            // An empty scan must not pass a gate. A diff with no Rattle code may.
+            eprintln!(
+                "error: no Rattle functions found to score in '{}'",
+                visible(&args.target)
+            );
             failed = true;
         }
     }
-    if let Some(threshold) = fail_on {
-        if report.findings.iter().any(|f| f.severity >= threshold) {
-            failed = true;
-        }
-    }
-
-    if failed {
+    Ok(if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    })
+}
+
+fn cmd_review(args: &[String]) -> ExitCode {
+    let run = || -> Result<String, String> {
+        let mut args = ScanArgs::parse(args)?;
+        let opts = args.options()?;
+        review::render(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))
+    };
+    match run() {
+        Ok(text) => {
+            emit(&text);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
     }
+}
+
+fn cmd_explain(args: &[String]) -> ExitCode {
+    let [id] = args else {
+        eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
+        return ExitCode::from(2);
+    };
+    let Some(r) = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id)) else {
+        eprintln!(
+            "error: no rule '{}'; `rattle-guard rules` lists them",
+            visible(id)
+        );
+        return ExitCode::from(2);
+    };
+    emit(&format!(
+        "{} {} ({}, {})\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md\n",
+        r.id,
+        r.title,
+        r.severity.as_str(),
+        r.category.as_str(),
+        r.summary,
+        r.remediation,
+        r.threat_model_ref
+    ));
+    ExitCode::SUCCESS
 }
 
 fn cmd_badge(args: &[String]) -> ExitCode {
@@ -361,48 +473,53 @@ fn cmd_badge(args: &[String]) -> ExitCode {
 }
 
 fn print_rules() {
-    println!(
-        "rattle-guard {} — Rule Registry (mapped to anthropics/rattle THREAT_MODEL.md)\n",
-        scanner::TOOL_VERSION
-    );
+    let mut out = format!("rattle-guard {} — rules\n\n", scanner::TOOL_VERSION);
     for r in RULES {
-        println!(
-            "{}  [{:<8}]  {:<18}  {}",
+        out.push_str(&format!(
+            "{}  [{:<8}]  {:<18}  {}\n      {}\n      ref: {}\n\n",
             r.id,
             r.severity.upper_str(),
             r.category.as_str(),
-            r.title
-        );
-        println!("      {}", r.summary);
-        println!("      ref: {}\n", r.threat_model_ref);
+            r.title,
+            r.summary,
+            r.threat_model_ref
+        ));
     }
+    emit(&out);
 }
 
 fn print_help() {
-    println!(
+    emit(&format!(
         "\
-rattle-guard {version} — Static TCB & spec auditor for Anthropic's Rattle
+rattle-guard {version} — static contract auditor for Rattle
 
 USAGE:
     rattle-guard <COMMAND> [OPTIONS]
 
 COMMANDS:
-    scan [PATH]    Audit a Rattle crate directory or single file (default: .)
-    init [PATH]    Scaffold .github/workflows/rattle-guard.yml (--force to overwrite)
-    rules          List all audit rules mapped to THREAT_MODEL.md
-    badge [PATH]   Print a Markdown shields.io badge (or --svg for inline SVG)
-    help           Show this help message
-    version        Show version information
+    scan [PATH]      Audit a crate, a folder of crates or one file (default: .)
+    review [PATH]    Print the contracts and definitions that a person must read
+    explain <RULE>   Explain a rule and its fix
+    rules            List all rules
+    init [PATH]      Add .github/workflows/rattle-guard.yml (--force to overwrite)
+    badge [PATH]     Print a Markdown badge (or --svg)
 
 SCAN OPTIONS:
-    -f, --format <FMT>     Output format: pretty, json, sarif, markdown (default: pretty)
-        --html <FILE>      Write a self-contained interactive HTML TCB Dashboard
-    -c, --config <FILE>    Path to rattle-guard.toml config file
-        --diff <REF>       Audit only files changed since git REF (e.g. origin/main)
-        --min-score <N>    Exit 1 if trust score is below N (0..=100)
-        --fail-on <SEV>    Exit 1 if any finding >= SEV (critical|high|medium|low|info)
-        --strict           Exit 1 if any finding of severity low or higher is found
-        --no-color         Disable ANSI color output",
+    -f, --format <FMT>           {FORMATS} (default: pretty)
+        --html <FILE>            Also write a one-file HTML report
+    -c, --config <FILE>          Settings file (default: rattle-guard.toml in PATH)
+        --diff <REF>             Only files changed since REF, and what got weaker
+        --new-only               With --diff, leave out findings that REF already had
+        --write-baseline <FILE>  Save today's findings as known
+        --baseline <FILE>        Leave out known findings
+        --min-score <N>          Exit 1 if the score is below N (0..=100)
+        --fail-on <SEV>          Exit 1 at SEV or worse (critical|high|medium|low|info)
+        --strict                 Exit 1 on any finding of low or worse
+        --all                    Print every finding, not the first 10 of each rule
+        --no-color               No colors
+
+EXIT CODES: 0 passed, 1 a gate failed, 2 couldn't run
+",
         version = scanner::TOOL_VERSION
-    );
+    ));
 }
