@@ -88,7 +88,7 @@ fn fixtures_are_caught() {
         ("prod", "RG001(3)"),
         ("specs", "RG020(2)"),
         ("main", "RG009(1)"),
-        ("hole", "RG006(2) RG006(3)"),
+        ("hole", "RG006(2) RG006(3) RG006(6)"),
         ("somelim", "RG021(4)"),
         ("pat", "RG021(2) RG010(1)"),
         ("bz_ax", "RG005(2)"),

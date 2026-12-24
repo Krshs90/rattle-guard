@@ -97,6 +97,55 @@ mod tests {
         }
     }
 
+    /// Without its contracts, the Rattle code in `proved/score` is plain Rust.
+    #[test]
+    fn agrees_with_the_rattle_code() {
+        const GRID: [usize; 4] = [6, 10, 8, 8];
+        let rattle = include_str!("../proved/score/src/main.rt");
+        let (code, _) = rattle.split_once("/// Exits with").unwrap();
+        let mut rust: String = code
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("ensures") && !l.starts_with("#![total]"))
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        let [c, h, m, l] = GRID;
+        rust.push_str(&format!(
+            "fn main() {{ for c in 0..{c} {{ for h in 0..{h} {{ for m in 0..{m} {{ for l in 0..{l} {{
+                println!(\"{{}}\", score(c, h, m, l)); }} }} }} }} }}"
+        ));
+        let dir = std::env::temp_dir().join(format!("rattle-guard-score-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (source, program) = (dir.join("score.rs"), dir.join("score.exe"));
+        std::fs::write(&source, rust).unwrap();
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let built = std::process::Command::new(rustc)
+            .args(["--edition=2021", "-o"])
+            .args([&program, &source])
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let output = std::process::Command::new(&program).output().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        let mut answers = text.lines().map(|l| l.parse::<u32>().unwrap());
+        for at in 0..c * h * m * l {
+            let counts = [at / (h * m * l), at / (m * l) % h, at / l % m, at % l];
+            let findings: Vec<Finding> = [
+                Severity::Critical,
+                Severity::High,
+                Severity::Medium,
+                Severity::Low,
+            ]
+            .into_iter()
+            .zip(counts)
+            .flat_map(|(severity, n)| (0..n).map(move |_| make_finding(severity)))
+            .collect();
+            let ours = compute_score(&findings, &SeverityCounts::from_findings(&findings), 1);
+            assert_eq!(Some(ours.trust_score), answers.next(), "{counts:?}");
+        }
+        assert_eq!(answers.next(), None);
+    }
+
     #[test]
     fn clean_crate_gets_a_plus() {
         let findings = vec![];

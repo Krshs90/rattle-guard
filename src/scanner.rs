@@ -1270,7 +1270,8 @@ fn analyze_antt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mu
 }
 
 /// AnTT's holes are `?`, `?name` and the probe `{! e !}`. `sorry` and `admit`
-/// aren't AnTT, but agents carry them over from Lean and Rocq.
+/// aren't AnTT, but agents carry them over from Lean and Rocq. AnTT names can
+/// hold dashes and primes, so `?number-digit` is one hole.
 fn find_antt_hole(line: &str) -> Option<(usize, String)> {
     if let Some(pos) = line.find("{!") {
         return Some((pos, "{! … !}".to_string()));
@@ -1279,7 +1280,7 @@ fn find_antt_hole(line: &str) -> Option<(usize, String)> {
         let before = line[..pos].chars().next_back();
         let name: String = line[pos + 1..]
             .chars()
-            .take_while(|c| is_ident_char(*c))
+            .take_while(|c| is_ident_char(*c) || matches!(c, '-' | '\''))
             .collect();
         let after = line[pos + 1 + name.len()..].chars().next();
         let starts = before.is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '{' | '[' | ','));

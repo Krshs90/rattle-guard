@@ -288,7 +288,7 @@ function renderReport(mount, report, state) {
 
   const toolbar = el("div", { className: "report-toolbar" }, [
     filterStrip,
-    el("div", { className: "action-row" }, [copyLinkBtn, copyBtn, sarifBtn]),
+    el("div", { className: "action-row" }, [copyLinkBtn, ...(report.isPartial ? [] : [copyBtn]), sarifBtn]),
   ]);
 
   const card = el("div", { className: "report-card" }, [header, kpiGrid, toolbar]);
@@ -367,6 +367,25 @@ function showBuiltin(kind) {
   }
 }
 
+const MAX_AUDIT_FILES = 400;
+const MAX_AUDIT_BYTES = 1024 * 1024;
+
+// What to read first when a repository is too large to read whole: builds and
+// code, then specs, then proofs, with tests after the rest.
+function pickFiles(sources) {
+  const rank = ({ path }) => {
+    const isTest = /(^|\/)tests?\//.test(path);
+    const kind = !path.endsWith(".antt") ? 0 : /(^|\/)specs\//.test(path) ? 1 : 2;
+    return (isTest ? 3 : 0) + kind;
+  };
+  return sources
+    .filter((item) => (item.size || 0) <= MAX_AUDIT_BYTES)
+    .map((item, i) => ({ item, i, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .slice(0, MAX_AUDIT_FILES)
+    .map(({ item }) => item);
+}
+
 async function runGithubAudit(rawInput) {
   const slug = parseRepoSlug(rawInput);
   if (!slug) {
@@ -382,8 +401,10 @@ async function runGithubAudit(rawInput) {
 
   try {
     const metaResp = await fetch(`https://api.github.com/repos/${slug}`);
-    if (metaResp.status === 404) throw new Error(`Repository '${slug}' not found (or private).`);
-    if (metaResp.status === 403) throw new Error("GitHub API rate limit reached (60/hr unauthenticated). Try the Live Sandbox instead.");
+    if (metaResp.status === 404) throw new Error(`Repository '${slug}' not found. It may be private, renamed or deleted.`);
+    if (metaResp.status === 403 || metaResp.status === 429) {
+      throw new Error("GitHub allows 60 lookups an hour without a login, and they're used up. Try again later, or use the sandbox.");
+    }
     if (!metaResp.ok) throw new Error(`GitHub API error (${metaResp.status}).`);
     const meta = await metaResp.json();
     const branch = meta.default_branch || "main";
@@ -392,33 +413,41 @@ async function runGithubAudit(rawInput) {
     if (!treeResp.ok) throw new Error(`Could not list files on branch '${branch}'.`);
     const treeData = await treeResp.json();
 
-    const allMatches = (treeData.tree || []).filter(
-      (item) => item.type === "blob" && (item.size || 0) <= 1024 * 1024 && isScannablePath(item.path)
+    // Mode 120000 is a symbolic link, whose content is only a path.
+    const sources = (treeData.tree || []).filter(
+      (item) => item.type === "blob" && item.mode !== "120000" && isScannablePath(item.path)
     );
-    const candidates = allMatches.slice(0, 60);
-
-    if (candidates.length === 0) {
-      throw new Error(`No .rt, .antt, BUILD.bazel, or .verdict.axioms files found in ${slug}.`);
+    const wanted = pickFiles(sources);
+    if (wanted.length === 0) {
+      throw new Error(`No Rattle, AnTT or Bazel files found in ${slug}.`);
     }
 
-    setStatus(`Scanning ${candidates.length} file${candidates.length === 1 ? "" : "s"} from ${slug}...`);
-
     const filesMap = {};
-    for (let i = 0; i < candidates.length; i += 8) {
+    const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+    for (let i = 0; i < wanted.length; i += 16) {
+      setStatus(`Reading ${slug}: ${i} of ${wanted.length} files...`);
       await Promise.all(
-        candidates.slice(i, i + 8).map(async (item) => {
-          const url = `https://raw.githubusercontent.com/${slug}/${encodeURIComponent(branch)}/${item.path}`;
-          const r = await fetch(url);
-          if (r.ok) filesMap[item.path] = await r.text();
+        wanted.slice(i, i + 16).map(async (item) => {
+          try {
+            const r = await fetch(`https://raw.githubusercontent.com/${slug}/${encodePath(branch)}/${encodePath(item.path)}`);
+            if (r.ok) filesMap[item.path] = await r.text();
+          } catch (_) {}
         })
       );
     }
+    const read = Object.keys(filesMap).length;
+    if (read === 0) throw new Error(`Could not download any files from ${slug}. Try again in a minute.`);
 
-    const t0 = performance.now();
     const report = auditFiles(filesMap, slug);
-    const ms = Math.max(1, Math.round(performance.now() - t0));
-    const capNote = allMatches.length > 60 ? ` (sampled first 60 of ${allMatches.length})` : "";
-    setStatus(`Audited ${report.metrics.totalFiles} files in ${ms} ms${capNote}.`);
+    // A score for some of the files must not pass for the repository's.
+    const isPartial = read < sources.length || treeData.truncated;
+    report.isPartial = isPartial;
+    const total = treeData.truncated ? `more than ${sources.length}` : sources.length;
+    setStatus(
+      isPartial
+        ? `Partial audit: ${read} of ${total} files, so this isn't the whole repository's score. For that, run: rattle-guard scan .`
+        : `Audited all ${read} files.`
+    );
     try {
       const u = new URL(window.location.href);
       u.searchParams.delete("tab");

@@ -149,6 +149,16 @@ Findings show up on the changed lines and in the job's summary. `rattle-guard in
 
 It starts at 100. Each critical finding takes 25 and caps the score at 49, each high takes 12, each medium 5 (30 at most) and each low 2 (10 at most). If there are no Rattle functions to check, there is no score, and `--min-score` fails.
 
+## Written in Rattle too
+
+The tool is Rust, so Rattle can't prove it. Its scoring rule is also written in Rattle, in [`proved/score`](proved), with proofs that:
+
+- a critical finding always keeps the score at 49 or below,
+- more findings never raise a score, and
+- the program makes no system calls, doesn't panic, and exits with the score it promises.
+
+A test compares that code with the Rust scoring. The [Prove workflow](.github/workflows/prove.yml) checks the proofs with Rattle, and [`proved/README.md`](proved/README.md) says what they don't cover.
+
 ## What it can't tell you
 
 - **It doesn't prove anything.** It reads text and runs neither AnTT nor your code. `NO_FINDINGS` means that no rule matched, not that a crate is verified or its contracts are right.

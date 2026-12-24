@@ -1176,7 +1176,7 @@ const isTestPath = (file) => file.split("/").some((seg) => seg === "tests" || se
 function findAnttHole(line) {
   const probe = line.indexOf("{!");
   if (probe !== -1) return [probe, "{! … !}"];
-  const m = /(^|[\s({[,])\?([\p{Alphabetic}\p{N}_]*)(?=$|[\s)}\],;])/u.exec(line);
+  const m = /(^|[\s({[,])\?([\p{Alphabetic}\p{N}_'-]*)(?=$|[\s)}\],;])/u.exec(line);
   if (m) return [m.index + m[1].length, `?${m[2]}`];
   for (const kw of ["sorry", "admit"]) {
     const pos = findWord(line, kw);
@@ -1476,7 +1476,7 @@ function analyzeVerdictAxioms(file, raw, metrics, findings) {
 export function isScannablePath(path) {
   const norm = path.replace(/\\/g, "/");
   const name = norm.split("/").pop() || "";
-  if (norm.split("/").some((s) => s === ".git" || s === "target" || s.startsWith("bazel-"))) {
+  if (norm.split("/").some((s) => [".git", "node_modules", ".cargo", "__pycache__"].includes(s))) {
     return false;
   }
   return (

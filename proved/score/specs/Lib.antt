@@ -1,0 +1,17 @@
+-- What a score means. Read this file and the contracts in `src/main.rt`.
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌
+from native.Bool use ltb
+from std.Bool use cond
+
+-- What the findings cost. Medium and low ones have a limit.
+abbrev pub cost : (critical high medium low : ℕ) → ℕ
+cost critical high medium low = critical * 25 + high * 12 + (min (medium * 5) 30 + min (low * 2) 10)
+
+-- What is left of 100. On ℕ, `-` stops at 0.
+abbrev pub left : (critical high medium low : ℕ) → ℕ
+left critical high medium low = 100 - cost critical high medium low
+
+-- Any critical finding limits the score to 49.
+abbrev pub score : (critical high medium low : ℕ) → ℕ
+score critical high medium low =
+    cond (ltb 0 critical) (min (left critical high medium low) 49) (left critical high medium low)

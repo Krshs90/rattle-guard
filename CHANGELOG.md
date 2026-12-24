@@ -5,6 +5,17 @@ All notable changes to `rattle-guard` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- The website's repository audit read only the first 60 files, and showed their score as the whole repository's. It now reads up to 400, code and builds first, and says when an audit is partial or a download failed.
+- The website suggested a repository that no longer exists. A weekly check now looks for dead repository links.
+- `RG006` missed AnTT holes with a dash in the name, such as `?number-digit`.
+
+### Added
+- `proved/score`, the scoring rule written in Rattle with its proofs. A test compares it with the Rust scoring.
+- A workflow that proves it and `examples/verified_bytes` with a prebuilt Rattle compiler. It runs only when started by hand.
+
 ## [0.4.0] - 2026-12-24
 
 The scanner now reads Rattle's own syntax, and scores will change, mostly down. The terminal report prints findings first and the verdict last, with at most 10 findings for each rule.

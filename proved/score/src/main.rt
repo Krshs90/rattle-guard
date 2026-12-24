@@ -1,0 +1,48 @@
+//! rattle-guard's scoring rule, written in Rattle and proved.
+//!
+//! The command-line tool is Rust and isn't proved. A test in `src/scoring.rs`
+//! compares its answers with this code's.
+
+#![total]
+
+/// What medium findings cost: 5 points each, and 30 at most.
+fn medium_cost(count: u32) -> u32
+    ensures { result ≡ min (count * 5) 30 }
+{
+    if count < 6 { count * 5 } else { 30 }
+}
+
+/// What low findings cost: 2 points each, and 10 at most.
+fn low_cost(count: u32) -> u32
+    ensures { result ≡ min (count * 2) 10 }
+{
+    if count < 5 { count * 2 } else { 10 }
+}
+
+/// The score, from 0 to 100, for this many findings of each severity.
+pub fn score(critical: u32, high: u32, medium: u32, low: u32) -> u8
+    ensures { result ≡ specs.score critical high medium low }
+{
+    let serious = critical as u64 * 25 + high as u64 * 12;
+    let minor = medium_cost(medium) as u64 + low_cost(low) as u64;
+    let cost = serious + minor;
+    if cost < 100 {
+        let left = (100 - cost) as u8;
+        if critical == 0 {
+            left
+        } else if left < 49 {
+            left
+        } else {
+            49
+        }
+    } else {
+        0
+    }
+}
+
+/// Exits with the score of one critical finding and nothing else.
+fn main() -> u8
+    ensures { result ≡ 49 }
+{
+    score(1, 0, 0, 0)
+}

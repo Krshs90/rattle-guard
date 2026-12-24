@@ -1,0 +1,21 @@
+-- What follows from the definition of a score, for every number of findings.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.score.specs use score
+from std.Path use refl, ◌≡◌
+
+-- No findings score 100.
+pub nothing_found : score 0 0 0 0 ≡ 100
+nothing_found = refl
+
+-- A score is never above 100.
+pub at_most_100 : (c h m l : ℕ) → score c h m l ≤ 100
+at_most_100 c h m l = grind
+
+-- With a critical finding, a score is never above 49.
+pub critical_caps : (c h m l : ℕ) → 0 < c → score c h m l ≤ 49
+critical_caps c h m l known = grind
+
+-- More findings never raise a score.
+pub more_never_helps : (c h m l c' h' m' l' : ℕ)
+    → score (c + c') (h + h') (m + m') (l + l') ≤ score c h m l
+more_never_helps c h m l c' h' m' l' = grind

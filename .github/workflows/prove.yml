@@ -1,0 +1,46 @@
+# Proves the code in proved/ and examples/verified_bytes with Rattle itself,
+# which this tool never does. Run it by hand from the Actions tab. It installs an
+# unofficial prebuilt compiler, pinned by commit, and checks its SHA-256.
+name: Prove
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - uses: CS21B043/setup-rattle@0f790c421bc7aa635cd3db409cca551f849e0fa5 # v1.0.3
+      - name: Prove the scoring rule
+        run: |
+          cp -r proved/score "$RUNNER_TEMP/score"
+          cd "$RUNNER_TEMP/score"
+          bazel build --override_module=rattle="$RATTLE_WORKSPACE" //:score
+          program=$(bazel cquery --override_module=rattle="$RATTLE_WORKSPACE" --output=files //:score 2>/dev/null | head -n 1)
+          status=0
+          "./$program" || status=$?
+          test "$status" -eq 49
+          {
+            echo "### proved/score: Rattle accepted the proofs"
+            echo "- Rattle commit: \`$RATTLE_COMMIT\`"
+            echo "- Exit status: $status, as its contract says"
+            echo "- SHA-256 of the executable: \`$(sha256sum "./$program" | cut -d ' ' -f 1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Prove examples/verified_bytes
+        if: ${{ !cancelled() }}
+        run: |
+          cp -r examples/verified_bytes "$RUNNER_TEMP/verified_bytes"
+          cd "$RUNNER_TEMP/verified_bytes"
+          echo 'bazel_dep(name = "rattle")' > MODULE.bazel
+          echo '9.3.1' > .bazelversion
+          bazel build --override_module=rattle="$RATTLE_WORKSPACE" //:verified_bytes
+          echo "### examples/verified_bytes: Rattle accepted the proofs" >> "$GITHUB_STEP_SUMMARY"

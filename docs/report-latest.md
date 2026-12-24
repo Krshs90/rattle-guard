@@ -99,7 +99,7 @@ Explore the interactive version (with verdict filters, repo search, rule breakdo
 
 ## Methodology & Reproduction
 
-- **Corpus:** Deduplicated public repositories from the previous report, `mikamika06/awesome-rattle` and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.
+- **Corpus:** Deduplicated public repositories from the previous report and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.
 - **Engine:** `rattle-guard v0.4.0` release binary (zero external runtime dependencies, static analysis only — does not execute AnTT or compile Rattle code).
 - **Raw data:** Available in [`site/report-data.json`](../site/report-data.json).
 

@@ -19,7 +19,7 @@ SITE_JSON = ROOT / "site" / "report-data.json"
 DOCS_LATEST = ROOT / "docs" / "report-latest.md"
 
 SOURCE_URLS = [
-    ("awesome", "https://raw.githubusercontent.com/mikamika06/awesome-rattle/main/README.md"),
+    ("awesome", "https://raw.githubusercontent.com/freakynit/awesome-rattle/main/README.md"),
     ("ecosystem", "https://raw.githubusercontent.com/rattle-community/rattle-lang.org/main/src/data/ecosystem.json"),
 ]
 
@@ -283,7 +283,7 @@ def render_markdown(payload: dict) -> str:
         "",
         "## Methodology & Reproduction",
         "",
-        "- **Corpus:** Deduplicated public repositories from the previous report, `mikamika06/awesome-rattle` and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.",
+        "- **Corpus:** Deduplicated public repositories from the previous report, `freakynit/awesome-rattle` and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.",
         f"- **Engine:** `rattle-guard v{payload['tool_version']}` release binary (zero external runtime dependencies, static analysis only — does not execute AnTT or compile Rattle code).",
         "- **Raw data:** Available in [`site/report-data.json`](../site/report-data.json).",
         "",
