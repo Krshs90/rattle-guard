@@ -25,6 +25,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: test "$TAG" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 
+      - name: Check that the changelog covers it
+        env:
+          TAG: ${{ github.ref_name }}
+        run: sh scripts/release_notes.sh "$TAG" > /dev/null
+
       - name: Test
         run: cargo test --locked
 
@@ -110,10 +115,16 @@ jobs:
         with:
           subject-path: rattle-guard-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
 
+      - name: Take the release notes from the changelog
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: sh scripts/release_notes.sh "$TAG" > release-notes.md
+
       - name: Upload release asset
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: |
             rattle-guard-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
             rattle-guard-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}.sha256
-          generate_release_notes: true
+          body_path: release-notes.md

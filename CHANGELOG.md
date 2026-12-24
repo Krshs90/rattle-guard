@@ -27,6 +27,7 @@ The scanner now reads Rattle's own syntax, and scores will change, mostly down. 
 - `RG009` covers a program's `main`, and accepts `spec` as a contract.
 - `scripts/check_parity.mjs` fails CI if the browser and CLI engines disagree.
 - Releases have SHA-256 files, and the install scripts check them.
+- `RG003` also reads `.bazelrc` and `*.bazelrc` files. Thanks to @ds0008 for this first contribution (#12).
 
 ### Security
 - Escape codes, text-direction marks, HTML and Markdown in scanned files can't act on a terminal, a job summary or an annotation any more.
