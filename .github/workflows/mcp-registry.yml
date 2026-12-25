@@ -1,0 +1,43 @@
+# Lists the MCP server at registry.modelcontextprotocol.io. Run it by hand after
+# `cargo publish`, since the registry checks the crate's README on crates.io.
+name: MCP Registry
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish server.json
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Signs in as this repository, so there is no token to keep.
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that crates.io has this version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          curl -fsS https://index.crates.io/ra/tt/rattle-guard | grep -qF "\"vers\":\"$version\"" ||
+            { echo "::error::Run cargo publish for $version first"; exit 1; }
+
+      - name: Get mcp-publisher
+        env:
+          URL: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.5/mcp-publisher_linux_amd64.tar.gz
+          SHA256: 2d151ac57275c9a6684d9d22b1cba81058bab195ea0a162e8fce3c6a5ec32812
+        run: |
+          curl -fsSL "$URL" -o publisher.tar.gz
+          echo "$SHA256  publisher.tar.gz" | sha256sum --check --strict
+          tar -xzf publisher.tar.gz mcp-publisher
+
+      - name: Publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

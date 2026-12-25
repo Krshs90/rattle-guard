@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG030: Precondition on a Later Value in Rattle</title>
+  <meta name="description" content="Flags a requires about x.new, where x is a &amp;mut parameter. That is the value after the call, so no caller can promise it, while the proof may assume it.…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg030/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG030: Precondition on a Later Value in Rattle" />
+  <meta property="og:description" content="Flags a requires about x.new, where x is a &amp;mut parameter. That is the value after the call, so no caller can promise it, while the proof may assume it.…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg030/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG030 <span class="rule-sev is-high">high</span></p>
+      <h1>Precondition on a Later Value</h1>
+      <div class="rule-body">
+        <p>Flags a <code>requires</code> about <code>x.new</code>, where <code>x</code> is a <code>&amp;mut</code> parameter. That is the value after the call, so no caller can promise it, while the proof may assume it. Rattle refuses the plain form, and says that its check misses others, such as <code>( x ).new</code> and <code>max (x.new)(y)</code>.
+
+<strong>Good:</strong> <code>requires { x.old ≡ 0 } ensures { x.new ≡ 1 }</code></p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG030</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg029/"><span>Before</span>RG029 Audit Settings Changed</a><a href="../rg031/"><span>Next</span>RG031 Postcondition Ignores the Input</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

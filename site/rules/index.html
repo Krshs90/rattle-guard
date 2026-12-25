@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Rattle contract mistakes: every rattle-guard rule</title>
+  <meta name="description" content="The 29 ways that a Rattle contract, spec or build can promise less than it seems to, each with an example and a fix." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Rattle contract mistakes: every rattle-guard rule" />
+  <meta property="og:description" content="The 29 ways that a Rattle contract, spec or build can promise less than it seems to, each with an example and a fix." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Rules
+    </nav>
+    <h1>What makes a Rattle contract weak</h1>
+    <p class="hero-sub">A Rattle proof shows that code meets its contract. These 29 rules find contracts, specs and builds that promise less than they seem to.</p>
+    <ul class="rule-list"><li><a href="rg001/"><span class="mono">RG001</span> Vacuous Postcondition</a> <span class="rule-sev is-crit">critical</span><p>Flags <code>ensures { true }</code>, <code>ensures { ⊤ }</code>, <code>ensures { () ≡ () }</code>, <code>ensures { () == () }</code>, or <code>ensures { () }</code> (including named clauses such as <code>ensures ok { true }</code>).</p></li><li><a href="rg002/"><span class="mono">RG002</span> Contradictory Precondition</a> <span class="rule-sev is-crit">critical</span><p>Flags <code>requires { false }</code>, <code>requires { ⊥ }</code>, <code>requires { 0 ≡ 1 }</code>, or <code>requires { 0 == 1 }</code>. A contradictory precondition makes the function vacuously proved for any body.</p></li><li><a href="rg003/"><span class="mono">RG003</span> Unproved Build Target</a> <span class="rule-sev is-crit">critical</span><p>Flags <code>proved = False</code>, <code>--unproved</code>, or <code>--output_groups=code</code> in production Bazel files (<code>BUILD.bazel</code>, <code>BUILD</code>, <code>*.bzl</code>).</p></li><li><a href="rg004/"><span class="mono">RG004</span> Foreign FFI Axiom Boundary</a> <span class="rule-sev is-crit">critical</span><p>Flags <code>extern</code> declarations in <code>.rt</code> files. Per Rattle's threat model, each foreign function contract becomes an unverified axiom—one false axiom voids every guarantee including memory safety—and drops verification from x86-64 machine code back to MIR.
+</p></li><li><a href="rg005/"><span class="mono">RG005</span> Opted-In Proof Axiom</a> <span class="rule-sev is-high">high</span><p>Flags non-empty <code>axioms = [...]</code> in Bazel build rules and <code>axiom</code> / <code>postulate</code> declarations in <code>.antt</code> files.
+</p></li><li><a href="rg006/"><span class="mono">RG006</span> Incomplete Proof Hole</a> <span class="rule-sev is-high">high</span><p>Flags <code>todo!</code> and <code>unimplemented!</code> in <code>.rt</code> files, and AnTT's holes in <code>.antt</code> files: <code>?</code>, <code>?name</code> and the probe <code>{! e !}</code>. It also flags a leftover <code>sorry</code> or <code>admit</code>, which AnTT doesn't have but agents carry over from Lean and Rocq.</p></li><li><a href="rg007/"><span class="mono">RG007</span> Active Verdict Axioms Artifact</a> <span class="rule-sev is-high">high</span><p>Flags every non-empty, non-comment entry inside <code>*.verdict.axioms</code> files generated during Rattle verification.
+</p></li><li><a href="rg008/"><span class="mono">RG008</span> Unsafe Block or Impl Surface</a> <span class="rule-sev is-warn">medium</span><p>Flags <code>unsafe</code> blocks, <code>unsafe fn</code>, and <code>unsafe impl</code> in <code>.rt</code> files so reviewers can inspect separation-logic invariants.
+</p></li><li><a href="rg009/"><span class="mono">RG009</span> Public Function Missing Contract</a> <span class="rule-sev is-warn">medium</span><p>Flags truly public functions (<code>pub fn</code>, <code>pub unsafe fn</code>, <code>pub const fn</code>, <code>pub async fn</code>) that omit an <code>ensures { ... }</code> or <code>spec { ... }</code>, and a program's <code>main</code> that also has no <code>always</code>. Restricted-visibility helpers (<code>pub(crate)</code>, <code>pub(super)</code>) are excluded.
+</p></li><li><a href="rg010/"><span class="mono">RG010</span> Public Function Missing <code>#[total]</code></a> <span class="rule-sev is-clean">low</span><p>Flags public functions that omit <code>#[total]</code> (either directly on the function or via a module-level <code>#![total]</code> attribute).
+</p></li><li><a href="rg011/"><span class="mono">RG011</span> Prechecked Proof Trust</a> <span class="rule-sev is-warn">medium</span><p>Flags <code>prechecked_proofs</code> in Bazel build rules, which shifts trust to the external artifact producer.
+</p></li><li><a href="rg012/"><span class="mono">RG012</span> Commented-Out Contract, Test Unproved Target, or Suppression</a> <span class="rule-sev is-clean">info</span><p>Flags:
+- Commented-out <code>// requires ...</code> or <code>// ensures ...</code> lines
+- <code>rattle-guard:ignore</code> or <code>allow(unverified)</code> suppressions
+- <code>proved = False</code> inside <code>tests/</code> or <code>test/</code> Bazel directories
+</p></li><li><a href="rg013/"><span class="mono">RG013</span> Vacuous <code>panics_only_if</code> Clause</a> <span class="rule-sev is-high">high</span><p>Flags <code>panics_only_if { true }</code>, <code>panics_only_if { ⊤ }</code>, <code>panics_only_if { () ≡ () }</code>, or named variants in <code>.rt</code> files that effectively waive panic freedom.</p></li><li><a href="rg014/"><span class="mono">RG014</span> Result-Disconnected Postcondition</a> <span class="rule-sev is-high">high</span><p>Flags a pure <code>pub fn</code> (no <code>&amp;mut</code> parameters) with an explicit non-unit return type (<code>-&gt; T</code>, <code>T != ()</code>) whose non-vacuous <code>ensures</code> contract never references <code>result</code>.
+</p></li><li><a href="rg015/"><span class="mono">RG015</span> Weakened Contract in Diff</a> <span class="rule-sev is-high">high</span><p>In <code>--diff &lt;BASE_REF&gt;</code> mode, compares modified <code>.rt</code> files against the same file at the merge base and flags existing <code>pub fn</code> declarations that:
+- removed <code>#[total]</code> (or module <code>#![total]</code>),
+- removed <code>ensures</code> completely,
+- dropped postcondition conjuncts (joined by <code>×</code>),
+- no longer say what <code>result</code> equals, or
+- added a new <code>requires</code> precondition.</p></li><li><a href="rg016/"><span class="mono">RG016</span> Redundant Unsigned Type Bound</a> <span class="rule-sev is-warn">medium</span><p>Flags postconditions on unsigned integer return types (<code>u8</code>, <code>u16</code>, <code>u32</code>, <code>u64</code>, <code>u128</code>, <code>usize</code>) that only assert bounds already guaranteed by the type system (e.g. <code>ensures { result &gt;= 0 }</code> or <code>ensures { result &lt;= 255 }</code> on <code>-&gt; u8</code>).
+</p></li><li><a href="rg019/"><span class="mono">RG019</span> Unproved Library Modules</a> <span class="rule-sev is-high">high</span><p>Flags a non-empty <code>unproved = [...]</code> in a Bazel target. The library still builds as proved, but nothing checks the contracts in those modules.
+</p></li><li><a href="rg020/"><span class="mono">RG020</span> Trivial Spec Definition</a> <span class="rule-sev is-warn">medium</span><p>Flags a top-level definition in <code>specs/</code> whose every equation is <code>⊤</code> or <code>Unit</code>. A contract that cites it looks specific and says nothing.</p></li><li><a href="rg021/"><span class="mono">RG021</span> Misleading Constructor Pattern</a> <span class="rule-sev is-high">high</span><p>Flags names that look like a test and only bind a new variable, so they match anything:</p></li><li><a href="rg022/"><span class="mono">RG022</span> Rewritten Contract in Diff</a> <span class="rule-sev is-warn">medium</span><p>In <code>--diff</code> mode, flags a <code>pub fn</code> whose <code>ensures</code> changed in a way that <code>RG015</code> can't call weaker. The new clause may be stronger, weaker or the same, so a person should compare the two.
+</p></li><li><a href="rg023/"><span class="mono">RG023</span> Unscanned Source</a> <span class="rule-sev is-warn">medium</span><p>Flags a source that a build could use and this scan didn't read: a symbolic link that leads out of the scan, a file over 16 MB, or a folder nested more than 64 deep. A link to something else in the same scan is fine, and so are Bazel's own <code>bazel-*</code> links.
+</p></li><li><a href="rg024/"><span class="mono">RG024</span> Hidden or Look-alike Text</a> <span class="rule-sev is-high">high</span><p>Flags text that may not mean what it shows:</p></li><li><a href="rg025/"><span class="mono">RG025</span> Unspecified Mutation</a> <span class="rule-sev is-clean">low</span><p>Flags a <code>pub fn</code> that takes a <code>&amp;mut</code> when no <code>ensures</code> says what it is afterwards. <code>x.new</code> counts, and so does passing the whole <code>x</code> to a spec. <code>x.old</code> alone doesn't.</p></li><li><a href="rg026/"><span class="mono">RG026</span> Unlimited IO</a> <span class="rule-sev is-warn">medium</span><p>Flags a <code>pub fn</code> that is <code>#[unconfined]</code>, or has a <code>requires io</code> or <code>ensures io</code>, with no <code>always io</code> or <code>spec</code>. As Rattle's docs put it, such a contract allows any IO.
+</p></li><li><a href="rg027/"><span class="mono">RG027</span> Equality on an Opaque Type</a> <span class="rule-sev is-warn">medium</span><p>Flags <code>result ≡ x</code> where both are a <code>Cell</code>, <code>RefCell</code>, <code>Mutex</code>, <code>RwLock</code>, atomic, <code>Weak</code> or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract. Two <code>MaybeUninit</code>s that a clause sees as <code>None</code> are equal too, whatever bytes they hold.
+</p></li><li><a href="rg028/"><span class="mono">RG028</span> Meaning Changed Beneath a Contract</a> <span class="rule-sev is-warn">medium</span><p>In <code>--diff</code> mode, flags a definition in <code>specs/</code> whose text changed, and a constant with a new value that a contract in the same file cites as <code>types.NAME</code>. The contracts themselves look untouched in the diff. Comments and spacing don't count as a change.
+</p></li><li><a href="rg029/"><span class="mono">RG029</span> Audit Settings Changed</a> <span class="rule-sev is-high">high</span><p>In <code>--diff</code> mode, flags a <code>rattle-guard.toml</code> that was added or edited, since it can turn rules off or leave files out. <code>disable_rules</code> can't turn this rule off.
+</p></li><li><a href="rg030/"><span class="mono">RG030</span> Precondition on a Later Value</a> <span class="rule-sev is-high">high</span><p>Flags a <code>requires</code> about <code>x.new</code>, where <code>x</code> is a <code>&amp;mut</code> parameter. That is the value after the call, so no caller can promise it, while the proof may assume it. Rattle refuses the plain form, and says that its check misses others, such as <code>( x ).new</code> and <code>max (x.new)(y)</code>.</p></li><li><a href="rg031/"><span class="mono">RG031</span> Postcondition Ignores the Input</a> <span class="rule-sev is-clean">low</span><p>Flags a <code>pub fn</code> whose <code>ensures</code> clauses all describe <code>result</code> and never mention a parameter, as in <code>ensures { specs.IsSorted result }</code> on a sort. An empty list is sorted, so code that drops every item still meets that contract.</p></li></ul>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

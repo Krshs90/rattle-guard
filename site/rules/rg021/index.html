@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG021: Misleading Constructor Pattern in Rattle</title>
+  <meta name="description" content="Flags names that look like a test and only bind a new variable, so they match anything:" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg021/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG021: Misleading Constructor Pattern in Rattle" />
+  <meta property="og:description" content="Flags names that look like a test and only bind a new variable, so they match anything:" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg021/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG021 <span class="rule-sev is-high">high</span></p>
+      <h1>Misleading Constructor Pattern</h1>
+      <div class="rule-body">
+        <p>Flags names that look like a test and only bind a new variable, so they match anything:
+
+- <code>Some LIMIT</code>, <code>Some 1u8</code>, <code>Some -1</code> and <code>Some &#x27;a&#x27;</code>, and the same after <code>Ok</code> and <code>Err</code>
+- <code>x∷[]</code> or <code>n+1</code> in a pattern, since an operator without spaces is part of a name
+- <code>let Hue::Warm = ..</code>
+- a parameter's own name in a pattern or a <code>let</code>, as in <code>Some x</code>, which no longer means the parameter
+- <code>Some Hue::Warm</code> where the result holds a reference
+- a capitalized name in a later case that isn't one of the type's, as in <code>[ Some n ↦ .. | Nome ↦ .. ]</code>
+
+It also flags <code>(x : ℕ) × ..</code> in an <code>ensures</code> where <code>x</code> is a parameter. That means "for some <code>x</code>", so the claim isn't about the one that was given. <code>(x : ℕ) → ..</code> means "for every <code>x</code>", which only says more, and isn't flagged.
+
+Rattle accepts it without a warning. See "Contracts that mislead" in <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md">THREAT_MODEL_DETAILS.md</a>.
+
+<strong>Good:</strong> <code>ensures { result ≡ Some types.LIMIT }</code></p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG021</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg020/"><span>Before</span>RG020 Trivial Spec Definition</a><a href="../rg022/"><span>Next</span>RG022 Rewritten Contract in Diff</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

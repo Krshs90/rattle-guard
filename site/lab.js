@@ -1,5 +1,7 @@
 // The contract lab: which answers a contract lets a function return.
 import { explore } from "./passes.js";
+import { linesOf, says as readContracts } from "./says.js";
+import { suggestions } from "./suggest.js";
 
 const PRESETS = {
   bound: "pub fn larger(x: u8, y: u8) -> u8\n    ensures { x ≤ result }",
@@ -29,6 +31,9 @@ export function startLab(el) {
   const says = document.getElementById("lab-says");
   const detail = document.getElementById("lab-detail");
   const copy = document.getElementById("lab-copy");
+  const words = document.getElementById("lab-words");
+  const stronger = document.getElementById("lab-try");
+  const clause = document.getElementById("lab-clause");
   let found = null;
   let values = [];
 
@@ -75,7 +80,27 @@ export function startLab(el) {
     }
   }
 
+  // What the contract says in words, and one that would leave a single answer.
+  let edit = null;
+  function explain() {
+    const files = { "lab.rt": editor.value };
+    const [contract] = readContracts(files).contracts;
+    words.replaceChildren(...(contract ? linesOf(contract).slice(0, 8) : []).map((text) => el("li", { textContent: text })));
+    const found = suggestions(files).find((s) => s.clauses.length === 1)?.clauses[0];
+    edit = found?.edit ?? null;
+    stronger.hidden = !found;
+    clause.textContent = found?.clause ?? "";
+  }
+  document.getElementById("lab-use").addEventListener("click", () => {
+    if (!edit) return;
+    const chars = Array.from(editor.value);
+    chars.splice(edit.start, edit.end - edit.start, edit.text);
+    load(chars.join(""));
+    editor.focus();
+  });
+
   function read() {
+    explain();
     found = explore(editor.value);
     copy.hidden = !editor.value.trim();
     if (!found.params) {

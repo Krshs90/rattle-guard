@@ -89,7 +89,7 @@
         <ul id="site-menu" class="site-menu" popover="auto">
           <li><a href="?tab=lab">Lab</a></li>
           <li><a href="#reports" id="nav-reports-link">Reports</a></li>
-          <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md" target="_blank" rel="noopener">Docs</a></li>
+          <li><a href="rules/">Rules</a></li>
           <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Action</a></li>
           <li><a class="nav-cta" href="https://github.com/Krshs90/rattle-guard" target="_blank" rel="noopener">GitHub &nearr;</a></li>
         </ul>
@@ -223,6 +223,11 @@
             <p id="lab-says" class="lab-says" role="status" aria-live="polite"></p>
             <div id="lab-view"></div>
             <p id="lab-detail" class="lab-detail"></p>
+            <ul id="lab-words" class="lab-words" aria-label="What the contract says"></ul>
+            <div id="lab-try" class="lab-try" hidden>
+              <span>Stronger: <code id="lab-clause"></code></span>
+              <button type="button" id="lab-use" class="btn-secondary">Use it</button>
+            </div>
             <button type="button" id="lab-copy" class="btn-secondary">Copy link</button>
           </div>
         </div>

@@ -160,6 +160,24 @@ def scan_repo(binary: Path, dest: Path) -> tuple[dict | None, float, str | None]
     except Exception as exc:
         return None, dt_ms, f"bad_json:{exc}"
 
+def read_answers(binary: Path, dest: Path) -> dict:
+    """How many contracts this could try, and how many of those leave several answers."""
+    def ask(command: str) -> dict:
+        p = subprocess.run(
+            [str(binary), command, str(dest), "--format", "json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        return json.loads(p.stdout)
+
+    try:
+        verdicts = Counter(f["verdict"] for f in ask("passes")["functions"])
+        suggested = sum(1 for s in ask("suggest")["suggestions"] if s["clauses"])
+    except (subprocess.TimeoutExpired, ValueError, KeyError):
+        return {"tried": 0, "loose": 0, "suggested": 0}
+    loose = verdicts["several"] + verdicts["always"]
+    return {"tried": loose + verdicts["one"] + verdicts["pinned"] + verdicts["nothing"], "loose": loose, "suggested": suggested}
+
+
 def extract_record(name: str, sha: str, data: dict, dt_ms: float) -> dict:
     m = data["metrics"]
     n_files = (
@@ -233,6 +251,8 @@ def render_markdown(payload: dict) -> str:
         f"| Weighted `ensures` coverage (`pub fn`) | **{agg['avg_contract_coverage_pct']:.1f}%** ({agg['total_ensures']:,} / {agg['total_pub_fn']:,}) |",
         f"| Weighted `#[total]` coverage (`pub fn`) | **{agg['avg_total_coverage_pct']:.1f}%** ({agg['total_total_fn']:,} / {agg['total_pub_fn']:,}) |",
         f"| Total `unsafe` / axiom occurrences | **{agg['total_unsafe']:,}** / **{agg['total_axioms']:,}** |",
+        f"| Contracts that let several answers through | **{agg['answers']['loose']:,}** of {agg['answers']['tried']:,} that `passes` can decide |",
+        f"| Functions that `suggest` has a full contract for | **{agg['answers']['suggested']:,}** |",
         f"| Total scan time (`rattle-guard` release) | **{agg['total_scan_ms']/1000:.2f} s** ({agg['files_per_sec']:,.1f} files/s, {agg['lines_per_sec']:,} lines/s) |",
         "",
         "## Verdict & Grade Distribution",
@@ -368,7 +388,7 @@ def main() -> int:
                         continue
                     total_scan_ms += dt_ms
                     sha = get_sha(dest)
-                    results.append(extract_record(slug, sha, data, dt_ms))
+                    results.append({**extract_record(slug, sha, data, dt_ms), "answers": read_answers(binary, dest)})
                     tool_version = data.get("version", tool_version)
                 finally:
                     shutil.rmtree(dest, ignore_errors=True)
@@ -425,6 +445,9 @@ def main() -> int:
             "avg_total_coverage_pct": round(total_total_fn / total_pub_fn * 100.0, 1) if total_pub_fn else 0.0,
             "total_unsafe": sum(r["unsafe_count"] for r in results),
             "total_axioms": sum(r["axiom_count"] for r in results),
+            "answers": {
+                key: sum(r["answers"][key] for r in results) for key in ("tried", "loose", "suggested")
+            },
             "verdicts": {v: verdicts_c.get(v, 0) for v in VERDICTS},
             "grades": {g: grades_c.get(g, 0) for g in GRADES},
             "severity_totals": {

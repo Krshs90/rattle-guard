@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG020: Trivial Spec Definition in Rattle</title>
+  <meta name="description" content="Flags a top-level definition in specs/ whose every equation is ⊤ or Unit. A contract that cites it looks specific and says nothing." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg020/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG020: Trivial Spec Definition in Rattle" />
+  <meta property="og:description" content="Flags a top-level definition in specs/ whose every equation is ⊤ or Unit. A contract that cites it looks specific and says nothing." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg020/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG020 <span class="rule-sev is-warn">medium</span></p>
+      <h1>Trivial Spec Definition</h1>
+      <div class="rule-body">
+        <p>Flags a top-level definition in <code>specs/</code> whose every equation is <code>⊤</code> or <code>Unit</code>. A contract that cites it looks specific and says nothing.
+
+<strong>Bad:</strong>
+``<code>
+abbrev pub IsSafe : ℕ → Type 0
+IsSafe _ = ⊤
+</code>`<code>
+
+A definition that is </code>⊤` in one case and says more in another is fine.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG020</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg019/"><span>Before</span>RG019 Unproved Library Modules</a><a href="../rg021/"><span>Next</span>RG021 Misleading Constructor Pattern</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

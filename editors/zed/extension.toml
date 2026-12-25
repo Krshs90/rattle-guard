@@ -1,0 +1,16 @@
+id = "rattle-guard"
+name = "Rattle Guard"
+version = "0.7.0"
+schema_version = 1
+authors = ["Krshs90"]
+description = "Shows what your Rattle contracts let through, with fixes. Needs the rattle-guard program."
+repository = "https://github.com/Krshs90/rattle-guard"
+
+[language_servers.rattle-guard]
+name = "Rattle Guard"
+languages = ["Rattle"]
+
+# Rattle looks much like Rust. Its contracts aren't Rust, so they get few colors.
+[grammars.rust]
+repository = "https://github.com/tree-sitter/tree-sitter-rust"
+rev = "18b0515fca567f5a10aee9978c6d2640e878671a"
