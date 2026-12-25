@@ -4,7 +4,7 @@
 import { cleanRt, findClauses, isSpace, lineIndex, parseFns, trim, wrongConstructor } from "./engine.js";
 import { evaluate, num, bool, parse, showExpr, sizeOf, U128 } from "./eval.js";
 import {
-  accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsOf, inputsOf, judge, mostTried, readParams, readType, scopeOf, show,
+  accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsOf, inputsOf, isPlainType, judge, mostTried, readParams, readType, scopeOf, show,
 } from "./passes.js";
 import { tidy } from "./says.js";
 import { crateOf, readSpecs } from "./specs.js";
@@ -331,6 +331,8 @@ function suggestFor(chars, f, examples) {
   const params = readParams(f.decl);
   const result = f.decl.returnType === null ? null : readType(f.decl.returnType);
   if (!params || result === null) return null;
+  // It suggests numbers and booleans only.
+  if (!isPlainType(result) || !params.every((p) => isPlainType(p.type) && !p.name.includes("."))) return null;
   const has = (keyword) => f.decl.clauses.some((c) => c.keyword === keyword);
   const hasPromise = has("ensures") || has("spec");
   // Clauses that this can't read may say something else.

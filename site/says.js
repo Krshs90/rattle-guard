@@ -2,7 +2,7 @@
 // looked up. The same code as `src/says.rs`; `scripts/check_parity.mjs` compares
 // the two.
 import { cleanRt, lineIndex, normalizeWs, parseFns, splitTopLevelCommas, trim } from "./engine.js";
-import { isPlainName, parse, showExpr } from "./eval.js";
+import { hasCases, isPlainName, parse, showExpr } from "./eval.js";
 import { citesOwn, crateOf, expand, readSpecs, textOf } from "./specs.js";
 
 const MAX_DEPTH = 24;
@@ -33,7 +33,7 @@ function isBool(e) {
 
 // Whether it needs no words, as in `(x + 1) * 2`.
 const isArithmetic = (e) => Boolean(e.is) || e.name !== undefined
-  || (Boolean(e.op) && !isBool(e) && isArithmetic(e.left) && isArithmetic(e.right));
+  || (Boolean(e.op) && e.op !== "++" && e.op !== "∷" && !isBool(e) && isArithmetic(e.left) && isArithmetic(e.right));
 
 // A value in words, such as "the larger of x and y".
 function term(e) {
@@ -42,7 +42,9 @@ function term(e) {
   if (e.own !== undefined) return e.args.length ? `\`${showExpr(e)}\`` : showExpr(e);
   if (e.op && isBool(e)) return `whether ${truth(e, true)}`;
   if (isArithmetic(e)) return showExpr(e);
+  if (e.op === "++" || e.op === "∷") return `\`${showExpr(e)}\``;
   if (e.op) return `${inner(e.left)} ${e.op} ${inner(e.right)}`;
+  if (hasCases(e)) return `\`${showExpr(e)}\``;
   const [a, b, c] = e.args;
   switch (e.call) {
     case "min": return `the smaller of ${inner(a)} and ${inner(b)}`;
@@ -193,7 +195,11 @@ function wordsOf(text, specs, depth) {
   if (depth > MAX_DEPTH) return `\`${text}\``;
   if (isWhole(text)) return wordsOf(trim(text.slice(1, -1)), specs, depth + 1);
   const read = parse(text);
-  if (read) return claim(tidy((citesOwn(read) && specs && expand(specs, read)) || read));
+  // Cases read better from the text, one at a time.
+  if (read && !hasCases(read)) {
+    const whole = citesOwn(read) && specs ? expand(specs, read) : null;
+    return claim(tidy(whole && !hasCases(whole) ? whole : read));
+  }
   const bound = binder(text);
   if (bound) {
     const groups = bound.groups.map(([names, ty]) => `${names.split(" ").join(", ")} in \`${ty}\``);

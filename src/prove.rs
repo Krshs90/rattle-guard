@@ -55,6 +55,8 @@ fn sign(op: Op) -> &'static str {
         Op::Div => "/",
         Op::Rem => "%",
         Op::Pow => "^",
+        Op::Append => "++",
+        Op::Cons => "∷",
     }
 }
 
@@ -68,7 +70,12 @@ fn write(expr: &Expr, names: &[(&str, String)]) -> Option<String> {
         Expr::Is(Value::Prop(true)) => "⊤".to_string(),
         Expr::Is(Value::Prop(false)) => "⊥".to_string(),
         Expr::Name(name) => names.iter().find(|(n, _)| n == name)?.1.clone(),
-        Expr::Own(..) => return None,
+        // These need types and definitions that the file doesn't have.
+        Expr::Is(_) | Expr::Own(..) | Expr::Elim(..) | Expr::Cases(..) | Expr::Again(..) => {
+            return None
+        }
+        Expr::Call("Some" | "length" | "take" | "drop", _) => return None,
+        Expr::Bin(Op::Append | Op::Cons, ..) => return None,
         Expr::Call("¬", args) => format!("({} → ⊥)", write(args.first()?, names)?),
         Expr::Call(name, args) => {
             let mut out = format!("({name}");
@@ -124,6 +131,10 @@ fn all(clauses: &[Expr], names: &[(&str, String)]) -> Option<String> {
 }
 
 fn claims(c: &Contract) -> Option<Claims> {
+    let mut types = c.params.iter().map(|(_, t)| *t).chain([c.result]);
+    if types.any(|t| !t.is_plain()) {
+        return None;
+    }
     let mut out = Claims {
         params: String::new(),
         bounds: String::new(),

@@ -11,7 +11,7 @@ use std::fmt::Write;
 use std::io;
 use std::path::Path;
 
-use crate::eval::{eval, is_plain_name, parse, Expr, Scope, Value};
+use crate::eval::{eval, is_plain_name, parse, Expr, List, Scope, Value};
 use crate::expr::split_conjuncts;
 use crate::git;
 use crate::lexer::{clean_rt, find_word, parse_fns, FnDecl, LineIndex};
@@ -29,11 +29,40 @@ pub enum Type {
     Unsigned(u128),
     /// `usize`. It has at least 32 bits, and no value that is tried needs more.
     Size,
+    /// An `Option` of one of these.
+    MaybeBool,
+    MaybeUnsigned(u128),
+    MaybeSize,
+    /// A `Vec` or slice of numbers up to this.
+    List(u128),
 }
 
 impl Type {
     pub fn read(text: &str) -> Option<Type> {
-        Some(match text.trim() {
+        let inner = text
+            .trim()
+            .strip_prefix("Option<")
+            .and_then(|t| t.strip_suffix('>'));
+        if let Some(inner) = inner {
+            return Some(match Type::read(inner)? {
+                Type::Bool => Type::MaybeBool,
+                Type::Unsigned(most) => Type::MaybeUnsigned(most),
+                Type::Size => Type::MaybeSize,
+                _ => return None,
+            });
+        }
+        let text = text.trim();
+        let items = text
+            .strip_prefix("Vec<")
+            .and_then(|t| t.strip_suffix('>'))
+            .or_else(|| text.strip_prefix('[').and_then(|t| t.strip_suffix(']')));
+        if let Some(items) = items {
+            return match Type::read(items)? {
+                ty @ (Type::Unsigned(_) | Type::Size) => Some(Type::List(ty.most_tried())),
+                _ => None,
+            };
+        }
+        Some(match text {
             "bool" => Type::Bool,
             "u8" => Type::Unsigned(u128::from(u8::MAX)),
             "u16" => Type::Unsigned(u128::from(u16::MAX)),
@@ -45,19 +74,34 @@ impl Type {
         })
     }
 
+    /// What an `Option` may hold.
+    pub fn inner(self) -> Option<Type> {
+        match self {
+            Type::MaybeBool => Some(Type::Bool),
+            Type::MaybeUnsigned(most) => Some(Type::Unsigned(most)),
+            Type::MaybeSize => Some(Type::Size),
+            _ => None,
+        }
+    }
+
+    /// Whether it is a number or a boolean.
+    pub fn is_plain(self) -> bool {
+        matches!(self, Type::Bool | Type::Unsigned(_) | Type::Size)
+    }
+
     /// The largest number of this type. Rattle builds only for 64 bits.
     pub fn most(self) -> Option<u128> {
         match self {
-            Type::Bool => None,
-            Type::Unsigned(most) => Some(most),
-            Type::Size => Some(u128::from(u64::MAX)),
+            Type::Bool | Type::MaybeBool | Type::List(_) => None,
+            Type::Unsigned(most) | Type::MaybeUnsigned(most) => Some(most),
+            Type::Size | Type::MaybeSize => Some(u128::from(u64::MAX)),
         }
     }
 
     /// The largest to try.
     pub fn most_tried(self) -> u128 {
         match self {
-            Type::Size => u128::from(u32::MAX),
+            Type::Size | Type::MaybeSize => u128::from(u32::MAX),
             _ => self.most().unwrap_or(1),
         }
     }
@@ -91,26 +135,67 @@ pub fn parameters(decl: &FnDecl) -> Option<Vec<(String, Type)>> {
             return None;
         }
         // Two of one name don't compile, and a clause couldn't say which it means.
-        if params.iter().any(|(known, _)| known == name) {
+        let is_same = |known: &String| {
+            known
+                .strip_suffix(".now")
+                .map_or(known == name, |k| k == name)
+        };
+        if params.iter().any(|(known, _)| is_same(known)) {
             return None;
         }
-        params.push((name.to_string(), Type::read(ty)?));
+        // Behind a `&`, a clause sees the value as `x.now`.
+        params.push(match ty.trim().strip_prefix('&') {
+            None => (name.to_string(), Type::read(ty)?),
+            Some(ty) => {
+                let ty = ty.trim_start();
+                let ty = match ty.strip_prefix('\'') {
+                    Some(life) => life.trim_start_matches(crate::lexer::is_ident_char),
+                    None => ty,
+                };
+                (format!("{name}.now"), Type::read(ty)?)
+            }
+        });
     }
     Some(params)
 }
 
+/// `x.now` as the name that it is, for a parameter `x: &T`.
+fn with_params(expr: Expr, params: &[(String, Type)]) -> Expr {
+    let all = |list: Vec<Expr>| list.into_iter().map(|e| with_params(e, params)).collect();
+    match expr {
+        Expr::Own(name, args) if args.is_empty() && params.iter().any(|(p, _)| *p == name) => {
+            Expr::Name(name)
+        }
+        Expr::Own(name, args) => Expr::Own(name, all(args)),
+        Expr::Call(name, args) => Expr::Call(name, all(args)),
+        Expr::Bin(op, a, b) => Expr::Bin(
+            op,
+            Box::new(with_params(*a, params)),
+            Box::new(with_params(*b, params)),
+        ),
+        Expr::Elim(of, cases) => Expr::Elim(
+            Box::new(with_params(*of, params)),
+            cases
+                .into_iter()
+                .map(|(p, e)| (p, with_params(e, params)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// Reads a contract, or returns `None` if any part of it isn't understood.
 fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
+    let result = Type::read(decl.return_type.as_deref()?)?;
+    let params = parameters(decl)?;
     let read = |text: &str| {
-        let expr = parse(text)?;
+        let expr = with_params(parse(text)?, &params);
         if cites_own(&expr) {
             specs.expand(&expr)
         } else {
             Some(expr)
         }
     };
-    let result = Type::read(decl.return_type.as_deref()?)?;
-    let params = parameters(decl)?;
     let (mut requires, mut ensures) = (Vec::new(), Vec::new());
     for clause in &decl.clauses {
         match clause.keyword {
@@ -141,14 +226,21 @@ fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
             .collect(),
         params_text: decl.params.clone(),
     };
-    // An unknown name or a type error shows on any input.
-    let zeros: Vec<Value> = contract.params.iter().map(|(_, t)| least(*t)).collect();
-    let all = contract.requires.iter().chain(&contract.ensures);
-    let mut scope = contract.scope(&zeros);
-    scope.push(("result", least(result)));
-    all.map(|e| eval(e, &scope))
-        .all(|v| matches!(v, Some(Value::Prop(_))))
-        .then_some(contract)
+    // An unknown name or a type error shows on any input, but for an `Option`,
+    // only on one that has a value.
+    let is_claim = |of: fn(Type) -> Value| {
+        let values: Vec<Value> = contract.params.iter().map(|(_, t)| of(*t)).collect();
+        let mut scope = contract.scope(&values);
+        scope.push(("result", of(result)));
+        let mut all = contract.requires.iter().chain(&contract.ensures);
+        all.all(|e| matches!(eval(e, &scope), Some(Value::Prop(_))))
+    };
+    let full = |ty: Type| match (ty, ty.inner()) {
+        (Type::List(_), _) => list(&[0]),
+        (_, Some(inner)) => some(least(inner)),
+        _ => least(ty),
+    };
+    (is_claim(least) && is_claim(full)).then_some(contract)
 }
 
 /// The `t` of a claim `result ≡ t`, if one of the clauses makes it outright.
@@ -228,7 +320,22 @@ fn always_fits(decl: &FnDecl) -> Option<String> {
 fn least(ty: Type) -> Value {
     match ty {
         Type::Bool => Value::Bool(false),
-        _ => Value::Num(0),
+        Type::Unsigned(_) | Type::Size => Value::Num(0),
+        Type::List(_) => Value::List(List::default()),
+        _ => Value::Nothing,
+    }
+}
+
+fn list(items: &[u128]) -> Value {
+    Value::List(List::new(items).unwrap_or_default())
+}
+
+/// `Some` of a value.
+fn some(value: Value) -> Value {
+    match value {
+        Value::Num(n) => Value::SomeNum(n),
+        Value::Bool(b) => Value::SomeBool(b),
+        other => other,
     }
 }
 
@@ -259,10 +366,16 @@ impl Contract {
                 Expr::Is(Value::Num(n)) => {
                     out.extend([n.saturating_sub(1), *n, n.saturating_add(1)]);
                 }
-                Expr::Call(_, args) => args.iter().for_each(|a| walk(a, out)),
+                Expr::Call(_, args) | Expr::Cases(_, _, _, args) => {
+                    args.iter().for_each(|a| walk(a, out));
+                }
                 Expr::Bin(_, a, b) => {
                     walk(a, out);
                     walk(b, out);
+                }
+                Expr::Elim(of, cases) => {
+                    walk(of, out);
+                    cases.iter().for_each(|(_, e)| walk(e, out));
                 }
                 _ => {}
             }
@@ -296,6 +409,27 @@ impl Contract {
         for (i, (_, ty)) in self.params.iter().enumerate() {
             lists.push(match ty {
                 Type::Bool => vec![Value::Bool(true), Value::Bool(false)],
+                Type::MaybeBool => vec![
+                    Value::SomeBool(true),
+                    Value::Nothing,
+                    Value::SomeBool(false),
+                ],
+                Type::List(_) => {
+                    let first = i as u128 + 1;
+                    [
+                        &[first + 1, first][..],
+                        &[first],
+                        &[],
+                        &[first, first + 1],
+                        &[first, first],
+                        &[0],
+                        &[3, 1, 2],
+                    ]
+                    .into_iter()
+                    .take(tries)
+                    .map(list)
+                    .collect()
+                }
                 _ => {
                     let most = ty.most_tried();
                     // Parameters start at 1, 2, 3 .. so that they differ.
@@ -307,6 +441,11 @@ impl Contract {
                         if n <= most && !list.contains(&value) && list.len() < tries {
                             list.push(value);
                         }
+                    }
+                    if ty.inner().is_some() {
+                        list = list.into_iter().map(some).collect();
+                        list.truncate(tries - 1);
+                        list.insert(1, Value::Nothing);
                     }
                     list
                 }
@@ -341,7 +480,59 @@ impl Contract {
 
     /// The results to try: all of a small type, or the likely ones of a large.
     pub fn results(&self, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
-        let most = match self.result {
+        match self.result.inner() {
+            None if matches!(self.result, Type::List(_)) => self.lists(inputs),
+            None => self.results_of(self.result, inputs, constants),
+            Some(inner) => {
+                let held = self.results_of(inner, inputs, constants);
+                std::iter::once(Value::Nothing)
+                    .chain(held.into_iter().map(some))
+                    .collect()
+            }
+        }
+    }
+
+    /// Some short lists, and those that a clause makes with what is near them.
+    fn lists(&self, inputs: &[Value]) -> Vec<Value> {
+        fn walk(expr: &Expr, scope: &Scope, out: &mut BTreeSet<Vec<u128>>) {
+            if let Some(Value::List(list)) = eval(expr, scope) {
+                let items = list.items();
+                out.insert(items.iter().rev().copied().collect());
+                out.insert(items.iter().skip(1).copied().collect());
+                out.insert(items.iter().copied().chain([0]).collect());
+                out.insert(items);
+            }
+            match expr {
+                Expr::Call(_, args) | Expr::Cases(_, _, _, args) => {
+                    args.iter().for_each(|a| walk(a, scope, out));
+                }
+                Expr::Bin(_, a, b) => {
+                    walk(a, scope, out);
+                    walk(b, scope, out);
+                }
+                Expr::Elim(of, cases) => {
+                    walk(of, scope, out);
+                    cases.iter().for_each(|(_, e)| walk(e, scope, out));
+                }
+                _ => {}
+            }
+        }
+        let scope = self.scope(inputs);
+        let mut near: BTreeSet<Vec<u128>> =
+            [vec![], vec![0], vec![1], vec![1, 2], vec![2, 1]].into();
+        for expr in &self.ensures {
+            walk(expr, &scope, &mut near);
+        }
+        for (name, _) in &scope {
+            walk(&Expr::Name((*name).to_string()), &scope, &mut near);
+        }
+        near.iter()
+            .filter_map(|items| List::new(items).map(Value::List))
+            .collect()
+    }
+
+    fn results_of(&self, ty: Type, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
+        let most = match ty {
             Type::Bool => return vec![Value::Bool(false), Value::Bool(true)],
             Type::Unsigned(255) => return (0..=255).map(Value::Num).collect(),
             ty => ty.most_tried(),
@@ -351,14 +542,20 @@ impl Contract {
         near.extend(constants);
         // Whatever a clause compares is where its answers start or stop.
         fn walk(expr: &Expr, scope: &Scope, out: &mut BTreeSet<u128>) {
-            if let Some(Value::Num(n)) = eval(expr, scope) {
+            if let Some(Value::Num(n) | Value::SomeNum(n)) = eval(expr, scope) {
                 out.extend([n.saturating_sub(1), n, n.saturating_add(1)]);
             }
             match expr {
-                Expr::Call(_, args) => args.iter().for_each(|a| walk(a, scope, out)),
+                Expr::Call(_, args) | Expr::Cases(_, _, _, args) => {
+                    args.iter().for_each(|a| walk(a, scope, out));
+                }
                 Expr::Bin(_, a, b) => {
                     walk(a, scope, out);
                     walk(b, scope, out);
+                }
+                Expr::Elim(of, cases) => {
+                    walk(of, scope, out);
+                    cases.iter().for_each(|(_, e)| walk(e, scope, out));
                 }
                 _ => {}
             }
@@ -367,7 +564,7 @@ impl Contract {
             walk(expr, &scope, &mut near);
         }
         for (_, value) in &scope {
-            if let Value::Num(n) = value {
+            if let Value::Num(n) | Value::SomeNum(n) = value {
                 near.insert(*n);
             }
         }
@@ -395,7 +592,8 @@ impl Contract {
 
     /// Whether `results` tries every value of the type.
     fn tries_all(&self) -> bool {
-        matches!(self.result, Type::Bool | Type::Unsigned(255))
+        let ty = self.result.inner().unwrap_or(self.result);
+        matches!(ty, Type::Bool | Type::Unsigned(255))
     }
 }
 
@@ -403,11 +601,18 @@ pub fn show(value: Value) -> String {
     match value {
         Value::Num(n) => n.to_string(),
         Value::Bool(b) | Value::Prop(b) => b.to_string(),
+        Value::List(list) => {
+            let items: Vec<String> = list.items().iter().map(u128::to_string).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Value::Nothing => "None".to_string(),
+        Value::SomeNum(n) => format!("Some({n})"),
+        Value::SomeBool(b) => format!("Some({b})"),
     }
 }
 
 /// Up to four values, with the last one of a longer list.
-fn list(values: &[Value]) -> String {
+fn listed(values: &[Value]) -> String {
     let names: Vec<String> = values.iter().map(|v| show(*v)).collect();
     match names.as_slice() {
         [one] => one.clone(),
@@ -481,16 +686,19 @@ impl Entry {
 pub fn judge(contract: &Contract) -> Verdict {
     let constants = contract.constants();
     let inputs = contract.inputs(&constants);
-    let (mut several, mut nothing, mut unsure) = (None, None, inputs.is_empty());
-    for input in &inputs {
+    let (mut several, mut nothing, mut unsure) = (None, None, false);
+    let mut decided = 0;
+    'inputs: for input in &inputs {
         let mut fit = Vec::new();
         for result in contract.results(input, &constants) {
             match contract.allows(input, result) {
                 Some(true) => fit.push(result),
                 Some(false) => {}
-                None => return Verdict::Unknown,
+                // A number got too big, or a definition went on for too long.
+                None => continue 'inputs,
             }
         }
+        decided += 1;
         if fit.is_empty() {
             // Of a large type, only some results were tried.
             if !contract.tries_all() {
@@ -504,17 +712,15 @@ pub fn judge(contract: &Contract) -> Verdict {
         if fit.len() > 1 && several.is_none() {
             several = Some(Verdict::Several {
                 call: contract.call(input),
-                answers: list(&fit),
+                answers: listed(&fit),
                 tried_all: contract.tries_all(),
             });
         }
     }
     match several.or(nothing) {
         Some(verdict) => verdict,
-        None if unsure => Verdict::Unknown,
-        None => Verdict::One {
-            inputs: inputs.len(),
-        },
+        None if unsure || decided == 0 => Verdict::Unknown,
+        None => Verdict::One { inputs: decided },
     }
 }
 
@@ -579,11 +785,15 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Entry> {
     functions(raw, specs)
         .into_iter()
         .map(|f| Entry {
-            verdict: match (f.contract.as_ref().map(judge), f.pinned) {
-                (Some(verdict), _) if verdict != Verdict::Unknown => verdict,
-                (_, Some(to)) => Verdict::Pinned { to },
-                _ => always_fits(&f.decl)
-                    .map_or(Verdict::Unknown, |answer| Verdict::Always { answer }),
+            verdict: match (
+                always_fits(&f.decl),
+                f.contract.as_ref().map(judge),
+                f.pinned,
+            ) {
+                (Some(answer), _, _) => Verdict::Always { answer },
+                (_, Some(verdict), _) if verdict != Verdict::Unknown => verdict,
+                (_, _, Some(to)) => Verdict::Pinned { to },
+                _ => Verdict::Unknown,
             },
             ensures: ensures_text(&f.decl),
             name: f.decl.name,
@@ -662,8 +872,8 @@ fn compare(file: &str, old: &Contract, new: &Contract) -> Option<Opened> {
                 before: old.text.clone(),
                 after: new.text.clone(),
                 call: new.call(&input),
-                old: list(&before),
-                new: list(&opened),
+                old: listed(&before),
+                new: listed(&opened),
                 tried_all: new.tries_all(),
                 is_weaker,
             };
@@ -1175,11 +1385,50 @@ mod tests {
             ),
         ] {
             let wanted = answer.map_or(Verdict::Unknown, |a| Verdict::Always { answer: a.into() });
-            let header = format!("(x: u8) -> Option<u8> ensures {{ {clause} }}");
+            let header = format!("(x: u8) -> Option<Text> ensures {{ {clause} }}");
             assert_eq!(verdict(&header), wanted, "{clause}");
         }
-        let two = "(x: u8) -> Option<u8> ensures { elim result [ None ↦ ⊤ | _ ↦ ⊤ ] } ensures { P result }";
+        let two = "(x: u8) -> Option<Text> ensures { elim result [ None ↦ ⊤ | _ ↦ ⊤ ] } ensures { P result }";
         assert_eq!(verdict(two), Verdict::Unknown);
+    }
+
+    #[test]
+    fn follows_options_lists_and_cases() {
+        let several = |header: &str| match verdict(header) {
+            Verdict::Several { call, answers, .. } => format!("{call}: {answers}"),
+            other => format!("{other:?}"),
+        };
+        for (header, wanted) in [
+            (
+                "(x: u8) -> Option<u8> ensures { elim result [ Some v ↦ v < 3 | None ↦ x ≡ 0 ] }",
+                "f(1): Some(0), Some(1) or Some(2)",
+            ),
+            (
+                "(x: Option<bool>) -> bool ensures { x ≡ Some true → result ≡ true }",
+                "f(None): false or true",
+            ),
+            (
+                "(a: &[u8]) -> Vec<u8> ensures { length result ≡ length a.now }",
+                "f([2, 1]): [1, 2] or [2, 1]",
+            ),
+            (
+                "(a: &'a Vec<u8>, n: &u8) -> usize ensures { result ≥ length (take n.now a.now) }",
+                "f([2, 1], 2): 2, 3 or 4294967295",
+            ),
+            (
+                "(n: u8) -> u8 ensures { elim n [ zero ↦ result ≡ 0 | suc m ↦ result ≤ m ] }",
+                "f(2): 0 or 1",
+            ),
+        ] {
+            assert_eq!(several(header), wanted, "{header}");
+        }
+        for header in [
+            "(x: u8) -> Option<u8> ensures { result ≡ cond (ltb x 9) (Some (x + 1)) None }",
+            "(a: Vec<u8>, b: Vec<u8>) -> Vec<u8> ensures { result ≡ a ++ b }",
+            "(a: &[u8]) -> Option<u8> ensures { elim a.now [ x ∷ _ ↦ result ≡ Some x | [] ↦ result ≡ None ] }",
+        ] {
+            assert!(matches!(verdict(header), Verdict::One { .. }), "{header}");
+        }
     }
 
     #[test]
@@ -1195,7 +1444,9 @@ mod tests {
             "(x: u8) -> u8 ensures { result == x }",
             "(x: &u8) -> u8 ensures { result ≤ x }",
             "(x: i8) -> u8 ensures { result ≤ 9 }",
-            "(x: u8) -> Option<u8> ensures { ⊤ }",
+            "(x: u8) -> Option<String> ensures { ⊤ }",
+            "(x: &u8) -> u8 ensures { result ≤ x.old }",
+            "(x: u8) -> Vec<bool> ensures { ⊤ }",
             "(max: u8) -> u8 ensures { result ≤ max }",
             "(x: u8) -> u8 ensures { result ≤ 9 } ensures io { ⊤ }",
             "(x: u8) -> u8 requires { specs.p x } ensures { result ≤ 9 }",

@@ -5,8 +5,12 @@
 //! simple form, from files that leave the usual names and operators alone.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
-use crate::eval::{is_own_name, is_plain_name, parse_words, words, Expr, Op, Value, FUNCTIONS};
+use crate::eval::{
+    is_own_name, is_plain_name, parse_patterns, parse_words, words, Expr, Op, Pattern, Rules,
+    Value, FUNCTIONS,
+};
 use crate::lexer::{clean_antt, clean_rt, find_word};
 use crate::scanner::in_parallel;
 
@@ -17,15 +21,18 @@ const MAX_SIZE: usize = 400;
 const MAX_DEPTH: usize = 24;
 
 /// Modules whose operators and functions mean what `eval` takes them to mean.
-const USUAL: [&str; 9] = [
+const USUAL: [&str; 12] = [
     "Prim.Native.Nat",
     "RattleGenerated.Prelude",
     "RattleSpecs.ThisTarget",
     "native.Bool",
+    "native.List",
     "native.Nat",
     "std.Bool",
+    "std.List",
     "std.Logic",
     "std.Nat",
+    "std.Option",
     "std.Path",
 ];
 
@@ -37,8 +44,8 @@ const MAX_TEXT: usize = 400;
 
 #[derive(Debug, Clone, Default)]
 struct Definition {
-    /// Each equation's parameters and body. `None` for one of another form.
-    equations: Vec<Option<(Vec<String>, Expr)>>,
+    /// Each equation's patterns and body. `None` for one of another form.
+    equations: Vec<Option<(Vec<Pattern>, Expr)>>,
     /// Whether its type is over ℕ, Bool and claims alone.
     is_simple: bool,
 }
@@ -159,8 +166,13 @@ fn read_constants(raw: &str) -> HashMap<String, u128> {
         .collect()
 }
 
+/// Names that a file may well use for something of its own. Then only what cites
+/// them there is left alone.
+const COMMON: [&str; 6] = ["Some", "length", "take", "drop", "none", "some"];
+
 fn is_usual(name: &str) -> bool {
-    FUNCTIONS.iter().any(|(f, _)| *f == name) || name.contains('◌')
+    let is_function = FUNCTIONS.iter().any(|(f, _)| *f == name);
+    (is_function && !COMMON.contains(&name)) || name.contains('◌')
 }
 
 /// Reads one file, or gives an empty module if it might change what a usual name
@@ -260,12 +272,9 @@ fn read_blocks(blocks: Vec<Vec<String>>, module: &str) -> Module {
                 definition.is_simple = is_simple_type(&block[1..at], &block[at + 1..]);
             }
             Some(at) => {
-                let params = block[1..at].to_vec();
-                let is_plain = params.iter().all(|p| p == "_" || is_plain_name(p));
+                let patterns = parse_patterns(&block[1..at]);
                 let body = parse_words(block[at + 1..].to_vec());
-                definition
-                    .equations
-                    .push(body.filter(|_| is_plain).map(|body| (params, body)));
+                definition.equations.push(patterns.zip(body));
             }
             None => definition.equations.push(None),
         }
@@ -328,7 +337,7 @@ fn is_simple_type(params: &[String], ty: &[String]) -> bool {
         match word.as_str() {
             "(" => in_names = true,
             ":" => in_names = false,
-            ")" | "→" | "ℕ" | "Bool" | "Type" | "0" => {
+            ")" | "→" | "ℕ" | "Bool" | "Option" | "List" | "Type" | "0" => {
                 if in_names {
                     // `(ℕ → ℕ) → ..`: a function as an argument.
                     return false;
@@ -368,6 +377,13 @@ impl Specs {
             (home, name) = (from, old);
         }
         None
+    }
+
+    /// Whether a file of the specs gives a usual name a meaning of its own.
+    fn has_own(&self, module: &str, name: &str) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(|m| m.definitions.contains_key(name) || m.imports.contains_key(name))
     }
 
     /// The text of a definition that a contract cites, such as `specs.larger`,
@@ -414,12 +430,30 @@ impl Specs {
         };
         match expr {
             Expr::Is(value) => Some(Expr::Is(*value)),
+            Expr::Call(name, _) if module.is_some_and(|m| self.has_own(m, name)) => None,
             Expr::Call(name, args) => Some(Expr::Call(name, all(args)?)),
             Expr::Bin(op, a, b) => {
                 let mut both = all(&[(**a).clone(), (**b).clone()])?;
                 let b = both.pop()?;
                 Some(Expr::Bin(*op, Box::new(both.pop()?), Box::new(b)))
             }
+            Expr::Elim(of, cases) => {
+                let of = Box::new(self.write_out(of, module, known, left, depth)?);
+                let mut out = Vec::new();
+                for (pattern, body) in cases {
+                    // What the case names hides what had that name. A value that
+                    // is written out could then mean another thing.
+                    let mut known = known.clone();
+                    known.retain(|name, _| !pattern.binds(name));
+                    if module.is_some() && known.values().any(|e| mentions(e, pattern)) {
+                        return None;
+                    }
+                    let body = self.write_case(body, module, &known, pattern, left, depth)?;
+                    out.push((pattern.clone(), body));
+                }
+                Some(Expr::Elim(of, out))
+            }
+            Expr::Cases(..) | Expr::Again(..) => None,
             Expr::Name(name) if known.contains_key(name.as_str()) => {
                 let value = known[name.as_str()].clone();
                 *left = left.checked_sub(value.size())?;
@@ -440,18 +474,61 @@ impl Specs {
                     let value = self.constants.get(constant)?;
                     return args.is_empty().then_some(Expr::Is(Value::Num(*value)));
                 }
+                if module.is_some() && name == "zero" && args.is_empty() {
+                    return Some(Expr::Is(Value::Num(0)));
+                }
                 let args = all(args)?;
                 let (home, definition) = self.find(name, module)?;
-                let [Some((params, body))] = definition.equations.as_slice() else {
-                    return None;
-                };
-                if !definition.is_simple || params.len() != args.len() {
+                if !definition.is_simple {
                     return None;
                 }
+                let names = |params: &[Pattern]| -> Option<Vec<String>> {
+                    let name = |p: &Pattern| match p {
+                        Pattern::Name(name) => Some(name.clone()),
+                        Pattern::Any => Some("_".to_string()),
+                        _ => None,
+                    };
+                    params.iter().map(name).collect()
+                };
+                let plain = match definition.equations.as_slice() {
+                    [Some((params, body))] if params.len() == args.len() => {
+                        names(params).map(|params| (params, body))
+                    }
+                    _ => None,
+                };
+                let Some((params, body)) = plain else {
+                    let mut rules = Compiler {
+                        specs: self,
+                        places: HashMap::new(),
+                        all: Vec::new(),
+                    };
+                    let at = rules.add(home, name, definition, args.len())?;
+                    let all = rules.all.into_iter().collect::<Option<Vec<_>>>()?;
+                    return Some(Expr::Cases(name.clone(), Arc::new(Rules { all }), at, args));
+                };
                 let known = params.iter().map(String::as_str).zip(args).collect();
                 self.write_out(body, Some(home), &known, left, depth + 1)
             }
         }
+    }
+
+    /// The body of one case, where the names that its pattern gives stay names.
+    fn write_case(
+        &self,
+        body: &Expr,
+        module: Option<&str>,
+        known: &HashMap<&str, Expr>,
+        pattern: &Pattern,
+        left: &mut usize,
+        depth: usize,
+    ) -> Option<Expr> {
+        let mut names = Vec::new();
+        bound_by(pattern, &mut names);
+        let mut known = known.clone();
+        for name in names {
+            known.insert(name, Expr::Name(name.to_string()));
+        }
+        self.write_out(body, module, &known, left, depth)
     }
 
     /// The definition that makes a clause always true, such as `specs.IsSafe`
@@ -491,7 +568,7 @@ impl Specs {
                     && definition.equations.iter().all(|equation| {
                         equation.as_ref().is_some_and(|(params, body)| {
                             // A parameter hides a definition of its name.
-                            !matches!(body, Expr::Name(n) if params.contains(n))
+                            !matches!(body, Expr::Name(n) if params.iter().any(|p| p.binds(n)))
                                 && self.is_true(body, Some(home), because, depth + 1)
                         })
                     });
@@ -505,12 +582,127 @@ impl Specs {
     }
 }
 
+fn bound_by<'a>(pattern: &'a Pattern, out: &mut Vec<&'a str>) {
+    match pattern {
+        Pattern::Name(name) => out.push(name),
+        Pattern::Suc(inner) | Pattern::Some(inner) => bound_by(inner, out),
+        Pattern::Cons(first, rest) => {
+            bound_by(first, out);
+            bound_by(rest, out);
+        }
+        Pattern::Any | Pattern::Is(_) => {}
+    }
+}
+
+/// Whether a claim uses a name that a pattern gives.
+fn mentions(expr: &Expr, pattern: &Pattern) -> bool {
+    match expr {
+        Expr::Is(_) => false,
+        Expr::Name(name) => pattern.binds(name),
+        Expr::Own(_, args)
+        | Expr::Call(_, args)
+        | Expr::Cases(_, _, _, args)
+        | Expr::Again(_, args) => args.iter().any(|a| mentions(a, pattern)),
+        Expr::Bin(_, a, b) => mentions(a, pattern) || mentions(b, pattern),
+        Expr::Elim(of, cases) => {
+            mentions(of, pattern) || cases.iter().any(|(_, e)| mentions(e, pattern))
+        }
+    }
+}
+
+/// The most definitions that one claim can need.
+const MAX_RULES: usize = 32;
+
+/// Collects the definitions that one with cases needs, so that they can call
+/// each other.
+struct Compiler<'a> {
+    specs: &'a Specs,
+    places: HashMap<(String, String), usize>,
+    all: Vec<Option<Vec<(Vec<Pattern>, Expr)>>>,
+}
+
+impl Compiler<'_> {
+    /// The place of a definition that takes this many arguments.
+    fn add(&mut self, home: &str, name: &str, of: &Definition, arity: usize) -> Option<usize> {
+        let is_whole = of
+            .equations
+            .iter()
+            .all(|e| e.as_ref().is_some_and(|(p, _)| p.len() == arity));
+        if !of.is_simple || of.equations.is_empty() || !is_whole {
+            return None;
+        }
+        let name = name.rsplit('.').next().unwrap_or(name);
+        let key = (home.to_string(), name.to_string());
+        if let Some(at) = self.places.get(&key) {
+            return Some(*at);
+        }
+        let at = self.all.len();
+        if at == MAX_RULES {
+            return None;
+        }
+        self.places.insert(key, at);
+        self.all.push(None);
+        let mut equations = Vec::new();
+        for (patterns, body) in of.equations.iter().flatten() {
+            let mut names = Vec::new();
+            for pattern in patterns {
+                bound_by(pattern, &mut names);
+            }
+            equations.push((patterns.clone(), self.body(body, home, &names)?));
+        }
+        self.all[at] = Some(equations);
+        Some(at)
+    }
+
+    fn body(&mut self, expr: &Expr, home: &str, names: &[&str]) -> Option<Expr> {
+        let specs = self.specs;
+        let mut all = |list: &[Expr]| -> Option<Vec<Expr>> {
+            list.iter().map(|e| self.body(e, home, names)).collect()
+        };
+        match expr {
+            Expr::Is(value) => Some(Expr::Is(*value)),
+            Expr::Call(name, _) if specs.has_own(home, name) => None,
+            Expr::Call(name, args) => Some(Expr::Call(name, all(args)?)),
+            Expr::Bin(op, a, b) => {
+                let a = Box::new(self.body(a, home, names)?);
+                Some(Expr::Bin(*op, a, Box::new(self.body(b, home, names)?)))
+            }
+            Expr::Elim(of, cases) => {
+                let of = Box::new(self.body(of, home, names)?);
+                let mut out = Vec::new();
+                for (pattern, body) in cases {
+                    let mut names = names.to_vec();
+                    bound_by(pattern, &mut names);
+                    out.push((pattern.clone(), self.body(body, home, &names)?));
+                }
+                Some(Expr::Elim(of, out))
+            }
+            Expr::Name(name) if names.contains(&name.as_str()) => Some(Expr::Name(name.clone())),
+            Expr::Name(name) if name == "zero" => Some(Expr::Is(Value::Num(0))),
+            Expr::Name(name) | Expr::Own(name, _) => {
+                let args = match expr {
+                    Expr::Own(_, args) => all(args)?,
+                    _ => Vec::new(),
+                };
+                if names.contains(&name.as_str()) {
+                    return None;
+                }
+                let (home, definition) = specs.find(name, Some(home))?;
+                let at = self.add(home, name, definition, args.len())?;
+                Some(Expr::Again(at, args))
+            }
+            Expr::Cases(..) | Expr::Again(..) => None,
+        }
+    }
+}
+
 /// Whether a clause cites one of the crate's own definitions or constants.
 pub fn cites_own(expr: &Expr) -> bool {
     match expr {
         Expr::Own(name, _) => is_own_name(name),
         Expr::Call(_, args) => args.iter().any(cites_own),
         Expr::Bin(_, a, b) => cites_own(a) || cites_own(b),
+        Expr::Elim(of, cases) => cites_own(of) || cases.iter().any(|(_, e)| cites_own(e)),
         _ => false,
     }
 }
@@ -575,11 +767,11 @@ grow n = n + n + n + n
         ] {
             assert_eq!(value(&all, claim), Some(Value::Num(wanted)), "{claim}");
         }
+        assert_eq!(value(&all, "specs.two x"), Some(Value::Num(2)));
+        assert_eq!(value(&all, "specs.of_list x"), Some(Value::Num(1)));
         assert_eq!(value(&all, "specs.IsSmall 9"), Some(Value::Prop(true)));
         for claim in [
             "specs.loop x",
-            "specs.of_list x",
-            "specs.two x",
             "specs.missing x",
             "specs.larger x",
             "types.IN",

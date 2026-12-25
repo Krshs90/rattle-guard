@@ -62,6 +62,7 @@ fn is_bool(expr: &Expr) -> bool {
 fn is_arithmetic(expr: &Expr) -> bool {
     match expr {
         Expr::Is(_) | Expr::Name(_) => true,
+        Expr::Bin(Op::Append | Op::Cons, ..) => false,
         Expr::Bin(_, a, b) => !is_bool(expr) && is_arithmetic(a) && is_arithmetic(b),
         _ => false,
     }
@@ -82,7 +83,9 @@ fn term(expr: &Expr) -> String {
             format!("whether {} {word} {}", grouped(a, true), grouped(b, true))
         }
         _ if is_arithmetic(expr) => show(expr),
+        Expr::Bin(Op::Append | Op::Cons, ..) => format!("`{}`", show(expr)),
         Expr::Bin(op, a, b) => format!("{} {} {}", inner(a), op.sign(), inner(b)),
+        Expr::Elim(..) | Expr::Cases(..) | Expr::Again(..) => format!("`{}`", show(expr)),
         Expr::Call(name, args) => match (*name, args.as_slice()) {
             ("min", [a, b]) => format!("the smaller of {} and {}", inner(a), inner(b)),
             ("max", [a, b]) => format!("the larger of {} and {}", inner(a), inner(b)),
@@ -288,10 +291,13 @@ fn words_of(text: &str, specs: &Specs, depth: usize) -> (String, bool) {
     if text.starts_with('(') && closing(text) == Some(text.len() - 1) {
         return words_of(text[1..text.len() - 1].trim(), specs, depth + 1);
     }
-    let read = parse(text).map(|e| match cites_own(&e) {
-        true => specs.expand(&e).unwrap_or(e),
-        false => e,
-    });
+    // Cases read better from the text, one at a time.
+    let read = parse(text)
+        .filter(|e| !e.has_cases())
+        .map(|e| match cites_own(&e) {
+            true => specs.expand(&e).filter(|e| !e.has_cases()).unwrap_or(e),
+            false => e,
+        });
     if let Some(expr) = read {
         return (claim(&tidy(expr)), true);
     }
