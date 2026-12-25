@@ -17,6 +17,12 @@ export function readSettings(text = "") {
   return { ignore: list("ignore"), disabled: new Set(list("disable_rules")) };
 }
 
+// `gen` leaves out `gen` and what is in it, and not `generated`.
+function isUnder(path, prefix) {
+  const plain = prefix.replace(/\/+$/, "").replace(/^(\.\/)+/, "");
+  return plain !== "" && (path === plain || path.startsWith(`${plain}/`));
+}
+
 function answers(f) {
   const tried = f.tried_all ? "" : ", of the answers tried";
   switch (f.verdict) {
@@ -31,7 +37,7 @@ function answers(f) {
 
 // `context` has the other files of the crate that give a contract its meaning.
 export function check(path, text, context, settings, least) {
-  if (settings.ignore.some((p) => path.startsWith(p.replace(/^\.\//, "")))) return { findings: [], lenses: [] };
+  if (settings.ignore.some((p) => isUnder(path, p))) return { findings: [], lenses: [] };
   const files = { ...context, [path]: text };
   const wanted = SEVERITIES.indexOf(least);
   const findings = auditFiles(files).findings.filter(

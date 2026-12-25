@@ -989,3 +989,18 @@ fn finds_traps_by_what_they_mean() {
         assert_eq!(hits("RG027", &code), bad, "{ty}");
     }
 }
+
+/// Code that is still being typed is often broken like this.
+#[test]
+fn an_unnamed_parameter_ends_the_scan() {
+    let dir = Dir::new(
+        "unnamed",
+        &[(
+            "a.rt",
+            "pub fn f(: u8) -> Vec<u8> ensures { specs.Good result } { x }\npub fn g(: &mut u8, mut : u8) -> Vec<u8> requires { x.new ≡ 0 } ensures { (x : ℕ) × specs.Good result } { x }\n",
+        )],
+    );
+    let path = dir.0.to_str().unwrap();
+    assert_eq!(run(&["scan", path]).0, 0);
+    assert_eq!(run(&["passes", path]).0, 0);
+}

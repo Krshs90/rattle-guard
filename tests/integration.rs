@@ -581,7 +581,7 @@ fn init_scaffolds_workflow_and_respects_force() {
     let wf = dir.join(".github/workflows/rattle-guard.yml");
     assert!(wf.exists());
     let content = fs::read_to_string(&wf).unwrap();
-    assert!(content.contains("Krshs90/rattle-guard@v0.6.0"));
+    assert!(content.contains("Krshs90/rattle-guard@v0.6.1"));
 
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])

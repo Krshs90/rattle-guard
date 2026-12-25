@@ -53,7 +53,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.6.0
+        uses: Krshs90/rattle-guard@v0.6.1
         with:
           path: "."
           min-score: "80"

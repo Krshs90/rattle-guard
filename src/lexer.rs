@@ -9,6 +9,11 @@ pub fn is_ident_char(c: char) -> bool {
 }
 
 pub fn find_word(haystack: &str, word: &str) -> Option<usize> {
+    // As the name of a parameter that is still being typed. It is found
+    // everywhere, so the search below would never move on.
+    if word.is_empty() {
+        return None;
+    }
     let mut offset = 0usize;
     while let Some(pos) = haystack[offset..].find(word) {
         let abs = offset + pos;

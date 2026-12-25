@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.6.0
+      - uses: Krshs90/rattle-guard@v0.6.1
         with:
           min-score: "80"
           fail-on: "high"

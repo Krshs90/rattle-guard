@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-25
+
+Fixes a scan that never ended.
+
+### Fixed
+- `scan` and `passes` never ended on a parameter with no name, as in `fn f(: u8) -> Vec<u8>`. That was new in v0.6.0, so please update.
+- The VS Code extension took `ignore = ["gen"]` to cover `generated/` too.
+- The release workflow tried to push the Homebrew formula to `main`, which is protected. It now adds the tested formula to the release.
+
 ## [0.6.0] - 2026-12-24
 
 Follows definitions between files, proves contracts with AnTT, traces what your crates trust, and comes to pull requests, VS Code and Homebrew.

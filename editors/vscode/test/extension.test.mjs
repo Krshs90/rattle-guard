@@ -22,6 +22,7 @@ test("shows only what was asked for", () => {
   assert.ok(rules("", "info").includes("RG010"));
   assert.deepEqual(rules('disable_rules = ["RG001"]', "high"), []);
   assert.deepEqual(rules('ignore = ["src/"]', "info"), []);
+  assert.deepEqual(rules('ignore = ["sr"]', "high"), ["RG001"]);
 });
 
 test("takes a contract without its body", () => {
