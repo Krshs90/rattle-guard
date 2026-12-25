@@ -14,11 +14,16 @@ If `rattle-guard` isn't installed, ask before you run `cargo install rattle-guar
 ```sh
 rattle-guard scan .                                  # everything
 rattle-guard scan . --diff origin/main --new-only    # what this change adds or weakens
+rattle-guard passes . --diff origin/main             # wrong answers that this change lets through
 rattle-guard explain RG021                           # one rule and its fix
 rattle-guard review .                                # the text that a person must read
 ```
 
 Exit code 0 is a pass, 1 is a failed gate and 2 means that it couldn't run. Add `--format json` to parse the result.
+
+If this session has the `rattle-guard` MCP tools, use `scan` and `passes` in place of the commands. Both count edits that aren't committed.
+
+`passes` shows answers that a contract would accept. If it says that `larger(1, 2)` may now return 0, tell the user that, since it shows what the change gave up. More than one answer can be right, so ask when you can't tell.
 
 ## What to do with a finding
 

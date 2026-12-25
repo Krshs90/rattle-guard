@@ -407,6 +407,10 @@ fn a_hostile_git_config_runs_nothing() {
     let (code, out, err) = run(&["scan", dir.0.to_str().unwrap(), "--diff", "HEAD~1"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("RG001"));
+    // An edit that isn't committed is where `git diff` would run the filter.
+    dir.write("a.rt", &format!("{WEAK}// c\n"));
+    let (_, out, _) = run(&["scan", dir.0.to_str().unwrap(), "--diff", "HEAD"]);
+    assert!(out.contains("RG001"));
     assert!(
         !proof.exists(),
         "git ran a program from the scanned repository"
@@ -483,4 +487,173 @@ fn repeated_findings_are_counted_and_the_verdict_comes_last() {
     assert!(short.find("MINOR_FINDINGS") > short.rfind("RG010"));
     let (_, all, _) = run(&["scan", path, "--all"]);
     assert_eq!(all.matches("RG010 Public").count(), 30);
+}
+
+#[test]
+fn diff_mode_sees_edits_that_are_not_committed() {
+    let dir = Dir::new(
+        "worktree",
+        &[
+            ("same.rt", WEAK),
+            ("edited.rt", "pub fn a() {}\r\n"),
+            ("ends.rt", WEAK),
+            ("gone.rt", WEAK),
+            (".gitignore", "built/\n"),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["-c", "core.autocrlf=false", "add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    dir.write("edited.rt", WEAK);
+    dir.write("ends.rt", &WEAK.replace('\n', "\r\n"));
+    dir.write("new.rt", WEAK);
+    dir.write("staged.rt", WEAK);
+    dir.write("built/out.rt", WEAK);
+    dir.git(&["add", "staged.rt"]);
+    fs::remove_file(dir.0.join("gone.rt")).unwrap();
+    let (code, out, err) = run(&["scan", dir.0.to_str().unwrap(), "--diff", "main", "--all"]);
+    assert_eq!(code, 0, "{err}");
+    for (file, is_changed) in [
+        ("edited.rt", true),
+        ("new.rt", true),
+        ("staged.rt", true),
+        ("same.rt", false),
+        ("ends.rt", false),
+        ("out.rt", false),
+    ] {
+        assert_eq!(out.contains(file), is_changed, "{file}\n{out}");
+    }
+    let (code, _, err) = run(&["scan", dir.0.to_str().unwrap(), "--diff", "nope"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("can't compare with 'nope'"), "{err}");
+}
+
+const LARGER: &str = "#[total]\npub fn larger(x: u8, y: u8) -> u8\n    ensures { result ≡ max x y }\n{ if x < y { y } else { x } }\n";
+
+/// A repository whose contract got weaker, and not yet in a commit.
+fn weakened(name: &str) -> Dir {
+    let dir = Dir::new(name, &[("src/lib.rt", LARGER)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    dir.write("src/lib.rt", &LARGER.replace("≡ max x y", "≤ 255"));
+    dir
+}
+
+#[test]
+fn a_weakened_contract_comes_with_an_answer_it_now_allows() {
+    let dir = weakened("passes");
+    let path = dir.0.to_str().unwrap();
+    let says = "larger(1, 2) had to return 2, and may now return 0, 1, 3 … 255.";
+    let (code, out, _) = run(&["passes", path, "--diff", "main"]);
+    assert_eq!(code, 0);
+    assert!(out.contains(says), "{out}");
+    assert_eq!(run(&["passes", path, "--diff", "main", "--strict"]).0, 1);
+    assert_eq!(run(&["passes", path, "--strict"]).0, 0);
+    let (_, out, _) = run(&["scan", path, "--diff", "main", "--new-only"]);
+    // Long messages are wrapped.
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        out.contains("`larger(1, 2)` had to return 2, and may now return 0, 1, 3 … 255."),
+        "{out}"
+    );
+    assert_eq!(run(&["passes", path, "--format", "sarif"]).0, 2);
+
+    // A bound that got looser names no equality, and still counts as weaker.
+    dir.write("src/lib.rt", &LARGER.replace("≡ max x y", "≤ max x y"));
+    dir.git(&["commit", "-qam", "b"]);
+    dir.write("src/lib.rt", &LARGER.replace("≡ max x y", "≤ x + y"));
+    let found = rules(&dir.0, &["--diff", "HEAD"]);
+    assert_eq!(found, ["RG015(2)"]);
+}
+
+/// Sends these lines to the MCP server, and returns what it answered.
+fn mcp(root: &str, lines: &[u8]) -> Vec<String> {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+        .args(["mcp", root])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(lines).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+fn call(tool: &str, arguments: &str) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"{tool}\",\"arguments\":{arguments}}}}}\n"
+    )
+}
+
+#[test]
+fn the_mcp_server_speaks_the_protocol() {
+    let dir = weakened("mcp");
+    let root = dir.0.to_str().unwrap();
+    let start = |version: &str| {
+        format!("{{\"jsonrpc\":\"2.0\",\"id\":\"a\\n\",\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"{version}\"}}}}\n")
+    };
+    let out = mcp(
+        root,
+        (start("2025-03-26") + &start("1999-01-01")).as_bytes(),
+    );
+    assert!(
+        out[0].contains("\"id\":\"a\\n\"") && out[0].contains("\"protocolVersion\":\"2025-03-26\"")
+    );
+    assert!(out[1].contains("\"protocolVersion\":\"2025-11-25\""));
+
+    let mut lines = b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\n".to_vec();
+    lines.extend(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\nnot json\n\xff\n[]\n");
+    lines.extend(b"{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"x\"}\n");
+    lines.extend(vec![b'a'; 3 << 20]);
+    lines.extend(b"\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/list\"}");
+    let out = mcp(root, &lines);
+    let starts = [
+        "\"id\":7,\"result\":{}",
+        "-32700",
+        "-32700",
+        "-32600",
+        "\"id\":8,\"error\"",
+        "too long",
+        "\"id\":9,\"result\"",
+    ];
+    assert_eq!(out.len(), starts.len(), "{out:#?}");
+    for (line, part) in out.iter().zip(starts) {
+        assert!(line.contains(part), "{part} in {line}");
+    }
+}
+
+#[test]
+fn the_mcp_tools_stay_in_the_project() {
+    let dir = weakened("mcp_tools");
+    let root = dir.0.to_str().unwrap();
+    for tool in ["scan", "passes"] {
+        let out = mcp(root, call(tool, "{\"diff\":\"main\"}").as_bytes());
+        assert!(out[0].contains("may now return 0, 1, 3 … 255"), "{out:?}");
+        assert!(out[0].contains("\"isError\":false"));
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/", dir.0.join("away")).unwrap();
+    for arguments in [
+        "{\"path\":\"..\"}",
+        "{\"path\":\"/\"}",
+        "{\"path\":\"away\"}",
+        "{\"path\":7}",
+        "{\"diff\":\"--output=x\"}",
+        "{\"config\":\"x\"}",
+        "[]",
+    ] {
+        let out = mcp(root, call("scan", arguments).as_bytes());
+        assert!(out[0].contains("\"isError\":true"), "{arguments}: {out:?}");
+    }
+    // Settings that hide something are named, wherever the scan starts.
+    dir.write("rattle-guard.toml", "disable_rules = [\"RG016\"]\n");
+    let out = mcp(root, call("scan", "{\"path\":\"src\"}").as_bytes());
+    assert!(out[0].contains("leaves out: rules RG016") && !out[0].contains("RG016 Redundant"));
 }

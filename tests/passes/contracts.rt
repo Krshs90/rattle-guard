@@ -1,0 +1,40 @@
+//! Contracts for `scripts/check_parity.mjs` and `scripts/fuzz.mjs`, which
+//! compare the answers of the command line and of the website.
+
+pub fn larger(x: u8, y: u8) -> u8 ensures { result ≡ max x y } { if x < y { y } else { x } }
+pub fn loose(x: u8, y: u8) -> u8 ensures { result ≤ 255 } { x }
+pub fn either(x: u8, y: u8) -> u8 ensures { result ≡ x ⊎ result ≡ y } { x }
+pub fn clamp(value: u64, low: u64, high: u64) -> u64
+    requires { low ≤ high }
+    ensures within { (low ≤ result) × (result ≤ high) }
+{ low }
+pub fn exact(value: u64, low: u64, high: u64) -> u64
+    requires { low ≤ high }
+    ensures { result ≡ min high (max low value) }
+{ low }
+pub fn digit(byte: u8) -> bool ensures { result ≡ true ↔ (48 ≤ byte) × (byte < 58) } { false }
+pub fn half_known(byte: u8) -> bool ensures { result ≡ true → byte < 58 } { false }
+pub fn never(x: u8) -> u8 ensures { result < x × x < result } { x }
+pub fn powers(n: u32) -> u128 requires { n < 100 } ensures { result ≡ 2 ^ n - 1 } { 0 }
+pub fn too_big(n: u32) -> u64 ensures { result ≤ 10 ^ n } { 0 }
+pub fn split(n: u32, by: u32) -> u32 ensures { result * by + n % by ≡ n } { 0 }
+pub fn center(span: usize, extent: usize) -> usize
+    requires { span ≤ extent }
+    ensures { (2 * result + span ≤ extent) × (extent ≤ 2 * result + span + 1) }
+{ 0 }
+pub fn choose(yes: bool, a: u8, b: u8) -> u8 ensures { result ≡ cond (yes && not (eqb a b)) a b } { a }
+pub fn unlike(a: bool, b: bool) -> bool ensures { result ≢ (a || b && false) } { a }
+pub fn four(a: u8, b: u8, c: bool, d: u16) -> u16 ensures { result ≤ d + a / b - 3 } { 0 }
+pub fn named(x: &[u8]) -> Vec<u8> ensures { (result ≡ specs.sorted x) } { x }
+pub fn cited(x: u8) -> Option<u8> ensures { result ≡ specs.find x × ⊤ } { None }
+pub fn some(n: u8) -> u8 ensures { (k : ℕ) × result ≡ k } { n }
+pub fn shared(a: Cell<u8>) -> Cell<u8> ensures { result ≡ a } { a }
+pub fn chained(x: u8) -> u8 ensures { result ≡ x ≡ x } { x }
+pub fn stuck(x: u8) -> u8 ensures { result ≡ x+1 } { x }
+pub fn ordered(a: u8, b: u8) -> bool ensures { result ≡ leb a b } { a <= b }
+pub fn not_zero(x: u8) -> u8 ensures { ¬ (result ≡ 0) } { 1 }
+pub fn io(x: u8) -> u8 ensures io { result ≡ x } { x }
+pub fn find(x: u8) -> Option<u8> ensures { elim result [ Some n ↦ (n ≡ x) × n < 9 | None ↦ ⊤ ] } { None }
+pub fn read(x: u8) -> Result<u8, E> ensures { elim result [ Ok n ↦ elim x [ None ↦ ⊤ | _ ↦ ⊥ ] | Err why ↦ ⊤ ] } { x }
+pub fn rebinds(x: u8) -> Option<&Hue> ensures { let x = result in elim result [ Some Hue::Warm ↦ ⊤ | x∷[] ↦ ⊥ ] } { x }
+fn main() -> u8 ensures { (20 ≤ result) × (result ≤ 100) } { 49 }

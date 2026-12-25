@@ -2,12 +2,15 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::model::{AuditReport, Severity, TcbStatus};
-use crate::output::text::visible;
+use crate::output::text::{visible, wrap};
 
 /// How many findings of one rule to print before only counting the rest.
 const MAX_PER_RULE: usize = 10;
 
 /// Findings first and the verdict last, where a terminal leaves it in view.
+/// The longest line of a message, in characters.
+const WIDTH: usize = 98;
+
 pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
     let c = Palette::new(use_color);
     let mut out = String::new();
@@ -70,8 +73,9 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
         if !f.snippet.is_empty() {
             let _ = writeln!(out, "  {color}│{} {}", c.reset, visible(&f.snippet));
         }
-        let _ = writeln!(out, "  {}", visible(&f.message));
-        let _ = writeln!(out, "  {}Fix: {}{}\n", c.dim, f.remediation, c.reset);
+        let _ = writeln!(out, "  {}", wrap(&visible(&f.message), WIDTH, "  "));
+        let fix = wrap(&format!("Fix: {}", f.remediation), WIDTH, "  ");
+        let _ = writeln!(out, "  {}{fix}{}\n", c.dim, c.reset);
     }
 
     let status_color = match report.tcb_status {

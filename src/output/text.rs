@@ -72,9 +72,37 @@ pub fn uri_path(s: &str) -> String {
     out
 }
 
+/// Breaks a sentence at its spaces, so that no line is over `width` characters
+/// unless one word is. Each later line starts with `indent`.
+pub fn wrap(text: &str, width: usize, indent: &str) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    for word in text.split(' ') {
+        let len = word.chars().count();
+        if used > 0 && used + 1 + len > width {
+            out.push('\n');
+            out.push_str(indent);
+            used = 0;
+        } else if used > 0 {
+            out.push(' ');
+            used += 1;
+        }
+        out.push_str(word);
+        used += len;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wraps_at_spaces() {
+        assert_eq!(wrap("aa bb cc", 5, "  "), "aa bb\n  cc");
+        assert_eq!(wrap("≡≡ longword a", 5, ""), "≡≡\nlongword\na");
+        assert_eq!(wrap("", 5, ""), "");
+    }
 
     #[test]
     fn nothing_scanned_can_act() {

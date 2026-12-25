@@ -2,9 +2,12 @@ mod baseline;
 mod config;
 mod expr;
 mod git;
+mod json;
 mod lexer;
+mod mcp;
 mod model;
 mod output;
+mod passes;
 mod review;
 mod rules;
 mod scanner;
@@ -45,7 +48,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.4.0
+        uses: Krshs90/rattle-guard@v0.5.0
         with:
           path: "."
           min-score: "80"
@@ -92,6 +95,8 @@ fn run() -> ExitCode {
         }
         "explain" => cmd_explain(&args[1..]),
         "review" => cmd_review(&args[1..]),
+        "passes" => cmd_passes(&args[1..]),
+        "mcp" => cmd_mcp(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
@@ -289,7 +294,7 @@ impl ScanArgs {
         self.min_score = self.min_score.or(cfg.min_score);
         self.fail_on = self.fail_on.or(cfg.fail_on);
         let only_files = match &self.diff {
-            Some(base) => Some(git::changed_files(target, base)?),
+            Some(base) => Some(git::changed_files(target, base, scanner::is_scanned)?),
             None => None,
         };
         let baseline = match &self.baseline {
@@ -415,19 +420,50 @@ fn cmd_review(args: &[String]) -> ExitCode {
     }
 }
 
+fn cmd_passes(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let found =
+            passes::run(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(&args.target, args.all),
+            _ => return Err("`passes` prints pretty or json".into()),
+        });
+        let opened = found.opened.is_some_and(|o| !o.is_empty());
+        Ok(ExitCode::from(u8::from(args.strict && opened)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn cmd_explain(args: &[String]) -> ExitCode {
     let [id] = args else {
         eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
         return ExitCode::from(2);
     };
-    let Some(r) = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id)) else {
+    let Some(text) = explain(id) else {
         eprintln!(
             "error: no rule '{}'; `rattle-guard rules` lists them",
             visible(id)
         );
         return ExitCode::from(2);
     };
-    emit(&format!(
+    emit(&text);
+    ExitCode::SUCCESS
+}
+
+/// What `rattle-guard explain` prints for a rule.
+fn explain(id: &str) -> Option<String> {
+    let r = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id))?;
+    Some(format!(
         "{} {} ({}, {})\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md\n",
         r.id,
         r.title,
@@ -436,8 +472,25 @@ fn cmd_explain(args: &[String]) -> ExitCode {
         r.summary,
         r.remediation,
         r.threat_model_ref
-    ));
-    ExitCode::SUCCESS
+    ))
+}
+
+fn cmd_mcp(args: &[String]) -> ExitCode {
+    let root = match args {
+        [] => ".",
+        [dir] if !dir.starts_with('-') => dir,
+        _ => {
+            eprintln!("error: expected at most one folder, as in `rattle-guard mcp .`");
+            return ExitCode::from(2);
+        }
+    };
+    match mcp::serve(root) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn cmd_badge(args: &[String]) -> ExitCode {
@@ -499,8 +552,12 @@ USAGE:
 COMMANDS:
     scan [PATH]      Audit a crate, a folder of crates or one file (default: .)
     review [PATH]    Print the contracts and definitions that a person must read
+    passes [PATH]    Show answers that a contract lets a function return.
+                     With --diff REF, only what a change newly lets through,
+                     and --strict exits 1 if there is any
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
+    mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
     init [PATH]      Add .github/workflows/rattle-guard.yml (--force to overwrite)
     badge [PATH]     Print a Markdown badge (or --svg)
 

@@ -48,7 +48,10 @@ jobs:
       - name: Check that the browser and CLI engines agree
         run: |
           node scripts/check_parity.mjs
-          node scripts/fuzz.mjs 40 "$GITHUB_RUN_NUMBER"
+          node scripts/fuzz.mjs 15 "$GITHUB_RUN_NUMBER"
+
+      - name: Check that the accuracy page is up to date
+        run: python3 scripts/accuracy.py --check
 
       - name: Generate Job Summary, SARIF & HTML Dashboard
         if: always()

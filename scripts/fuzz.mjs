@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { differingPasses } from "./compare_passes.mjs";
 import { auditFiles, isScannablePath } from "../site/engine.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,6 +43,8 @@ const collect = (dir) => {
 };
 collect(join(root, "examples"));
 collect(join(root, "tests/fixtures"));
+// More weight for contracts with arithmetic, which few fixtures have.
+for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
 
 const TOKENS = [
   '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
@@ -152,6 +155,10 @@ function check(label, files) {
     const onlyWeb = b.filter((x) => !a.includes(x)).slice(0, 5);
     return fail("the engines disagree", `only CLI: ${onlyCli.join(", ")}; only web: ${onlyWeb.join(", ")}`);
   }
+  const run = spawnSync(binary, ["passes", dir, "--format", "json"], { encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000 });
+  if (run.status !== 0) return fail(`\`passes\` ended with ${run.status ?? run.signal}`, run.stderr.slice(0, 300));
+  const differs = differingPasses(run.stdout, files);
+  if (differs) return fail("the engines disagree on `passes`", differs);
   if (cliMs > 10000 || webMs > 10000) return fail(`too slow: CLI ${cliMs.toFixed()} ms, web ${webMs.toFixed()} ms`);
   return a.length;
 }

@@ -39,7 +39,7 @@
     "codeRepository": "https://github.com/Krshs90/rattle-guard",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows, Web",
-    "softwareVersion": "0.4.0",
+    "softwareVersion": "0.5.0",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "offers": {
@@ -87,6 +87,7 @@
         </div>
 
         <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="?tab=lab">Lab</a></li>
           <li><a href="#reports" id="nav-reports-link">Reports</a></li>
           <li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md" target="_blank" rel="noopener">Docs</a></li>
           <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Action</a></li>
@@ -99,7 +100,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static contract auditor &middot; v0.4.0 &middot; MIT</p>
+      <p class="eyebrow">Static contract auditor &middot; v0.5.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         A proof covers the code, not the contract. Check any public Rattle repository for
@@ -110,9 +111,10 @@
       <div class="tabs-wrap">
         <div class="underline-tabs" role="tablist" aria-label="Workspace views">
           <button type="button" role="tab" id="tab-auditor" aria-selected="true"><span class="tab-num">01</span> Auditor</button>
-          <button type="button" role="tab" id="tab-sandbox" aria-selected="false"><span class="tab-num">02</span> Sandbox</button>
-          <button type="button" role="tab" id="tab-rules" aria-selected="false"><span class="tab-num">03</span> Rules</button>
-          <button type="button" role="tab" id="tab-reports" aria-selected="false"><span class="tab-num">04</span> Reports</button>
+          <button type="button" role="tab" id="tab-lab" aria-selected="false"><span class="tab-num">02</span> Lab</button>
+          <button type="button" role="tab" id="tab-sandbox" aria-selected="false"><span class="tab-num">03</span> Sandbox</button>
+          <button type="button" role="tab" id="tab-rules" aria-selected="false"><span class="tab-num">04</span> Rules</button>
+          <button type="button" role="tab" id="tab-reports" aria-selected="false"><span class="tab-num">05</span> Reports</button>
         </div>
       </div>
     </section>
@@ -190,10 +192,48 @@
       </div>
     </section>
 
-    <section role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox" hidden="until-found">
+    <section role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
           <span class="section-index">02</span>
+          <h2 class="section-title">contract lab.</h2>
+        </div>
+
+        <p class="section-lead">
+          A proof shows that the code meets its contract. See which answers the contract would accept.
+        </p>
+
+        <div class="chip-strip" aria-label="Example contracts">
+          <button type="button" class="chip" data-lab="bound">only a bound</button>
+          <button type="button" class="chip" data-lab="either">x or y</button>
+          <button type="button" class="chip" data-lab="clamp">clamp</button>
+          <button type="button" class="chip" data-lab="digit">is_digit</button>
+          <button type="button" class="chip chip-reset" data-lab="full">full contract</button>
+        </div>
+
+        <div class="sandbox-grid">
+          <div>
+            <div class="editor-shell">
+              <label for="lab-editor" class="visually-hidden">Contract to try</label>
+              <textarea id="lab-editor" class="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+            </div>
+            <div id="lab-inputs" class="lab-inputs"></div>
+          </div>
+          <div class="lab-panel">
+            <p id="lab-says" class="lab-says" role="status" aria-live="polite"></p>
+            <div id="lab-view"></div>
+            <p id="lab-detail" class="lab-detail"></p>
+            <button type="button" id="lab-copy" class="btn-secondary">Copy link</button>
+          </div>
+        </div>
+        <p class="lab-note">Each square is one of the 256 values of a <code>u8</code>. In your terminal, <code>rattle-guard passes . --diff main</code> shows what a change newly lets through.</p>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox" hidden="until-found">
+      <div class="panel-body">
+        <div class="section-head">
+          <span class="section-index">03</span>
           <h2 class="section-title">live sandbox.</h2>
         </div>
 
@@ -232,7 +272,7 @@
     <section role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">03</span>
+          <span class="section-index">04</span>
           <h2 class="section-title">rule catalog.</h2>
         </div>
 
@@ -246,7 +286,7 @@
     <section role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">04</span>
+          <span class="section-index">05</span>
           <h2 class="section-title">ecosystem report.</h2>
         </div>
 
@@ -259,7 +299,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.4.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.5.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Static analysis only. The checks run in your browser, and a repository audit downloads its files from GitHub.</span>
     </div>
   </footer>

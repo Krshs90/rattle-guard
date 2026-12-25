@@ -7,6 +7,7 @@
 - It never builds or runs what it scans, and makes no network calls.
 - It doesn't follow symbolic links while it scans, and won't write a report through one.
 - `--diff` and report paths run your own `git`, with the repository's hooks, filters, text conversion, file monitor and lazy fetches turned off.
+- `rattle-guard mcp` reads files only inside the folder it was started for, writes nothing, and opens no port.
 - Text from scanned files is escaped in terminal, Markdown, HTML, SARIF and GitHub output.
 
 A settings file, `rattle-guard.toml`, is read from the scanned folder. It can turn rules off and leave files out, and each report says so. With `--diff`, a change to it is a finding.

@@ -5,8 +5,9 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
 
 fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
@@ -42,9 +43,16 @@ fn check_ref(base_ref: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Files under `target` that changed since its merge base with `base_ref`, as
-/// paths relative to `target`'s folder.
-pub fn changed_files(target: &Path, base_ref: &str) -> Result<HashSet<String>, String> {
+/// Files under `target` that `wants` picks and that changed since its merge base
+/// with `base_ref`, committed or not, as paths relative to `target`'s folder.
+///
+/// `git diff` would run a checkout's own filters on files that aren't committed.
+/// So this only lists what git has, and compares the files itself.
+pub fn changed_files(
+    target: &Path,
+    base_ref: &str,
+    wants: impl Fn(&Path) -> bool,
+) -> Result<HashSet<String>, String> {
     check_ref(base_ref)?;
     let dir = if target.is_dir() {
         target
@@ -54,39 +62,131 @@ pub fn changed_files(target: &Path, base_ref: &str) -> Result<HashSet<String>, S
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."))
     };
-
-    let range = format!("{base_ref}...HEAD");
-    let out = git(dir)
-        .args([
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--name-only",
-            "-z",
-        ])
-        .args(["--diff-filter=ACMRT", &range, "--"])
+    let found = git(dir)
+        .args(["merge-base", base_ref, "HEAD"])
         .output()
         .map_err(|e| format!("failed to run git: {e}"))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("git diff '{range}' failed: {}", stderr.trim()));
+    if !found.status.success() {
+        let why = String::from_utf8_lossy(&found.stderr);
+        let why = why.trim();
+        return Err(if why.is_empty() {
+            format!("'{base_ref}' and HEAD share no history here. In CI, check out with `fetch-depth: 0`")
+        } else {
+            format!("git can't compare with '{base_ref}': {why}")
+        });
     }
+    let base = String::from_utf8_lossy(&found.stdout).trim().to_string();
+    let failed = || format!("git can't list the files of '{base_ref}'");
 
-    let root = line(git(dir).args(["rev-parse", "--show-toplevel"]))
-        .map_or_else(|| dir.to_path_buf(), PathBuf::from);
-    let root = fs::canonicalize(&root).unwrap_or(root);
-    let base = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-
-    Ok(out
-        .stdout
+    // `MODE TYPE ID\tPATH`, for what is below `dir`.
+    let tree = output(git(dir).args(["ls-tree", "-r", "-z", &base])).ok_or_else(failed)?;
+    let old: Vec<(bool, String, String)> = tree
         .split(|b| *b == 0)
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| {
-            let full = root.join(String::from_utf8_lossy(p).as_ref());
-            let rel = full.strip_prefix(&base).ok()?;
-            Some(rel.to_string_lossy().replace('\\', "/"))
+        .filter_map(|entry| {
+            let entry = String::from_utf8_lossy(entry);
+            let (head, path) = entry.split_once('\t')?;
+            let mut head = head.split(' ');
+            let is_link = match head.next()? {
+                "160000" => return None, // A submodule has no content here.
+                mode => mode == "120000",
+            };
+            let id = head.nth(1)?.to_string();
+            Some((is_link, id, path.to_string()))
         })
-        .collect())
+        .collect();
+    let known: HashSet<&str> = old.iter().map(|(_, _, path)| path.as_str()).collect();
+
+    // A link can lead to a folder, so its name doesn't say what it hides.
+    let is_link =
+        |path: &str| fs::symlink_metadata(dir.join(path)).is_ok_and(|m| m.file_type().is_symlink());
+
+    // Files that are new, and neither ignored nor build output.
+    let listed = output(git(dir).args([
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]))
+    .ok_or_else(failed)?;
+    let mut changed: HashSet<String> = listed
+        .split(|b| *b == 0)
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .filter(|p| {
+            !p.is_empty() && !known.contains(p.as_str()) && (wants(Path::new(p)) || is_link(p))
+        })
+        .collect();
+
+    let old: Vec<_> = old
+        .into_iter()
+        .filter(|(was_link, _, path)| *was_link || wants(Path::new(path)) || is_link(path))
+        .collect();
+    let ids: Vec<&str> = old.iter().map(|(_, id, _)| id.as_str()).collect();
+    let mut at = 0;
+    let read = blobs(dir, &ids, |blob| {
+        let (was_link, _, path) = &old[at];
+        at += 1;
+        if differs(&dir.join(path), *was_link, blob) {
+            changed.insert(path.clone());
+        }
+    });
+    if read.is_none() || at != old.len() {
+        return Err(failed());
+    }
+    Ok(changed)
+}
+
+/// Whether a file isn't what it was. A checkout may have changed its line ends.
+fn differs(path: &Path, was_link: bool, blob: &[u8]) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false; // Deleted, so there is nothing to scan.
+    };
+    if meta.file_type().is_symlink() {
+        return !was_link
+            || fs::read_link(path).map_or(true, |to| {
+                to.to_string_lossy().replace('\\', "/") != String::from_utf8_lossy(blob)
+            });
+    }
+    // Without symbolic links, as on some Windows systems, git writes a file.
+    let Ok(text) = fs::read(path) else {
+        return true;
+    };
+    let ends = |text: &[u8]| -> Vec<u8> { text.iter().copied().filter(|b| *b != b'\r').collect() };
+    text != blob && ends(&text) != ends(blob)
+}
+
+/// Gives each object's content to `use_blob`, in order.
+fn blobs(dir: &Path, ids: &[&str], mut use_blob: impl FnMut(&[u8])) -> Option<()> {
+    let mut child = git(dir)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let list = ids.join("\n") + "\n";
+    // Git answers while it reads, so write from another thread.
+    let writer = std::thread::spawn(move || stdin.write_all(list.as_bytes()));
+    let mut out = BufReader::new(child.stdout.take()?);
+    let mut read = || -> Option<()> {
+        for _ in ids {
+            let mut head = String::new();
+            out.read_line(&mut head).ok()?;
+            let size: u64 = head.trim_end().rsplit(' ').next()?.parse().ok()?;
+            let mut blob = Vec::new();
+            (&mut out).take(size + 1).read_to_end(&mut blob).ok()?;
+            use_blob(blob.get(..usize::try_from(size).ok()?)?);
+        }
+        Some(())
+    };
+    let done = read();
+    if done.is_none() {
+        let _ = child.kill();
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    done
 }
 
 pub fn merge_base(dir: &Path, base_ref: &str) -> String {

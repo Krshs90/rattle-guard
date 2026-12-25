@@ -5,6 +5,7 @@ import {
   isScannablePath,
   toSarif,
 } from "./engine.js";
+import { linkedContract, startLab } from "./lab.js";
 import { AI_CHEATED as BUILTIN_AI_CHEATED, VERIFIED as BUILTIN_CLEAN } from "./examples.js";
 
 const CLEAN_SANDBOX = {
@@ -978,8 +979,19 @@ if (navReportsLink) {
 switchFile("src/lib.rt");
 updateSandbox();
 
+const lab = startLab(el);
+const tabLab = document.getElementById("tab-lab");
+window.addEventListener("hashchange", () => {
+  const text = linkedContract();
+  if (text === null) return;
+  lab.load(text);
+  selectTab(tabLab);
+});
+
 const params = new URLSearchParams(window.location.search);
-if (params.get("tab") === "reports" || window.location.hash === "#reports") {
+if (params.get("tab") === "lab" || linkedContract() !== null) {
+  selectTab(tabLab);
+} else if (params.get("tab") === "reports" || window.location.hash === "#reports") {
   selectTab(tabReports);
   ensureReportsLoaded();
 } else if (params.get("demo") === "cheated") {

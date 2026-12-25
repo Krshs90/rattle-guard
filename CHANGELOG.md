@@ -7,17 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- The website's repository audit read only the first 60 files, and showed their score as the whole repository's. It now reads up to 400, code and builds first, and says when an audit is partial or a download failed.
-- The website suggested a repository that no longer exists. A weekly check now looks for dead repository links.
-- `RG006` missed AnTT holes with a dash in the name, such as `?number-digit`.
+## [0.5.0] - 2026-12-24
+
+Shows the wrong answers that a contract would accept, serves the checks to coding agents, and publishes how accurate it is.
 
 ### Added
+- `rattle-guard passes` shows answers that a contract lets a function return, such as `larger(1, 2) may return 0`. With `--diff`, it shows only those that a change newly lets through, and `--strict` fails on them. AnTT proved 19,632 of its answers to random claims.
+- `RG015` findings come with such an example, and now cover a bound that got looser.
+- A contract lab on the website: move the inputs and see which of the 256 bytes fit. A link can share a contract.
+- `rattle-guard mcp` serves the checks to coding agents over the Model Context Protocol. The Claude Code plugin sets it up.
+- An [accuracy page](https://github.com/Krshs90/rattle-guard/blob/main/docs/accuracy.md): 39 cases that mislead, with the ones it misses.
+- `RG021` covers a parameter's own name in a pattern or a `let`, and a variant that is matched behind a reference. `RG027` covers `Waker`. `RG010` covers a `spec` that takes the place of the crate's `#![total]`.
 - `proved/score`, the scoring rule written in Rattle with its proofs. A test compares it with the Rust scoring.
 - A workflow that proves it and `examples/verified_bytes` with a prebuilt Rattle compiler. It runs only when started by hand.
 
 ### Changed
 - `examples/verified_bytes` no longer depends on Rattle's standard library, which it didn't use.
+- Long messages are wrapped in the terminal.
+
+### Fixed
+- `--diff` ignored edits that weren't committed. It still runs none of the repository's own programs.
+- `RG021` missed `x∷[]` in the first case of an `elim`.
+- The website and the command line treated two rare white space characters differently.
+- The website's repository audit read only the first 60 files, and showed their score as the whole repository's. It now reads up to 400, code and builds first, and says when an audit is partial or a download failed.
+- The website suggested a repository that no longer exists. A weekly check now looks for dead repository links.
+- `RG006` missed AnTT holes with a dash in the name, such as `?number-digit`.
 
 ## [0.4.0] - 2026-12-24
 

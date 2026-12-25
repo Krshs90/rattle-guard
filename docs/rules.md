@@ -190,8 +190,10 @@ Flags names that look like a test and only bind a new variable, so they match an
 - `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'`, and the same after `Ok` and `Err`
 - `x∷[]` or `n+1` in a pattern, since an operator without spaces is part of a name
 - `let Hue::Warm = ..`
+- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter
+- `Some Hue::Warm` where the result holds a reference
 
- Rattle accepts it without a warning. See "Contracts that mislead" in [THREAT_MODEL_DETAILS.md](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md).
+Rattle accepts it without a warning. See "Contracts that mislead" in [THREAT_MODEL_DETAILS.md](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md).
 
 **Good:** `ensures { result ≡ Some types.LIMIT }`
 

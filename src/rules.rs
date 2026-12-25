@@ -179,7 +179,7 @@ pub const RULES: &[RuleDef] = &[
         title: "Misleading Constructor Pattern",
         severity: Severity::High,
         category: Category::SpecSoundness,
-        summary: "A clause has `Some LIMIT`, `Some 1u8`, `Some -1` or `Some 'a'`, or a pattern has `x∷[]`, `n+1` or `let Hue::Warm = ..`. In a pattern, each binds a new variable and matches anything.",
+        summary: "A clause has `Some LIMIT`, `Some 1u8`, `Some -1` or `Some 'a'`, or a pattern has `x∷[]`, `n+1`, `let Hue::Warm = ..` or a parameter's own name. In a pattern, each binds a new variable and matches anything.",
         threat_model_ref: "THREAT_MODEL_DETAILS.md — 'Contracts that mislead'",
         remediation: "Compare the value instead, as in `result ≡ Some types.LIMIT`.",
     },

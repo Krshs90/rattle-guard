@@ -11,6 +11,7 @@ use crate::lexer::{
     LineIndex,
 };
 use crate::model::{AuditReport, CrateMetrics, Finding, SeverityCounts};
+use crate::passes::compare_files;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 
@@ -294,6 +295,11 @@ impl SourceKind {
     }
 }
 
+/// Whether a scan reads this file.
+pub fn is_scanned(path: &Path) -> bool {
+    SourceKind::of(path).is_some() || path.file_name().is_some_and(|n| n == "rattle-guard.toml")
+}
+
 fn analyze(
     kind: SourceKind,
     file: &str,
@@ -471,7 +477,7 @@ fn unsigned_type_max(ty: &str) -> Option<Option<u128>> {
 
 type UnsignedVars = Vec<(String, Option<u128>)>;
 
-fn split_top_level_commas(s: &str) -> Vec<&str> {
+pub fn split_top_level_commas(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0usize;
     let mut depth = 0i32;
@@ -573,7 +579,7 @@ fn opaque_equality(decl: &FnDecl) -> Option<(&'static str, String)> {
 }
 
 /// A type whose content clauses can't see, so equality says little about it.
-fn opaque_type(ty: &str) -> Option<&'static str> {
+pub fn opaque_type(ty: &str) -> Option<&'static str> {
     [
         "Cell",
         "RefCell",
@@ -585,6 +591,7 @@ fn opaque_type(ty: &str) -> Option<&'static str> {
         "LazyLock",
         "TakeOnce",
         "Weak",
+        "Waker",
         "AtomicBool",
         "AtomicU8",
         "AtomicU16",
@@ -648,6 +655,7 @@ fn check_contract_regressions(
     let old_fns = pub_fn_contracts(old_raw);
     let new_fns = pub_fn_contracts(new_raw);
     let new_lines: Vec<&str> = new_raw.lines().collect();
+    let opened = compare_files(file, old_raw, new_raw);
 
     for (idx, old_fn) in old_fns.iter().enumerate() {
         let name = &old_fn.name;
@@ -668,6 +676,8 @@ fn check_contract_regressions(
             );
         }
 
+        let example = opened.iter().find(|o| o.line == new_fn.line);
+        let shown = example.map_or(String::new(), |o| format!(" For example, {}", o.sentence()));
         let removed: Vec<&str> = old_fn
             .ensures
             .iter()
@@ -685,14 +695,19 @@ fn check_contract_regressions(
             } else if !added {
                 report(
                     "RG015",
-                    format!("Public function `{name}` dropped `ensures` conjunct(s) compared to diff base: `{list}`."),
+                    format!("Public function `{name}` dropped `ensures` conjunct(s) compared to diff base: `{list}`.{shown}"),
                 );
             } else if removed.iter().any(|c| pins_result(c))
                 && !new_fn.ensures.iter().any(|c| pins_result(c))
             {
                 report(
                     "RG015",
-                    format!("Public function `{name}` no longer says what `result` equals. Removed: `{list}`."),
+                    format!("Public function `{name}` no longer says what `result` equals. Removed: `{list}`.{shown}"),
+                );
+            } else if example.is_some() {
+                report(
+                    "RG015",
+                    format!("Public function `{name}` may return answers that it couldn't before. Removed: `{list}`.{shown}"),
                 );
             } else {
                 report(
@@ -858,13 +873,22 @@ fn patterns(body: &str) -> Vec<(bool, &str)> {
         from = end;
     }
     for (pos, _) in body.match_indices('↦') {
-        let start = body[..pos].rfind(['[', '|', '↦']).map_or(0, |p| {
-            p + body[p..].chars().next().map_or(1, char::len_utf8)
+        // Back to the `[` or `|` before it. A list in the pattern has its own `[`.
+        let mut depth = 0;
+        let start = body[..pos].char_indices().rev().find(|(_, c)| match c {
+            ']' => {
+                depth += 1;
+                false
+            }
+            '[' if depth > 0 => {
+                depth -= 1;
+                false
+            }
+            '[' | '|' | '↦' => depth == 0,
+            _ => false,
         });
-        // `x ∷ [ a ] ↦`: a list in the pattern hides the case's start.
-        if !body[start..pos].contains(']') {
-            out.push((false, body[start..pos].trim()));
-        }
+        let start = start.map_or(0, |(at, c)| at + c.len_utf8());
+        out.push((false, body[start..pos].trim()));
     }
     out
 }
@@ -881,6 +905,41 @@ fn disguised_variable(body: &str) -> Option<String> {
             let path = is_let && word.contains("::");
             (joined || path).then(|| word.to_string())
         })
+    })
+}
+
+/// A `spec` of this form takes the place of the crate's `#![total]`.
+fn spec_is_partial(decl: &FnDecl) -> bool {
+    decl.bodies("spec").iter().any(|c| {
+        let body = c.body.trim();
+        find_word(body, "partial").is_some() && body.ends_with("requires run ensures")
+    })
+}
+
+/// A parameter's name that a clause binds again, so that it no longer means the
+/// parameter, or a variant that is matched behind a reference.
+fn rebound_name(decl: &FnDecl, body: &str) -> Option<String> {
+    let params: Vec<&str> = split_top_level_commas(&decl.params)
+        .into_iter()
+        .filter_map(|p| p.split_once(':'))
+        .map(|(name, _)| name.trim().trim_start_matches("mut ").trim())
+        .collect();
+    let by_reference = decl.return_type.as_deref().is_some_and(|t| t.contains('&'));
+    patterns(body).into_iter().find_map(|(is_let, pattern)| {
+        let spaced = pattern.replace(['(', ')', ','], " ");
+        let words: Vec<&str> = spaced.split_whitespace().collect();
+        // After a colon there is a type, as in `let n : ℕ = ..`.
+        let names = words.split(|w| *w == ":").next().unwrap_or(&[]);
+        let again = names
+            .iter()
+            .find(|w| params.contains(w) || (is_let && **w == "result"));
+        let variant = words.windows(2).find(|pair| {
+            by_reference && matches!(pair[0], "Some" | "Ok" | "Err") && pair[1].contains("::")
+        });
+        again
+            .copied()
+            .or(variant.map(|pair| pair[1]))
+            .map(str::to_string)
     })
 }
 
@@ -1000,7 +1059,10 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
             push_finding(findings, rule, file, line, column, raw_line(line), message);
         }
 
-        if let Some(pattern) = misleading_pattern(body).or_else(|| disguised_variable(body)) {
+        if let Some(pattern) = misleading_pattern(body)
+            .or_else(|| disguised_variable(body))
+            .or_else(|| rebound_name(owner?, body))
+        {
             push_finding(
                 findings,
                 "RG021",
@@ -1085,7 +1147,7 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
         }
 
         metrics.pub_fn_count += 1;
-        if decl.is_total || (all_total && !decl.is_partial()) {
+        if decl.is_total || (all_total && !decl.is_partial() && !spec_is_partial(decl)) {
             metrics.total_count += 1;
         } else {
             push_finding(

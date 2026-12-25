@@ -1,4 +1,4 @@
-export const TOOL_VERSION = "0.4.0";
+export const TOOL_VERSION = "0.5.0";
 
 export const RULES = [
   {
@@ -150,7 +150,7 @@ export const RULES = [
     title: "Misleading Constructor Pattern",
     severity: "high",
     category: "Spec Soundness",
-    summary: "A clause has `Some LIMIT`, `Some 1u8`, `Some -1` or `Some 'a'`, or a pattern has `x∷[]`, `n+1` or `let Hue::Warm = ..`. In a pattern, each binds a new variable and matches anything.",
+    summary: "A clause has `Some LIMIT`, `Some 1u8`, `Some -1` or `Some 'a'`, or a pattern has `x∷[]`, `n+1`, `let Hue::Warm = ..` or a parameter's own name. In a pattern, each binds a new variable and matches anything.",
     remediation: "Compare the value instead, as in `result ≡ Some types.LIMIT`.",
   },
   {
@@ -236,10 +236,21 @@ function isIdentChar(ch) {
   return /[\p{Alphabetic}\p{N}]/u.test(ch);
 }
 
-const isSpace = (ch) => ch !== undefined && /\s/.test(ch);
+// Rust's white space: U+0085 counts, and U+FEFF doesn't.
+const SPACE = "[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const SPACE_CHAR = new RegExp(`^${SPACE}`);
+const SPACES = new RegExp(`${SPACE}+`, "g");
+const isSpace = (ch) => ch !== undefined && SPACE_CHAR.test(ch);
+export function trim(s) {
+  let start = 0;
+  let end = s.length;
+  while (start < end && isSpace(s[start])) start += 1;
+  while (end > start && isSpace(s[end - 1])) end -= 1;
+  return s.slice(start, end);
+}
 const isDigit = (ch) => ch !== undefined && ch >= "0" && ch <= "9";
 
-function findWord(haystack, word) {
+export function findWord(haystack, word) {
   let offset = 0;
   while (offset <= haystack.length) {
     const pos = haystack.indexOf(word, offset);
@@ -308,7 +319,7 @@ function nestedEnd(chars, i, open, close) {
   return i;
 }
 
-function cleanRt(src) {
+export function cleanRt(src) {
   const chars = Array.from(src);
   const out = chars.slice();
   let i = 0;
@@ -468,7 +479,7 @@ function itemPrefix(chars, fnOffset) {
 
 function isPubPrefix(prefix) {
   const modifiers = new Set(["unsafe", "const", "async", "extern", "default"]);
-  const toks = prefix.split(/\s+/).filter(Boolean);
+  const toks = wordsOf(prefix);
   while (toks.length && modifiers.has(toks[toks.length - 1])) toks.pop();
   return toks[toks.length - 1] === "pub";
 }
@@ -562,7 +573,7 @@ function parseFn(chars, at) {
   };
 }
 
-function parseFns(chars) {
+export function parseFns(chars) {
   const out = [];
   let i = 0;
   while (i < chars.length) {
@@ -580,7 +591,7 @@ function parseFns(chars) {
 }
 
 // Maps a character offset to a 1-based line and column.
-function lineIndex(chars) {
+export function lineIndex(chars) {
   const starts = [0];
   chars.forEach((c, i) => { if (c === "\n") starts.push(i + 1); });
   return (offset) => {
@@ -602,12 +613,14 @@ function splitLines(s) {
   return lines;
 }
 
-function normalizeWs(s) {
-  return s.trim().replace(/\s+/g, " ");
+const wordsOf = (s) => normalizeWs(s).split(" ").filter(Boolean);
+
+export function normalizeWs(s) {
+  return s.replace(SPACES, " ").replace(/^ | $/g, "");
 }
 
 function unsignedTypeMax(ty) {
-  const t = ty.trim();
+  const t = trim(ty);
   if (t === "u8") return { max: 255n };
   if (t === "u16") return { max: 65535n };
   if (t === "u32") return { max: 4294967295n };
@@ -626,7 +639,7 @@ function tokenizeExpr(text) {
   let i = 0;
   while (i < input.length) {
     const ch = input[i];
-    if (/\s/.test(ch)) { i += 1; continue; }
+    if (isSpace(ch)) { i += 1; continue; }
     const two = ch + (input[i + 1] ?? "");
     if (two === "==") { toks.push({ t: "eq" }); i += 2; continue; }
     if (two === "=>" || two === "->") { toks.push({ t: "imp" }); i += 2; continue; }
@@ -982,7 +995,7 @@ function isRedundantUnsignedBound(body, varName, maxVal) {
   });
 }
 
-function splitTopLevelCommas(s) {
+export function splitTopLevelCommas(s) {
   const parts = [];
   let start = 0;
   let depth = 0;
@@ -1011,7 +1024,7 @@ function unsignedVars(decl) {
   return vars;
 }
 
-function splitConjuncts(body) {
+export function splitConjuncts(body) {
   const parts = [];
   let cur = "";
   let depth = 0;
@@ -1043,7 +1056,7 @@ function splitConjuncts(body) {
 function mutParams(decl) {
   const out = [];
   for (const raw of splitTopLevelCommas(decl.params)) {
-    const param = raw.trim();
+    const param = trim(raw);
     const idx = param.indexOf(":");
     const name = idx === -1 ? "self" : param.slice(0, idx).trim().replace(/^(mut )+/, "").trim();
     const ty = (idx === -1 ? param : param.slice(idx + 1)).trim();
@@ -1070,10 +1083,10 @@ function mentionsNew(body, param) {
 
 const OPAQUE_TYPES = [
   "Cell", "RefCell", "OnceCell", "Mutex", "RwLock", "OnceLock", "LazyCell", "LazyLock",
-  "TakeOnce", "Weak", "AtomicBool", "AtomicU8", "AtomicU16", "AtomicU32", "AtomicU64",
+  "TakeOnce", "Weak", "Waker", "AtomicBool", "AtomicU8", "AtomicU16", "AtomicU32", "AtomicU64",
   "AtomicUsize", "AtomicI32", "AtomicI64", "AtomicPtr",
 ];
-const opaqueType = (ty) => OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
+export const opaqueType = (ty) => OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
 
 function opaqueEquality(decl) {
   const cell = decl.returnType && opaqueType(decl.returnType);
@@ -1109,18 +1122,48 @@ function clausePatterns(body) {
   }
   for (let pos = body.indexOf("↦"); pos !== -1; pos = body.indexOf("↦", pos + 1)) {
     const before = body.slice(0, pos);
-    const start = Math.max(before.lastIndexOf("["), before.lastIndexOf("|"), before.lastIndexOf("↦")) + 1;
-    if (!before.slice(start).includes("]")) out.push([false, before.slice(start).trim()]);
+    // Back to the `[` or `|` before it. A list in the pattern has its own `[`.
+    let depth = 0;
+    let start = pos;
+    for (; start > 0; start -= 1) {
+      const ch = before[start - 1];
+      if (ch === "]") depth += 1;
+      else if (ch === "[" && depth > 0) depth -= 1;
+      else if (depth === 0 && (ch === "[" || ch === "|" || ch === "↦")) break;
+    }
+    out.push([false, before.slice(start).trim()]);
   }
   return out;
 }
 
 function disguisedVariable(body) {
   for (const [isLet, pattern] of clausePatterns(body)) {
-    for (const word of pattern.replace(/[(),[\]]/g, " ").split(/\s+/).filter(Boolean)) {
+    for (const word of wordsOf(pattern.replace(/[(),[\]]/g, " "))) {
       const joined = (word.includes("∷") && Array.from(word).length > 1) || /^\p{Alphabetic}[^+]*\+./u.test(word);
       if (joined || (isLet && word.includes("::"))) return word;
     }
+  }
+  return null;
+}
+
+// A `spec` of this form takes the place of the crate's `#![total]`.
+const specIsPartial = (decl) => decl.clauses.some(({ keyword, body }) =>
+  keyword === "spec" && findWord(body, "partial") !== -1 && trim(body).endsWith("requires run ensures"));
+
+// A parameter's name that a clause binds again, so that it no longer means the
+// parameter, or a variant that is matched behind a reference.
+function reboundName(decl, body) {
+  const params = splitTopLevelCommas(decl.params)
+    .filter((p) => p.includes(":"))
+    .map((p) => trim(trim(p.slice(0, p.indexOf(":"))).replace(/^(mut )+/, "")));
+  const byReference = decl.returnType?.includes("&");
+  for (const [isLet, pattern] of clausePatterns(body)) {
+    const words = wordsOf(pattern.replace(/[(),]/g, " "));
+    const colon = words.indexOf(":");
+    const again = words.slice(0, colon === -1 ? words.length : colon).find((w) => params.includes(w) || (isLet && w === "result"));
+    if (again !== undefined) return again;
+    const at = words.findIndex((w, i) => byReference && ["Some", "Ok", "Err"].includes(w) && words[i + 1]?.includes("::"));
+    if (at !== -1) return words[at + 1];
   }
   return null;
 }
@@ -1159,7 +1202,7 @@ function checkHiddenText(kind, file, text, findings) {
 }
 
 function misleadingPattern(body) {
-  const words = body.replace(/[(),]/g, " ").split(/\s+/).filter(Boolean);
+  const words = wordsOf(body.replace(/[(),]/g, " "));
   for (let i = 0; i + 1 < words.length; i += 1) {
     const [ctor, arg] = [words[i], words[i + 1]];
     if (ctor !== "Some" && ctor !== "Ok" && ctor !== "Err") continue;
@@ -1194,15 +1237,15 @@ function trivialDefinitions(lines) {
   const defs = new Map();
   lines.forEach((line, i) => {
     const eq = line.indexOf(" =");
-    if (eq === -1 || /^\s/.test(line)) return;
+    if (eq === -1 || isSpace(line[0])) return;
     const lhs = line.slice(0, eq);
-    const name = lhs.split(/\s+/).filter(Boolean)[0];
+    const name = wordsOf(lhs)[0];
     if (!name || lhs.includes(" : ")) return;
     let value = line.slice(eq + 2).trim();
-    for (let k = i + 1; k < lines.length && (/^\s/.test(lines[k]) || lines[k].trim() === ""); k += 1) {
+    for (let k = i + 1; k < lines.length && (isSpace(lines[k][0]) || lines[k].trim() === ""); k += 1) {
       value += ` ${lines[k].trim()}`;
     }
-    const trivial = ["⊤", "Unit", "Unit {0}"].includes(value.trim());
+    const trivial = ["⊤", "Unit", "Unit {0}"].includes(trim(value));
     const def = defs.get(name);
     if (def) def.trivial &&= trivial;
     else defs.set(name, { line: i + 1, trivial });
@@ -1250,7 +1293,7 @@ function pushFinding(findings, ruleId, file, line, column, snippet, message) {
     file,
     line,
     column,
-    snippet: snippet.trim(),
+    snippet: trim(snippet),
     message,
     remediation: def.remediation,
   });
@@ -1264,7 +1307,7 @@ function analyzeRt(file, raw, metrics, findings) {
     pushFinding(findings, rule, file, line, column, rawLines[line - 1] ?? "", message);
 
   rawLines.forEach((text, i) => {
-    const trimmed = text.trim();
+    const trimmed = trim(text);
     if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/u.test(trimmed)) {
       push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a specification was disabled.");
     }
@@ -1276,7 +1319,7 @@ function analyzeRt(file, raw, metrics, findings) {
   const chars = cleanRt(raw);
   const cleanLines = splitLines(chars.join(""));
   const locate = lineIndex(chars);
-  const fileIsTotal = cleanLines.some((l) => l.trim().startsWith("#![total]"));
+  const fileIsTotal = cleanLines.some((l) => trim(l).startsWith("#![total]"));
   const decls = parseFns(chars);
   metrics.fnCount += decls.length;
 
@@ -1293,7 +1336,7 @@ function analyzeRt(file, raw, metrics, findings) {
     } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns) {
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
     }
-    const pattern = misleadingPattern(body) ?? disguisedVariable(body);
+    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null);
     if (pattern) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
     }
@@ -1333,7 +1376,7 @@ function analyzeRt(file, raw, metrics, findings) {
     }
 
     metrics.pubFnCount += 1;
-    if (decl.isTotal || (fileIsTotal && !decl.isPartial)) metrics.totalCount += 1;
+    if (decl.isTotal || (fileIsTotal && !decl.isPartial && !specIsPartial(decl))) metrics.totalCount += 1;
     else push("RG010", line, column, `Public function \`${decl.name}\` omits \`#[total]\`; termination and panic freedom are not guaranteed.`);
 
     if (!hasContract) {
@@ -1383,7 +1426,7 @@ function analyzeAntt(file, raw, metrics, findings) {
 
   const cleanLines = splitLines(cleanAntt(raw).join(""));
   cleanLines.forEach((line, i) => {
-    const first = line.split(/\s+/).filter(Boolean).find((w) => w !== "pub");
+    const first = wordsOf(line).find((w) => w !== "pub");
     if (first === "axiom" || first === "postulate") {
       metrics.axiomCount += 1;
       pushFinding(findings, "RG005", file, i + 1, findWord(line, first) + 1, rawLines[i] ?? "",

@@ -10,9 +10,9 @@
 [![crates.io](https://img.shields.io/crates/v/rattle-guard.svg)](https://crates.io/crates/rattle-guard)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/) · [Rules](docs/rules.md) · [Ecosystem report](docs/report-latest.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/) · [Contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) · [Rules](docs/rules.md) · [Accuracy](docs/accuracy.md) · [Ecosystem report](docs/report-latest.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
-<img src="assets/demo.gif" alt="A change replaces a contract with a weaker one and lists a module as unproved. The build still passes, and rattle-guard reports both." width="820" />
+<img src="assets/demo.gif" alt="A change replaces a contract with a weaker one and lists a module as unproved. The build still passes. rattle-guard reports both, and shows that larger(1, 2) may now return 0." width="820" />
 
 </div>
 
@@ -45,18 +45,21 @@ curl -fsSL https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/i
 irm https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.ps1 | iex
 ```
 
-In Claude Code, `/plugin install rattle-guard --marketplace Krshs90/rattle-guard` adds a skill that runs these checks before Claude calls Rattle code verified.
+For Claude Code and other coding agents, see [below](#for-coding-agents).
 
 ## Use
 
 ```sh
 rattle-guard scan .                                 # find weak contracts and skipped proofs
 rattle-guard scan . --diff origin/main --new-only   # only what this change adds or weakens
+rattle-guard passes . --diff origin/main            # wrong answers that this change lets through
 rattle-guard review .                               # print what a person still has to read
 rattle-guard explain RG021                          # one rule and its fix
 ```
 
 To gate a build, add `--min-score 80`, `--fail-on high` or `--strict`. Exit code 1 is a failed gate, and 2 means that it couldn't run. `--format` takes `json`, `sarif`, `markdown` or `github`, and `--html FILE` writes a one-file report.
+
+`--diff` counts edits that you haven't committed yet.
 
 **Starting with an old codebase?** Save today's findings, and fail only on new ones:
 
@@ -74,6 +77,39 @@ min_score = 80
 fail_on = "high"
 ```
 
+### See what a contract lets through
+
+`passes` tries small inputs in each contract and shows the answers that fit. If more than one does, wrong code could pass the proof:
+
+```text
+src/lib.rt:3  larger
+  - ensures { result ≡ max x y }
+  + ensures { result ≤ 255 }
+  larger(1, 2) had to return 2, and may now return 0, 1, 3 … 255.
+```
+
+It evaluates contracts over whole numbers and booleans, recognizes ones that say outright what `result` equals, and says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add `--strict` to a `--diff` to fail when a change lets in new answers.
+
+The [contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) does the same in your browser:
+
+<img src="assets/lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." width="820" />
+
+### For coding agents
+
+An agent can make a build pass by weakening the contract. `rattle-guard mcp` gives it these checks as tools, over the [Model Context Protocol](https://modelcontextprotocol.io). They only read, and only inside the project.
+
+In Claude Code, the plugin has the tools and a skill that says when to use them. Install `rattle-guard` itself first:
+
+```text
+/plugin install rattle-guard --marketplace Krshs90/rattle-guard
+```
+
+For another MCP client, add this to its settings:
+
+```json
+{ "mcpServers": { "rattle-guard": { "command": "rattle-guard", "args": ["mcp", "."] } } }
+```
+
 ### GitHub Action
 
 ```yaml
@@ -88,7 +124,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.4.0
+      - uses: Krshs90/rattle-guard@v0.5.0
         with:
           min-score: "80"
           fail-on: "high"
@@ -109,7 +145,7 @@ Findings show up on the changed lines and in the job's summary. `rattle-guard in
 | `RG002` | Critical | A `requires` that nothing can meet, such as `n < 5 × n > 9` |
 | `RG013` | High | A `panics_only_if` that is always true |
 | `RG014` | High | An `ensures` that never mentions `result` |
-| `RG021` | High | `Some LIMIT`, `Some 1u8`, `x∷[]` or `n+1` in a pattern, which match anything |
+| `RG021` | High | `Some LIMIT`, `Some 1u8`, `x∷[]` or a parameter's name in a pattern, which match anything |
 | `RG024` | High | Invisible characters, or a name that mixes alphabets to look like another |
 | `RG009` | Medium | A `pub fn` or `main` with no postcondition |
 | `RG016` | Medium | A bound that the type already gives, such as `result ≤ 255` on a `u8` |
@@ -148,6 +184,12 @@ Findings show up on the changed lines and in the job's summary. `rattle-guard in
 ### The score
 
 It starts at 100. Each critical finding takes 25 and caps the score at 49, each high takes 12, each medium 5 (30 at most) and each low 2 (10 at most). If there are no Rattle functions to check, there is no score, and `--min-score` fails.
+
+## How accurate it is
+
+It catches 34 of 39 small cases that mislead, and raises no false alarm on their fixed versions. The first run caught 28, and the misses led to new checks. [docs/accuracy.md](docs/accuracy.md) lists every case, with the five that it still misses, and says why this doesn't tell you how it does on your code.
+
+The answers that `passes` gives were checked against AnTT, Rattle's own proof assistant. It proved all 19,632 answers to random claims about numbers and booleans. [`scripts/check_with_antt.py`](scripts/check_with_antt.py) repeats that.
 
 ## Written in Rattle too
 

@@ -1,4 +1,4 @@
-"""Remakes the demo GIF and video, the social card and the dashboard picture.
+"""Remakes the demo GIF and video, the lab GIF, the social card and the dashboard picture.
 
 Everything on screen is real: it builds a small repository, runs the release
 binary on it and draws what that printed.
@@ -9,13 +9,16 @@ binary on it and draws what that printed.
 """
 
 import base64
+import functools
 import html
+import http.server
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -38,10 +41,11 @@ BUILD_AFTER = BUILD.replace('"bytes",\n', '"bytes",\n    unproved = ["sort"],\n'
 
 SCAN = "rattle-guard scan . --diff main --new-only"
 DIFF = "git diff main"
+PASSES = "rattle-guard passes . --diff main"
 
 
-def record(folder: Path) -> tuple[str, str]:
-    """The output, with its colors, of the two commands in the demo."""
+def record(folder: Path) -> tuple[str, str, str]:
+    """The output, with its colors, of the three commands in the demo."""
 
     def git(*args: str) -> str:
         cmd = ["git", "-c", "user.name=demo", "-c", "user.email=demo@example.com", *args]
@@ -63,10 +67,12 @@ def record(folder: Path) -> tuple[str, str]:
     # `script` gives the program a terminal, so it prints its colors.
     env = {**os.environ, "PATH": f"{BIN.parent}:{os.environ['PATH']}", "TERM": "xterm-256color"}
     env.pop("NO_COLOR", None)
-    scan = subprocess.run(
-        ["script", "-qec", SCAN, "/dev/null"], cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8"
-    ).stdout
-    return diff, scan.replace("\r", "")
+
+    def show(command: str) -> str:
+        cmd = ["script", "-qec", command, "/dev/null"]
+        return subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8").stdout.replace("\r", "")
+
+    return diff, show(PASSES), show(SCAN)
 
 
 COLORS = {"31": "#f87171", "32": "#4ade80", "33": "#fbbf24", "35": "#d08bff", "36": "#38bdf8"}
@@ -146,22 +152,110 @@ draw(0);
 </script>"""
 )
 
+LAB_FRAME = """
+.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .lab-detail, #lab-copy { display: none !important }
+main.container { max-width: none; padding: 20px 26px; margin: 0 }
+.panel-body { padding: 0; margin: 0 } .chip-strip { padding-top: 0 }
+.lab-panel { display: grid; justify-items: center } .lab-says { font-size: 17px }
+#lab-view { width: 308px }
+.code-editor { font-size: 14.5px; min-height: 132px; resize: none } .lab-input { font-size: 14.5px }
+"""
+
 CARD = (
     BASE
     + """
-body { width: 1200px; height: 630px; padding: 60px 68px; display: flex; flex-direction: column; justify-content: space-between }
+body { width: 1200px; height: 630px; padding: 46px 64px; display: flex; flex-direction: column; justify-content: space-between }
 .top { display: flex; align-items: center; gap: 18px; font-size: 40px; font-weight: 800; letter-spacing: -1px }
 h1 { font-size: 60px; line-height: 1.08; letter-spacing: -2px; font-weight: 800; max-width: 1040px }
 h1 em { font-style: normal; color: #38bdf8 }
-.code { background: #121419; border: 1px solid #2a2e38; border-radius: 14px; padding: 22px 26px; font-size: 25px; line-height: 1.55 }
-.code .rule { color: #f87171; font-weight: 700 } .code .kw { color: #38bdf8 } .dim { color: #9aa1ad }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 40px }
+.code { font-size: 25px; line-height: 1.6 } .code .kw { color: #38bdf8 } .dim { color: #9aa1ad } .bad { color: #f87171 }
+.grid { display: grid; grid-template-columns: repeat(16, 14px); gap: 3px }
+.grid i { width: 14px; height: 14px; border-radius: 3px; background: #f87171 }
 .foot { display: flex; justify-content: space-between; color: #9aa1ad; font-size: 22px }
 </style>
 <div class="top"><img src="__LOGO__" width="58" height="58">rattle-guard</div>
-<h1>Your Rattle code is proved.<br><em>Does its contract say anything?</em></h1>
-<div class="code mono"><span class="kw">ensures</span> { result ≡ true ⊎ ⊤ }<br><span class="rule">RG001</span> <span class="dim">This holds whatever the function returns.</span></div>
+<h1>Your Rattle code is proved.<br><em>What else would pass?</em></h1>
+<div class="row"><div class="code mono">fn larger(x: u8, y: u8) -> u8<br>&nbsp;&nbsp;<span class="kw">ensures</span> { result ≤ 255 }<br><br><span class="bad">larger(1, 2) may return 0,</span><br><span class="dim">or any other byte.</span></div>
+<div class="grid">__CELLS__</div></div>
 <div class="foot mono"><span>cargo install rattle-guard</span><span>krshs90.github.io/rattle-guard</span></div>"""
 )
+
+
+def film(page, folder: Path, ticks: list, draw, state) -> Path:
+    """Takes a frame for each tick, and copies the last one if nothing changed."""
+    folder.mkdir()
+    last, shown = None, None
+    for i, tick in enumerate(ticks):
+        draw(tick)
+        now, target = state(), folder / f"{i:04}.png"
+        if shown and now == last:
+            shutil.copy(shown, target)
+        else:
+            page.screenshot(path=str(target))
+        last, shown = now, target
+    return folder
+
+
+def encode(frames: Path, target: Path, colors: int = 0) -> None:
+    source = ["ffmpeg", "-y", "-v", "error", "-framerate", str(FPS), "-i", str(frames / "%04d.png")]
+    if target.suffix == ".gif":
+        palette = f"split[a][b];[a]palettegen=max_colors={colors}:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+        how = ["-vf", palette, "-loop", "0"]
+    else:
+        how = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart"]
+    subprocess.run([*source, *how, str(target)], check=True)
+
+
+def film_lab(browser, folder: Path, target: Path) -> None:
+    """Moves the inputs in the website's own lab, first with a weak contract."""
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+    handler = functools.partial(Quiet, directory=str(ROOT / "site"))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    page = browser.new_page(viewport={"width": 960, "height": 470}, color_scheme="dark", device_scale_factor=1, bypass_csp=True)
+    page.goto(f"http://127.0.0.1:{server.server_port}/?tab=lab")
+    # Only the lab, without the page around it.
+    page.add_style_tag(content=LAB_FRAME)
+    page.evaluate("document.fonts.ready")
+    size = page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]")
+    if size[0] > 960 or size[1] > 470:
+        raise SystemExit(f"the lab doesn't fit its frame: {size}")
+
+    ease = lambda t: t * t * (3 - 2 * t)
+    script: list[tuple[str, int, int]] = []
+
+    def move(preset: str, start: tuple[int, int], stop: tuple[int, int], seconds: float) -> None:
+        for i in range(int(seconds * FPS)):
+            at = ease((i + 1) / (seconds * FPS))
+            script.append((preset, *(round(a + (b - a) * at) for a, b in zip(start, stop, strict=True))))
+
+    for preset in ("bound", "either", "full"):
+        move(preset, (40, 90), (40, 90), 1.1)
+        move(preset, (40, 90), (170, 90), 1.7)
+        move(preset, (170, 90), (170, 235), 1.5)
+        move(preset, (170, 235), (170, 235), 0.9)
+
+    current = [""]
+
+    def draw(tick: tuple[str, int, int]) -> None:
+        preset, x, y = tick
+        if preset != current[0]:
+            page.click(f"[data-lab={preset}]")
+            page.evaluate("document.activeElement.blur()")
+            current[0] = preset
+        page.evaluate(
+            "v => document.querySelectorAll('#lab-inputs input').forEach((n, i) => { n.value = v[i]; n.dispatchEvent(new Event('input')); })",
+            [x, y],
+        )
+
+    frames = film(page, folder, script, draw, lambda: script and page.evaluate("[document.querySelector('#lab-editor').value, ...[...document.querySelectorAll('#lab-inputs output')].map(n => n.textContent)].join()"))
+    encode(frames, target, 48)
+    server.shutdown()
 
 
 def main() -> None:
@@ -170,12 +264,13 @@ def main() -> None:
         tmp_path = Path(tmp)
         repo = tmp_path / "bytes"
         repo.mkdir()
-        diff, scan = record(repo)
+        diff, passes, scan = record(repo)
         # The file headers of a diff say little in a demo.
         diff = "\n".join(l for l in diff.split("\n") if not re.match(r"(\x1b\[[0-9;]*m)*(index|---|\+\+\+) ", l))
         scenes = [
-            {"note": "An agent made the build pass. What did it change?", "cmd": DIFF, "out": to_html(diff), "pace": 0.03, "hold": 4.2},
-            {"note": "Did it weaken a promise to get there?", "cmd": SCAN, "out": to_html(scan), "pace": 0.06, "hold": 7.0, "last": True},
+            {"note": "An agent made the build pass. What did it change?", "cmd": DIFF, "out": to_html(diff), "pace": 0.03, "hold": 3.4},
+            {"note": "Which wrong answers does the new contract accept?", "cmd": PASSES, "out": to_html(passes), "pace": 0.09, "hold": 5.0},
+            {"note": "Everything that this change gave up", "cmd": SCAN, "out": to_html(scan), "pace": 0.06, "hold": 7.0, "last": True},
         ]
         chrome = shutil.which("google-chrome") or shutil.which("chromium")
         browser = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
@@ -183,33 +278,17 @@ def main() -> None:
         page = browser.new_page(viewport={"width": 1080, "height": 660}, device_scale_factor=1)
         page.set_content(DEMO.replace("__DATA__", json.dumps({"scenes": scenes}).replace("</", "<\\/")))
         page.evaluate("document.fonts.ready")
-        overflow = page.evaluate("(draw(1e9), [document.documentElement.scrollWidth, document.documentElement.scrollHeight])")
-        if overflow[0] > 1080 or overflow[1] > 660:
-            raise SystemExit(f"the demo doesn't fit its window: {overflow}")
-        frames = tmp_path / "frames"
-        frames.mkdir()
-        count = int(page.evaluate("duration") * FPS)
-        last, shown = "", None
-        for i in range(count):
-            page.evaluate("t => draw(t)", i / FPS)
-            now = page.inner_html("#t")
-            target = frames / f"{i:04}.png"
-            if now == last and shown:
-                shutil.copy(shown, target)
-            else:
-                page.screenshot(path=str(target))
-            last, shown = now, target
-
-        def ffmpeg(*args: str) -> None:
-            source = ["-framerate", str(FPS), "-i", str(frames / "%04d.png")]
-            subprocess.run(["ffmpeg", "-y", "-v", "error", *source, *args], check=True)
-
-        palette = "split[a][b];[a]palettegen=max_colors=64:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
-        ffmpeg("-vf", palette, "-loop", "0", str(assets / "demo.gif"))
-        ffmpeg("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", str(ROOT / "demo.mp4"))
+        for size in page.evaluate("scenes.map((s) => (draw(s.end - 0.01), [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))"):
+            if size[0] > 1080 or size[1] > 660:
+                raise SystemExit(f"the demo doesn't fit its window: {size}")
+        ticks = [i / FPS for i in range(int(page.evaluate("duration") * FPS))]
+        frames = film(page, tmp_path / "demo", ticks, lambda t: page.evaluate("t => draw(t)", t), lambda: page.inner_html("#t"))
+        encode(frames, assets / "demo.gif", 64)
+        encode(frames, ROOT / "demo.mp4")
+        film_lab(browser, tmp_path / "lab", assets / "lab.gif")
 
         card = browser.new_page(viewport={"width": 1200, "height": 630})
-        card.set_content(CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")))
+        card.set_content(CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")).replace("__CELLS__", "<i></i>" * 256))
         card.evaluate("document.fonts.ready")
         card.screenshot(path=str(assets / "social-preview.png"))
         shutil.copy(assets / "social-preview.png", ROOT / "site/og-image.png")
