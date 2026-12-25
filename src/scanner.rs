@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use crate::baseline::{fingerprint, Baseline};
 use crate::expr::{eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
@@ -20,6 +22,9 @@ pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", ".cargo", "__pycache__"];
 const MAX_DEPTH: usize = 64;
+const MAX_THREADS: usize = 8;
+/// The stack of each thread that reads clauses. The parser recurses.
+pub const STACK: usize = 64 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -91,6 +96,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     let context = passes::context(target, opts)?;
     let mut ignored = 0usize;
+    let mut wanted = Vec::new();
     for path in &found.files {
         let rel = display_relative(&base_dir, path);
         let Some(kind) = SourceKind::of(path) else {
@@ -98,40 +104,53 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         };
         if opts.is_ignored(&rel) {
             ignored += 1;
-            continue;
+        } else if is_wanted(&rel) {
+            wanted.push((path, rel, kind));
         }
-        if !is_wanted(&rel) {
-            continue;
-        }
-
-        let content = read_text_lossy(path)?;
-        let start = findings.len();
-        let specs = specs_of(&context.specs, &rel);
-        analyze(kind, &rel, &content, specs, &mut metrics, &mut findings);
-
-        let Some(ref base_ref) = merge_base else {
-            continue;
+    }
+    let each = in_parallel(&wanted, |(path, rel, kind)| -> io::Result<_> {
+        let kind = *kind;
+        let read;
+        let content = match context.files.get(rel) {
+            Some(text) => text,
+            None => {
+                read = read_text_lossy(path)?;
+                &read
+            }
         };
-        let Some(old) = git::file_at(&base_dir, base_ref, &rel) else {
-            continue;
+        let mut metrics = CrateMetrics::default();
+        let mut findings = Vec::new();
+        let specs = specs_of(&context.specs, rel);
+        analyze(kind, rel, content, specs, &mut metrics, &mut findings);
+
+        let old = merge_base
+            .as_ref()
+            .and_then(|base| git::file_at(&base_dir, base, rel));
+        let Some(old) = old else {
+            return Ok((metrics, findings));
         };
         if opts.new_only {
             let mut before = Vec::new();
-            let specs = specs_of(&context.old_specs, &rel);
+            let specs = specs_of(&context.old_specs, rel);
             let ignored = &mut CrateMetrics::default();
-            analyze(kind, &rel, &old, specs, ignored, &mut before);
+            analyze(kind, rel, &old, specs, ignored, &mut before);
             let mut known = Baseline::from_findings(&before);
-            let new = findings.split_off(start);
-            findings.extend(new.into_iter().filter(|f| !known.take(&fingerprint(f))));
+            findings.retain(|f| !known.take(&fingerprint(f)));
         }
         match kind {
             SourceKind::Rt => {
-                check_contract_regressions(&rel, &old, &content, &context.opened, &mut findings);
-                check_constant_changes(&rel, &old, &content, &mut findings);
+                check_contract_regressions(rel, &old, content, &context.opened, &mut findings);
+                check_constant_changes(rel, &old, content, &mut findings);
             }
-            SourceKind::Antt => check_spec_changes(&rel, &old, &content, &mut findings),
+            SourceKind::Antt => check_spec_changes(rel, &old, content, &mut findings),
             _ => {}
         }
+        Ok((metrics, findings))
+    });
+    for one in each {
+        let (more, mut new) = one?;
+        metrics.add(&more);
+        findings.append(&mut new);
     }
 
     // A contract can mean something else without a change to its own file.
@@ -262,6 +281,41 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         notes,
         repo_prefix: git::prefix(&base_dir),
     })
+}
+
+/// Runs `work` on each item, on several threads, and gives the results in order.
+pub fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = thread::available_parallelism().map_or(1, |n| n.get());
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mut done = Vec::new();
+        while let Some((at, item)) = {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            items.get(at).map(|item| (at, item))
+        } {
+            done.push((at, work(item)));
+        }
+        done
+    };
+    let mut all = thread::scope(|scope| {
+        let others: Vec<_> = (1..cores.min(MAX_THREADS).min(items.len()))
+            .map_while(|_| {
+                // As much as the main thread has, for a long clause.
+                let builder = thread::Builder::new().stack_size(STACK);
+                builder.spawn_scoped(scope, run).ok()
+            })
+            .collect();
+        let mut all = run();
+        for other in others {
+            match other.join() {
+                Ok(done) => all.extend(done),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        all
+    });
+    all.sort_by_key(|(at, _)| *at);
+    all.into_iter().map(|(_, result)| result).collect()
 }
 
 /// The sources that a scan with these options reads, as (path, name in reports).
@@ -656,7 +710,7 @@ pub fn opaque_type(ty: &str) -> Option<&'static str> {
 }
 
 fn file_is_total(clean: &str) -> bool {
-    clean.lines().any(|l| l.trim().starts_with("#![total]"))
+    clean.contains("#![total]") && clean.lines().any(|l| l.trim().starts_with("#![total]"))
 }
 
 struct FnContract {
@@ -1310,7 +1364,10 @@ fn analyze_rt(
     }
 
     let clean_lines: Vec<&str> = clean.lines().collect();
-    for (i, line) in clean_lines.iter().enumerate() {
+    let has_any = ["unsafe", "extern", "todo!", "unimplemented!"]
+        .iter()
+        .any(|w| clean.contains(w));
+    for (i, line) in clean_lines.iter().enumerate().filter(|_| has_any) {
         let line_no = i + 1;
         if let Some(col) = find_word(line, "unsafe") {
             metrics.unsafe_count += 1;

@@ -22,6 +22,7 @@ folder="${2:-}"
 arm="$(sum aarch64-apple-darwin)"
 intel="$(sum x86_64-apple-darwin)"
 linux="$(sum x86_64-unknown-linux-gnu)"
+linux_arm="$(sum aarch64-unknown-linux-gnu)"
 
 cat <<END
 # Written by scripts/formula.sh when a release is made.
@@ -43,9 +44,14 @@ class RattleGuard < Formula
   end
 
   on_linux do
-    depends_on arch: :x86_64
-    url "$base/rattle-guard-$tag-x86_64-unknown-linux-gnu.tar.gz"
-    sha256 "$linux"
+    on_arm do
+      url "$base/rattle-guard-$tag-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "$linux_arm"
+    end
+    on_intel do
+      url "$base/rattle-guard-$tag-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "$linux"
+    end
   end
 
   def install

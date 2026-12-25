@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::eval::{is_own_name, is_plain_name, parse_words, words, Expr, Op, Value, FUNCTIONS};
 use crate::lexer::{clean_antt, clean_rt, find_word};
+use crate::scanner::in_parallel;
 
 /// The largest claim to build from definitions, in operations and names.
 const MAX_SIZE: usize = 400;
@@ -75,6 +76,7 @@ pub fn crate_of(path: &str) -> &str {
 pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap<String, Specs> {
     let mut out: BTreeMap<String, Specs> = BTreeMap::new();
     let mut roots: BTreeMap<String, usize> = BTreeMap::new();
+    let mut modules = Vec::new();
     for (path, raw) in files {
         if let Some(name) = path.strip_suffix(".antt") {
             if let Some((home, module)) = split_at(name, "specs/") {
@@ -82,15 +84,17 @@ pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap
                     name if name == "Lib" => String::new(),
                     name => name,
                 };
-                out.entry(home.to_string())
-                    .or_default()
-                    .modules
-                    .insert(module.clone(), read_module(raw, &module));
+                modules.push((home, module, raw));
             }
         } else if let Some((home, "lib.rt" | "main.rt")) = split_at(path, "src/") {
             *roots.entry(home.to_string()).or_default() += 1;
             out.entry(home.to_string()).or_default().constants = read_constants(raw);
         }
+    }
+    let read = in_parallel(&modules, |(_, name, raw)| read_module(raw, name));
+    for ((home, name, _), module) in modules.into_iter().zip(read) {
+        let specs = out.entry(home.to_string()).or_default();
+        specs.modules.insert(name, module);
     }
     // With both a `lib.rt` and a `main.rt`, `types` could be either's.
     for (home, count) in roots {

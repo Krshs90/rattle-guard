@@ -132,6 +132,26 @@ pub struct CrateMetrics {
 }
 
 impl CrateMetrics {
+    pub fn add(&mut self, other: &CrateMetrics) {
+        self.rt_files += other.rt_files;
+        self.rt_lines += other.rt_lines;
+        self.antt_spec_files += other.antt_spec_files;
+        self.antt_spec_lines += other.antt_spec_lines;
+        self.antt_proof_files += other.antt_proof_files;
+        self.antt_proof_lines += other.antt_proof_lines;
+        self.bazel_files += other.bazel_files;
+        self.verdict_axiom_files += other.verdict_axiom_files;
+        self.fn_count += other.fn_count;
+        self.pub_fn_count += other.pub_fn_count;
+        self.ensures_count += other.ensures_count;
+        self.total_count += other.total_count;
+        self.unsafe_count += other.unsafe_count;
+        self.extern_count += other.extern_count;
+        self.axiom_count += other.axiom_count;
+        self.hole_count += other.hole_count;
+        self.unproved_targets += other.unproved_targets;
+    }
+
     pub fn total_files(&self) -> usize {
         self.rt_files
             + self.antt_spec_files

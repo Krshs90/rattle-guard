@@ -72,7 +72,7 @@ jobs:
 fn main() -> ExitCode {
     // Windows gives the main thread 1 MB, which a long clause could use up.
     std::thread::Builder::new()
-        .stack_size(64 * 1024 * 1024)
+        .stack_size(scanner::STACK)
         .spawn(run)
         .ok()
         .and_then(|thread| thread.join().ok())

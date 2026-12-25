@@ -274,16 +274,14 @@ fn skip_ws(chars: &[char], mut i: usize) -> usize {
     i
 }
 
-fn word_at(chars: &[char], i: usize) -> Option<String> {
-    if i >= chars.len() || !is_ident_char(chars[i]) || (i > 0 && is_ident_char(chars[i - 1])) {
-        return None;
-    }
-    Some(
-        chars[i..]
-            .iter()
-            .take_while(|c| is_ident_char(**c))
-            .collect(),
-    )
+fn word_at(chars: &[char], i: usize) -> Option<&[char]> {
+    let rest = chars.get(i..)?;
+    let len = rest.iter().take_while(|c| is_ident_char(**c)).count();
+    (len > 0 && (i == 0 || !is_ident_char(chars[i - 1]))).then_some(&rest[..len])
+}
+
+fn spells(word: &[char], text: &str) -> bool {
+    word.iter().copied().eq(text.chars())
 }
 
 /// Reads a `{ … }` block at `i`. A clause body is AnTT, so `--` ends its line.
@@ -325,9 +323,15 @@ fn read_block(chars: &[char], i: usize) -> Option<(String, usize)> {
 
 /// The clause whose keyword starts at `i`, with the offset just past it.
 fn clause_at(chars: &[char], i: usize) -> Option<(Clause, usize)> {
+    let first = *chars.get(i)?;
+    // Most places start no keyword, and this runs at each one.
+    let is_start = first.is_ascii_lowercase() && (i == 0 || !is_ident_char(chars[i - 1]));
+    if !is_start || !CLAUSE_KEYWORDS.iter().any(|k| k.starts_with(first)) {
+        return None;
+    }
     let word = word_at(chars, i)?;
-    let keyword = CLAUSE_KEYWORDS.iter().copied().find(|k| *k == word)?;
-    let mut j = i + word.chars().count();
+    let keyword = CLAUSE_KEYWORDS.iter().copied().find(|k| spells(word, k))?;
+    let mut j = i + word.len();
     if chars.get(j) == Some(&'*') {
         j += 1;
     }
@@ -336,8 +340,8 @@ fn clause_at(chars: &[char], i: usize) -> Option<(Clause, usize)> {
     let mut io = false;
     for _ in 0..2 {
         if let Some(label) = word_at(chars, j) {
-            io |= label == "io";
-            j = skip_ws(chars, j + label.chars().count());
+            io |= spells(label, "io");
+            j = skip_ws(chars, j + label.len());
         }
     }
     let (body, end) = read_block(chars, j)?;
@@ -443,7 +447,7 @@ pub fn parse_fns(chars: &[char]) -> Vec<FnDecl> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
-        if word_at(chars, i).as_deref() != Some("fn") {
+        if chars[i] != 'f' || !word_at(chars, i).is_some_and(|w| spells(w, "fn")) {
             i += 1;
             continue;
         }
@@ -464,7 +468,7 @@ const MAX_LIST: usize = 10_000;
 
 fn parse_fn(chars: &[char], at: usize) -> Option<FnDecl> {
     let mut i = skip_ws(chars, at + 2);
-    let name = word_at(chars, i)?;
+    let name: String = word_at(chars, i)?.iter().collect();
     i = skip_ws(chars, i + name.chars().count());
 
     if chars.get(i) == Some(&'<') {
@@ -520,9 +524,8 @@ fn parse_fn(chars: &[char], at: usize) -> Option<FnDecl> {
             }
             if depth <= 0 {
                 if let Some(w) = word_at(chars, i) {
-                    if CLAUSE_KEYWORDS.contains(&w.as_str())
-                        || matches!(w.as_str(), "where" | "ghost" | "logic")
-                    {
+                    let ends = ["where", "ghost", "logic"];
+                    if CLAUSE_KEYWORDS.iter().chain(&ends).any(|k| spells(w, k)) {
                         break;
                     }
                 }
@@ -540,7 +543,7 @@ fn parse_fn(chars: &[char], at: usize) -> Option<FnDecl> {
             i = end;
             continue;
         }
-        if word_at(chars, i).as_deref() == Some("ghost") {
+        if chars[i] == 'g' && word_at(chars, i).is_some_and(|w| spells(w, "ghost")) {
             // `ghost limit: { ℕ }`
             while i < chars.len() && !matches!(chars[i], '{' | ';') {
                 i += 1;

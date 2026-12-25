@@ -18,7 +18,7 @@ use crate::lexer::{clean_rt, find_word, parse_fns, FnDecl, LineIndex};
 use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::scanner::{
-    opaque_type, read_text_lossy, source_files, split_top_level_commas, ScanOptions,
+    in_parallel, opaque_type, read_text_lossy, source_files, split_top_level_commas, ScanOptions,
 };
 use crate::specs::{self, cites_own, Specs};
 
@@ -714,7 +714,7 @@ fn is_read(path: &str) -> bool {
 /// The files of a scan with what their specs define, now and at the base.
 #[derive(Default)]
 pub struct Context {
-    files: Files,
+    pub files: Files,
     old_files: Files,
     pub specs: BTreeMap<String, Specs>,
     pub old_specs: BTreeMap<String, Specs>,
@@ -734,10 +734,11 @@ pub fn context(target: &Path, opts: &ScanOptions) -> io::Result<Context> {
         only_files: None,
         ..opts.clone()
     };
-    for (path, rel) in source_files(target, &everything)? {
-        if is_read(&rel) {
-            out.files.insert(rel, read_text_lossy(&path)?);
-        }
+    let mut sources = source_files(target, &everything)?;
+    sources.retain(|(_, rel)| is_read(rel));
+    let texts = in_parallel(&sources, |(path, _)| read_text_lossy(path));
+    for ((_, rel), text) in sources.into_iter().zip(texts) {
+        out.files.insert(rel, text?);
     }
     out.specs = read_specs(&out.files);
     let Some(base) = &opts.diff_base else {
@@ -875,13 +876,15 @@ pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Passes> {
     let context = context(target, opts)?;
     let none = Specs::default();
     let mut out = Passes::default();
-    for (rel, raw) in &context.files {
-        let is_wanted = opts.only_files.as_ref().is_none_or(|f| f.contains(rel));
-        if rel.ends_with(".rt") && is_wanted {
-            let of_crate = specs_of(&context.specs, rel).unwrap_or(&none);
-            out.entries.extend(check_file(rel, raw, of_crate));
-        }
-    }
+    let is_wanted = |rel: &str| {
+        rel.ends_with(".rt") && opts.only_files.as_ref().is_none_or(|f| f.contains(rel))
+    };
+    let files: Vec<_> = context.files.iter().filter(|(r, _)| is_wanted(r)).collect();
+    let found = in_parallel(&files, |(rel, raw)| {
+        let of_crate = specs_of(&context.specs, rel).unwrap_or(&none);
+        check_file(rel, raw, of_crate)
+    });
+    out.entries = found.into_iter().flatten().collect();
     out.opened = opts.diff_base.as_ref().map(|_| context.opened);
     Ok(out)
 }
