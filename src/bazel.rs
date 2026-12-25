@@ -1,0 +1,294 @@
+//! The targets of a Bazel file: which are only for tests, and which are a copy
+//! of another that is proved.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::lexer::{clean_bazel, find_word, is_ident_char};
+use crate::scanner::{bazel_settings, is_nonempty_list, is_test_path, lines_of, Names};
+
+/// One `rule(name = "x", ..)`.
+#[derive(Debug)]
+pub struct Target {
+    pub name: String,
+    /// The first and last line.
+    pub lines: (usize, usize),
+    pub is_test: bool,
+    pub is_unproved: bool,
+    /// The target whose proofs this one checks, for a `theorem_test`.
+    pub checks: Option<String>,
+    /// The rule and its arguments, apart from those that change no meaning.
+    same: Vec<String>,
+}
+
+/// The targets of one file, with what it takes to look one up quickly.
+pub struct Targets {
+    all: Vec<Target>,
+    /// The innermost target on each line, from 1.
+    on_line: Vec<Option<usize>>,
+    /// The first proved target of each make.
+    proved: HashMap<Vec<String>, usize>,
+    checked: HashSet<String>,
+}
+
+impl Targets {
+    pub fn read(raw: &str) -> Targets {
+        let all = targets(raw);
+        let mut on_line = vec![None; raw.matches('\n').count() + 2];
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        // The shortest one is painted last, and of two alike the first.
+        order.sort_by_key(|&i| std::cmp::Reverse((all[i].lines.1 - all[i].lines.0, i)));
+        for i in order {
+            on_line[all[i].lines.0..=all[i].lines.1].fill(Some(i));
+        }
+        let mut proved = HashMap::new();
+        for (i, t) in all.iter().enumerate() {
+            if !t.is_unproved && !t.is_test {
+                proved.entry(t.same.clone()).or_insert(i);
+            }
+        }
+        let checked = all.iter().filter_map(|t| t.checks.clone()).collect();
+        Targets {
+            all,
+            on_line,
+            proved,
+            checked,
+        }
+    }
+
+    /// The innermost target that a line is in.
+    pub fn at(&self, line: usize) -> Option<&Target> {
+        self.on_line
+            .get(line)
+            .copied()
+            .flatten()
+            .map(|i| &self.all[i])
+    }
+
+    /// The target that is the same as this one, and has its proofs.
+    pub fn proved_twin(&self, of: &Target) -> Option<&Target> {
+        let twin = self.proved.get(&of.same).map(|&i| &self.all[i])?;
+        (twin.name != of.name).then_some(twin)
+    }
+
+    /// Whether a `theorem_test` in this file checks the proofs of a target.
+    pub fn is_checked(&self, of: &Target) -> bool {
+        self.checked.contains(&of.name)
+    }
+
+    /// Whether what this file says at a line is about a test alone.
+    pub fn is_for_tests(&self, file: &str, line: usize) -> bool {
+        is_test_path(file) || self.at(line).is_some_and(|t| t.is_test)
+    }
+}
+
+/// Arguments that two builds of one program may differ in.
+const FREE: [&str; 9] = [
+    "name",
+    "proved",
+    "o3",
+    "visibility",
+    "tags",
+    "testonly",
+    "size",
+    "timeout",
+    "whole_program",
+];
+
+/// The settings that make a target promise less.
+const WEAK: [&str; 5] = [
+    "proved",
+    "unproved",
+    "axioms",
+    "proves_on_build",
+    "unproved_tests",
+];
+
+fn is_weak<'a>(names: &Names<'a>, key: &str, value: &'a str) -> bool {
+    match key {
+        "proved" | "proves_on_build" => find_word(names.resolve(value), "False").is_some(),
+        _ => is_nonempty_list(names.resolve(value)),
+    }
+}
+
+/// Whether a name has the word `test` in it, as in `parser_test_helper`.
+fn names_a_test(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| matches!(word, "test" | "tests"))
+}
+
+/// Every call with a `name`, in the order that they start.
+fn targets(raw: &str) -> Vec<Target> {
+    // Both keep the lines and columns, and only the first has what is in quotes.
+    let text: Vec<char> = clean_bazel(raw, false).chars().collect();
+    let code: Vec<char> = clean_bazel(raw, true).chars().collect();
+    let mut open: Vec<(char, usize, usize)> = Vec::new();
+    let mut out = Vec::new();
+    let mut line = 1;
+    for (i, c) in code.iter().enumerate() {
+        match c {
+            '\n' => line += 1,
+            '(' | '[' | '{' => open.push((*c, i, line)),
+            ')' | ']' | '}' => {
+                let Some((opener, start, first)) = open.pop() else {
+                    continue;
+                };
+                let rule: Vec<char> = code[..start]
+                    .iter()
+                    .rev()
+                    .take_while(|c| is_ident_char(**c) || **c == '.')
+                    .copied()
+                    .collect();
+                if opener != '(' || rule.is_empty() {
+                    continue;
+                }
+                let rule: String = rule.into_iter().rev().collect();
+                out.extend(target(&rule, &code, &text, (start + 1, i), (first, line)));
+            }
+            _ => {}
+        }
+    }
+    out.sort_by_key(|t: &Target| t.lines);
+    out
+}
+
+fn target(
+    rule: &str,
+    code: &[char],
+    text: &[char],
+    (from, to): (usize, usize),
+    lines: (usize, usize),
+) -> Option<Target> {
+    let mut same = vec![rule.to_string()];
+    let mut name = None;
+    let mut of = None;
+    let (mut is_test, mut is_unproved) = (false, false);
+    let mut depth = 0i32;
+    let mut start = from;
+    for i in from..=to {
+        match code[i] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if i < to => depth -= 1,
+            _ => {}
+        }
+        if i < to && (code[i] != ',' || depth > 0) {
+            continue;
+        }
+        let plain: String = text[start..i].iter().collect();
+        start = i + 1;
+        let Some((key, value)) = plain.split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        match key {
+            "name" => {
+                let quoted = value.trim_matches(['"', '\'']);
+                name = Some(quoted.to_string());
+                is_test |= quoted != value && names_a_test(quoted);
+            }
+            "root" => is_test |= is_test_path(value.trim_matches(['"', '\''])),
+            "crate" => {
+                of = value
+                    .trim_matches(['"', '\''])
+                    .strip_prefix(':')
+                    .map(str::to_string)
+            }
+            "testonly" => is_test |= matches!(value, "True" | "1"),
+            "proved" => is_unproved = value == "False",
+            _ => {}
+        }
+        if !FREE.contains(&key) {
+            let words: Vec<&str> = value.split_whitespace().collect();
+            same.push(format!("{key}={}", words.concat()));
+        }
+    }
+    let last = rule.rsplit('.').next().unwrap_or(rule);
+    is_test |= last.ends_with("_test") || last.ends_with("_tests");
+    same[1..].sort();
+    Some(Target {
+        name: name?,
+        lines,
+        is_test,
+        is_unproved,
+        checks: of.filter(|_| last == "theorem_test"),
+        same,
+    })
+}
+
+/// The lines where a change makes a target that was there promise less.
+pub fn newly_weak(old: &str, new: &str) -> HashSet<usize> {
+    let settings = |raw: &str| -> Vec<(usize, String, &'static str)> {
+        let code = clean_bazel(raw, true);
+        let all = Targets::read(raw);
+        let line_of = lines_of(&code);
+        let names = Names::of(&code);
+        let mut out = Vec::new();
+        for key in WEAK {
+            for (offset, value) in bazel_settings(&code, key) {
+                let line = line_of(offset);
+                if let Some(target) = all.at(line).filter(|_| is_weak(&names, key, value)) {
+                    out.push((line, target.name.clone(), key));
+                }
+            }
+        }
+        out
+    };
+    let before: HashSet<(String, &str)> = settings(old)
+        .into_iter()
+        .map(|(_, name, key)| (name, key))
+        .collect();
+    let known: HashSet<String> = targets(old).into_iter().map(|t| t.name).collect();
+    settings(new)
+        .into_iter()
+        .filter(|(_, name, key)| known.contains(name) && !before.contains(&(name.clone(), *key)))
+        .map(|(line, ..)| line)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_tests_and_twins() {
+        let raw = "rattle_binary(\n    name = \"app\",\n    deps = [\"//a\", \"//b\"],\n)\n\
+                   rattle_binary(name = \"dev\", proved = False, deps = [\n  \"//a\",  \"//b\"])\n\
+                   rattle_binary(name = \"other\", proved = False, deps = [\"//a\"])\n\
+                   x.rattle_test(name = \"é\", proved = False)\n\
+                   rattle_library(name = \"my-test-kit\")\nrattle_library(name = \"latest\")\n\
+                   rattle_binary(name = \"probe\", root = \"tests/probe.rt\")\n\
+                   theorem_test(name = \"app_theorem\", crate = \":app\")\n\
+                   [lib(name = n, testonly = True) for n in (1, 2)]\n";
+        let targets = Targets::read(raw);
+        let all = &targets.all;
+        let names: Vec<_> = all.iter().map(|t| (t.name.as_str(), t.is_test)).collect();
+        assert_eq!(
+            names,
+            [
+                ("app", false),
+                ("dev", false),
+                ("other", false),
+                ("é", true),
+                ("my-test-kit", true),
+                ("latest", false),
+                ("probe", true),
+                ("app_theorem", true),
+                ("n", true)
+            ]
+        );
+        assert_eq!(all[1].lines, (5, 6));
+        assert_eq!(targets.proved_twin(&all[1]).unwrap().name, "app");
+        assert!(targets.proved_twin(&all[2]).is_none());
+        assert!(targets.is_checked(&all[0]));
+        assert!(!targets.is_checked(&all[1]));
+        assert_eq!(targets.at(3).unwrap().name, "app");
+    }
+
+    #[test]
+    fn finds_what_a_change_turns_off() {
+        let old = "t(name = \"a\")\nt(name = \"b\", proved = False)\n";
+        let new = "t(name = \"a\", proved = False)\nt(name = \"b\", proved = False)\n\
+                   t(name = \"c\", proved = False)\n";
+        assert_eq!(newly_weak(old, new), HashSet::from([1]));
+        assert!(newly_weak(new, old).is_empty());
+    }
+}

@@ -1,5 +1,8 @@
 use std::fmt;
 
+use crate::rules::rule_by_id;
+use crate::scanner::is_test_path;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     Info,
@@ -134,6 +137,21 @@ pub struct CrateMetrics {
 }
 
 impl CrateMetrics {
+    /// Only how much was read, for a file that promises nobody anything.
+    pub fn sizes(self) -> CrateMetrics {
+        CrateMetrics {
+            rt_files: self.rt_files,
+            rt_lines: self.rt_lines,
+            antt_spec_files: self.antt_spec_files,
+            antt_spec_lines: self.antt_spec_lines,
+            antt_proof_files: self.antt_proof_files,
+            antt_proof_lines: self.antt_proof_lines,
+            bazel_files: self.bazel_files,
+            verdict_axiom_files: self.verdict_axiom_files,
+            ..CrateMetrics::default()
+        }
+    }
+
     pub fn add(&mut self, other: &CrateMetrics) {
         self.rt_files += other.rt_files;
         self.rt_lines += other.rt_lines;
@@ -281,6 +299,20 @@ pub struct AuditReport {
     pub repo_prefix: String,
 }
 
+impl Finding {
+    /// Whether this would count elsewhere, and is only about a test's own code.
+    pub fn is_test_only(&self) -> bool {
+        self.severity == Severity::Info
+            && rule_by_id(self.rule_id).severity > Severity::Info
+            && is_test_path(&self.file)
+    }
+
+    /// Whether this file wasn't read to its end, and isn't only for tests.
+    pub fn is_unread(&self) -> bool {
+        self.rule_id == crate::scanner::UNREAD && self.severity > Severity::Info
+    }
+}
+
 impl AuditReport {
     pub fn score_text(&self) -> String {
         if self.scored {
@@ -295,7 +327,7 @@ impl AuditReport {
         let mut files: Vec<&str> = self
             .findings
             .iter()
-            .filter(|f| f.rule_id == crate::scanner::UNREAD)
+            .filter(|f| f.is_unread())
             .map(|f| f.file.as_str())
             .collect();
         files.dedup();

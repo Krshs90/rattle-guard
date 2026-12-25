@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -6,13 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use crate::baseline::{fingerprint, Baseline};
+use crate::bazel;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::git;
 use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
-use crate::model::{AuditReport, CrateMetrics, Finding, SeverityCounts};
+use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::passes::{self, specs_of, Opened};
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
@@ -124,6 +126,9 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let mut findings = Vec::new();
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
+        if is_test_path(rel) {
+            metrics = metrics.sizes();
+        }
 
         let old = merge_base
             .as_ref()
@@ -158,6 +163,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 check_constant_changes(rel, &old, content, &mut findings);
             }
             SourceKind::Antt => check_spec_changes(rel, &old, content, &mut findings),
+            SourceKind::Bazel => check_target_changes(&old, content, &mut findings),
             _ => {}
         }
         Ok((metrics, findings))
@@ -401,6 +407,10 @@ pub fn is_scanned(path: &Path) -> bool {
     SourceKind::of(path).is_some() || path.file_name().is_some_and(|n| n == "rattle-guard.toml")
 }
 
+/// What a test path leaves as serious as elsewhere: what a change does, and what
+/// the scan itself can't see.
+const SAME_IN_TESTS: [&str; 6] = ["RG015", "RG022", "RG023", "RG024", "RG028", "RG029"];
+
 /// The findings of one file, or `None` if it is none that this reads.
 pub fn check_text(file: &str, raw: &str, specs: Option<&Specs>) -> Option<Vec<Finding>> {
     let mut findings = Vec::new();
@@ -424,6 +434,7 @@ fn analyze(
     metrics: &mut CrateMetrics,
     findings: &mut Vec<Finding>,
 ) {
+    let from = findings.len();
     match kind {
         SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
         SourceKind::Antt => analyze_antt(file, raw, specs, metrics, findings),
@@ -433,6 +444,36 @@ fn analyze(
     if kind != SourceKind::VerdictAxioms {
         check_hidden_text(kind, file, raw, findings);
         check_unread(kind, file, raw, findings);
+    }
+    // Nobody relies on what a test promises, and a parser's tests are often
+    // broken on purpose. These stay in the report, and count for nothing.
+    if is_test_path(file) {
+        for f in &mut findings[from..] {
+            if !SAME_IN_TESTS.contains(&f.rule_id) {
+                f.severity = Severity::Info;
+            }
+        }
+    }
+}
+
+/// A test may well have no proofs. But one that had them and loses them in this
+/// change counts in full.
+fn check_target_changes(old: &str, new: &str, findings: &mut [Finding]) {
+    let lines = bazel::newly_weak(old, new);
+    for f in findings.iter_mut().filter(|f| lines.contains(&f.line)) {
+        if f.rule_id == "RG012" {
+            let def = rule_by_id(if f.message.contains("`unproved") {
+                "RG019"
+            } else {
+                "RG003"
+            });
+            f.rule_id = def.id;
+            f.title = def.title;
+            f.category = def.category;
+            f.remediation = def.remediation;
+            f.message = "This change turns off proofs that the target had.".to_string();
+        }
+        f.severity = rule_by_id(f.rule_id).severity;
     }
 }
 
@@ -1408,8 +1449,10 @@ fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// Whether a file is only for tests, going by the folders that it is in.
 pub fn is_test_path(file: &str) -> bool {
-    file.split('/').any(|seg| seg == "tests" || seg == "test")
+    file.split('/')
+        .any(|seg| matches!(seg, "tests" | "test" | "fixtures" | "testdata"))
 }
 
 fn analyze_rt(
@@ -1493,7 +1536,10 @@ fn analyze_rt(
                 "RG002",
                 format!("Contradictory precondition `requires {{ {body} }}` makes the function vacuously proved."),
             )),
-            ("panics_only_if", Truth::AlwaysTrue) if !never_returns => Some((
+            // A closure keeps its crate's `#![never_panics]` unless it says this, and
+            // a test has to be able to fail. A private function promises nothing.
+            ("panics_only_if", Truth::AlwaysTrue)
+                if !never_returns && owner.is_some_and(FnDecl::is_shared) => Some((
                 "RG013",
                 format!("Vacuous `panics_only_if {{ {body} }}` effectively waives panic freedom."),
             )),
@@ -1590,7 +1636,11 @@ fn analyze_rt(
                 .collect();
             // Rattle proves the body of an `extern "Rattle"` function elsewhere.
             let is_foreign = !raw_line(line_no).contains("extern \"Rattle\"");
-            if is_foreign && after.trim_start().starts_with('{') {
+            let is_empty = after
+                .trim_start()
+                .strip_prefix('{')
+                .is_some_and(|rest| rest.trim_start().starts_with('}'));
+            if is_foreign && !is_empty && after.trim_start().starts_with('{') {
                 metrics.extern_count += 1;
                 push_finding(
                     findings,
@@ -1626,7 +1676,7 @@ fn analyze_rt(
                 i + 1,
                 line[..col].chars().count() + 1,
                 raw_line(i + 1),
-                "This asks for more memory than there can be, so it never returns, and any contract holds.".to_string(),
+                "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.".to_string(),
             );
         }
         if line.trim_start().starts_with('#') {
@@ -1790,7 +1840,11 @@ fn analyze_rt(
             continue;
         };
         let mentions_result = solid.iter().any(|c| find_word(&c.body, "result").is_some());
-        if ret != "()" && !decl.has_mut_param() && !mentions_result {
+        // `ensures*` describes memory, and can say more than its text shows.
+        let is_plain = !solid
+            .iter()
+            .any(|c| chars.get(c.offset + c.keyword.len()) == Some(&'*'));
+        if ret != "()" && !decl.has_mut_param() && !mentions_result && is_plain {
             let (line, column) = lines.locate(first.offset);
             push_finding(
                 findings,
@@ -1799,7 +1853,7 @@ fn analyze_rt(
                 line,
                 column,
                 raw_line(line),
-                format!("Pure public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`."),
+                format!("Public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`."),
             );
         }
         if ret != "()"
@@ -1919,6 +1973,10 @@ fn analyze_antt(
             }
         }
         for (line_no, name) in trivial_definitions(&clean) {
+            // As a default for another definition, it says nothing by itself.
+            if specs.is_some_and(|s| s.is_only_passed(&name)) {
+                continue;
+            }
             push_finding(
                 findings,
                 "RG020",
@@ -1992,7 +2050,7 @@ fn spec_blocks(clean: &str) -> Vec<(usize, String)> {
 
 /// Top-level spec definitions whose every equation is `⊤`. Ones that match on a
 /// constructor are fine when another equation says more.
-fn trivial_definitions(clean: &str) -> Vec<(usize, String)> {
+pub fn trivial_definitions(clean: &str) -> Vec<(usize, String)> {
     let lines: Vec<&str> = clean.lines().collect();
     let mut defs: Vec<(String, usize, bool)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -2026,7 +2084,7 @@ fn trivial_definitions(clean: &str) -> Vec<(usize, String)> {
 }
 
 /// The text of `name = value` settings, each with the offset of its name.
-fn bazel_settings<'a>(code: &'a str, name: &str) -> Vec<(usize, &'a str)> {
+pub fn bazel_settings<'a>(code: &'a str, name: &str) -> Vec<(usize, &'a str)> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(pos) = find_word(&code[from..], name) {
@@ -2056,26 +2114,55 @@ fn bazel_settings<'a>(code: &'a str, name: &str) -> Vec<(usize, &'a str)> {
     out
 }
 
-/// Follows a value that is only a name to that name's assignment in this file.
-fn resolve<'a>(code: &'a str, value: &'a str) -> &'a str {
-    if value.is_empty() || !value.chars().all(is_ident_char) {
-        return value;
-    }
-    bazel_settings(code, value)
-        .first()
-        .map_or(value, |(_, v)| *v)
+/// What a finding says of a test that is built without proofs.
+pub const IS_UNPROVED_TEST: &str = "Test target disables proof checking (`proved = False`); verify production targets remain proved.";
+
+/// Gives the line of an offset in this text, in bytes.
+pub fn lines_of(text: &str) -> impl Fn(usize) -> usize {
+    let breaks: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+    move |at| breaks.partition_point(|b| *b < at) + 1
 }
 
-fn is_nonempty_list(value: &str) -> bool {
+/// Follows a value that is only a name to that name's assignment in this file.
+pub struct Names<'a> {
+    code: &'a str,
+    /// What was looked up. A file can use one name in each of its targets.
+    known: RefCell<HashMap<&'a str, &'a str>>,
+}
+
+impl<'a> Names<'a> {
+    pub fn of(code: &'a str) -> Names<'a> {
+        Names {
+            code,
+            known: RefCell::default(),
+        }
+    }
+
+    pub fn resolve(&self, value: &'a str) -> &'a str {
+        let is_name = !value.is_empty() && value.chars().all(is_ident_char);
+        if !is_name || matches!(value, "True" | "False" | "None") {
+            return value;
+        }
+        *self.known.borrow_mut().entry(value).or_insert_with(|| {
+            bazel_settings(self.code, value)
+                .first()
+                .map_or(value, |(_, v)| *v)
+        })
+    }
+}
+
+pub fn is_nonempty_list(value: &str) -> bool {
     value.contains('[') && value.contains(['"', '\''])
 }
 
 fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
     metrics.bazel_files += 1;
-    let is_test = is_test_path(file);
+    let targets = bazel::Targets::read(raw);
+    let from = findings.len();
     let raw_lines: Vec<&str> = raw.lines().collect();
     let code = clean_bazel(raw, true);
-    let line_of = |at: usize| code[..at].matches('\n').count() + 1;
+    let line_of = lines_of(&code);
+    let names = Names::of(&code);
     let mut push = |rule: &'static str, line: usize, message: String| {
         let snippet = raw_lines.get(line - 1).copied().unwrap_or("");
         push_finding(findings, rule, file, line, 1, snippet, message);
@@ -2083,7 +2170,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
 
     let mut unproved: Vec<usize> = bazel_settings(&code, "proved")
         .into_iter()
-        .filter(|(_, value)| find_word(resolve(&code, value), "False").is_some())
+        .filter(|(_, value)| find_word(names.resolve(value), "False").is_some())
         .map(|(at, _)| line_of(at))
         .collect();
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
@@ -2096,27 +2183,37 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         }
     }
     for line in unproved {
-        if is_test {
+        let target = targets.at(line);
+        let twin = target.and_then(|t| targets.proved_twin(t));
+        if targets.is_for_tests(file, line) {
+            push("RG012", line, IS_UNPROVED_TEST.to_string());
+        } else if let (Some(target), Some(twin)) = (target, twin) {
             push(
                 "RG012",
                 line,
-                "Test target disables proof checking (`proved = False`); verify production targets remain proved.".to_string(),
+                format!(
+                    "`{}` is built without its proofs, and `{}` is the same target with them.",
+                    target.name, twin.name
+                ),
             );
         } else {
             metrics.unproved_targets += 1;
+            let what = target.map_or("Bazel target or flag".to_string(), |t| {
+                format!("Bazel target `{}`", t.name)
+            });
             push(
                 "RG003",
                 line,
-                "Bazel target or flag disables formal proof checking (`proved = False` / `--unproved`).".to_string(),
+                format!("{what} disables formal proof checking (`proved = False` / `--unproved`)."),
             );
         }
     }
 
     for (at, value) in bazel_settings(&code, "unproved") {
-        if !is_nonempty_list(resolve(&code, value)) {
+        if !is_nonempty_list(names.resolve(value)) {
             continue;
         }
-        if is_test {
+        if targets.is_for_tests(file, line_of(at)) {
             push(
                 "RG012",
                 line_of(at),
@@ -2133,7 +2230,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     }
 
     for (at, value) in bazel_settings(&code, "axioms") {
-        if is_nonempty_list(resolve(&code, value)) {
+        if is_nonempty_list(names.resolve(value)) {
             metrics.axiom_count += 1;
             push(
                 "RG005",
@@ -2144,7 +2241,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     }
 
     for (at, value) in bazel_settings(&code, "proves_on_build") {
-        if find_word(resolve(&code, value), "False").is_some() {
+        if find_word(names.resolve(value), "False").is_some() {
             push(
                 "RG035",
                 line_of(at),
@@ -2153,7 +2250,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         }
     }
     for (at, value) in bazel_settings(&code, "unproved_tests") {
-        if is_nonempty_list(resolve(&code, value)) {
+        if is_nonempty_list(names.resolve(value)) {
             push(
                 "RG035",
                 line_of(at),
@@ -2167,7 +2264,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             .trim_start()
             .strip_prefix("rattle_join")
             .is_some_and(|rest| rest.trim_start().starts_with('('));
-        if is_join && !is_test {
+        if is_join && !targets.is_for_tests(file, i + 1) {
             push(
                 "RG035",
                 i + 1,
@@ -2182,6 +2279,16 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             );
         }
     }
+    // What a test takes on trust, nothing else does. And a `theorem_test` beside a
+    // target checks what its build leaves out.
+    for f in &mut findings[from..] {
+        let is_checked = f.message.contains("`proves_on_build")
+            && targets.at(f.line).is_some_and(|t| targets.is_checked(t));
+        let is_trust = matches!(f.rule_id, "RG005" | "RG035");
+        if is_trust && (is_checked || targets.is_for_tests(file, f.line)) {
+            f.severity = Severity::Info;
+        }
+    }
 }
 
 fn analyze_verdict_axioms(
@@ -2191,11 +2298,25 @@ fn analyze_verdict_axioms(
     findings: &mut Vec<Finding>,
 ) {
     metrics.verdict_axiom_files += 1;
+    // Rattle writes `axiom path::name, of the symbol ..` and the contract below
+    // it. A list with a name on each line has no such word.
+    let names = |line: &str| line.strip_prefix("axiom ").map(str::to_string);
+    let is_told = raw.lines().any(|line| names(line).is_some());
     for (i, line) in raw.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
             continue;
         }
+        let trimmed = match names(line) {
+            Some(rest) => rest
+                .split(',')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            None if is_told => continue,
+            None => trimmed.to_string(),
+        };
         metrics.axiom_count += 1;
         push_finding(
             findings,

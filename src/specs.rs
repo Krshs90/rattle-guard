@@ -4,15 +4,15 @@
 //! This doesn't resolve names as AnTT does. It takes only definitions of a
 //! simple form, from files that leave the usual names and operators alone.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::eval::{
     is_own_name, is_plain_name, parse_patterns, parse_words, words, Expr, Op, Pattern, Rules,
     Value, FUNCTIONS,
 };
-use crate::lexer::{clean_antt, clean_rt, find_word};
-use crate::scanner::in_parallel;
+use crate::lexer::{clean_antt, clean_rt, find_clauses, find_word};
+use crate::scanner::{in_parallel, trivial_definitions};
 
 /// The largest claim to build from definitions, in operations and names.
 const MAX_SIZE: usize = 400;
@@ -75,6 +75,8 @@ struct Text {
 pub struct Specs {
     modules: HashMap<String, Module>,
     constants: HashMap<String, u128>,
+    /// Definitions that are always true, and that others only take as a value.
+    passed: Arc<HashSet<String>>,
 }
 
 /// The folder of the crate that a file belongs to, such as `lib/json/`.
@@ -99,10 +101,12 @@ pub fn crate_of(path: &str) -> &str {
 
 /// The definitions of each crate in these files, by the crate's folder.
 pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap<String, Specs> {
+    let files: Vec<(&str, &str)> = files.collect();
+    let passed = Arc::new(only_passed(&files));
     let mut out: BTreeMap<String, Specs> = BTreeMap::new();
     let mut roots: BTreeMap<String, usize> = BTreeMap::new();
     let mut modules = Vec::new();
-    for (path, raw) in files {
+    for (path, raw) in files.iter().copied() {
         if let Some(name) = path.strip_suffix(".antt") {
             if let Some((home, module)) = split_at(name, "specs/") {
                 let module = match module.replace('/', ".") {
@@ -127,7 +131,106 @@ pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap
             out.entry(home).or_default().constants.clear();
         }
     }
+    for specs in out.values_mut() {
+        specs.passed = Arc::clone(&passed);
+    }
     out
+}
+
+/// The definitions that are always true, that no clause cites, and that specs only
+/// hand to another definition, as `default` in `Reads run default`. In a clause,
+/// even one that is handed on can empty it, as in `Own anything io.log`.
+fn only_passed(files: &[(&str, &str)]) -> HashSet<String> {
+    let is_spec = |path: &str| path.ends_with(".antt") && split_at(path, "specs/").is_some();
+    let names: HashSet<String> = in_parallel(files, |(path, raw)| {
+        let may_have = is_spec(path) && (raw.contains('⊤') || raw.contains("Unit"));
+        if !may_have {
+            return Vec::new();
+        }
+        trivial_definitions(&clean_antt(raw))
+    })
+    .into_iter()
+    .flatten()
+    .map(|(_, name)| name)
+    .collect();
+    if names.is_empty() {
+        return names;
+    }
+    let found = in_parallel(files, |(path, raw)| {
+        let (mut claimed, mut passed) = (Vec::new(), Vec::new());
+        let is_code = path.ends_with(".rt");
+        if (is_code || is_spec(path)) && names.iter().any(|n| raw.contains(n.as_str())) {
+            for text in claim_texts(raw, is_code) {
+                places(&text, &names, is_code, &mut claimed, &mut passed);
+            }
+        }
+        (claimed, passed)
+    });
+    let (claimed, passed): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    let claimed: HashSet<String> = claimed.into_iter().flatten().collect();
+    let mut passed: HashSet<String> = passed.into_iter().flatten().collect();
+    passed.retain(|name| !claimed.contains(name));
+    passed
+}
+
+/// The clauses of a Rattle file, or the types and bodies of a spec's definitions.
+fn claim_texts(raw: &str, is_code: bool) -> Vec<String> {
+    if is_code {
+        let chars: Vec<char> = clean_rt(raw).chars().collect();
+        return find_clauses(&chars).into_iter().map(|c| c.body).collect();
+    }
+    let mut blocks: Vec<String> = Vec::new();
+    for line in clean_antt(raw).lines() {
+        match blocks.last_mut() {
+            Some(block) if line.starts_with(char::is_whitespace) => {
+                block.push(' ');
+                block.push_str(line);
+            }
+            _ => blocks.push(line.to_string()),
+        }
+    }
+    blocks
+        .iter()
+        .map(|block| {
+            let start = [" : ", " = "].iter().filter_map(|s| block.find(s)).min();
+            start.map_or(String::new(), |at| block[at + 3..].to_string())
+        })
+        .collect()
+}
+
+/// Sorts each use of these names into a claim or a value for another definition.
+fn places(
+    text: &str,
+    names: &HashSet<String>,
+    is_clause: bool,
+    claimed: &mut Vec<String>,
+    passed: &mut Vec<String>,
+) {
+    let mut spaced = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "(){}[],;".contains(c) {
+            spaced.extend([' ', c, ' ']);
+        } else {
+            spaced.push(c);
+        }
+    }
+    let words: Vec<&str> = spaced.split_whitespace().collect();
+    for (i, word) in words.iter().enumerate() {
+        let name = word.rsplit(['.', '-']).next().unwrap_or(word);
+        let Some(name) = names.get(*word).or_else(|| names.get(name)) else {
+            continue;
+        };
+        let before = words[..i].iter().rev().find(|w| **w != "(");
+        let is_claim = before.is_none_or(|w| {
+            let marks = "×⊎→↔↦∧∨¬=:,;{[|";
+            w.ends_with('.') || *w == "in" || w.chars().all(|c| marks.contains(c))
+        });
+        if is_clause || is_claim {
+            claimed.push(name.clone());
+        } else {
+            passed.push(name.clone());
+        }
+    }
 }
 
 /// The whole numbers that a crate's root names, as in `const LIMIT: u8 = 10;`.
@@ -400,6 +503,11 @@ impl Specs {
             (home, name) = (from, old);
         }
         None
+    }
+
+    /// Whether a definition that is always true is only a value for others.
+    pub fn is_only_passed(&self, name: &str) -> bool {
+        self.passed.contains(name)
     }
 
     /// The value of a constant of the crate's root, such as `types.LIMIT`.

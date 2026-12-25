@@ -15,7 +15,7 @@ pub fn compute_score(
     counts: &SeverityCounts,
     fn_count: usize,
 ) -> ScoreResult {
-    if findings.iter().any(|f| f.rule_id == crate::scanner::UNREAD) {
+    if findings.iter().any(Finding::is_unread) {
         return ScoreResult {
             scored: false,
             trust_score: 0,

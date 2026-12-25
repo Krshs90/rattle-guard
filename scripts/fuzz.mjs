@@ -63,7 +63,7 @@ const TOKENS = [
   "elim result [ Some n ↦ n ≤ x | None ↦ ⊤ ]", "elim x [ zero ↦ ", " | suc n ↦ ", " ]", " ∷ ", " ++ ", "length ", "take 1 ", "[ x , 2 ]", "None", "Option<u8>", "Vec<u8>", "&[u8]", "xs.now", "&'a ",
   "specs.Cases.Sorted result", "specs.Cases.fib x", "\nf zero = ", "\nf (suc n) = f n + ", "\nf (x ∷ xs) = ", "zero", " > ", " ≥ ",
   "{- ", " -}", " -- ", "«", "»", "b'}'", "'r\"", "r#\"", "prove!{ ", "ghost { ", "/*", "*/",
-  "#[cfg(any())]\n", "#[path = \"../x.rt\"]\n", "from_elem(0, !0)", "vec![0; usize::MAX]", "safe fn ", "*mut u8", "bytes_out ", "rattle_join(", "proves_on_build = False",
+  "rattle_test(", "testonly = True, ", "root = \"tests/a.rt\", ", "name = \"a_test\", ", "theorem_test(name = \"t\", crate = \":a\")\n", "axioms = [\"x\"], ", "axiom a::b, of", "extern \"C\" {}", "#[cfg(any())]\n", "#[path = \"../x.rt\"]\n", "from_elem(0, !0)", "vec![0; usize::MAX]", "safe fn ", "*mut u8", "bytes_out ", "rattle_join(", "proves_on_build = False",
   "if x < y { y } else { x }", ".max(", ".saturating_add(", "let a = x + y; ", " else ", "return ", "&& ", "(n : ℕ) × ", "(n m : ℕ) (k : List ℕ) → ", " ↔ ", " → ",
   "\u202e", "\u200d", "\u00ad", "\ufeff", "о", "é", "𝔸", "\u0085", "\u2028", "\u0000", "\u001b[31m", "0", "1", "+", "-", "*", "/", "%",
 ];
@@ -124,6 +124,9 @@ const HOSTILE = {
   "open.antt": "{-".repeat(N),
   "questions.antt": "?".repeat(N),
   "names/BUILD": "X = X\nproved = X\n".repeat(N / 60),
+  "targets/BUILD": Array.from({ length: N / 6 }, (_, i) => `lib(name = "t${i}", proved = False, deps = ["${i % 9}"])\n`).join(""),
+  "nested/BUILD": `x(name = "a", proved = False, y = ${"f(name = ".repeat(N / 10)}`,
+  "crates/specs/Lib.antt": "A = ⊤\nB = f A\n".repeat(N / 20),
   "parens/BUILD": `proved = ${"(".repeat(N)}`,
 };
 
