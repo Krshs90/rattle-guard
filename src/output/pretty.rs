@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use crate::digest;
 use crate::model::{AuditReport, Severity, TcbStatus};
 use crate::output::text::{visible, wrap};
 
@@ -76,6 +77,24 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
         let _ = writeln!(out, "  {}", wrap(&visible(&f.message), WIDTH, "  "));
         let fix = wrap(&format!("Fix: {}", f.remediation), WIDTH, "  ");
         let _ = writeln!(out, "  {}{fix}{}\n", c.dim, c.reset);
+    }
+
+    let first = digest::first(&report.findings);
+    if report.findings.len() > 3 && !first.is_empty() {
+        let _ = writeln!(out, "{}Read first{}", c.bold, c.reset);
+        for (i, (f, why)) in first.iter().enumerate() {
+            let _ = writeln!(
+                out,
+                "  {}. {}:{}  {}{}{}\n     {why}",
+                i + 1,
+                visible(&f.file),
+                f.line,
+                c.dim,
+                f.rule_id,
+                c.reset
+            );
+        }
+        let _ = writeln!(out);
     }
 
     let status_color = match report.tcb_status {

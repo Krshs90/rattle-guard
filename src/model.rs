@@ -107,6 +107,8 @@ pub struct Finding {
     pub snippet: String,
     pub message: String,
     pub remediation: &'static str,
+    /// How many of the same this stands for.
+    pub count: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -137,6 +137,7 @@ def report(groups: list, results: dict, folders: list[Path]) -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--projects", type=Path, help="a folder of public projects, one folder each")
+    p.add_argument("--changes", type=Path, help="run on what changes.py made from --projects instead, and write what each tool says to --out")
     p.add_argument("--base", help="build on this image instead of the one in the Dockerfile")
     p.add_argument("--build-arg", action="append", default=[], help="more for docker build, such as --build-arg=--network=host")
     p.add_argument("--sample", type=int, default=50, help="how many findings of each tool to write out for you to judge")
@@ -146,6 +147,12 @@ def main() -> None:
     groups = [("Our own cases", [fill(c) for c in first_cases() + across_cases()]), ("Cases from the other tools", [fill(c) for c in rival_cases()])]
     build(args.base, args.build_arg)
     mount = [f"--mount=type=bind,src={args.projects.resolve()},dst=/projects,readonly"] if args.projects else []
+    if args.changes:
+        cases = json.loads(args.changes.read_text(encoding="utf-8"))["cases"]
+        done = subprocess.run(["docker", "run", *LOCK_DOWN, *mount, IMAGE], input=json.dumps({"changes": cases}), text=True, stdout=subprocess.PIPE, check=True)
+        args.out.write_text(json.dumps([{**c, "found": f} for c, f in zip(cases, json.loads(done.stdout))], ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"wrote {args.out}")
+        return
     given = json.dumps({"cases": [c for _, cases in groups for c in cases], "sample": args.sample})
     done = subprocess.run(["docker", "run", *LOCK_DOWN, *mount, IMAGE], input=given, text=True, stdout=subprocess.PIPE, check=True)
     results = json.loads(done.stdout)

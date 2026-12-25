@@ -871,6 +871,17 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   margin-top: 14px;
 }
 
+.read-first {
+  margin-top: 14px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.read-first h3 { margin: 0 0 6px; font-size: 13.5px; }
+.read-first ol { margin: 0; padding-inline-start: 20px; font-size: 13.5px; line-height: 1.7; }
+.read-first code { overflow-wrap: anywhere; }
+
 .finding-card {
   border: 1px solid var(--border);
   border-inline-start-width: 2px;

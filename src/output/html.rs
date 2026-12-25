@@ -1,5 +1,6 @@
 use std::fmt::Write;
 
+use crate::digest;
 use crate::model::AuditReport;
 
 fn escape_html(s: &str) -> String {
@@ -55,6 +56,22 @@ pub fn render(report: &AuditReport) -> String {
         rows.push_str(
             r##"<div class="empty">No findings. This is a text scan, so still review the contracts and run the proofs.</div>"##,
         );
+    }
+
+    let first = digest::first(&report.findings);
+    let mut read_first = String::new();
+    if report.findings.len() > 3 && !first.is_empty() {
+        read_first.push_str("<section class=\"first\"><h2>Read first</h2><ol>");
+        for (f, why) in first {
+            let _ = write!(
+                read_first,
+                "<li><code>{}:{}</code> {}.</li>",
+                escape_html(&f.file),
+                f.line,
+                escape_html(why)
+            );
+        }
+        read_first.push_str("</ol></section>");
     }
 
     let notes: String = report
@@ -131,6 +148,9 @@ pub fn render(report: &AuditReport) -> String {
   }}
   .kpi-label {{ font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }}
   .kpi-val {{ font-size: 24px; font-weight: 700; margin-top: 4px; }}
+  .first {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; }}
+  .first h2 {{ font-size: 15px; margin: 0 0 8px; }}
+  .first ol {{ margin: 0; padding-left: 20px; line-height: 1.7; }}
   .controls {{
     display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
     justify-content: space-between; margin-bottom: 16px;
@@ -210,6 +230,8 @@ pub fn render(report: &AuditReport) -> String {
     <div class="kpi"><div class="kpi-label">unsafe / extern</div><div class="kpi-val">{unsafe_n} / {extern_n}</div></div>
     <div class="kpi"><div class="kpi-label">Total Findings</div><div class="kpi-val">{findings_total}</div></div>
   </section>
+
+  {read_first}
 
   <div class="controls">
     <div class="filters">

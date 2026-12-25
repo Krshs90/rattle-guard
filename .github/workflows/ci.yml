@@ -91,6 +91,7 @@ jobs:
         uses: ./
         with:
           path: examples/verified_bytes
+          changes-only: "false"
 
       - name: Fail on the bad one
         id: bad
@@ -99,6 +100,7 @@ jobs:
         with:
           path: examples/ai_cheated_crate
           annotations: "false"
+          changes-only: "false"
 
       - name: Check the outcome
         env:

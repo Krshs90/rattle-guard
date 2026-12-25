@@ -1,6 +1,7 @@
 mod baseline;
 mod config;
 mod deps;
+mod digest;
 mod eval;
 mod expr;
 mod git;
@@ -18,6 +19,7 @@ mod rules;
 mod says;
 mod scanner;
 mod scoring;
+mod setup;
 mod specs;
 mod suggest;
 
@@ -34,42 +36,6 @@ use output::text::visible;
 use review::write_file;
 use rules::{RULES, RULES_URL};
 use scanner::{scan_path, scan_path_with_options, ScanOptions};
-
-const WORKFLOW_TEMPLATE: &str = r#"name: Rattle TCB Audit
-
-on:
-  push:
-    branches: ["main"]
-  pull_request:
-
-permissions:
-  contents: read
-  security-events: write
-
-jobs:
-  audit:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.7.0
-        with:
-          path: "."
-          min-score: "80"
-          fail-on: "high"
-          sarif-file: "rattle-guard.sarif"
-          html-report: "rattle-guard-report.html"
-
-      - name: Upload SARIF to GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: rattle-guard.sarif
-"#;
 
 fn main() -> ExitCode {
     // Windows gives the main thread 1 MB, which a long clause could use up.
@@ -125,47 +91,36 @@ fn run() -> ExitCode {
 }
 
 fn cmd_init(args: &[String]) -> ExitCode {
-    let mut dir = ".".to_string();
-    let mut force = false;
-
+    let mut settings = setup::Settings {
+        target: ".".into(),
+        ..Default::default()
+    };
     for arg in args {
         match arg.as_str() {
-            "--force" | "-f" => force = true,
+            "--force" | "-f" => settings.force = true,
+            "--badge" => settings.badge = true,
+            "--dry-run" => settings.dry_run = true,
             "--help" | "-h" => {
                 print_help();
                 return ExitCode::SUCCESS;
             }
             flag if flag.starts_with('-') => {
-                eprintln!("error: unknown option '{flag}'");
+                eprintln!("error: unknown option '{}'", visible(flag));
                 return ExitCode::from(2);
             }
-            pos => dir = pos.to_string(),
+            pos => settings.target = pos.into(),
         }
     }
-
-    let wf_dir = Path::new(&dir).join(".github").join("workflows");
-    let wf_file = wf_dir.join("rattle-guard.yml");
-
-    if wf_file.exists() && !force {
-        eprintln!(
-            "error: '{}' already exists (pass --force to overwrite)",
-            wf_file.display()
-        );
-        return ExitCode::from(2);
+    match setup::run(&settings) {
+        Ok(text) => {
+            emit(&text);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
     }
-
-    if let Err(e) = fs::create_dir_all(&wf_dir) {
-        eprintln!("error: failed to create '{}': {e}", wf_dir.display());
-        return ExitCode::from(2);
-    }
-
-    if let Err(e) = fs::write(&wf_file, WORKFLOW_TEMPLATE) {
-        eprintln!("error: failed to write '{}': {e}", wf_file.display());
-        return ExitCode::from(2);
-    }
-
-    println!("Created {}", wf_file.display());
-    ExitCode::SUCCESS
 }
 
 /// Prints to stdout. A reader that stops early, such as `head`, is no error.
@@ -406,7 +361,7 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let opts = args.options()?;
-    let report = scan_path_with_options(Path::new(&args.target), &opts)
+    let mut report = scan_path_with_options(Path::new(&args.target), &opts)
         .map_err(|e| visible(&e.to_string()))?;
 
     if let Some(path) = &args.write_baseline {
@@ -419,6 +374,9 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
             visible(path)
         ));
         return Ok(ExitCode::SUCCESS);
+    }
+    if !args.all {
+        digest::group(&mut report);
     }
     if let Some(path) = &args.html {
         write_file(Path::new(path), &output::html::render(&report))
@@ -649,7 +607,8 @@ fn cmd_comment(args: &[String]) -> ExitCode {
         let opts = args.options()?;
         let target = Path::new(&args.target);
         let failed = |e: std::io::Error| visible(&e.to_string());
-        let report = scan_path_with_options(target, &opts).map_err(failed)?;
+        let mut report = scan_path_with_options(target, &opts).map_err(failed)?;
+        digest::group(&mut report);
         let opened = passes::run(target, &opts).map_err(failed)?.opened;
         emit(&output::comment::render(
             &report,
@@ -786,7 +745,8 @@ COMMANDS:
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
     lsp              Show findings and answers in your editor (language server)
-    init [PATH]      Add .github/workflows/rattle-guard.yml (--force to overwrite)
+    init [PATH]      Set up a project in one go: a workflow, today's findings as
+                     known, and with --badge a badge. --dry-run only shows it
     prove [PATH]     Have AnTT prove what contracts say of every input. With
                      --diff REF, that a rewritten contract isn't weaker.
                      Needs AnTT: --antt PATH, or $ANTT, or antt on the PATH

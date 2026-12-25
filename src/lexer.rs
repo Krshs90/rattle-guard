@@ -403,6 +403,11 @@ impl FnDecl {
         self.return_type.as_deref() == Some("!")
     }
 
+    /// `pub(crate)` and the like: the rest of the crate relies on its contract.
+    pub fn is_shared(&self) -> bool {
+        self.is_pub || find_word(&self.prefix, "pub").is_some()
+    }
+
     /// `#[partial]` cancels a crate's `#![total]`.
     pub fn is_partial(&self) -> bool {
         self.prefix.contains("#[partial")

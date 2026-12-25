@@ -5,6 +5,7 @@ import {
   isScannablePath,
   toSarif,
 } from "./engine.js";
+import { readFirst, shorten } from "./digest.js";
 import { linkedContract, startLab } from "./lab.js";
 import { AI_CHEATED as BUILTIN_AI_CHEATED, VERIFIED as BUILTIN_CLEAN } from "./examples.js";
 
@@ -177,7 +178,8 @@ function sevBadgeClass(sev) {
     : "badge-info";
 }
 
-function renderReport(mount, report, state) {
+function renderReport(mount, fullReport, state) {
+  const report = shorten(fullReport);
   mount.replaceChildren();
   const statusClass = statusClassFor(report.tcbStatus);
 
@@ -228,7 +230,7 @@ function renderReport(mount, report, state) {
         textContent: label,
         onClick: () => {
           state.filter = key;
-          renderReport(mount, report, state);
+          renderReport(mount, fullReport, state);
         },
       })
     )
@@ -292,7 +294,17 @@ function renderReport(mount, report, state) {
     el("div", { className: "action-row" }, [copyLinkBtn, ...(report.isPartial ? [] : [copyBtn]), sarifBtn]),
   ]);
 
-  const card = el("div", { className: "report-card" }, [header, kpiGrid, toolbar]);
+  const first = report.findings.length > 3 ? readFirst(report.findings) : [];
+  const readFirstList = first.length === 0 ? null : el("section", { className: "read-first" }, [
+    el("h3", { textContent: "Read first" }),
+    el("ol", {}, first.map(({ finding, why }) =>
+      el("li", {}, [
+        el("code", { textContent: `${finding.file}:${finding.line}` }),
+        el("span", { textContent: ` ${why}.` }),
+      ]))),
+  ]);
+
+  const card = el("div", { className: "report-card" }, [header, kpiGrid, readFirstList, toolbar].filter(Boolean));
 
   const visible =
     state.filter === "all"

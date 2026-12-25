@@ -34,6 +34,10 @@ inputs:
     description: "Optional path to a rattle-guard.toml configuration file"
     required: false
     default: ""
+  changes-only:
+    description: "On a pull request, report only what the change adds or weakens. Needs fetch-depth: 0, and without it the whole project is reported"
+    required: false
+    default: "true"
   diff-base:
     description: "Optional git ref (e.g. origin/main) to audit only changed files, and what got weaker. Needs fetch-depth: 0"
     required: false
@@ -77,6 +81,7 @@ runs:
         INPUT_STRICT: ${{ inputs.strict }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_DIFF_BASE: ${{ inputs.diff-base }}
+        INPUT_CHANGES_ONLY: ${{ inputs.changes-only }}
         INPUT_NEW_ONLY: ${{ inputs.new-only }}
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_ANNOTATIONS: ${{ inputs.annotations }}
@@ -88,6 +93,14 @@ runs:
       run: |
         BIN="$ACTION_PATH/target/release/rattle-guard"
         COMMON=()
+        if [ -z "$INPUT_DIFF_BASE" ] && [ "$INPUT_CHANGES_ONLY" = "true" ] && [ -n "$PR_NUMBER" ]; then
+          if git merge-base "refs/remotes/origin/$PR_BASE" HEAD > /dev/null 2>&1; then
+            INPUT_DIFF_BASE="refs/remotes/origin/$PR_BASE"
+            INPUT_NEW_ONLY="true"
+          else
+            echo "::notice title=rattle-guard::This reports the whole project. To report only this change, check out with fetch-depth: 0."
+          fi
+        fi
         if [ -n "$INPUT_CONFIG" ]; then
           COMMON+=("--config" "$INPUT_CONFIG")
         fi

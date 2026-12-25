@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::digest;
 use crate::json::Json;
 use crate::output;
 use crate::output::json::escape_json;
@@ -197,7 +198,8 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
     let failed = |e: io::Error| visible(&e.to_string());
     let mut out = match name {
         "scan" => {
-            let report = scan_path_with_options(&target, &opts).map_err(failed)?;
+            let mut report = scan_path_with_options(&target, &opts).map_err(failed)?;
+            digest::group(&mut report);
             output::pretty::render(&report, false, false)
         }
         "passes" => {
