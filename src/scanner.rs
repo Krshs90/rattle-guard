@@ -709,6 +709,16 @@ fn unsigned_vars(decl: &FnDecl) -> UnsignedVars {
     vars
 }
 
+/// Whether a clause always or never holds. One that only says what the type of
+/// `result` does is left to RG016.
+fn clause_truth(body: &str, vars: &UnsignedVars) -> Truth {
+    let result = vars.iter().find(|(name, _)| name == "result");
+    if result.is_some_and(|(_, max)| is_redundant_unsigned_bound(body, "result", *max)) {
+        return Truth::Unknown;
+    }
+    eval_truth(body, vars)
+}
+
 /// The parameters that a function may change through `&mut`.
 fn mut_params(decl: &FnDecl) -> Vec<String> {
     split_top_level_commas(&decl.params)
@@ -1513,7 +1523,7 @@ fn analyze_rt(
             .filter(|d| clause.offset < d.header_end);
         let vars = owner.map(unsigned_vars).unwrap_or_default();
         let never_returns = owner.is_some_and(FnDecl::never_returns);
-        let truth = eval_truth(&clause.body, &vars);
+        let truth = clause_truth(&clause.body, &vars);
         let body = &clause.body;
         let (line, column) = lines.locate(clause.offset);
 
@@ -1834,7 +1844,7 @@ fn analyze_rt(
         let solid: Vec<_> = decl
             .bodies("ensures")
             .into_iter()
-            .filter(|c| eval_truth(&c.body, &vars) != Truth::AlwaysTrue)
+            .filter(|c| clause_truth(&c.body, &vars) != Truth::AlwaysTrue)
             .collect();
         let (Some(first), Some(ret)) = (solid.first(), decl.return_type.as_deref()) else {
             continue;
@@ -2143,7 +2153,7 @@ impl<'a> Names<'a> {
         if !is_name || matches!(value, "True" | "False" | "None") {
             return value;
         }
-        *self.known.borrow_mut().entry(value).or_insert_with(|| {
+        self.known.borrow_mut().entry(value).or_insert_with(|| {
             bazel_settings(self.code, value)
                 .first()
                 .map_or(value, |(_, v)| *v)

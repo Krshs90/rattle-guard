@@ -20,6 +20,7 @@ enum Tok {
     Star,
     Slash,
     Percent,
+    Caret,
     Eq,
     Ne,
     Lt,
@@ -30,6 +31,7 @@ enum Tok {
     Or,
     Not,
     Imp,
+    Iff,
     Other(char),
 }
 
@@ -42,6 +44,7 @@ enum Expr {
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Imp(Box<Expr>, Box<Expr>),
+    Iff(Box<Expr>, Box<Expr>),
     Cmp(CmpOp, Box<Expr>, Box<Expr>),
     Bin(ArithOp, Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
@@ -88,6 +91,7 @@ enum ArithOp {
     Mul,
     Div,
     Rem,
+    Pow,
 }
 
 fn tokenize(input: &str) -> Vec<Tok> {
@@ -146,7 +150,7 @@ fn tokenize(input: &str) -> Vec<Tok> {
                 toks.push(Tok::Eq);
                 i += 1;
             }
-            ('≠', _) => {
+            ('≠', _) | ('≢', _) => {
                 toks.push(Tok::Ne);
                 i += 1;
             }
@@ -204,6 +208,14 @@ fn tokenize(input: &str) -> Vec<Tok> {
             }
             ('%', _) => {
                 toks.push(Tok::Percent);
+                i += 1;
+            }
+            ('^', _) => {
+                toks.push(Tok::Caret);
+                i += 1;
+            }
+            ('↔', _) => {
+                toks.push(Tok::Iff);
                 i += 1;
             }
             ('<', _) => {
@@ -267,6 +279,7 @@ fn tok_text(tok: &Tok) -> String {
         Tok::Star => "*".into(),
         Tok::Slash => "/".into(),
         Tok::Percent => "%".into(),
+        Tok::Caret => "^".into(),
         Tok::Eq => "==".into(),
         Tok::Ne => "!=".into(),
         Tok::Lt => "<".into(),
@@ -277,6 +290,7 @@ fn tok_text(tok: &Tok) -> String {
         Tok::Or => "||".into(),
         Tok::Not => "!".into(),
         Tok::Imp => "=>".into(),
+        Tok::Iff => "<=>".into(),
     }
 }
 
@@ -299,7 +313,7 @@ fn is_too_large(toks: &[Tok]) -> bool {
         match tok {
             Tok::LParen => depth += 1,
             Tok::RParen => depth -= 1,
-            Tok::Not | Tok::Imp => nested += 1,
+            Tok::Not | Tok::Imp | Tok::Caret => nested += 1,
             _ => {}
         }
         deepest = deepest.max(depth);
@@ -330,11 +344,21 @@ impl Parser {
     }
 
     fn parse_imp(&mut self) -> Option<Expr> {
-        let lhs = self.parse_or()?;
+        let lhs = self.parse_iff()?;
         if matches!(self.peek(), Some(Tok::Imp)) {
             self.next();
             let rhs = self.parse_imp()?;
             return Some(Expr::Imp(Box::new(lhs), Box::new(rhs)));
+        }
+        Some(lhs)
+    }
+
+    fn parse_iff(&mut self) -> Option<Expr> {
+        let lhs = self.parse_or()?;
+        if matches!(self.peek(), Some(Tok::Iff)) {
+            self.next();
+            let rhs = self.parse_or()?;
+            return Some(Expr::Iff(Box::new(lhs), Box::new(rhs)));
         }
         Some(lhs)
     }
@@ -400,7 +424,7 @@ impl Parser {
     }
 
     fn parse_mul(&mut self) -> Option<Expr> {
-        let mut lhs = self.parse_unary()?;
+        let mut lhs = self.parse_power()?;
         loop {
             let op = match self.peek() {
                 Some(Tok::Star) => ArithOp::Mul,
@@ -409,10 +433,20 @@ impl Parser {
                 _ => break,
             };
             self.next();
-            let rhs = self.parse_unary()?;
+            let rhs = self.parse_power()?;
             lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
         }
         Some(lhs)
+    }
+
+    fn parse_power(&mut self) -> Option<Expr> {
+        let base = self.parse_unary()?;
+        if matches!(self.peek(), Some(Tok::Caret)) {
+            self.next();
+            let exponent = self.parse_power()?;
+            return Some(Expr::Bin(ArithOp::Pow, Box::new(base), Box::new(exponent)));
+        }
+        Some(base)
     }
 
     fn parse_unary(&mut self) -> Option<Expr> {
@@ -495,6 +529,7 @@ fn eval_const_int(expr: &Expr) -> Option<i128> {
                 ArithOp::Mul => lv.checked_mul(rv),
                 ArithOp::Div if rv != 0 => lv.checked_div(rv),
                 ArithOp::Rem if rv != 0 => lv.checked_rem(rv),
+                ArithOp::Pow if (0..128).contains(&rv) => lv.checked_pow(rv as u32),
                 _ => None,
             }
         }
@@ -517,7 +552,8 @@ fn simplify_arith(expr: &Expr) -> Expr {
                 (ArithOp::Sub, x, y) if x == y => Expr::Int(0),
                 (ArithOp::Mul, _, Expr::Int(0)) | (ArithOp::Mul, Expr::Int(0), _) => Expr::Int(0),
                 (ArithOp::Mul, x, Expr::Int(1)) | (ArithOp::Mul, Expr::Int(1), x) => x.clone(),
-                (ArithOp::Div, x, Expr::Int(1)) => x.clone(),
+                (ArithOp::Div | ArithOp::Pow, x, Expr::Int(1)) => x.clone(),
+                (ArithOp::Pow, _, Expr::Int(0)) => Expr::Int(1),
                 _ => Expr::Bin(*op, Box::new(sl), Box::new(sr)),
             }
         }
@@ -561,6 +597,10 @@ fn expr_truth_unsigned(expr: &Expr, unsigned_vars: &[(String, Option<u128>)]) ->
                     CmpOp::Eq | CmpOp::Le | CmpOp::Ge => Truth::AlwaysTrue,
                     CmpOp::Ne | CmpOp::Lt | CmpOp::Gt => Truth::AlwaysFalse,
                 };
+            }
+            if let (Some(left), Some(right)) = (range(&sl, &is_unsigned), range(&sr, &is_unsigned))
+            {
+                return compare(*op, left, right);
             }
             match (op, &sl, &sr) {
                 (CmpOp::Lt, Expr::Atom(name), Expr::Int(0)) if is_unsigned(name) => {
@@ -634,6 +674,78 @@ fn expr_truth_unsigned(expr: &Expr, unsigned_vars: &[(String, Option<u128>)]) ->
                 Truth::Unknown
             }
         }
+        Expr::Iff(l, r) => {
+            let lt = expr_truth_unsigned(l, unsigned_vars);
+            let rt = expr_truth_unsigned(r, unsigned_vars);
+            if l == r {
+                Truth::AlwaysTrue
+            } else if is_negation_of(l, r) {
+                Truth::AlwaysFalse
+            } else if lt == Truth::Unknown || rt == Truth::Unknown {
+                Truth::Unknown
+            } else if lt == rt {
+                Truth::AlwaysTrue
+            } else {
+                Truth::AlwaysFalse
+            }
+        }
+        _ => Truth::Unknown,
+    }
+}
+
+/// The least that a natural number can be, and the most, where that is known.
+type Range = (i128, Option<i128>);
+
+/// What values a natural number can take, or `None` if it may be none.
+fn range(expr: &Expr, is_unsigned: &dyn Fn(&str) -> bool) -> Option<Range> {
+    match expr {
+        Expr::Int(v) if *v >= 0 => Some((*v, Some(*v))),
+        Expr::Atom(name) if is_unsigned(name) => Some((0, None)),
+        Expr::Bin(op, l, r) => {
+            let (low, high) = range(l, is_unsigned)?;
+            let (by, by_most) = range(r, is_unsigned)?;
+            Some(match op {
+                ArithOp::Add => (
+                    low.saturating_add(by),
+                    high.zip(by_most).and_then(|(a, b)| a.checked_add(b)),
+                ),
+                ArithOp::Mul => (
+                    low.saturating_mul(by),
+                    high.zip(by_most).and_then(|(a, b)| a.checked_mul(b)),
+                ),
+                // Subtraction on ℕ stops at 0.
+                ArithOp::Sub => (0, high),
+                ArithOp::Div => (0, high),
+                ArithOp::Rem if by > 0 => (
+                    0,
+                    match (high, by_most.map(|b| b - 1)) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    },
+                ),
+                ArithOp::Rem => (0, high),
+                ArithOp::Pow => (i128::from(low > 0), None),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// What two numbers compare to, if every one that they can be agrees.
+fn compare(op: CmpOp, left: Range, right: Range) -> Truth {
+    let below = left.1.is_some_and(|most| most < right.0);
+    let above = right.1.is_some_and(|most| most < left.0);
+    let (yes, no) = match op {
+        CmpOp::Eq => (false, below || above),
+        CmpOp::Ne => (below || above, false),
+        CmpOp::Lt => (below, right.1.is_some_and(|most| most <= left.0)),
+        CmpOp::Le => (left.1.is_some_and(|most| most <= right.0), above),
+        CmpOp::Gt => return compare(CmpOp::Lt, right, left),
+        CmpOp::Ge => return compare(CmpOp::Le, right, left),
+    };
+    match (yes, no) {
+        (true, _) => Truth::AlwaysTrue,
+        (_, true) => Truth::AlwaysFalse,
         _ => Truth::Unknown,
     }
 }
@@ -1009,11 +1121,40 @@ mod tests {
             "result ≡ x ∨₁ ⊤",
             "Unit",
             "n < 0 → ⊥",
+            "0 ≢ 1",
+            "0 ≤ n",
+            "0 ≤ n * n - 3",
+            "n + 1 ≢ 0",
+            "n % 8 < 8",
+            "n ^ 2 ≤ n ^ 2",
+            "2 ^ 2 ^ 3 ≡ 256",
+            "n ≤ 3 ↔ n ≤ 3",
+            "⊤ ↔ 1 ≤ 2",
         ] {
             assert_eq!(truth(body), Truth::AlwaysTrue, "{body}");
         }
-        for body in ["⊤ × ⊥", "n > 5 × n < 3", "x < 9 × ⊥"] {
+        for body in [
+            "⊤ × ⊥",
+            "n > 5 × n < 3",
+            "x < 9 × ⊥",
+            "n ≢ n",
+            "n + 2 ≤ 1",
+            "n % 8 ≡ 9",
+            "n ≡ 1 ↔ n ≢ 1",
+        ] {
             assert_eq!(truth(body), Truth::AlwaysFalse, "{body}");
+        }
+        // `m` may be negative, and nothing is known of `f n`.
+        for body in [
+            "0 ≤ m",
+            "0 ≤ m + n",
+            "0 ≤ f n",
+            "n % n < n",
+            "n - 1 < n",
+            "1 ≤ n ^ 2",
+            "n ≢ 1",
+        ] {
+            assert_eq!(truth(body), Truth::Unknown, "{body}");
         }
     }
 

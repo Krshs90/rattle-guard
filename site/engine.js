@@ -811,14 +811,14 @@ function tokenizeExpr(text) {
     if (ch === "⊤") { toks.push({ t: "bool", v: true }); i += 1; continue; }
     if (ch === "⊥") { toks.push({ t: "bool", v: false }); i += 1; continue; }
     if (ch === "≡" || ch === "=") { toks.push({ t: "eq" }); i += 1; continue; }
-    if (ch === "≠") { toks.push({ t: "ne" }); i += 1; continue; }
+    if (ch === "≠" || ch === "≢") { toks.push({ t: "ne" }); i += 1; continue; }
     if (ch === "≤") { toks.push({ t: "le" }); i += 1; continue; }
     if (ch === "≥") { toks.push({ t: "ge" }); i += 1; continue; }
     if (ch === "∧" || ch === "×") { toks.push({ t: "and" }); i += 1; continue; }
     if (ch === "∨" || ch === "⊎") { toks.push({ t: "or" }); i += input[i + 1] === "₁" ? 2 : 1; continue; }
     if (ch === "¬" || ch === "!") { toks.push({ t: "not" }); i += 1; continue; }
     if (ch === "→" || ch === "⇒") { toks.push({ t: "imp" }); i += 1; continue; }
-    const single = { "(": "lp", ")": "rp", ",": "comma", "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "pct", "<": "lt", ">": "gt" };
+    const single = { "(": "lp", ")": "rp", ",": "comma", "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "pct", "^": "caret", "↔": "iff", "<": "lt", ">": "gt" };
     if (single[ch]) { toks.push({ t: single[ch] }); i += 1; continue; }
     if (/[0-9]/.test(ch)) {
       let s = "";
@@ -857,7 +857,7 @@ function isTooLarge(toks) {
   for (const tk of toks) {
     if (tk.t === "lp") depth += 1;
     else if (tk.t === "rp") depth -= 1;
-    else if (tk.t === "not" || tk.t === "imp") nested += 1;
+    else if (tk.t === "not" || tk.t === "imp" || tk.t === "caret") nested += 1;
     deepest = Math.max(deepest, depth);
   }
   return toks.length > 4096 || deepest > 64 || nested > 256;
@@ -871,7 +871,7 @@ function parseExprStr(body) {
   const next = () => toks[pos++] || null;
 
   function parseImp() {
-    const lhs = parseOr();
+    const lhs = parseIff();
     if (!lhs) return null;
     if (peek()?.t === "imp") {
       next();
@@ -880,6 +880,13 @@ function parseExprStr(body) {
       return { k: "imp", l: lhs, r: rhs };
     }
     return lhs;
+  }
+  function parseIff() {
+    const lhs = parseOr();
+    if (!lhs || peek()?.t !== "iff") return lhs;
+    next();
+    const rhs = parseOr();
+    return rhs ? { k: "iff", l: lhs, r: rhs } : null;
   }
   function parseOr() {
     let lhs = parseAnd();
@@ -935,15 +942,22 @@ function parseExprStr(body) {
     return lhs;
   }
   function parseMul() {
-    let lhs = parseUnary();
+    let lhs = parsePower();
     if (!lhs) return null;
     while (peek() && ["star", "slash", "pct"].includes(peek().t)) {
       const op = next().t;
-      const rhs = parseUnary();
+      const rhs = parsePower();
       if (!rhs) return null;
       lhs = { k: "bin", op, l: lhs, r: rhs };
     }
     return lhs;
+  }
+  function parsePower() {
+    const base = parseUnary();
+    if (!base || peek()?.t !== "caret") return base;
+    next();
+    const exponent = parsePower();
+    return exponent ? { k: "bin", op: "pow", l: base, r: exponent } : null;
   }
   function parseUnary() {
     if (peek()?.t === "minus") { next(); const e = parseUnary(); return e ? { k: "neg", e } : null; }
@@ -1011,6 +1025,7 @@ function evalConstBig(e) {
   if (e.op === "star") return checked(l * r);
   if (e.op === "slash" && r !== 0n) return checked(l / r);
   if (e.op === "pct" && r !== 0n) return checked(l % r);
+  if (e.op === "pow" && r >= 0n && r < 128n) return checked(l ** r);
   return null;
 }
 
@@ -1033,7 +1048,8 @@ function simplifyArith(e) {
     if (e.op === "star" && ((l.k === "int" && l.v === 0n) || (r.k === "int" && r.v === 0n))) return { k: "int", v: 0n };
     if (e.op === "star" && r.k === "int" && r.v === 1n) return l;
     if (e.op === "star" && l.k === "int" && l.v === 1n) return r;
-    if (e.op === "slash" && r.k === "int" && r.v === 1n) return l;
+    if ((e.op === "slash" || e.op === "pow") && r.k === "int" && r.v === 1n) return l;
+    if (e.op === "pow" && r.k === "int" && r.v === 0n) return { k: "int", v: 1n };
     return { k: "bin", op: e.op, l, r };
   }
   return e;
@@ -1088,6 +1104,41 @@ const hasContradiction = (parts) =>
     return Boolean(b1 && b2 && b1.name === b2.name && boundsConflict(b1, b2));
   });
 
+// The least that a natural number can be, and the most, or `null` for either
+// where that isn't known.
+function rangeOf(e, unsignedSet) {
+  if (e.k === "int") return e.v >= 0n ? [e.v, e.v] : null;
+  if (e.k === "atom") return unsignedSet.has(e.v) ? [0n, null] : null;
+  if (e.k !== "bin") return null;
+  const left = rangeOf(e.l, unsignedSet);
+  const right = left && rangeOf(e.r, unsignedSet);
+  if (!right) return null;
+  const [low, high] = left;
+  const [by, byMost] = right;
+  const capped = (v) => (isI128(v) ? v : (1n << 127n) - 1n);
+  const most = (f) => (high === null || byMost === null || !isI128(f(high, byMost)) ? null : f(high, byMost));
+  if (e.op === "plus") return [capped(low + by), most((a, b) => a + b)];
+  if (e.op === "star") return [capped(low * by), most((a, b) => a * b)];
+  if (e.op === "pow") return [low > 0n ? 1n : 0n, null];
+  // Subtraction on ℕ stops at 0.
+  if (e.op !== "pct" || by === 0n || byMost === null) return [0n, high];
+  return [0n, high === null || byMost - 1n < high ? byMost - 1n : high];
+}
+
+// What two numbers compare to, if every one that they can be agrees.
+function compareRanges(op, left, right) {
+  if (op === "gt") return compareRanges("lt", right, left);
+  if (op === "ge") return compareRanges("le", right, left);
+  const below = left[1] !== null && left[1] < right[0];
+  const above = right[1] !== null && right[1] < left[0];
+  const [yes, no] =
+    op === "eq" ? [false, below || above]
+    : op === "ne" ? [below || above, false]
+    : op === "lt" ? [below, right[1] !== null && right[1] <= left[0]]
+    : [left[1] !== null && left[1] <= right[0], above];
+  return yes ? "true" : no ? "false" : "unknown";
+}
+
 function evalTruthNode(e, unsignedSet) {
   if (e.k === "bool") return e.v ? "true" : "false";
   if (e.k === "not") {
@@ -1102,6 +1153,8 @@ function evalTruthNode(e, unsignedSet) {
       return b ? "true" : "false";
     }
     if (exprEq(l, r)) return e.op === "eq" || e.op === "le" || e.op === "ge" ? "true" : "false";
+    const [left, right] = [rangeOf(l, unsignedSet), rangeOf(r, unsignedSet)];
+    if (left && right) return compareRanges(e.op, left, right);
     if (e.op === "lt" && l.k === "atom" && r.k === "int" && r.v <= 0n && unsignedSet.has(l.v)) return "false";
     if (e.op === "gt" && l.k === "int" && r.k === "atom" && l.v <= 0n && unsignedSet.has(r.v)) return "false";
     if ((e.op === "le" || e.op === "eq") && l.k === "atom" && r.k === "int" && r.v < 0n && unsignedSet.has(l.v)) return "false";
@@ -1117,6 +1170,13 @@ function evalTruthNode(e, unsignedSet) {
     if (truths.every((t) => t === neutral)) return neutral;
     const clash = parts.length <= MAX_PAIRED && (e.k === "and" ? hasContradiction(parts) : hasTautology(parts));
     return clash ? decides : "unknown";
+  }
+  if (e.k === "iff") {
+    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
+    if (exprEq(e.l, e.r)) return "true";
+    if (isNegationOf(e.l, e.r)) return "false";
+    if (lt === "unknown" || rt === "unknown") return "unknown";
+    return lt === rt ? "true" : "false";
   }
   if (e.k === "imp") {
     const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
@@ -1136,6 +1196,14 @@ function evalTruth(body, unsignedSet = new Set()) {
   if (norm === "false" || norm === "⊥" || norm === "0 ≡ 1" || norm === "0 == 1") return "false";
   const expr = parseExprStr(body);
   return expr ? evalTruthNode(expr, unsignedSet) : "unknown";
+}
+
+// Whether a clause always or never holds. One that only says what the type of
+// `result` does is left to RG016.
+function clauseTruth(body, owner) {
+  const ret = owner?.returnType ? unsignedTypeMax(owner.returnType) : null;
+  if (ret && isRedundantUnsignedBound(body, "result", ret.max)) return "unknown";
+  return evalTruth(body, owner ? unsignedVars(owner) : new Set());
 }
 
 function isRedundantUnsignedBound(body, varName, maxVal) {
@@ -1658,7 +1726,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   for (const clause of findClauses(chars)) {
     const owner = decls.find((d) => d.offset < clause.offset && clause.offset < d.headerEnd);
-    const truth = evalTruth(clause.body, owner ? unsignedVars(owner) : new Set());
+    const truth = clauseTruth(clause.body, owner);
     const neverReturns = owner?.returnType === "!";
     const [line, column] = locate(clause.offset);
     const { keyword, body } = clause;
@@ -1771,7 +1839,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (decl.returnType === null) continue;
 
     const vars = unsignedVars(decl);
-    const solid = decl.clauses.filter((c) => c.keyword === "ensures" && evalTruth(c.body, vars) !== "true");
+    const solid = decl.clauses.filter((c) => c.keyword === "ensures" && clauseTruth(c.body, decl) !== "true");
     if (solid.length === 0) continue;
     // `ensures*` describes memory, and can say more than its text shows.
     const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");

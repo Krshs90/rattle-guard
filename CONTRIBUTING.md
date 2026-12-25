@@ -23,7 +23,7 @@ python3 scripts/accuracy.py
 (cd editors/vscode && npm test)
 ```
 
-With [AnTT](https://github.com/anthropics/rattle/tree/main/antt) built, set `ANTT` to the program and `ANTT_LIB` to `antt/lib`. Then `cargo test` also tests `prove`, and `python3 scripts/check_with_antt.py` checks this tool's arithmetic against AnTT's.
+With [AnTT](https://github.com/anthropics/rattle/tree/main/antt) built, set `ANTT` to the program and `ANTT_LIB` to `antt/lib`. Then `cargo test` also tests `prove`, and `python3 scripts/check_with_antt.py` checks this tool's arithmetic against AnTT's. `python3 scripts/check_rules_with_antt.py` has AnTT prove what the rules RG001 and RG002 say of random contracts.
 
 `scripts/accuracy.py` rewrites `docs/accuracy.md` from `accuracy/cases.md`. A contract that fooled the tool makes a good new case, even if nothing catches it yet.
 

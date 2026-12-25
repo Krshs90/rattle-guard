@@ -54,7 +54,7 @@ const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
 const TOKENS = [
   "specs.", "types.", "specs.larger x y", "specs.IsOk result", "\nfrom Rattle.passes.specs use ", "\nLIMIT = 3\n", " as min", "= ⊤\n",
   '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
-  "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≤",
+  "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≢", "↔", "^", "≤",
   "≢", "→", "↦", "⊤", "⊥", "∷", "λ", "result", "x.new", "x.old", "fn ", "pub ", "unsafe ", "extern ", "const ",
   "requires { ", "ensures { ", "ensures io { ", "always io { ", "panics_only_if { ", "spec { ", "ghost g: { ", "elim ",
   "let ", " in ", "Some ", "1u8", "-1", "LIMIT", "#[total]\n", "#[partial]\n", "#[unconfined]\n", "&mut ", "&'a mut ",
@@ -97,6 +97,8 @@ const HOSTILE = {
   "some-ands.rt": `pub fn f() ensures { ${"a ≡ b × ".repeat(1000)}⊥ } {}`,
   "some-ors.rt": `pub fn f() ensures { ${"a ≡ b ⊎ ".repeat(1000)}a ≢ b } {}`,
   "some-sums.rt": `pub fn f() ensures { ${"x + ".repeat(2000)}1 ≡ 1 } {}`,
+  "deep-power.rt": `pub fn f(x: u8) ensures { ${"x ^ ".repeat(N)}1 ≡ 1 } {}`,
+  "some-powers.rt": `pub fn f(x: u8) requires { ${"9 ^ ".repeat(200)}2 < x } ensures { ${"x ^ ".repeat(200)}1 ≤ x ^ 2 } {}`,
   "deep-minus.rt": `pub fn f() ensures { ${"- ".repeat(N)}1 ≡ 1 } {}`,
   "wide-and.rt": `pub fn f() ensures { ${"x ≡ x × ".repeat(N)}⊤ } {}`,
   "wide-plus.rt": `pub fn f(x: u8) ensures { ${"x + ".repeat(N)}1 ≡ 1 } {}`,
