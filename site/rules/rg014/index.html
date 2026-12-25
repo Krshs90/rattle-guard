@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG014: Result-Disconnected Postcondition in Rattle</title>
-  <meta name="description" content="Flags a pure pub fn (no &amp;mut parameters) with an explicit non-unit return type (-&gt; T, T != ()) whose non-vacuous ensures contract never references result." />
+  <meta name="description" content="Flags a pure pub fn (no &amp;mut parameters) with an explicit non-unit return type (-&gt; T, T != ()) whose non-vacuous ensures contract never references…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg014/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG014: Result-Disconnected Postcondition in Rattle" />
-  <meta property="og:description" content="Flags a pure pub fn (no &amp;mut parameters) with an explicit non-unit return type (-&gt; T, T != ()) whose non-vacuous ensures contract never references result." />
+  <meta property="og:description" content="Flags a pure pub fn (no &amp;mut parameters) with an explicit non-unit return type (-&gt; T, T != ()) whose non-vacuous ensures contract never references…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg014/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG014 <span class="rule-sev is-high">high</span></p>
       <h1>Result-Disconnected Postcondition</h1>
       <div class="rule-body">
-        <p>Flags a pure <code>pub fn</code> (no <code>&amp;mut</code> parameters) with an explicit non-unit return type (<code>-&gt; T</code>, <code>T != ()</code>) whose non-vacuous <code>ensures</code> contract never references <code>result</code>.</p>
+        <p>Flags a pure <code>pub fn</code> (no <code>&amp;mut</code> parameters) with an explicit non-unit return type (<code>-&gt; T</code>, <code>T != ()</code>) whose non-vacuous <code>ensures</code> contract never references <code>result</code>. <code>ensures*</code> describes memory, so it is fine.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

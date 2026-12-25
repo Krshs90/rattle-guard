@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG007: Active Verdict Axioms Artifact in Rattle</title>
-  <meta name="description" content="Flags every non-empty, non-comment entry inside *.verdict.axioms files generated during Rattle verification." />
+  <meta name="description" content="Flags each axiom in a *.verdict.axioms file, which Rattle writes when it verifies a program. An axiom counts once, however long its text is." />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg007/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG007: Active Verdict Axioms Artifact in Rattle" />
-  <meta property="og:description" content="Flags every non-empty, non-comment entry inside *.verdict.axioms files generated during Rattle verification." />
+  <meta property="og:description" content="Flags each axiom in a *.verdict.axioms file, which Rattle writes when it verifies a program. An axiom counts once, however long its text is." />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg007/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG007 <span class="rule-sev is-high">high</span></p>
       <h1>Active Verdict Axioms Artifact</h1>
       <div class="rule-body">
-        <p>Flags every non-empty, non-comment entry inside <code>*.verdict.axioms</code> files generated during Rattle verification.</p>
+        <p>Flags each axiom in a <code>*.verdict.axioms</code> file, which Rattle writes when it verifies a program. An axiom counts once, however long its text is.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

@@ -1,6 +1,6 @@
 {
   "name": "rattle-guard",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Checks that Rattle contracts say something, and that a change didn't weaken them to get a green build.",
   "author": { "name": "Krshs90", "url": "https://github.com/Krshs90" },
   "homepage": "https://krshs90.github.io/rattle-guard/",

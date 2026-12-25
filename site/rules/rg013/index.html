@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG013: Vacuous panics_only_if Clause in Rattle</title>
-  <meta name="description" content="Flags panics_only_if { true }, panics_only_if { ⊤ }, panics_only_if { () ≡ () }, or named variants in .rt files that effectively waive panic freedom." />
+  <meta name="description" content="Flags panics_only_if { true }, panics_only_if { ⊤ }, panics_only_if { () ≡ () }, or named variants on a public function, which effectively waive panic…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg013/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG013: Vacuous panics_only_if Clause in Rattle" />
-  <meta property="og:description" content="Flags panics_only_if { true }, panics_only_if { ⊤ }, panics_only_if { () ≡ () }, or named variants in .rt files that effectively waive panic freedom." />
+  <meta property="og:description" content="Flags panics_only_if { true }, panics_only_if { ⊤ }, panics_only_if { () ≡ () }, or named variants on a public function, which effectively waive panic…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg013/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG013 <span class="rule-sev is-high">high</span></p>
       <h1>Vacuous <code>panics_only_if</code> Clause</h1>
       <div class="rule-body">
-        <p>Flags <code>panics_only_if { true }</code>, <code>panics_only_if { ⊤ }</code>, <code>panics_only_if { () ≡ () }</code>, or named variants in <code>.rt</code> files that effectively waive panic freedom.</p>
+        <p>Flags <code>panics_only_if { true }</code>, <code>panics_only_if { ⊤ }</code>, <code>panics_only_if { () ≡ () }</code>, or named variants on a public function, which effectively waive panic freedom. A test has to be able to panic, a closure has to say this where it calls code it doesn't know, and a private function promises nothing, so those are fine.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>#[total]
 pub fn always_may_panic(x: usize) -&gt; usize

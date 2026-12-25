@@ -97,6 +97,8 @@ A script made 452 small changes to contracts and builds in 51 public projects th
 
 We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
+That is about changes. Of what it reports on whole projects, about half is right and worth telling: 10 of 19 findings in [an audit by hand](docs/audit.md), which lists each one and what is still wrong.
+
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
 ## What it can't tell you
