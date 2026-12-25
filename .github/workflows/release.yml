@@ -166,7 +166,7 @@ jobs:
         with:
           ref: main
 
-      - name: Write, install and test the formula, then push it
+      - name: Write, install and test the formula
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -176,4 +176,20 @@ jobs:
           git add Formula/rattle-guard.rb
           git diff --cached --quiet || git commit -m "chore: Homebrew formula for $TAG"
           sh scripts/test_formula.sh
-          git push origin HEAD:main
+
+      # `main` takes changes only from its maintainer or a pull request, so this
+      # doesn't push there. CONTRIBUTING.md says how to update it.
+      - name: Add the tested formula to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" Formula/rattle-guard.rb --clobber
+          {
+            echo "### The formula for $TAG works"
+            echo 'To give it to people who use Homebrew, run this and push:'
+            echo '```sh'
+            echo "sh scripts/formula.sh $TAG > Formula/rattle-guard.rb"
+            echo "git commit -am 'chore: Homebrew formula for $TAG'"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

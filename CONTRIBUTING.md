@@ -36,3 +36,15 @@ With [AnTT](https://github.com/anthropics/rattle/tree/main/antt) built, set `ANT
 5. Document the rule in `docs/rules.md` and the README.
 
 After changing `examples/`, run `node scripts/check_parity.mjs --write-examples`.
+
+## Releasing
+
+1. Push the version bump and wait for CI. Then push the tag, and run `cargo publish`.
+2. The release workflow installs the new Homebrew formula on a Mac and tests it. It can't push to `main`, which is protected, so once it is green, run this and push:
+
+```sh
+sh scripts/formula.sh v0.6.0 > Formula/rattle-guard.rb
+git commit -am "chore: Homebrew formula for v0.6.0"
+```
+
+3. Upload the release's `.vsix` to the extension registries.
