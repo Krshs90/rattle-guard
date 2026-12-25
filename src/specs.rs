@@ -29,6 +29,12 @@ const USUAL: [&str; 9] = [
     "std.Path",
 ];
 
+/// What can stand before the name of a definition.
+const MODIFIERS: [&str; 4] = ["pub", "abbrev", "unfoldable", "opaque"];
+
+/// About how much of a definition's text to keep, in bytes.
+const MAX_TEXT: usize = 400;
+
 #[derive(Debug, Clone, Default)]
 struct Definition {
     /// Each equation's parameters and body. `None` for one of another form.
@@ -43,6 +49,18 @@ struct Module {
     definitions: HashMap<String, Definition>,
     /// Names from other files of these specs, as `name -> (module, name)`.
     imports: HashMap<String, (String, String)>,
+    /// Each definition as it is written, with its first line, even in a file
+    /// whose claims aren't read.
+    texts: HashMap<String, Text>,
+}
+
+/// A definition as it is written, without what stands before its name.
+#[derive(Debug, Clone, Default)]
+struct Text {
+    line: usize,
+    /// Its equations, or before the first one, its type.
+    text: String,
+    is_equations: bool,
 }
 
 /// The definitions of one crate, by module: `` for `Lib`, or `Traits.Cmp`.
@@ -150,22 +168,58 @@ fn is_usual(name: &str) -> bool {
 fn read_module(raw: &str, module: &str) -> Module {
     let clean = clean_antt(raw);
     let mut blocks: Vec<Vec<String>> = Vec::new();
-    for line in clean.lines() {
+    let mut lines: Vec<(usize, String)> = Vec::new();
+    for (i, line) in clean.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
         if !line.starts_with(char::is_whitespace) || blocks.is_empty() {
             blocks.push(Vec::new());
+            lines.push((i + 1, String::new()));
         }
-        if let Some(block) = blocks.last_mut() {
+        if let (Some(block), Some((_, text))) = (blocks.last_mut(), lines.last_mut()) {
             block.extend(words(line));
+            for word in line.split_whitespace() {
+                if text.ends_with('…') || (text.is_empty() && MODIFIERS.contains(&word)) {
+                    continue;
+                }
+                text.push_str(if text.is_empty() { "" } else { " " });
+                text.push_str(if text.len() < MAX_TEXT { word } else { "…" });
+            }
         }
     }
+    let mut texts: HashMap<String, Text> = HashMap::new();
+    for (line, text) in lines {
+        let mut words = text.split(' ').filter(|w| !matches!(*w, "data" | "record"));
+        let name = words.next().unwrap_or_default().to_string();
+        let is_equation = words
+            .take_while(|w| *w != ":" || text.contains("= "))
+            .any(|w| w == "=");
+        let known = texts.entry(name).or_default();
+        if known.text.is_empty() || (is_equation && !known.is_equations) {
+            *known = Text {
+                line,
+                text,
+                is_equations: is_equation,
+            };
+        } else if is_equation && known.text.len() < MAX_TEXT {
+            known.text = format!("{}; {text}", known.text);
+        } else if is_equation && !known.text.ends_with('…') {
+            known.text.push_str("; …");
+        }
+    }
+    Module {
+        texts,
+        ..read_blocks(blocks, module)
+    }
+}
+
+fn read_blocks(blocks: Vec<Vec<String>>, module: &str) -> Module {
     let mut out = Module::default();
     for mut block in blocks {
         let start = block
             .iter()
-            .position(|w| !matches!(w.as_str(), "pub" | "abbrev" | "unfoldable" | "opaque"))
+            .position(|w| !MODIFIERS.contains(&w.as_str()))
             .unwrap_or(block.len());
         block.drain(..start);
         let Some(first) = block.first().cloned() else {
@@ -283,6 +337,14 @@ fn is_simple_type(params: &[String], ty: &[String]) -> bool {
     true
 }
 
+/// The file of a module, in the folder of its crate.
+fn file_of(module: &str) -> String {
+    match module {
+        "" => "specs/Lib.antt".to_string(),
+        module => format!("specs/{}.antt", module.replace('.', "/")),
+    }
+}
+
 impl Specs {
     /// Finds a name that is written in `module`, or in a contract if that is `None`.
     fn find(&self, name: &str, module: Option<&str>) -> Option<(&str, &Definition)> {
@@ -302,6 +364,27 @@ impl Specs {
             (home, name) = (from, old);
         }
         None
+    }
+
+    /// The text of a definition that a contract cites, such as `specs.larger`,
+    /// with its file in the crate and its line.
+    pub fn text(&self, name: &str) -> Option<(String, usize, &str)> {
+        let path = name.strip_prefix("specs.")?;
+        let (mut home, mut name) = path.rsplit_once('.').unwrap_or(("", path));
+        for _ in 0..MAX_DEPTH {
+            let here = self.modules.get(home)?;
+            if let Some(Text { line, text, .. }) = here.texts.get(name) {
+                return Some((file_of(home), *line, text));
+            }
+            let (from, old) = here.imports.get(name)?;
+            (home, name) = (from, old);
+        }
+        None
+    }
+
+    /// The value of a constant of the crate's root, such as `types.LIMIT`.
+    pub fn constant(&self, name: &str) -> Option<u128> {
+        self.constants.get(name.strip_prefix("types.")?).copied()
     }
 
     /// Writes out the definitions and constants that a claim cites. `None` if it

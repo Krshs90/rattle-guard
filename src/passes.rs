@@ -32,7 +32,7 @@ pub enum Type {
 }
 
 impl Type {
-    fn read(text: &str) -> Option<Type> {
+    pub fn read(text: &str) -> Option<Type> {
         Some(match text.trim() {
             "bool" => Type::Bool,
             "u8" => Type::Unsigned(u128::from(u8::MAX)),
@@ -55,7 +55,7 @@ impl Type {
     }
 
     /// The largest to try.
-    fn most_tried(self) -> u128 {
+    pub fn most_tried(self) -> u128 {
         match self {
             Type::Size => u128::from(u32::MAX),
             _ => self.most().unwrap_or(1),
@@ -65,8 +65,8 @@ impl Type {
 
 #[derive(Debug, Clone)]
 pub struct Contract {
-    name: String,
-    line: usize,
+    pub name: String,
+    pub line: usize,
     pub params: Vec<(String, Type)>,
     pub result: Type,
     pub requires: Vec<Expr>,
@@ -77,17 +77,8 @@ pub struct Contract {
     params_text: String,
 }
 
-/// Reads a contract, or returns `None` if any part of it isn't understood.
-fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
-    let read = |text: &str| {
-        let expr = parse(text)?;
-        if cites_own(&expr) {
-            specs.expand(&expr)
-        } else {
-            Some(expr)
-        }
-    };
-    let result = Type::read(decl.return_type.as_deref()?)?;
+/// The parameters, if each has a plain name and a type that this can try.
+pub fn parameters(decl: &FnDecl) -> Option<Vec<(String, Type)>> {
     let mut params = Vec::new();
     for param in split_top_level_commas(&decl.params) {
         if param.trim().is_empty() {
@@ -101,6 +92,21 @@ fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
         }
         params.push((name.to_string(), Type::read(ty)?));
     }
+    Some(params)
+}
+
+/// Reads a contract, or returns `None` if any part of it isn't understood.
+fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
+    let read = |text: &str| {
+        let expr = parse(text)?;
+        if cites_own(&expr) {
+            specs.expand(&expr)
+        } else {
+            Some(expr)
+        }
+    };
+    let result = Type::read(decl.return_type.as_deref()?)?;
+    let params = parameters(decl)?;
     let (mut requires, mut ensures) = (Vec::new(), Vec::new());
     for clause in &decl.clauses {
         match clause.keyword {
@@ -234,7 +240,7 @@ impl Contract {
         self.result == other.result && types(self) == types(other)
     }
 
-    fn scope<'a>(&'a self, inputs: &[Value]) -> Vec<(&'a str, Value)> {
+    pub fn scope<'a>(&'a self, inputs: &[Value]) -> Vec<(&'a str, Value)> {
         self.params
             .iter()
             .map(|(name, _)| name.as_str())
@@ -243,7 +249,7 @@ impl Contract {
     }
 
     /// The numbers that its clauses name, and the ones beside them.
-    fn constants(&self) -> BTreeSet<u128> {
+    pub fn constants(&self) -> BTreeSet<u128> {
         fn walk(expr: &Expr, out: &mut BTreeSet<u128>) {
             match expr {
                 Expr::Is(Value::Num(n)) => {
@@ -264,8 +270,31 @@ impl Contract {
         out
     }
 
+    /// A contract with other clauses for the same function.
+    pub fn with(&self, ensures: Vec<Expr>) -> Contract {
+        Contract {
+            ensures,
+            ..self.clone()
+        }
+    }
+
+    /// A contract of these parameters that says nothing.
+    pub fn blank(name: &str, line: usize, params: Vec<(String, Type)>, result: Type) -> Contract {
+        Contract {
+            name: name.to_string(),
+            line,
+            params,
+            result,
+            requires: Vec::new(),
+            ensures: vec![Expr::Is(Value::Prop(true))],
+            text: Vec::new(),
+            requires_text: Vec::new(),
+            params_text: String::new(),
+        }
+    }
+
     /// Inputs that meet its `requires`. The first ones make the best examples.
-    fn inputs(&self, constants: &BTreeSet<u128>) -> Vec<Vec<Value>> {
+    pub fn inputs(&self, constants: &BTreeSet<u128>) -> Vec<Vec<Value>> {
         let tries = TRIES[self.params.len()];
         let mut lists: Vec<Vec<Value>> = Vec::new();
         for (i, (_, ty)) in self.params.iter().enumerate() {
@@ -307,7 +336,7 @@ impl Contract {
         all
     }
 
-    fn accepts(&self, inputs: &[Value]) -> bool {
+    pub fn accepts(&self, inputs: &[Value]) -> bool {
         let scope = self.scope(inputs);
         self.requires
             .iter()
@@ -315,7 +344,7 @@ impl Contract {
     }
 
     /// The results to try: all of a small type, or the likely ones of a large.
-    fn results(&self, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
+    pub fn results(&self, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
         let most = match self.result {
             Type::Bool => return vec![Value::Bool(false), Value::Bool(true)],
             Type::Unsigned(255) => return (0..=255).map(Value::Num).collect(),
@@ -353,7 +382,7 @@ impl Contract {
     }
 
     /// Whether it lets the function return this. `None` if a number got too big.
-    fn allows(&self, inputs: &[Value], result: Value) -> Option<bool> {
+    pub fn allows(&self, inputs: &[Value], result: Value) -> Option<bool> {
         let mut scope = self.scope(inputs);
         scope.push(("result", result));
         let mut all = true;
@@ -363,7 +392,7 @@ impl Contract {
         Some(all)
     }
 
-    fn call(&self, inputs: &[Value]) -> String {
+    pub fn call(&self, inputs: &[Value]) -> String {
         let args: Vec<String> = inputs.iter().map(|v| show(*v)).collect();
         format!("{}({})", self.name, args.join(", "))
     }
@@ -453,7 +482,7 @@ impl Entry {
     }
 }
 
-fn judge(contract: &Contract) -> Verdict {
+pub fn judge(contract: &Contract) -> Verdict {
     let constants = contract.constants();
     let inputs = contract.inputs(&constants);
     let (mut several, mut nothing, mut unsure) = (None, None, inputs.is_empty());
@@ -494,15 +523,15 @@ fn judge(contract: &Contract) -> Verdict {
 }
 
 /// A public function with an `ensures`.
-struct Function {
-    decl: FnDecl,
-    line: usize,
-    contract: Option<Contract>,
-    pinned: Option<String>,
+pub struct Function {
+    pub decl: FnDecl,
+    pub line: usize,
+    pub contract: Option<Contract>,
+    pub pinned: Option<String>,
 }
 
 /// Whether a file may give the prelude's names or operators another meaning.
-fn renames_prelude(clean: &str) -> bool {
+pub fn renames_prelude(clean: &str) -> bool {
     ["ghost min", "ghost max"].iter().any(|name| {
         clean
             .match_indices(name)

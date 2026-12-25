@@ -15,6 +15,7 @@ mod passes;
 mod prove;
 mod review;
 mod rules;
+mod says;
 mod scanner;
 mod scoring;
 mod specs;
@@ -102,6 +103,7 @@ fn run() -> ExitCode {
         "explain" => cmd_explain(&args[1..]),
         "review" => cmd_review(&args[1..]),
         "passes" => cmd_passes(&args[1..]),
+        "says" => cmd_says(&args[1..]),
         "comment" => cmd_comment(&args[1..]),
         "deps" => cmd_deps(&args[1..]),
         "mutate" => cmd_mutate(&args[1..]),
@@ -466,6 +468,29 @@ fn cmd_passes(args: &[String]) -> ExitCode {
         });
         let opened = found.opened.is_some_and(|o| !o.is_empty());
         Ok(ExitCode::from(u8::from(args.strict && opened)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_says(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let found =
+            says::run(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&match args.format.as_str() {
+            "json" => says::json(&found),
+            "pretty" => says::text(&found, &args.target),
+            _ => return Err("`says` prints pretty or json".into()),
+        });
+        Ok(ExitCode::SUCCESS)
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");

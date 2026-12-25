@@ -60,6 +60,27 @@ impl Op {
         })
     }
 
+    pub fn sign(self) -> &'static str {
+        match self {
+            Op::To => "→",
+            Op::Iff => "↔",
+            Op::Or => "⊎",
+            Op::And => "×",
+            Op::Same => "≡",
+            Op::Differs => "≢",
+            Op::BoolOr => "||",
+            Op::BoolAnd => "&&",
+            Op::Le => "≤",
+            Op::Lt => "<",
+            Op::Add => "+",
+            Op::Sub => "-",
+            Op::Mul => "*",
+            Op::Div => "/",
+            Op::Rem => "%",
+            Op::Pow => "^",
+        }
+    }
+
     /// How tightly it binds, and to which side it groups, as AnTT declares.
     fn fixity(self) -> (u8, Side) {
         match self {
@@ -86,6 +107,46 @@ pub enum Expr {
     Own(String, Vec<Expr>),
     Call(&'static str, Vec<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
+}
+
+/// Writes a claim as AnTT reads it, with only the brackets that it needs.
+pub fn show(expr: &Expr) -> String {
+    fn atom(expr: &Expr) -> String {
+        match expr {
+            Expr::Is(_) | Expr::Name(_) => show(expr),
+            Expr::Own(_, args) if args.is_empty() => show(expr),
+            _ => format!("({})", show(expr)),
+        }
+    }
+    let call = |name: &str, args: &[Expr]| {
+        args.iter()
+            .fold(name.to_string(), |text, a| format!("{text} {}", atom(a)))
+    };
+    match expr {
+        Expr::Is(Value::Num(n)) => n.to_string(),
+        Expr::Is(Value::Bool(b)) => b.to_string(),
+        Expr::Is(Value::Prop(b)) => if *b { "⊤" } else { "⊥" }.to_string(),
+        Expr::Name(name) => name.clone(),
+        Expr::Own(name, args) => call(name, args),
+        Expr::Call(name, args) => call(name, args),
+        Expr::Bin(op, a, b) => {
+            let (level, side) = op.fixity();
+            let part = |e: &Expr, here: Side| match e {
+                Expr::Bin(inner, ..)
+                    if inner.fixity().0 < level || (inner.fixity().0 == level && side != here) =>
+                {
+                    atom(e)
+                }
+                _ => show(e),
+            };
+            format!(
+                "{} {} {}",
+                part(a, Side::Left),
+                op.sign(),
+                part(b, Side::Right)
+            )
+        }
+    }
 }
 
 /// The prelude's functions that this knows, with how many arguments each takes.
