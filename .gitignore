@@ -7,3 +7,4 @@ Thumbs.db
 rattle-guard-report.html
 rattle-guard.sarif
 demo.mp4
+__pycache__/

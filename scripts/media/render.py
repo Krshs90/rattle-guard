@@ -195,6 +195,36 @@ h1 em { font-style: normal; color: #38bdf8 }
 )
 
 
+VERSIONS = (
+    BASE
+    + """
+body { width: 1080px; height: 470px; padding: 34px 40px 30px; display: flex; flex-direction: column; gap: 26px }
+h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 }
+.panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 56px }
+.panel { display: flex; flex-direction: column }
+h2 { font-size: 16px; font-weight: 600 } .of { color: #a1a1aa; font-size: 14px; margin: 4px 0 18px }
+.bars { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid #3f3f46 }
+.col { position: relative } .col i { position: absolute; bottom: 0; left: 50%; width: 38px; margin-left: -19px; background: #38bdf8; border-radius: 4px 4px 0 0 }
+.col b { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700; padding-bottom: 6px }
+.names { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; color: #a1a1aa; font-size: 14px; padding-top: 9px }
+.names :last-child { color: #fafafa; font-weight: 700 }
+</style><h1>What each release of rattle-guard catches</h1><div class="panels">__PANELS__</div>"""
+)
+
+
+def versions_page() -> str:
+    data = json.loads((ROOT / "scripts/media/versions.json").read_text(encoding="utf-8"))
+
+    def panel(title: str, note: str, key: str, most: int) -> str:
+        bars = "".join(f'<div class="col"><i style="height:{v[key] / most * 88:.2f}%"></i><b style="bottom:{v[key] / most * 88:.2f}%">{v[key]}</b></div>' for v in data["versions"])
+        names = "".join(f"<span>v{v['version']}</span>" for v in data["versions"])
+        return f'<div class="panel"><h2>{title}</h2><p class="of">{note}</p><div class="bars">{bars}</div><div class="names mono">{names}</div></div>'
+
+    first = panel("Contracts and builds that mislead", f"Caught, of {data['cases']}", "caught", data["cases"])
+    second = panel("When the meaning is in another file", f"Caught, of {data['across']}. Written for the newest release", "across", data["across"])
+    return VERSIONS.replace("__PANELS__", first + second)
+
+
 def film(page, folder: Path, ticks: list, draw, state) -> Path:
     """Takes a frame for each tick, and copies the last one if nothing changed."""
     folder.mkdir()
@@ -317,6 +347,12 @@ def main() -> None:
         card.evaluate("document.fonts.ready")
         card.screenshot(path=str(assets / "social-preview.png"))
         shutil.copy(assets / "social-preview.png", ROOT / "site/og-image.png")
+
+        chart = browser.new_page(viewport={"width": 1080, "height": 470}, device_scale_factor=2)
+        chart.set_content(versions_page())
+        chart.evaluate("document.fonts.ready")
+        chart.screenshot(path=str(assets / "versions.png"))
+        shutil.copy(assets / "versions.png", ROOT / "site/versions.png")
 
         report = tmp_path / "report.html"
         subprocess.run([BIN, "scan", "examples/ai_cheated_crate", "--html", report], cwd=ROOT, stdout=subprocess.DEVNULL, check=False)

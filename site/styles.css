@@ -1529,3 +1529,6 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .more-card p { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .more-card p code { font-size: 12.5px; }
 .more-card .pill-cta { margin-top: auto; text-decoration: none; }
+
+.versions-card { margin-top: 40px; }
+.versions-card img { aspect-ratio: auto; }

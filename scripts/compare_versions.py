@@ -1,0 +1,233 @@
+"""Builds past releases, runs them all on the same cases and code, and writes `docs/versions.md`.
+
+    cargo build --release
+    python3 scripts/compare_versions.py CODE_FOLDER [CODE_FOLDER..]
+
+It needs the release tags (`git fetch --tags`). Each folder holds code to scan,
+such as a few cloned projects. The page names the commits it was made from.
+"""
+
+import collections
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import accuracy
+
+ROOT = accuracy.ROOT
+PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0"]
+GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
+
+
+def run(*args, cwd: Path = ROOT) -> subprocess.CompletedProcess:
+    return subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+
+
+def build(version: str, folder: Path) -> Path:
+    tree = folder / version
+    run("git", "worktree", "prune")
+    if run("git", "worktree", "add", "--detach", tree, f"v{version}").returncode:
+        raise SystemExit(f"no tag v{version}: run `git fetch --tags`")
+    try:
+        target = folder / f"build-{version}"
+        subprocess.run(["cargo", "build", "--release", "--quiet", "--target-dir", str(target)], cwd=tree, check=True)
+    finally:
+        run("git", "worktree", "remove", "--force", tree)
+    return target / "release/rattle-guard"
+
+
+def look(program: Path, before: dict[str, str], after: dict[str, str]) -> tuple[set[str], bool]:
+    """The rules that fire, and whether `passes` shows an answer it lets through."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+
+        def write(files: dict[str, str]) -> None:
+            for name, text in files.items():
+                path = folder / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+
+        ways = [[]]
+        if before:
+            write(before)
+            run(*GIT, "init", "-q", "-b", "main", cwd=folder)
+            run(*GIT, "add", ".", cwd=folder)
+            run(*GIT, "commit", "-qm", "before", cwd=folder)
+            run(*GIT, "checkout", "-qb", "change", cwd=folder)
+            # Each release gets the best mode that it has.
+            ways = [["--diff", "main", "--new-only"], ["--diff", "main"], []]
+        write(after)
+        if before:
+            # The first releases saw only what was committed.
+            run(*GIT, "add", ".", cwd=folder)
+            run(*GIT, "commit", "-qm", "after", cwd=folder)
+        for way in ways:
+            scan = run(program, "scan", ".", "--format", "json", *way, cwd=folder)
+            if scan.returncode in (0, 1):
+                break
+        rules = {f["rule_id"] for f in json.loads(scan.stdout)["findings"]}
+        found = run(program, "passes", ".", "--format", "json", *(["--diff", "main"] if before else []), cwd=folder)
+        if found.returncode:
+            return rules, False  # It has no such command.
+        found = json.loads(found.stdout)
+        shows = bool(found["opened"]) if before else any(f["verdict"] in ("several", "nothing", "always") for f in found["functions"])
+        return rules, shows
+
+
+def first_cases() -> list[tuple[str, dict, dict, dict]]:
+    pair = lambda case, kind: {case[kind][0]: case[kind][1]} if kind in case else {}
+    return [(c["name"], pair(c, "before"), pair(c, "misleading"), pair(c, "fixed")) for c in accuracy.read_cases()]
+
+
+def across_cases() -> list[tuple[str, dict, dict, dict]]:
+    text = (ROOT / "accuracy/across-files.md").read_text(encoding="utf-8")
+    out = []
+    for case in re.split(r"^### ", text, flags=re.M)[1:]:
+        files: dict[str, dict[str, str]] = collections.defaultdict(dict)
+        for kind, name, code in re.findall(r"^```(\w+) (\S+)\n(.*?)^```$", case, flags=re.M | re.S):
+            files[kind if kind in ("before", "fixed", "both") else "bad"][name] = code
+        both = files["both"]
+        assert files["bad"] and files["fixed"], case
+        out.append((case.partition("\n")[0], {**both, **files["before"]} if files["before"] else {}, {**both, **files["bad"]}, {**both, **files["fixed"]}))
+    return out
+
+
+def score(program: Path, cases: list) -> tuple[dict[str, bool], int]:
+    caught, alarms = {}, 0
+    for name, before, bad, fixed in cases:
+        (rules, shows), (rules2, shows2) = look(program, before, bad), look(program, before, fixed)
+        caught[name] = bool(rules - rules2) or (shows and not shows2)
+        alarms += bool(rules2 - {"RG010"} - rules) or (shows2 and not shows)
+    return caught, alarms
+
+
+def measure(program: Path, folders: list[Path]) -> dict:
+    out: dict = {"severity": collections.Counter(), "seconds": 0.0, "tried": 0}
+    for folder in folders:
+        times = []
+        for _ in range(3):
+            start = time.perf_counter()
+            scan = run(program, "scan", folder, "--format", "json")
+            times.append(time.perf_counter() - start)
+        out["seconds"] += min(times)
+        out["severity"].update(f["severity"] for f in json.loads(scan.stdout)["findings"])
+        found = run(program, "passes", folder, "--format", "json")
+        if not found.returncode:
+            out["tried"] += sum(f["verdict"] in ("one", "several", "nothing", "always") for f in json.loads(found.stdout)["functions"])
+    return out
+
+
+def commits(folders: list[Path]) -> list[str]:
+    out = []
+    for folder in folders:
+        for repo in [folder, *sorted(p for p in folder.iterdir() if p.is_dir())]:
+            if (repo / ".git").exists():
+                url = run("git", "remote", "get-url", "origin", cwd=repo).stdout.strip().removesuffix(".git")
+                name = "/".join(url.split("/")[-2:])
+                out.append(f"[{name}]({url}) `{run('git', 'rev-parse', '--short=7', 'HEAD', cwd=repo).stdout.strip()}`")
+    return out
+
+
+# What each release added that a user runs. The changelog has the rest.
+FEATURES = [
+    ("Scan, HTML and SARIF reports, GitHub Action", "0.1.1"),
+    ("`--diff`, settings file", "0.2.0"),
+    ("Decides simple logic, such as `x ≡ x`", "0.3.0"),
+    ("Reads Rattle's own syntax, baselines, `review`", "0.4.0"),
+    ("Shows wrong answers (`passes`), tools for coding agents", "0.5.0"),
+    ("Follows definitions into other files", "0.6.0"),
+    ("Proves contracts with AnTT (`prove`)", "0.6.0"),
+    ("Traces trust through dependencies (`deps`)", "0.6.0"),
+    ("Tests your proofs with mistakes (`mutate`)", "0.6.0"),
+    ("Pull request comment, VS Code extension, Homebrew", "0.6.0"),
+]
+
+
+def main() -> None:
+    folders = [Path(p).resolve() for p in sys.argv[1:]]
+    if not folders:
+        raise SystemExit(__doc__)
+    now = accuracy.run(str(accuracy.BIN), "--version", cwd=ROOT).split()[1]
+    first, across = first_cases(), across_cases()
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for version in [*PAST, now]:
+            program = accuracy.BIN if version == now else build(version, Path(tmp))
+            rules = len(re.findall(r"^\s*RG\d+", run(program, "rules").stdout, flags=re.M))
+            (one, alarms), (two, alarms2) = score(program, first), score(program, across)
+            rows.append({"version": version, "rules": rules, "one": one, "two": two, "alarms": alarms + alarms2, **measure(program, folders)})
+            print(version, sum(one.values()), sum(two.values()), alarms + alarms2, dict(rows[-1]["severity"]), round(rows[-1]["seconds"], 1), rows[-1]["tried"])
+
+    old, new, last = rows[0], rows[-1], rows[-2]
+    v3, v4 = rows[2], rows[3]
+    head = lambda *names: "| " + " | ".join(names) + " |\n| :--- |" + " ---: |" * (len(names) - 1) + "\n"
+    line = lambda name, cell: f"| {name} | " + " | ".join(str(cell(r)) for r in rows) + " |\n"
+    versions = [f"v{r['version']}" for r in rows]
+    n, m = len(first), len(across)
+    total = lambda r, key: sum(r[key].values())
+    serious = lambda r: r["severity"]["critical"] + r["severity"]["high"]
+    grew = (new["tried"] / last["tried"] - 1) * 100
+    out = f"""# From v{old['version']} to v{now}
+
+Each release was built from its tag and run on the same cases and the same code. `scripts/compare_versions.py` writes this page.
+
+<img src="../assets/versions.png" alt="Cases caught by each release, out of {n}: {', '.join(f"{v} {total(r, 'one')}" for v, r in zip(versions, rows))}. Cases that span files, out of {m}: {', '.join(f"{v} {total(r, 'two')}" for v, r in zip(versions, rows))}." width="820" />
+
+- **On {n} contracts and builds that mislead, it went from {total(old, 'one')} caught to {total(new, 'one')}.** No release raised a false alarm on the fixed versions of these.
+- **v{now} catches no more of those {n} than v{last['version']}.** What it adds is elsewhere: when a contract's meaning is in another file, it catches {total(new, 'two')} of {m}, and v{last['version']} caught {total(last, 'two')}.
+- **On public code, it can now try values in {new['tried']:,} contracts, up from {last['tried']:,}** ({grew:.0f}% more).
+- **It got slower:** {old['seconds']:.1f} seconds then and {new['seconds']:.1f} now, for all of the code below.
+
+## The numbers
+
+{head('', *versions)}"""
+    out += line("Rules", lambda r: r["rules"])
+    out += line(f"[Cases](accuracy.md) caught, of {n}", lambda r: total(r, "one"))
+    out += line(f"[Cases that span files](../accuracy/across-files.md) caught, of {m}", lambda r: total(r, "two"))
+    out += line("False alarms on the fixed versions", lambda r: r["alarms"])
+    out += line("Critical findings in public code", lambda r: f"{r['severity']['critical']:,}")
+    out += line("Critical and high findings", lambda r: f"{serious(r):,}")
+    out += line("Contracts it can try values in", lambda r: f"{r['tried']:,}" if r["tried"] else "—")
+    out += line("Seconds to scan it all", lambda r: f"{r['seconds']:.1f}")
+    out += f"""
+More findings aren't better by themselves. From v{v3['version']} to v{v4['version']}, critical findings fell from {v3['severity']['critical']:,} to {v4['severity']['critical']:,}, since it stopped taking function types, functions that Rattle code exports, and text about `proved = False` for the real thing. Some of the critical and high findings are in tests that mislead on purpose.
+
+## What you can do with each
+
+{head('', *versions)}""".replace("---:", ":---:")
+    order = [r["version"] for r in rows]
+    for name, since in FEATURES:
+        out += f"| {name} | " + " | ".join("✓" if i >= order.index(since) else "" for i in range(len(order))) + " |\n"
+    out += f"""
+## Cases that span files
+
+The contract is in one file, and what it means is in another. "✓" means that something fires on the misleading version and not on the fixed one.
+
+{head('Case', *versions)}""".replace("---:", ":---:")
+    for name, *_ in across:
+        out += line(name, lambda r: "✓" if r["two"][name] else "")
+    out += f"""
+## How far to trust this
+
+- **The {n} cases favor the newer releases.** Many come from Rattle's own list of contracts that mislead, which shaped the rules of v0.4.0, and v0.5.0 added checks for cases that it had missed.
+- **The {m} that span files were written for v{now}.** They show what following definitions adds, and not how often it is right on your code. Three of them need definitions that it can't follow yet.
+- **Neither set is large, and Rattle hasn't compiled them.** [Accuracy](accuracy.md) lists what it still misses.
+- `prove`, `deps` and `mutate` have no earlier version to compare with, so only the table above mentions them.
+- A false alarm here means any rule but `RG010`, which both versions of a case can break.
+- Times are the best of three runs on one machine.
+
+## The code
+
+{', '.join(commits(folders))}.
+"""
+    (ROOT / "docs/versions.md").write_text(out, encoding="utf-8")
+    data = {"cases": n, "across": m, "versions": [{"version": r["version"], "caught": total(r, "one"), "across": total(r, "two")} for r in rows]}
+    (ROOT / "scripts/media/versions.json").write_text(json.dumps(data) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

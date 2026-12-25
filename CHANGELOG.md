@@ -22,6 +22,7 @@ Follows definitions between files, proves contracts with AnTT, traces what your 
 - `RG001` finds a contract that is always true because of a definition in another file.
 - `RG015` finds a contract that got weaker because a definition or a constant changed, though its own file didn't.
 - The MCP server has a `deps` tool.
+- A [comparison of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on the same cases and public code: from 3 of 39 cases caught in v0.1.1 to 34 now.
 
 ### Changed
 - `passes --diff --format json` says in `weaker` whether every old answer still fits.

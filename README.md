@@ -10,7 +10,7 @@
 [![crates.io](https://img.shields.io/crates/v/rattle-guard.svg)](https://crates.io/crates/rattle-guard)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/) · [Contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) · [Rules](docs/rules.md) · [Accuracy](docs/accuracy.md) · [Ecosystem report](docs/report-latest.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/) · [Contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) · [Rules](docs/rules.md) · [Accuracy](docs/accuracy.md) · [v0.1 to v0.6](docs/versions.md) · [Ecosystem report](docs/report-latest.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/demo.gif" alt="A change replaces a contract with a weaker one and lists a module as unproved. The build still passes. rattle-guard reports both, and shows that larger(1, 2) may now return 0." width="820" />
 
@@ -249,6 +249,10 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 ## How accurate it is
 
 It catches 34 of 39 small cases that mislead, and raises no false alarm on their fixed versions. The first run caught 28, and the misses led to new checks. [docs/accuracy.md](docs/accuracy.md) lists every case, with the five that it still misses, and says why this doesn't tell you how it does on your code.
+
+<img src="assets/versions.png" alt="Of 39 cases, the releases from v0.1.1 to v0.6.0 catch 3, 3, 7, 22, 34 and 34. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1 and 5." width="820" />
+
+[From v0.1.1 to v0.6.0](docs/versions.md) runs every release on the same cases and the same public code.
 
 The answers that `passes` gives were checked against AnTT, Rattle's own proof assistant. It proved all 19,632 answers to random claims about numbers and booleans, and 10,661 more about claims that cite definitions in other files. [`scripts/check_with_antt.py`](scripts/check_with_antt.py) repeats that.
 

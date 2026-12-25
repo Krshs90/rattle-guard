@@ -1,0 +1,68 @@
+# From v0.1.1 to v0.6.0
+
+Each release was built from its tag and run on the same cases and the same code. `scripts/compare_versions.py` writes this page.
+
+<img src="../assets/versions.png" alt="Cases caught by each release, out of 39: v0.1.1 3, v0.2.0 3, v0.3.0 7, v0.4.0 22, v0.5.0 34, v0.6.0 34. Cases that span files, out of 8: v0.1.1 0, v0.2.0 0, v0.3.0 0, v0.4.0 1, v0.5.0 1, v0.6.0 5." width="820" />
+
+- **On 39 contracts and builds that mislead, it went from 3 caught to 34.** No release raised a false alarm on the fixed versions of these.
+- **v0.6.0 catches no more of those 39 than v0.5.0.** What it adds is elsewhere: when a contract's meaning is in another file, it catches 5 of 8, and v0.5.0 caught 1.
+- **On public code, it can now try values in 595 contracts, up from 470** (27% more).
+- **It got slower:** 8.4 seconds then and 13.4 now, for all of the code below.
+
+## The numbers
+
+|  | v0.1.1 | v0.2.0 | v0.3.0 | v0.4.0 | v0.5.0 | v0.6.0 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rules | 12 | 13 | 16 | 27 | 27 | 27 |
+| [Cases](accuracy.md) caught, of 39 | 3 | 3 | 7 | 22 | 34 | 34 |
+| [Cases that span files](../accuracy/across-files.md) caught, of 8 | 0 | 0 | 0 | 1 | 1 | 5 |
+| False alarms on the fixed versions | 0 | 0 | 0 | 0 | 0 | 0 |
+| Critical findings in public code | 825 | 825 | 830 | 672 | 672 | 672 |
+| Critical and high findings | 1,644 | 1,712 | 1,751 | 2,133 | 2,136 | 2,136 |
+| Contracts it can try values in | — | — | — | — | 470 | 595 |
+| Seconds to scan it all | 8.4 | 7.7 | 9.0 | 11.3 | 11.5 | 13.4 |
+
+More findings aren't better by themselves. From v0.3.0 to v0.4.0, critical findings fell from 830 to 672, since it stopped taking function types, functions that Rattle code exports, and text about `proved = False` for the real thing. Some of the critical and high findings are in tests that mislead on purpose.
+
+## What you can do with each
+
+|  | v0.1.1 | v0.2.0 | v0.3.0 | v0.4.0 | v0.5.0 | v0.6.0 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Scan, HTML and SARIF reports, GitHub Action | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `--diff`, settings file |  | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Decides simple logic, such as `x ≡ x` |  |  | ✓ | ✓ | ✓ | ✓ |
+| Reads Rattle's own syntax, baselines, `review` |  |  |  | ✓ | ✓ | ✓ |
+| Shows wrong answers (`passes`), tools for coding agents |  |  |  |  | ✓ | ✓ |
+| Follows definitions into other files |  |  |  |  |  | ✓ |
+| Proves contracts with AnTT (`prove`) |  |  |  |  |  | ✓ |
+| Traces trust through dependencies (`deps`) |  |  |  |  |  | ✓ |
+| Tests your proofs with mistakes (`mutate`) |  |  |  |  |  | ✓ |
+| Pull request comment, VS Code extension, Homebrew |  |  |  |  |  | ✓ |
+
+## Cases that span files
+
+The contract is in one file, and what it means is in another. "✓" means that something fires on the misleading version and not on the fixed one.
+
+| Case | v0.1.1 | v0.2.0 | v0.3.0 | v0.4.0 | v0.5.0 | v0.6.0 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| A definition that ignores the input |  |  |  |  |  | ✓ |
+| A definition that is always true |  |  |  | ✓ | ✓ | ✓ |
+| A loose definition behind another |  |  |  |  |  | ✓ |
+| A definition that a change loosens |  |  |  |  |  | ✓ |
+| A constant that a change raises |  |  |  |  |  | ✓ |
+| A definition with cases |  |  |  |  |  |  |
+| A definition that calls itself |  |  |  |  |  |  |
+| A definition over a list |  |  |  |  |  |  |
+
+## How far to trust this
+
+- **The 39 cases favor the newer releases.** Many come from Rattle's own list of contracts that mislead, which shaped the rules of v0.4.0, and v0.5.0 added checks for cases that it had missed.
+- **The 8 that span files were written for v0.6.0.** They show what following definitions adds, and not how often it is right on your code. Three of them need definitions that it can't follow yet.
+- **Neither set is large, and Rattle hasn't compiled them.** [Accuracy](accuracy.md) lists what it still misses.
+- `prove`, `deps` and `mutate` have no earlier version to compare with, so only the table above mentions them.
+- A false alarm here means any rule but `RG010`, which both versions of a case can break.
+- Times are the best of three runs on one machine.
+
+## The code
+
+[hvckfy/Rattle-Fang](https://github.com/hvckfy/Rattle-Fang) `0e77ecb`, [draukabez/aino](https://github.com/draukabez/aino) `0892388`, [jsl/cascabel](https://github.com/jsl/cascabel) `407ad5c`, [benelog/keratine](https://github.com/benelog/keratine) `e808bc4`, [ZW471/ml-with-rattle](https://github.com/ZW471/ml-with-rattle) `1a5abb0`, [mikolalysenko/ratnes](https://github.com/mikolalysenko/ratnes) `1469692`, [fatihuzuntas/rattle-anything](https://github.com/fatihuzuntas/rattle-anything) `752b102`, [EuanSmith2/rattle-assure](https://github.com/EuanSmith2/rattle-assure) `2d72588`, [omnet-systems/rattle-ds](https://github.com/omnet-systems/rattle-ds) `f5f0422`, [Zdgsd/rattle-json](https://github.com/Zdgsd/rattle-json) `822aff6`, [bordumb/rattle-kit](https://github.com/bordumb/rattle-kit) `cdee31e`, [johnpyp/rattle-libs](https://github.com/johnpyp/rattle-libs) `e5e4f1a`, [fkodom/rattlings](https://github.com/fkodom/rattlings) `831ace3`, [codejunkie99/zerochrome](https://github.com/codejunkie99/zerochrome) `27eda1e`, [anthropics/rattle](https://github.com/anthropics/rattle) `3237c14`.
