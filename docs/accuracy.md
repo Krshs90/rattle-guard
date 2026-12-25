@@ -1,6 +1,6 @@
 # Accuracy
 
-What `rattle-guard` 0.6.1 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
+What `rattle-guard` 0.7.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
 **It caught 39 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 

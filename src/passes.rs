@@ -423,6 +423,36 @@ pub struct Entry {
     pub verdict: Verdict,
 }
 
+impl Verdict {
+    /// Whether it leaves one answer, as far as this tried.
+    pub fn is_exact(&self) -> bool {
+        matches!(self, Verdict::One { .. } | Verdict::Pinned { .. })
+    }
+}
+
+impl Entry {
+    /// What the contract lets the function return, if this could tell.
+    pub fn sentence(&self) -> Option<String> {
+        Some(match &self.verdict {
+            Verdict::Several {
+                call,
+                answers,
+                tried_all: true,
+            } => format!("{call} may return {answers}"),
+            Verdict::Several { call, answers, .. } => {
+                format!("{call} may return {answers}, of the answers tried")
+            }
+            Verdict::Always { answer } => {
+                format!("{} may return {answer} for any input", self.name)
+            }
+            Verdict::Nothing { call } => format!("{call} can't return: no answer fits"),
+            Verdict::One { inputs } => format!("One answer fits each of the {inputs} inputs tried"),
+            Verdict::Pinned { to } => format!("result has to equal {to}"),
+            Verdict::Unknown => return None,
+        })
+    }
+}
+
 fn judge(contract: &Contract) -> Verdict {
     let constants = contract.constants();
     let inputs = contract.inputs(&constants);
@@ -903,31 +933,16 @@ impl Passes {
         );
         let (mut one, mut unknown, mut shown, mut hidden) = (0, 0, 0, 0);
         for e in &self.entries {
-            let line = match &e.verdict {
-                Verdict::Several {
-                    call,
-                    answers,
-                    tried_all,
-                } => {
-                    let tried = if *tried_all {
-                        ""
-                    } else {
-                        ", of the answers tried"
-                    };
-                    format!("{call} may return {answers}{tried}")
-                }
-                Verdict::Always { answer } => {
-                    format!("{} may return {answer} for any input", e.name)
-                }
-                Verdict::Nothing { call } => format!("{call} can't return: no answer fits"),
-                Verdict::One { .. } | Verdict::Pinned { .. } => {
-                    one += 1;
-                    continue;
-                }
-                Verdict::Unknown => {
+            let line = match (&e.verdict, e.sentence()) {
+                (Verdict::Unknown, _) | (_, None) => {
                     unknown += 1;
                     continue;
                 }
+                (verdict, _) if verdict.is_exact() => {
+                    one += 1;
+                    continue;
+                }
+                (_, Some(line)) => line,
             };
             if shown == 20 && !all {
                 hidden += 1;

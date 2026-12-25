@@ -990,6 +990,108 @@ fn finds_traps_by_what_they_mean() {
     }
 }
 
+/// Talks to the language server as an editor does.
+#[test]
+fn lsp_shows_findings_and_answers() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let dir = Dir::new(
+        "lsp",
+        &[
+            (
+                "a b/specs/Lib.antt",
+                "pub Ok : ℕ → ℕ → Type 0\nOk x r = r ≡ x\n",
+            ),
+            ("rattle-guard.toml", "ignore = [\"old\"]\n"),
+        ],
+    );
+    let root = dir.0.to_string_lossy().replace('\\', "/");
+    let root = format!("file:///{}", root.trim_start_matches('/'));
+    let mut server = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+        .args(["lsp", "--stdio"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap());
+    let mut send = |body: String| {
+        write!(input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        input.flush().unwrap();
+    };
+    let mut receive = || {
+        let mut head = String::new();
+        output.read_line(&mut head).unwrap();
+        let length: usize = head.split(':').nth(1).unwrap().trim().parse().unwrap();
+        output.read_line(&mut head).unwrap();
+        let mut body = vec![0; length];
+        output.read_exact(&mut body).unwrap();
+        String::from_utf8(body).unwrap()
+    };
+    let open = |path: &str, text: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{root}/{path}","version":1,"text":"{text}"}}}}}}"#
+        )
+    };
+    let ask = |method: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"textDocument/{method}","params":{{"textDocument":{{"uri":"{root}/a%20b/src/lib.rt"}},"position":{{"line":1,"character":0}}}}}}"#
+        )
+    };
+
+    send(format!(
+        r#"{{"jsonrpc":"2.0","id":"one","method":"initialize","params":{{"rootUri":"{root}","capabilities":{{"textDocument":{{"codeLens":{{}}}}}}}}}}"#
+    ));
+    let hello = receive();
+    assert!(
+        hello.contains(r#""id":"one""#) && hello.contains("codeLensProvider"),
+        "{hello}"
+    );
+    let lib = "// 😀\\npub fn f(x: u8) -> u8 ensures { specs.Ok x result } { x }\\n/* 😀 */ pub fn g() -> u8 ensures { true } { 0 }";
+    send(open("a%20b/src/lib.rt", lib));
+    let shown = receive();
+    // The column counts the picture as two, as the protocol asks.
+    assert!(
+        shown.contains(r#""start":{"line":2,"character":26}"#),
+        "{shown}"
+    );
+    assert!(shown.contains(r#""code":"RG001""#), "{shown}");
+    send(ask("codeLens"));
+    let lens = receive();
+    assert!(
+        lens.contains("✓ One answer fits each of the 7 inputs tried"),
+        "{lens}"
+    );
+
+    // An edit to the spec that isn't saved changes what the contract says.
+    send(open(
+        "a%20b/specs/Lib.antt",
+        "pub Ok : ℕ → ℕ → Type 0\\nOk x r = x ≤ r",
+    ));
+    send(ask("hover"));
+    let hover = loop {
+        let message = receive();
+        if message.contains(r#""id":5"#) {
+            break message;
+        }
+    };
+    assert!(hover.contains("f(1) may return 1, 2, 3 … 255"), "{hover}");
+
+    send(open("old/x.rt", "pub fn g() -> u8 ensures { true } { 0 }"));
+    send(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown"}"#.to_string());
+    send(r#"{"jsonrpc":"2.0","method":"exit"}"#.to_string());
+    loop {
+        let message = receive();
+        assert!(
+            !message.contains("old/x.rt") || message.contains(r#""diagnostics":[]"#),
+            "{message}"
+        );
+        if message.contains(r#""id":9"#) {
+            break;
+        }
+    }
+    assert!(server.wait().unwrap().success());
+}
+
 /// Code that is still being typed is often broken like this.
 #[test]
 fn an_unnamed_parameter_ends_the_scan() {

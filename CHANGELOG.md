@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+Works in more editors.
+
+### Added
+- `rattle-guard lsp`, a language server that shows findings and which answers each contract lets through. Tested in Neovim, Helix and Emacs. [docs/editors.md](https://github.com/Krshs90/rattle-guard/blob/main/docs/editors.md) has the settings.
+
 ## [0.6.1] - 2026-12-25
 
 Fixes a scan that never ended.

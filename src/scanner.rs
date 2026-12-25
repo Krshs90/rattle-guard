@@ -34,7 +34,7 @@ pub struct ScanOptions {
 }
 
 impl ScanOptions {
-    fn is_ignored(&self, rel: &str) -> bool {
+    pub fn is_ignored(&self, rel: &str) -> bool {
         self.ignore_prefixes.iter().any(|pref| {
             let norm = pref.trim_end_matches('/').replace('\\', "/");
             let norm = norm.trim_start_matches("./");
@@ -330,6 +330,21 @@ impl SourceKind {
 /// Whether a scan reads this file.
 pub fn is_scanned(path: &Path) -> bool {
     SourceKind::of(path).is_some() || path.file_name().is_some_and(|n| n == "rattle-guard.toml")
+}
+
+/// The findings of one file, or `None` if it is none that this reads.
+pub fn check_text(file: &str, raw: &str, specs: Option<&Specs>) -> Option<Vec<Finding>> {
+    let mut findings = Vec::new();
+    let kind = SourceKind::of(Path::new(file))?;
+    analyze(
+        kind,
+        file,
+        raw,
+        specs,
+        &mut CrateMetrics::default(),
+        &mut findings,
+    );
+    Some(findings)
 }
 
 fn analyze(

@@ -6,6 +6,7 @@ mod expr;
 mod git;
 mod json;
 mod lexer;
+mod lsp;
 mod mcp;
 mod model;
 mod mutate;
@@ -53,7 +54,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.6.1
+        uses: Krshs90/rattle-guard@v0.7.0
         with:
           path: "."
           min-score: "80"
@@ -106,6 +107,8 @@ fn run() -> ExitCode {
         "mutate" => cmd_mutate(&args[1..]),
         "prove" => cmd_prove(&args[1..]),
         "mcp" => cmd_mcp(&args[1..]),
+        // Editors add options of their own, such as `--stdio`.
+        "lsp" => ExitCode::from(u8::from(!lsp::serve())),
         "init" => cmd_init(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
@@ -705,6 +708,7 @@ COMMANDS:
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
+    lsp              Show findings and answers in your editor (language server)
     init [PATH]      Add .github/workflows/rattle-guard.yml (--force to overwrite)
     prove [PATH]     Have AnTT prove what contracts say of every input. With
                      --diff REF, that a rewritten contract isn't weaker.

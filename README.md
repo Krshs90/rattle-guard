@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/i
 irm https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.ps1 | iex
 ```
 
-There is also a [VS Code extension](#in-vs-code), a [GitHub Action](#github-action), and [tools for Claude Code and other coding agents](#for-coding-agents).
+There is also [support for your editor](#in-your-editor), a [GitHub Action](#github-action), and [tools for Claude Code and other coding agents](#for-coding-agents).
 
 ## Use
 
@@ -145,13 +145,17 @@ rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate
 
 It works in a copy next to your project and removes it at the end. This is the one command that runs your code's build, so use it only on code that you trust.
 
-### In VS Code
+### In your editor
 
-The extension shows what each contract lets through as you type, and puts findings in the Problems panel:
+See what each contract lets through as you type, and findings where they are:
 
 <img src="assets/vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. After the contract is typed out in full, it says that one answer fits each input tried." width="820" />
 
-Download `rattle-guard-VERSION.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), then run `code --install-extension` with that file. It needs nothing else, and runs nothing.
+**VS Code**, and editors built on it such as Cursor and Windsurf: download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
+
+**Neovim, Helix, Emacs** and any other editor that speaks the Language Server Protocol: use `rattle-guard lsp`. [docs/editors.md](docs/editors.md) has the settings to copy.
+
+Both only read your files.
 
 ### For coding agents
 
@@ -183,7 +187,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.6.1
+      - uses: Krshs90/rattle-guard@v0.7.0
         with:
           min-score: "80"
           fail-on: "high"

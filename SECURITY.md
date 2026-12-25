@@ -8,6 +8,7 @@
 - `prove` runs `antt` from `--antt`, `$ANTT` or an absolute folder on your PATH, never one from the scanned folder. It writes its claims in a new temporary folder, from what it parsed, and copies no text from the scanned files into them.
 - It doesn't follow symbolic links while it scans, and won't write a report through one.
 - `--diff` and report paths run your own `git`, with the repository's hooks, filters, text conversion, file monitor and lazy fetches turned off.
+- `rattle-guard lsp` reads the files that the editor has open and the `specs/` and root files of their crates. It writes nothing, runs nothing and opens no port.
 - `rattle-guard mcp` reads files only inside the folder it was started for, writes nothing, and opens no port.
 - Text from scanned files is escaped in terminal, Markdown, HTML, SARIF and GitHub output.
 - The action's pull request comment uses the job's own token. It only edits a comment that a bot wrote and that starts with its mark, and works without `pull_request_target`.
