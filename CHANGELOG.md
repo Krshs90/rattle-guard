@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Fewer false alarms, after [an audit of 20 findings by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) found 8 of them wrong.
 
+This release also has everything in 0.8.1 below, which had no release of its own. The main part: a file that can't be read to its end now says `NOT_PARSED`, gets no score and fails any gate.
+
 ### Changed
 - **What is only about a test counts for nothing.** Findings in `tests/`, `test/`, `fixtures/` and `testdata/` become INFO and don't lower the score. The report leaves them out and says how many, and `--all` shows them. Rules about hidden text and weaker contracts still count there. A project that only has tests gets no score.
 - RG003 leaves out tests, and targets with a proved twin in the same file. A test that had its proofs and loses them in a `--diff` counts in full.
