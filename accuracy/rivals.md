@@ -1,6 +1,6 @@
 # Cases from other tools
 
-`python3 scripts/rivals/compare.py` runs rattle-guard and six other tools on these. Each one is a mistake that another tool looks for and that [our own cases](cases.md) leave out. We picked them from those tools' rules and tests before running any tool on them, and nothing was changed to suit the result.
+These are part of [our comparison](../docs/comparison.md), which `python3 scripts/rivals/compare.py` runs. Each one is a mistake that another tool looks for and that [our own cases](cases.md) leave out. We picked them from those tools' rules and tests before running any tool on them. rattle-guard 0.7.0 caught 7 of the 24. v0.8.0 has new rules for some of the others.
 
 The code is ours, written after their examples, and Rattle hasn't compiled it. `From` names the tool that the idea is from. Several tools share some of them.
 

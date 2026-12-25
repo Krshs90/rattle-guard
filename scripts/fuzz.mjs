@@ -60,6 +60,9 @@ const TOKENS = [
   "let ", " in ", "Some ", "1u8", "-1", "LIMIT", "#[total]\n", "#[partial]\n", "#[unconfined]\n", "&mut ", "&'a mut ",
   "Cell<u8>", "u8", "!", "340282366920938463463374607431768211456", "99999999999999999999999999999999999999999999",
   "axiom ", "sorry", "admit", "proved = ", "False", "unproved = [\"a\"]", "axioms = X", "X = [\"b\"]", '"""', "main",
+  "elim result [ Some n ↦ n ≤ x | None ↦ ⊤ ]", "elim x [ zero ↦ ", " | suc n ↦ ", " ]", " ∷ ", " ++ ", "length ", "take 1 ", "[ x , 2 ]", "None", "Option<u8>", "Vec<u8>", "&[u8]", "xs.now", "&'a ",
+  "specs.Cases.Sorted result", "specs.Cases.fib x", "\nf zero = ", "\nf (suc n) = f n + ", "\nf (x ∷ xs) = ", "zero", " > ", " ≥ ",
+  "#[cfg(any())]\n", "#[path = \"../x.rt\"]\n", "from_elem(0, !0)", "vec![0; usize::MAX]", "safe fn ", "*mut u8", "bytes_out ", "rattle_join(", "proves_on_build = False",
   "if x < y { y } else { x }", ".max(", ".saturating_add(", "let a = x + y; ", " else ", "return ", "&& ", "(n : ℕ) × ", "(n m : ℕ) (k : List ℕ) → ", " ↔ ", " → ",
   "\u202e", "\u200d", "\u00ad", "\ufeff", "о", "é", "𝔸", "\u0085", "\u2028", "\u0000", "\u001b[31m", "0", "1", "+", "-", "*", "/", "%",
 ];
@@ -140,7 +143,7 @@ function check(label, files) {
   const started = performance.now();
   let cli;
   for (const format of ["pretty", "markdown", "github", "sarif", "json"]) {
-    const run = spawnSync(binary, ["scan", dir, "--format", format], { encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000 });
+    const run = spawnSync(binary, ["scan", dir, "--format", format, "--all"], { encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000 });
     if (run.status !== 0) return fail(`the CLI ended with ${run.status ?? run.signal} for ${format}`, run.stderr.slice(0, 300));
     if (format === "json" || format === "sarif") {
       try {

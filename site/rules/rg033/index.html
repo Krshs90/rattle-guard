@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG033: Precondition on a const fn in Rattle</title>
+  <meta name="description" content="Notes a public const fn with a requires. Rattle doesn&#x27;t check that requires when a constant calls the function, since it runs constants and doesn&#x27;t prove…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg033/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG033: Precondition on a const fn in Rattle" />
+  <meta property="og:description" content="Notes a public const fn with a requires. Rattle doesn&#x27;t check that requires when a constant calls the function, since it runs constants and doesn&#x27;t prove…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg033/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG033 <span class="rule-sev is-clean">info</span></p>
+      <h1>Precondition on a const fn</h1>
+      <div class="rule-body">
+        <p>Notes a public <code>const fn</code> with a <code>requires</code>. Rattle doesn't check that <code>requires</code> when a constant calls the function, since it runs constants and doesn't prove them.</p>
+        <p><strong>Look at:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>pub const fn checked_port(port: u16) -&gt; u16
+    requires { 1024 &lt; port }
+    ensures { result ≡ port }
+{ port }
+
+const PORT: u16 = checked_port(80); // Nothing refuses this.</code></pre>
+        <p><strong>Fix:</strong> Check each constant that calls it by hand, or drop <code>const</code> if nothing needs it.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG033</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg032/"><span>Before</span>RG032 Code That Runs Out of Memory</a><a href="../rg034/"><span>Next</span>RG034 Byte Count That Misses Calls</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

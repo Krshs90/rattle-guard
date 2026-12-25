@@ -3,22 +3,43 @@
 import {
   cleanRt, findWord, lineIndex, normalizeWs, opaqueType, parseFns, splitConjuncts, splitTopLevelCommas, trim,
 } from "./engine.js";
-import { U128, bool, evaluate, isPlainName, minus1, num, parse, plus1, sizeOf } from "./eval.js";
+import { NOTHING, U128, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
 import { citesOwn, crateOf, expand, readSpecs } from "./specs.js";
 
 const U32 = (1n << 32n) - 1n;
 // A `usize` has at least 32 bits, and no value here needs more.
 const LARGEST = { u8: 255n, u16: 65535n, u32: U32, usize: U32, u64: (1n << 64n) - 1n, u128: U128 - 1n };
 
-// `true` for a boolean, or the largest number.
+// `true` for a boolean, or the largest number. `{ maybe }` and `{ list }` have
+// the type that they hold.
 export function readType(text) {
   const ty = trim(text);
+  if (ty.startsWith("Option<") && ty.endsWith(">")) {
+    const maybe = readType(ty.slice(7, -1));
+    return isPlainType(maybe) ? { maybe } : null;
+  }
+  const items = ty.startsWith("Vec<") && ty.endsWith(">") ? ty.slice(4, -1)
+    : ty.startsWith("[") && ty.endsWith("]") && ty.length > 1 ? ty.slice(1, -1) : null;
+  if (items !== null) {
+    const held = readType(items);
+    return typeof held === "bigint" ? { list: held } : null;
+  }
   if (ty === "bool") return true;
   return Object.hasOwn(LARGEST, ty) ? LARGEST[ty] : null;
 }
-const least = (ty) => (ty === true ? bool(false) : num(0n));
+export const isPlainType = (ty) => ty === true || typeof ty === "bigint";
+function least(ty) {
+  if (ty === true) return bool(false);
+  if (typeof ty === "bigint") return num(0n);
+  return ty.list ? list([]) : NOTHING;
+}
+// The least that isn't empty.
+function full(ty) {
+  if (isPlainType(ty)) return least(ty);
+  return ty.list ? list([0n]) : some(least(ty.maybe));
+}
 
-const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
+export const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
 const requiresText = (decl) => decl.clauses.filter((c) => c.keyword === "requires").map((c) => c.body);
 
 // The parameters, if each has a plain name and a type that this can try, or null.
@@ -29,12 +50,15 @@ export function readParams(decl) {
     const idx = param.indexOf(":");
     if (idx === -1) return null;
     const name = trim(trim(param.slice(0, idx)).replace(/^mut /, ""));
-    const typeName = trim(param.slice(idx + 1));
+    // Behind a `&`, a clause sees the value as `x.now`.
+    const whole = trim(param.slice(idx + 1));
+    const isRef = whole.startsWith("&");
+    const typeName = isRef ? trim(whole.slice(1)).replace(/^'[\p{Alphabetic}\p{N}_]*/u, "") : whole;
     const type = readType(typeName);
     if (!isPlainName(name) || name === "result" || params.length === 4 || type === null) return null;
     // Two of one name don't compile, and a clause couldn't say which it means.
-    if (params.some((p) => p.name === name)) return null;
-    params.push({ name, type, typeName });
+    if (params.some((p) => p.name.replace(/\.now$/, "") === name)) return null;
+    params.push({ name: isRef ? `${name}.now` : name, type, typeName });
   }
   return params;
 }
@@ -43,6 +67,15 @@ export function readParams(decl) {
 export const blankContract = (name, line, params, result) => ({
   name, line, params, result, requires: [], ensures: [{ is: { t: "prop", v: true } }], text: [], requiresText: [], paramsText: "",
 });
+
+// `x.now` as the name that it is, for a parameter `x: &T`.
+function withParams(e, params) {
+  const read = (x) => withParams(x, params);
+  if (e.own !== undefined) return !e.args.length && params.some((p) => p.name === e.own) ? { name: e.own } : { own: e.own, args: e.args.map(read) };
+  if (e.args) return { ...e, args: e.args.map(read) };
+  if (e.elim) return { elim: read(e.elim), cases: e.cases.map(([p, body]) => [p, read(body)]) };
+  return e.op ? { op: e.op, left: read(e.left), right: read(e.right) } : e;
+}
 
 // Reads a contract, or returns null if any part of it isn't understood.
 function readContract(decl, line, specs) {
@@ -55,6 +88,7 @@ function readContract(decl, line, specs) {
   for (const { keyword, io, body } of decl.clauses) {
     if (!io && (keyword === "ensures" || keyword === "requires")) {
       let expr = parse(body);
+      expr &&= withParams(expr, params);
       if (expr && citesOwn(expr)) expr = specs ? expand(specs, expr) : null;
       if (!expr) return null;
       (keyword === "ensures" ? ensures : requires).push(expr);
@@ -65,11 +99,14 @@ function readContract(decl, line, specs) {
     name: decl.name, line, params, result, requires, ensures,
     text: ensuresText(decl), requiresText: requiresText(decl), paramsText: decl.params,
   };
-  // An unknown name or a type error shows on any input.
-  const scope = scopeOf(contract, params.map((p) => least(p.type)));
-  scope.set("result", least(result));
-  const isClaim = (e) => evaluate(e, scope)?.t === "prop";
-  return requires.every(isClaim) && ensures.every(isClaim) ? contract : null;
+  // An unknown name or a type error shows on any input, but for an `Option` or a
+  // list, only on one that holds a value.
+  const areClaims = (of) => {
+    const scope = scopeOf(contract, params.map((p) => of(p.type)));
+    scope.set("result", of(result));
+    return [...requires, ...ensures].every((e) => evaluate(e, scope)?.t === "prop");
+  };
+  return areClaims(least) && areClaims(full) ? contract : null;
 }
 
 export function scopeOf(contract, inputs) {
@@ -82,6 +119,7 @@ export function constantsOf(contract) {
   const out = new Set();
   const walk = (e) => {
     if (e.is?.t === "num") [minus1(e.is.v), e.is.v, plus1(e.is.v)].forEach((v) => out.add(v));
+    else if (e.elim) [e.elim, ...e.cases.map(([, body]) => body)].forEach(walk);
     else if (e.args) e.args.forEach(walk);
     else if (e.op) [e.left, e.right].forEach(walk);
   };
@@ -104,13 +142,22 @@ export function inputsOf(contract, constants) {
   const tries = TRIES[contract.params.length];
   const lists = contract.params.map(({ type }, i) => {
     if (type === true) return [bool(true), bool(false)];
+    if (type.maybe === true) return [some(bool(true)), NOTHING, some(bool(false))];
+    if (type.list) {
+      const n = BigInt(i + 1);
+      return [[n + 1n, n], [n], [], [n, n + 1n], [n, n], [0n], [3n, 1n, 2n]].slice(0, tries).map(list);
+    }
+    const most = type.maybe ?? type;
     const small = [0, 1, 2, 3].map((k) => BigInt((i + 1 + k) % 5));
-    const list = new Set();
-    for (const n of [...small, 0n, type, ...sorted(constants), 10n]) if (n <= type && list.size < tries) list.add(n);
-    return [...list].map(num);
+    const found = new Set();
+    for (const n of [...small, 0n, most, ...sorted(constants), 10n]) if (n <= most && found.size < tries) found.add(n);
+    const values = [...found].map(num);
+    if (type.maybe === undefined) return values;
+    const held = values.map(some).slice(0, tries - 1);
+    return [...held.slice(0, 1), NOTHING, ...held.slice(1)];
   });
   let all = [[]];
-  for (const list of lists) all = all.flatMap((head) => list.map((value) => [...head, value]));
+  for (const values of lists) all = all.flatMap((head) => values.map((value) => [...head, value]));
   all = all.filter((inputs) => accepts(contract, inputs));
   // A long claim gets fewer inputs, so that none takes long.
   const size = contract.ensures.reduce((n, e) => n + sizeOf(e), 0);
@@ -119,26 +166,62 @@ export function inputsOf(contract, constants) {
 
 const BOTH = [bool(false), bool(true)];
 const BYTES = Array.from({ length: 256 }, (_, i) => num(BigInt(i)));
-const triesAll = (contract) => contract.result === true || contract.result === 255n;
+const triesAll = ({ result }) => [true, 255n].includes(result.maybe ?? result);
 
 export const mostTried = (contract) => contract.result;
 export const allowsFor = (contract, inputs, result) => allows(contract, scopeOf(contract, inputs), result);
 export const answersTried = (...args) => resultsOf(...args);
 
-function resultsOf(contract, inputs, constants) {
-  if (contract.result === true) return BOTH;
-  if (contract.result === 255n) return BYTES;
+// Visits a claim and each part of it.
+function eachPart(e, visit) {
+  visit(e);
+  if (e.elim) [e.elim, ...e.cases.map(([, body]) => body)].forEach((x) => eachPart(x, visit));
+  else if (e.args) e.args.forEach((x) => eachPart(x, visit));
+  else if (e.op) [e.left, e.right].forEach((x) => eachPart(x, visit));
+}
+
+// By their items, and a list before the longer ones that start with it.
+function compareItems(a, b) {
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return a.length - b.length;
+}
+
+// Some short lists, and those that a clause makes with what is near them.
+function listsOf(contract, inputs) {
   const scope = scopeOf(contract, inputs);
-  const near = new Set([0n, 1n, 2n, contract.result, ...constants]);
-  const walk = (e) => {
-    const value = evaluate(e, scope);
-    if (value?.t === "num") [minus1(value.v), value.v, plus1(value.v)].forEach((v) => near.add(v));
-    if (e.args) e.args.forEach(walk);
-    else if (e.op) [e.left, e.right].forEach(walk);
+  const near = new Map([[], [0n], [1n], [1n, 2n], [2n, 1n]].map((items) => [items.join(), items]));
+  const add = (value) => {
+    if (value?.t !== "list") return;
+    const { items } = value;
+    for (const more of [[...items].reverse(), items.slice(1), [...items, 0n], items]) near.set(more.join(), more);
   };
-  contract.ensures.forEach(walk);
-  for (const value of scope.values()) if (value.t === "num") near.add(value.v);
-  return sorted(near).filter((n) => n <= contract.result).map(num);
+  for (const expr of contract.ensures) eachPart(expr, (e) => add(evaluate(e, scope)));
+  for (const value of scope.values()) add(value);
+  return [...near.values()].sort(compareItems).map(list).filter(Boolean);
+}
+
+function resultsOf(contract, inputs, constants) {
+  const { result } = contract;
+  if (result.list) return listsOf(contract, inputs);
+  if (result.maybe) return [NOTHING, ...numbersOf(contract, result.maybe, inputs, constants).map(some)];
+  return numbersOf(contract, result, inputs, constants);
+}
+
+function numbersOf(contract, most, inputs, constants) {
+  if (most === true) return BOTH;
+  if (most === 255n) return BYTES;
+  const scope = scopeOf(contract, inputs);
+  const near = new Set([0n, 1n, 2n, most, ...constants]);
+  // The number that a value is or holds.
+  const numberIn = (value) => [value, value?.held].find((x) => x?.t === "num")?.v;
+  for (const expr of contract.ensures) {
+    eachPart(expr, (e) => {
+      const n = numberIn(evaluate(e, scope));
+      if (n !== undefined) [minus1(n), n, plus1(n)].forEach((v) => near.add(v));
+    });
+  }
+  for (const value of scope.values()) if (numberIn(value) !== undefined) near.add(numberIn(value));
+  return sorted(near).filter((n) => n <= most).map(num);
 }
 
 // Whether it lets the function return this, or null if a number got too big.
@@ -170,15 +253,18 @@ export function judge(contract) {
   const inputs = inputsOf(contract, constants);
   let several = null;
   let nothing = null;
-  let unsure = !inputs.length;
-  for (const input of inputs) {
+  let unsure = false;
+  let decided = 0;
+  each: for (const input of inputs) {
     const fit = [];
     const scope = scopeOf(contract, input);
     for (const result of resultsOf(contract, input, constants)) {
       const allowed = allows(contract, scope, result);
-      if (allowed === null) return { verdict: "unknown" };
+      // A number got too big, or a definition went on for too long.
+      if (allowed === null) continue each;
       if (allowed) fit.push(result);
     }
+    decided += 1;
     if (!fit.length) {
       // Of a large type, only some results were tried.
       if (!triesAll(contract)) unsure = true;
@@ -187,7 +273,7 @@ export function judge(contract) {
     if (fit.length > 1) several ??= { verdict: "several", tried_all: triesAll(contract), call: callOf(contract, input), answers: listOf(fit) };
   }
   if (several || nothing) return several ?? nothing;
-  return unsure ? { verdict: "unknown" } : { verdict: "one", inputs_tried: inputs.length };
+  return unsure || !decided ? { verdict: "unknown" } : { verdict: "one", inputs_tried: decided };
 }
 
 // The `t` of a claim `result ≡ t`, if one of the clauses makes it outright.
@@ -261,10 +347,9 @@ export function passes(filesMap) {
   const specs = readSpecs(filesMap);
   for (const file of Object.keys(filesMap).filter((f) => f.endsWith(".rt")).sort()) {
     for (const f of promisesOf(filesMap[file], specs.get(crateOf(file)))) {
-      let verdict = f.contract ? judge(f.contract) : { verdict: "unknown" };
+      const empty = alwaysFits(f.decl);
+      let verdict = empty ? { verdict: "always", answer: empty } : f.contract ? judge(f.contract) : { verdict: "unknown" };
       if (verdict.verdict === "unknown" && f.pinned !== null) verdict = { verdict: "pinned", to: f.pinned };
-      const empty = verdict.verdict === "unknown" ? alwaysFits(f.decl) : null;
-      if (empty) verdict = { verdict: "always", answer: empty };
       functions.push({ name: f.decl.name, file, line: f.line, ensures: ensuresText(f.decl), ...verdict });
     }
   }
@@ -276,7 +361,8 @@ export function passes(filesMap) {
 // input doesn't meet `requires`.
 export function explore(raw) {
   const all = promisesOf(raw);
-  const found = all.find((f) => f.contract);
+  const isPlain = (c) => isPlainType(c.result) && c.params.every((p) => isPlainType(p.type) && !p.name.includes("."));
+  const found = all.find((f) => f.contract && isPlain(f.contract));
   if (!found) return { pinned: all.find((f) => f.pinned !== null)?.pinned ?? null, any: all.length > 0 };
   const { contract } = found;
   return {

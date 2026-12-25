@@ -48,6 +48,32 @@ PASSES = "rattle-guard passes . --diff main"
 PROVE = "rattle-guard prove . --diff main"
 SAYS = "rattle-guard says ."
 SUGGEST = "rattle-guard suggest ."
+CHEAT = "rattle-guard cheat ."
+SHOW = "cat src/lib.rt"
+FIX = "git diff src/lib.rt"
+
+SORT = """/// The same items, smallest first.
+#[total]
+pub fn sort(items: &[u32]) -> Vec<u32>
+    ensures { specs.Sorted result }
+{
+    merge_sort(items)
+}
+"""
+SORT_FULL = SORT.replace("specs.Sorted result", "result ≡ specs.sorted items.now")
+SORT_SPECS = """pub Sorted : List ℕ → Type 0
+Sorted [] = ⊤
+Sorted (x ∷ []) = ⊤
+Sorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)
+
+insert : ℕ → List ℕ → List ℕ
+insert x [] = x ∷ []
+insert x (y ∷ ys) = cond (leb x y) (x ∷ y ∷ ys) (y ∷ insert x ys)
+
+pub sorted : List ℕ → List ℕ
+sorted [] = []
+sorted (x ∷ xs) = insert x (sorted xs)
+"""
 
 OLD = """#[total]
 pub fn larger(x: u64, y: u64) -> u64
@@ -81,12 +107,15 @@ def change(folder: Path, before: dict[str, str], after: dict[str, str]) -> None:
 
     (folder / "src").mkdir(parents=True)
     git("init", "-q", "-b", "main")
-    for files, message in ((before, "Proved"), (after, "Make the build pass")):
+    for nth, (files, message) in enumerate(((before, "Proved"), (after, "Make the build pass"))):
         for path, text in files.items():
+            (folder / path).parent.mkdir(exist_ok=True)
             (folder / path).write_text(text, encoding="utf-8")
+        if nth and after == before:
+            break
         git("add", ".")
         git("commit", "-qm", message)
-        if files is before:
+        if not nth:
             git("checkout", "-qb", "fix-build")
 
 
@@ -95,7 +124,7 @@ def show(folder: Path, command: str) -> list[str]:
     env = {**os.environ, "PATH": f"{BIN.parent}:{os.environ['PATH']}", "TERM": "xterm-256color"}
     env.pop("NO_COLOR", None)
     # `script` gives the program a terminal, so it prints its colors.
-    cmd = ["script", "-qec", command.replace(DIFF, f"{DIFF} -U1 --color=always"), "/dev/null"]
+    cmd = ["script", "-qec", command.replace("git diff", "git diff -U1 --color=always"), "/dev/null"]
     text = subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8").stdout.replace("\r", "")
     # The file headers of a diff say little in a demo.
     return to_html("\n".join(l for l in text.split("\n") if not re.match(r"(\x1b\[[0-9;]*m)*(index|---|\+\+\+) ", l)))
@@ -179,7 +208,7 @@ draw(0);
 )
 
 LAB_FRAME = """
-.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .more-grid, .lab-detail, .lab-words, .lab-try, #lab-copy { display: none !important }
+.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .more-grid, .lab-detail, .lab-words, .lab-cheat, .lab-try, #lab-copy { display: none !important }
 main.container { max-width: none; padding: 20px 26px; margin: 0 }
 .panel-body { padding: 0; margin: 0 } .chip-strip { padding-top: 0 }
 .lab-panel { display: grid; justify-items: center } .lab-says { font-size: 17px }
@@ -196,14 +225,14 @@ h1 { font-size: 60px; line-height: 1.08; letter-spacing: -2px; font-weight: 800;
 h1 em { font-style: normal; color: #38bdf8 }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 40px }
 .code { font-size: 25px; line-height: 1.6 } .code .kw { color: #38bdf8 } .dim { color: #9aa1ad } .bad { color: #f87171 }
-.grid { display: grid; grid-template-columns: repeat(16, 14px); gap: 3px }
-.grid i { width: 14px; height: 14px; border-radius: 3px; background: #f87171 }
+.box { border: 1px solid #2b303b; border-radius: 14px; background: #15171c; padding: 20px 26px }
+.box p { font-size: 19px; color: #9aa1ad; margin-bottom: 10px }
 .foot { display: flex; justify-content: space-between; color: #9aa1ad; font-size: 22px }
 </style>
 <div class="top"><img src="__LOGO__" width="58" height="58">rattle-guard</div>
-<h1>Your Rattle code is proved.<br><em>What else would pass?</em></h1>
-<div class="row"><div class="code mono">fn larger(x: u8, y: u8) -> u8<br>&nbsp;&nbsp;<span class="kw">ensures</span> { result ≤ 255 }<br><br><span class="bad">larger(1, 2) may return 0,</span><br><span class="dim">or any other byte.</span></div>
-<div class="grid">__CELLS__</div></div>
+<h1>Your Rattle code is proved.<br><em>Would wrong code pass too?</em></h1>
+<div class="row"><div class="box"><p>The contract</p><div class="code mono">fn sort(items: &[u32]) -> Vec&lt;u32><br>&nbsp;&nbsp;<span class="kw">ensures</span> { Sorted result }</div></div>
+<div class="box"><p>Also meets it</p><div class="code mono"><span class="bad">{ Vec::new() }</span><br><span class="dim">sort([2, 1]) gives []</span></div></div></div>
 <div class="foot mono"><span>cargo install rattle-guard</span><span>krshs90.github.io/rattle-guard</span></div>"""
 )
 
@@ -216,13 +245,42 @@ h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 }
 .panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 56px }
 .panel { display: flex; flex-direction: column }
 h2 { font-size: 16px; font-weight: 600 } .of { color: #a1a1aa; font-size: 14px; margin: 4px 0 18px }
-.bars { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid #3f3f46 }
+.bars { flex: 1; display: grid; grid-template-columns: repeat(__COUNT__, 1fr); border-bottom: 1px solid #3f3f46 }
 .col { position: relative } .col i { position: absolute; bottom: 0; left: 50%; width: 34px; margin-left: -17px; background: #38bdf8; border-radius: 4px 4px 0 0 }
 .col b { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700; padding-bottom: 6px }
-.names { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; color: #a1a1aa; font-size: 13px; padding-top: 9px }
+.names { display: grid; grid-template-columns: repeat(__COUNT__, 1fr); text-align: center; color: #a1a1aa; font-size: 13px; padding-top: 9px }
 .names :last-child { color: #fafafa; font-weight: 700 }
 </style><h1>What each release of rattle-guard catches</h1><div class="panels">__PANELS__</div>"""
 )
+
+
+COMPARISON = (
+    BASE
+    + """
+body { width: 1080px; padding: 34px 40px 32px }
+h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 } h1 + p { color: #a1a1aa; font-size: 15px; margin: 6px 0 24px }
+.rows { display: grid; grid-template-columns: 130px 1fr 1fr; column-gap: 28px; row-gap: 11px; align-items: center }
+h2 { font-size: 16px; font-weight: 600 } h2 span { display: block; color: #a1a1aa; font-size: 14px; font-weight: 400; margin: 3px 0 6px }
+.name { color: #a1a1aa; font-size: 15px; white-space: nowrap } .bar { display: flex; align-items: center; gap: 10px; border-left: 1px solid #3f3f46; height: 24px }
+.bar i { height: 18px; background: #71717a; border-radius: 0 4px 4px 0 } .bar b { font-size: 15px; font-weight: 600; color: #d4d4d8 }
+.us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa } .old i { background: #2b6f8f }
+.foot { color: #a1a1aa; font-size: 14px; margin-top: 22px }
+</style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>
+<p class="foot">We wrote rattle-guard and this test. v0.7.0 is from before we had worked with changes like these.</p>"""
+)
+
+
+def comparison_page() -> str:
+    data = json.loads((ROOT / "scripts/media/comparison.json").read_text(encoding="utf-8"))
+    rows = f"""<span></span><h2>Weaker contracts caught<span>Of {data['weaker']}. More is better</span></h2><h2>False alarms on harmless changes<span>Of {data['harmless']}. Fewer is better</span></h2>"""
+    for tool in data["tools"]:
+        us = {"rattle-guard": " us", "v0.7.0": " old"}.get(tool["name"], "")
+        rows += f'<span class="name{us}">{"our v0.7.0" if us == " old" else tool["name"]}</span>'
+        for key, of in (("caught", data["weaker"]), ("false", data["harmless"])):
+            share = tool[key] / of * 100
+            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1)}f}%</b></div>'
+    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before this release was written"
+    return COMPARISON.replace("__NOTE__", note).replace("__ROWS__", rows)
 
 
 def versions_page() -> str:
@@ -235,7 +293,7 @@ def versions_page() -> str:
 
     first = panel("Contracts and builds that mislead", f"Caught, of {data['cases']}", "caught", data["cases"])
     second = panel("When the meaning is in another file", f"Caught, of {data['across']}. Written for v0.6.0", "across", data["across"])
-    return VERSIONS.replace("__PANELS__", first + second)
+    return VERSIONS.replace("__COUNT__", str(len(data["versions"]))).replace("__PANELS__", first + second)
 
 
 def film(page, folder: Path, ticks: list, draw, state) -> Path:
@@ -352,6 +410,18 @@ def main() -> None:
             {"note": "What would say all of it?", "cmd": SUGGEST, "out": show(repo, SUGGEST), "pace": 0.07, "hold": 7.0, "last": True},
         ]
         encode(film_terminal(browser, tmp_path / "suggest", 410, scenes, "bytes"), assets / "suggest.gif", 64)
+        repo = tmp_path / "sort"
+        change(repo, *[{"src/lib.rt": SORT, "specs/Lib.antt": SORT_SPECS}] * 2)
+        scenes = [
+            {"note": "This contract is proved. Would wrong code meet it too?", "cmd": SHOW, "out": show(repo, SHOW), "pace": 0.03, "hold": 3.4},
+            {"note": "Write the laziest wrong code that does", "cmd": CHEAT, "out": show(repo, CHEAT), "pace": 0.09, "hold": 5.5},
+        ]
+        (repo / "src/lib.rt").write_text(SORT_FULL, encoding="utf-8")
+        scenes += [
+            {"note": "Say what the answer is", "cmd": FIX, "out": show(repo, FIX), "pace": 0.03, "hold": 3.4},
+            {"note": "Now that code doesn't pass", "cmd": CHEAT, "out": show(repo, CHEAT), "pace": 0.09, "hold": 5.0, "last": True},
+        ]
+        encode(film_terminal(browser, tmp_path / "cheat", 420, scenes, "sorting"), assets / "cheat.gif", 64)
         if os.environ.get("ANTT"):
             repo = tmp_path / "rewrite"
             change(repo, {"src/lib.rt": OLD}, {"src/lib.rt": NEW})
@@ -365,7 +435,7 @@ def main() -> None:
         film_lab(browser, tmp_path / "lab", assets / "lab.gif")
 
         card = browser.new_page(viewport={"width": 1200, "height": 630})
-        card.set_content(CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")).replace("__CELLS__", "<i></i>" * 256))
+        card.set_content(CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")))
         card.evaluate("document.fonts.ready")
         card.screenshot(path=str(assets / "social-preview.png"))
         shutil.copy(assets / "social-preview.png", ROOT / "site/og-image.png")
@@ -375,6 +445,11 @@ def main() -> None:
         chart.evaluate("document.fonts.ready")
         chart.screenshot(path=str(assets / "versions.png"))
         shutil.copy(assets / "versions.png", ROOT / "site/versions.png")
+        chart.set_viewport_size({"width": 1080, "height": 100})
+        chart.set_content(comparison_page())
+        chart.evaluate("document.fonts.ready")
+        chart.screenshot(path=str(assets / "comparison.png"), full_page=True)
+        shutil.copy(assets / "comparison.png", ROOT / "site/comparison.png")
 
         report = tmp_path / "report.html"
         subprocess.run([BIN, "scan", "examples/ai_cheated_crate", "--html", report], cwd=ROOT, stdout=subprocess.DEVNULL, check=False)

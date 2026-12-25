@@ -10,6 +10,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use crate::cheat::{self, Cheat};
 use crate::config::Config;
 use crate::json::Json;
 use crate::model::Severity;
@@ -68,6 +69,7 @@ struct Document {
 struct Shown {
     entries: Vec<Entry>,
     says: Vec<Says>,
+    cheats: Vec<Cheat>,
     fixes: Vec<Fix>,
 }
 
@@ -177,6 +179,7 @@ impl Server {
                 shown = Shown {
                     entries: passes::check_file(&rel, text, &specs),
                     says: says::check_file(&rel, text, &specs),
+                    cheats: cheat::check_file(&rel, text, &specs),
                     fixes: suggest::fixes(&rel, text, &specs),
                 };
             }
@@ -286,6 +289,12 @@ impl Server {
                 "Wrong code could meet this contract, unless every one of these answers is right."
             };
             parts.push(format!("{text}\n{more}"));
+        }
+        if let Some(cheat) = shown.cheats.iter().find(|c| c.line == line) {
+            parts.push(format!(
+                "Wrong code that it accepts: {}\n{} gives {}.",
+                cheat.code, cheat.call, cheat.returns
+            ));
         }
         (!parts.is_empty()).then(|| {
             format!(

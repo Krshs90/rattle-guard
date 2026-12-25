@@ -232,3 +232,26 @@ pub fn files_at(dir: &Path, commit: &str, paths: &[&str]) -> BTreeMap<String, St
 pub fn prefix(dir: &Path) -> String {
     line(git(dir).args(["rev-parse", "--show-prefix"])).unwrap_or_default()
 }
+
+/// The branch that a repository calls its main one, or else the current one.
+pub fn default_branch(dir: &Path) -> Option<String> {
+    let head = "refs/remotes/origin/HEAD";
+    line(git(dir).args(["symbolic-ref", "--quiet", "--short", head]))
+        .and_then(|b| b.strip_prefix("origin/").map(str::to_string))
+        .or_else(|| {
+            let known = |b: &&str| {
+                let name = format!("refs/heads/{b}");
+                line(git(dir).args(["rev-parse", "--quiet", "--verify", &name])).is_some()
+            };
+            ["main", "master"]
+                .iter()
+                .find(|b| known(b))
+                .map(|b| b.to_string())
+        })
+        .or_else(|| line(git(dir).args(["symbolic-ref", "--quiet", "--short", "HEAD"])))
+}
+
+/// Where `origin` is. This only reads the settings, and contacts nobody.
+pub fn origin(dir: &Path) -> Option<String> {
+    line(git(dir).args(["config", "--get", "remote.origin.url"]))
+}

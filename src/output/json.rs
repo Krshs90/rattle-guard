@@ -1,5 +1,6 @@
 use std::fmt::Write;
 
+use crate::digest;
 use crate::model::AuditReport;
 
 pub fn escape_json(s: &str) -> String {
@@ -90,6 +91,19 @@ pub fn render(report: &AuditReport) -> String {
         .map(|n| format!("\"{}\"", escape_json(n)))
         .collect();
     let _ = writeln!(out, "  \"notes\": [{}],", notes.join(", "));
+    let first: Vec<String> = digest::first(&report.findings)
+        .iter()
+        .map(|(f, why)| {
+            format!(
+                "{{ \"rule\": \"{}\", \"file\": \"{}\", \"line\": {}, \"why\": \"{}\" }}",
+                f.rule_id,
+                escape_json(&f.file),
+                f.line,
+                escape_json(why)
+            )
+        })
+        .collect();
+    let _ = writeln!(out, "  \"read_first\": [{}],", first.join(", "));
     let _ = writeln!(out, "  \"findings\": [");
     for (idx, f) in report.findings.iter().enumerate() {
         let comma = if idx + 1 < report.findings.len() {
@@ -108,6 +122,7 @@ pub fn render(report: &AuditReport) -> String {
         let _ = writeln!(out, "      \"title\": \"{}\",", escape_json(f.title));
         let _ = writeln!(out, "      \"file\": \"{}\",", escape_json(&f.file));
         let _ = writeln!(out, "      \"line\": {},", f.line);
+        let _ = writeln!(out, "      \"count\": {},", f.count);
         let _ = writeln!(out, "      \"column\": {},", f.column);
         let _ = writeln!(out, "      \"snippet\": \"{}\",", escape_json(&f.snippet));
         let _ = writeln!(out, "      \"message\": \"{}\",", escape_json(&f.message));

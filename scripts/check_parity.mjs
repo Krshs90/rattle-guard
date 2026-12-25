@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { COMPARED } from "./compare_passes.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { readFirst, shorten } = await import("../site/digest.js");
 const { RULES, auditFiles, isScannablePath } = await import("../site/engine.js");
 const exe = process.platform === "win32" ? ".exe" : "";
 const binary = ["release", "debug"]
@@ -74,7 +75,7 @@ if (cliRules.join("\n") !== webRules.join("\n")) {
 const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", ...process.argv.slice(2)];
 for (const dir of dirs) {
   const path = resolve(root, dir);
-  const cli = JSON.parse(run("scan", path, "--format", "json"));
+  const cli = JSON.parse(run("scan", path, "--format", "json", "--all"));
   // A browser has no links to skip, so only the CLI reports RG023.
   const isPartial = cli.findings.some((f) => f.rule_id === "RG023");
   cli.findings = cli.findings.filter((f) => f.rule_id !== "RG023");
@@ -94,6 +95,16 @@ for (const dir of dirs) {
       .find(Boolean);
     if (differs) {
       fail(`${dir}: ${differs}`);
+      continue;
+    }
+    // The short report, with its counts and what to read first.
+    const short = JSON.parse(run("scan", path, "--format", "json"));
+    const said = (list, rule) => list.map((f) => `${f[rule]} ${f.file}:${f.line} ${f.count}`).sort().join("\n");
+    const page = shorten(web);
+    const top = readFirst(page.findings).map(({ finding: f, why }) => `${f.ruleId} ${f.file}:${f.line} ${why}`).join("\n");
+    const cliTop = short.read_first.map((f) => `${f.rule} ${f.file}:${f.line} ${f.why}`).join("\n");
+    if (!isPartial && (said(short.findings, "rule_id") !== said(page.findings, "ruleId") || top !== cliTop)) {
+      fail(`${dir}: the short reports differ:\n${cliTop}\n---\n${top}`);
       continue;
     }
     console.log(`ok   ${dir}: ${cli.findings.length} findings, ${cli.grade}`);

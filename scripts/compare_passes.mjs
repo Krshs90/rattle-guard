@@ -1,5 +1,6 @@
 // Compares what the command line printed as JSON with the answers of the
 // website's own code. Each returns the first difference, or "".
+import { cheats } from "../site/cheat.js";
 import { passes } from "../site/passes.js";
 import { says } from "../site/says.js";
 import { suggestions } from "../site/suggest.js";
@@ -36,4 +37,5 @@ export const differingSuggestions = (json, files) => difference(
 );
 
 // What each command prints as JSON, with its comparison.
-export const COMPARED = { passes: differingPasses, says: differingSays, suggest: differingSuggestions };
+export const differingCheats = (json, files) => difference("cheat", JSON.parse(json).cheats, cheats(files).map(({ ensures, ...rest }) => rest));
+export const COMPARED = { cheat: differingCheats, passes: differingPasses, says: differingSays, suggest: differingSuggestions };

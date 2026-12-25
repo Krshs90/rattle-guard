@@ -149,7 +149,8 @@ pub fn found(x: u8) -> Option<u8>
     );
     let found: Vec<_> = rules(&dir.0, &[])
         .into_iter()
-        .filter(|r| !r.starts_with("RG008"))
+        // `unsafe` and a `const fn` with a `requires` are remarks on any code.
+        .filter(|r| !r.starts_with("RG008") && !r.starts_with("RG033"))
         .collect();
     assert_eq!(found, Vec::<String>::new());
 }
@@ -482,11 +483,311 @@ fn repeated_findings_are_counted_and_the_verdict_comes_last() {
     let dir = Dir::new("many", &[("lib.rt", &many)]);
     let path = dir.0.to_str().unwrap();
     let (_, short, _) = run(&["scan", path]);
-    assert_eq!(short.matches("RG010 Public").count(), 10);
-    assert!(short.contains("… and 20 more of RG010"), "{short}");
+    assert_eq!(short.matches("RG010 Public").count(), 1);
+    let said = "30 public functions here omit `#[total]`, so they may loop or panic: `f0`, `f1`, `f2`, `f3`,";
+    assert!(short.contains(said), "{short}");
     assert!(short.find("MINOR_FINDINGS") > short.rfind("RG010"));
     let (_, all, _) = run(&["scan", path, "--all"]);
     assert_eq!(all.matches("RG010 Public").count(), 30);
+}
+
+/// The mistakes that Rattle's own list names, and correct code beside each.
+#[test]
+fn code_and_builds_that_say_less_than_they_seem() {
+    let dir = Dir::new(
+        "less",
+        &[
+            (
+                "src/lib.rt",
+                r#"#![total]
+const LIMIT: u8 = 9;
+pub fn endless() -> u64 ensures { result ≡ 42 } { let v = std::vec::from_elem(0u8, !0); 0 }
+pub fn also() -> u64 ensures { result ≡ 42 } { let v = vec![0u8; usize::MAX]; 0 }
+pub fn fine() -> u64 ensures { result ≡ 42 } { let v = vec![usize::MAX]; let w = vec::from_elem(0, 8); 42 }
+pub const fn port(p: u16) -> u16 requires { 1024 < p } ensures { result ≡ p } { p }
+const fn inner(p: u16) -> u16 requires { 1024 < p } ensures { result ≡ p } { p }
+pub fn log(fd: i32) -> i32 always io { ⊤ } ensures io { bytes_out io fd ≤ 128 } { fd }
+#[cfg(any())]
+pub fn never(x: u8) -> u8 ensures { result ≡ x } { x }
+#[cfg(test)]
+#[path = "../../else.rt"]
+mod elsewhere;
+#[path = "near.rt"]
+mod near;
+unsafe extern "C" {
+    safe fn getpid() -> i32;
+    safe fn fill(buf: *mut u8, n: usize) ensures { ⊤ × specs.Filled n };
+    safe fn good(buf: *mut u8, n: usize) requires* { specs.Owned buf n };
+    fn raw(buf: *mut u8);
+}
+unsafe extern "Rattle" {
+    safe fn ours() -> i32;
+}
+"#,
+            ),
+            (
+                "specs/Lib.antt",
+                "pub A : Option ℕ → Type 0\nA r = elim r [ Some LIMIT ↦ ⊤ | None ↦ ⊥ ]\npub B : Kind → Type 0\nB r = elim r [ Some OTHER ↦ ⊤ | None ↦ ⊥ ]\n",
+            ),
+            (
+                "BUILD.bazel",
+                "rattle_library(\n    name = \"a\",\n    proves_on_build = False,\n    unproved_tests = [\"slow\"],\n)\nrattle_library(name = \"b\", unproved_tests = [], proves_on_build = True)\nrattle_join(name = \"c\")\n",
+            ),
+        ],
+    );
+    let found: Vec<String> = rules(&dir.0, &["--all"])
+        .into_iter()
+        .filter(|f| f.as_str() >= "RG032" || f.starts_with("RG021"))
+        .collect();
+    let expected = [
+        "RG021(2)",
+        "RG032(3)",
+        "RG032(4)",
+        "RG036(17)",
+        "RG036(18)",
+        "RG035(3)",
+        "RG035(4)",
+        "RG035(7)",
+        "RG037(9)",
+        "RG037(12)",
+        "RG034(8)",
+        "RG033(6)",
+    ];
+    assert_eq!(found, expected);
+}
+
+/// The laziest wrong code that a contract accepts, and none for an exact one.
+#[test]
+fn cheat_writes_code_that_a_contract_accepts() {
+    let dir = Dir::new(
+        "cheat",
+        &[
+            (
+                "src/lib.rt",
+                "pub fn larger(x: u8, y: u8) -> u8\n    ensures { x ≤ result }\n    ensures { y ≤ result }\n{ if x < y { y } else { x } }\n\
+                 pub fn exact(x: u8, y: u8) -> u8 ensures { result ≡ max x y } { x }\n\
+                 pub fn sort(items: &[u32]) -> Vec<u32> ensures { specs.Sorted result } { todo() }\n\
+                 pub fn same_size(items: &'a [u8]) -> Vec<u8> ensures { length result ≡ length items.now } { todo() }\n\
+                 pub fn found(x: u8) -> Option<u8> ensures { elim result [ Some n ↦ n ≡ x | None ↦ x < 9 ] } { None }\n\
+                 pub fn is_less(a: u8, b: u8) -> bool ensures { result ≡ true → a ≤ b } { a < b }\n",
+            ),
+            (
+                "specs/Lib.antt",
+                "pub Sorted : List ℕ → Type 0\nSorted [] = ⊤\nSorted (x ∷ []) = ⊤\nSorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)\n",
+            ),
+        ],
+    );
+    let path = dir.0.to_str().unwrap();
+    let (code, out, _) = run(&["cheat", path]);
+    assert_eq!(code, 0);
+    for line in [
+        "fn larger(x: u8, y: u8) -> u8 { u8::MAX }",
+        "larger(1, 2) gives 255. Your code gives 2.",
+        "fn sort(items: &[u32]) -> Vec<u32> { Vec::new() }",
+        "fn same_size(items: &'a [u8]) -> Vec<u8> { items.to_vec() }",
+        "fn found(x: u8) -> Option<u8> { Some(x) }",
+        "fn is_less(a: u8, b: u8) -> bool { false }",
+        "5 of 6 contracts that this could try can't tell this code from yours.",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    assert_eq!(run(&["cheat", path, "--strict"]).0, 1);
+    let (_, json, _) = run(&["cheat", path, "--format", "json"]);
+    assert_eq!(json.matches("\"proved\": false").count(), 5);
+}
+
+/// One command reads the project, writes its files, and can be run again.
+#[test]
+fn init_sets_up_a_project_in_one_go() {
+    let dir = Dir::new(
+        "setup",
+        &[
+            ("README.md", "# Title\n\nWords.\n"),
+            (
+                "crates/a/src/lib.rt",
+                "pub fn a(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n",
+            ),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "trunk"]);
+    dir.git(&["remote", "add", "origin", "git@github.com:me/thing.git"]);
+    let inner = dir.0.join("crates/a");
+    let inner = inner.to_str().unwrap();
+    let (code, out, _) = run(&["init", inner, "--badge", "--dry-run"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("Would write:") && out.contains("Read first:"),
+        "{out}"
+    );
+    assert!(!dir.0.join(".github").exists());
+
+    let (code, out, _) = run(&["init", inner, "--badge"]);
+    assert_eq!(code, 0, "{out}");
+    let text = |name: &str| fs::read_to_string(dir.0.join(name)).unwrap();
+    let workflow = text(".github/workflows/rattle-guard.yml");
+    for part in [
+        "[\"trunk\"]",
+        "path: \"crates/a\"",
+        "baseline: \"rattle-guard.baseline\"",
+    ] {
+        assert!(workflow.contains(part), "{part}: {workflow}");
+    }
+    assert!(
+        text("README.md").starts_with("# Title\n\n[![rattle-guard](https://github.com/me/thing/")
+    );
+
+    // What it wrote makes the gate pass today, and fail on something new.
+    let known = dir.0.join("rattle-guard.baseline");
+    let gate = [
+        "scan",
+        inner,
+        "--fail-on",
+        "high",
+        "--baseline",
+        known.to_str().unwrap(),
+    ];
+    assert_eq!(run(&gate).0, 0);
+    fs::write(
+        dir.0.join("crates/a/src/b.rt"),
+        "pub fn b() -> u8\n    ensures { ⊤ }\n{ 1 }\n",
+    )
+    .unwrap();
+    assert_eq!(run(&gate).0, 1);
+    assert_eq!(run(&["init", inner]).0, 2);
+
+    // It keeps a list of known findings that someone may have picked.
+    fs::remove_file(dir.0.join(".github/workflows/rattle-guard.yml")).unwrap();
+    dir.write("rattle-guard.baseline", "# mine\n");
+    let (code, out, _) = run(&["init", inner]);
+    assert!(code == 0 && out.contains("Kept"), "{out}");
+    assert_eq!(text("rattle-guard.baseline"), "# mine\n");
+    assert!(text(".github/workflows/rattle-guard.yml").contains("baseline:"));
+
+    // It writes nothing through a link that leads out of the project.
+    #[cfg(unix)]
+    {
+        let away = Dir::new("init_away", &[("x", "")]);
+        fs::remove_dir_all(dir.0.join(".github")).unwrap();
+        std::os::unix::fs::symlink(&away.0, dir.0.join(".github")).unwrap();
+        assert_eq!(run(&["init", inner, "--force"]).0, 2);
+        assert_eq!(text("rattle-guard.baseline"), "# mine\n");
+        assert_eq!(fs::read_dir(&away.0).unwrap().count(), 1);
+    }
+}
+
+/// A contract that is only written another way says as much as before.
+#[test]
+fn a_contract_written_another_way_is_no_finding() {
+    let code = |clauses: &str| {
+        format!("#[total]\npub(crate) fn f(x: u8, v: &mut T) -> u8\n{clauses}\n{{ x }}\n")
+    };
+    let spec = |body: &str| format!("pub P : ℕ → ℕ → Type 0\nP a b = {body}\n");
+    let old = "ensures { result ≡ g x }\nensures { a ≤ b × (v.new ≡ v.old) }";
+    let dir = Dir::new(
+        "same",
+        &[
+            ("src/lib.rt", &code(old)),
+            ("specs/Lib.antt", &spec("a ≤ b × (b ≡ 1)")),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let path = dir.0.to_str().unwrap();
+    let found = |clauses: &str, body: &str| {
+        fs::write(dir.0.join("src/lib.rt"), code(clauses)).unwrap();
+        fs::write(dir.0.join("specs/Lib.antt"), spec(body)).unwrap();
+        run(&[
+            "scan",
+            path,
+            "--diff",
+            "main",
+            "--new-only",
+            "--format",
+            "json",
+        ])
+        .1
+    };
+    for clauses in [
+        "ensures { a ≤ b × (v.new ≡ v.old) }\nensures { result ≡ g x }",
+        "ensures { ((v.old ≡ v.new) × a ≤ b) × (g x) ≡ result }",
+        "ensures { g x\n ≡ result }\nensures { a ≤ b }\nensures { v.new ≡ v.old }",
+    ] {
+        let out = found(clauses, "((b ≡ 1) × (a ≤ b))");
+        assert!(out.contains("\"total\": 0"), "{clauses}: {out}");
+    }
+    for (clauses, rule) in [
+        ("ensures { result ≡ g x }\nensures { a ≤ b }", "RG015"),
+        (
+            "ensures { result ≡ g x }\nensures { b ≤ a × (v.new ≡ v.old) }",
+            "RG022",
+        ),
+        (&*format!("requires {{ x ≡ 0 }}\n{old}"), "RG015"),
+    ] {
+        assert!(
+            found(clauses, "a ≤ b × (b ≡ 1)").contains(rule),
+            "{clauses}"
+        );
+    }
+    assert!(found(old, "b ≤ a × (b ≡ 1)").contains("RG028"));
+}
+
+/// The same, for a definition with an equation for each case, and for a
+/// finding that the old contract had too.
+#[test]
+fn what_was_there_before_is_no_new_finding() {
+    let code = |clause: &str| {
+        format!("#[total]\npub fn f(x: &[u8]) -> Vec<u8>\n    ensures {{{clause}}}\n{{ g(x) }}\n")
+    };
+    let spec = |no: &str, yes: &str| {
+        format!("pub P : Bool → ℕ → Type 0\nP false a = {no}\nP true a = {yes}\n")
+    };
+    let dir = Dir::new(
+        "before",
+        &[
+            ("src/lib.rt", &code(" specs.Fine result ")),
+            ("specs/Lib.antt", &spec("a ≤ 4", "Q a")),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let path = dir.0.to_str().unwrap();
+    let found = |clause: &str, spec: String| {
+        fs::write(dir.0.join("src/lib.rt"), code(clause)).unwrap();
+        fs::write(dir.0.join("specs/Lib.antt"), spec).unwrap();
+        run(&[
+            "scan",
+            path,
+            "--diff",
+            "main",
+            "--new-only",
+            "--format",
+            "json",
+        ])
+        .1
+    };
+    let same = "\n  specs.Fine\n  result\n";
+    let out = found(same, spec("(a ≤ 4)", "(Q a)"));
+    assert!(out.contains("\"total\": 0"), "{out}");
+    for changed in [
+        spec("a ≤ 5", "Q a"),
+        spec("Q a", "a ≤ 4"),
+        spec("a ≤ 4", "⊤"),
+    ] {
+        assert!(found(same, changed.clone()).contains("RG028"), "{changed}");
+    }
+    // A second function with the same weakness is new.
+    fs::write(
+        dir.0.join("src/lib.rt"),
+        code(same) + &code(same).replace("fn f", "fn h"),
+    )
+    .unwrap();
+    let out = run(&["scan", path, "--diff", "main", "--new-only"]).1;
+    assert!(
+        out.contains("RG031") && out.contains("`h`") && !out.contains("`f`"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -1191,6 +1492,10 @@ fn lsp_shows_findings_and_answers() {
         }
     };
     assert!(hover.contains("f(1) may return 1, 2, 3 … 255"), "{hover}");
+    assert!(
+        hover.contains("Wrong code that it accepts: fn f("),
+        "{hover}"
+    );
 
     // A change to offer, over the clause, in UTF-16 columns.
     let text = "/* 😀 */ pub fn h(x: u8, y: u8) -> u8 ensures { x ≤ result } { if x < y { y } else { x } }";

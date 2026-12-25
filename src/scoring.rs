@@ -94,6 +94,7 @@ mod tests {
             snippet: String::new(),
             message: String::new(),
             remediation: "",
+            count: 1,
         }
     }
 

@@ -271,7 +271,12 @@ impl Body<'_> {
 }
 
 /// What a function's body returns, if the body is one plain expression.
-fn returned(chars: &[char], decl: &FnDecl, params: &[(String, Type)], ty: Type) -> Option<Expr> {
+pub fn returned(
+    chars: &[char],
+    decl: &FnDecl,
+    params: &[(String, Type)],
+    ty: Type,
+) -> Option<Expr> {
     if chars.get(decl.header_end) != Some(&'{') {
         return None;
     }
@@ -439,6 +444,8 @@ fn uses(expr: &Expr, name: &str) -> bool {
         Expr::Name(n) => n == name,
         Expr::Call(_, args) | Expr::Own(_, args) => args.iter().any(|a| uses(a, name)),
         Expr::Bin(_, a, b) => uses(a, name) || uses(b, name),
+        Expr::Cases(_, _, _, args) | Expr::Again(_, args) => args.iter().any(|a| uses(a, name)),
+        Expr::Elim(of, cases) => uses(of, name) || cases.iter().any(|(_, e)| uses(e, name)),
         Expr::Is(_) => false,
     }
 }
@@ -592,6 +599,11 @@ fn place(chars: &[char], decl: &FnDecl, clause: &str) -> Edit {
 fn suggest(chars: &[char], f: &passes::Function, examples: &[Example]) -> Option<(String, Found)> {
     let params = parameters(&f.decl)?;
     let result = Type::read(f.decl.return_type.as_deref()?)?;
+    // It suggests numbers and booleans only.
+    let is_plain = |(name, ty): &(String, Type)| ty.is_plain() && !name.contains('.');
+    if !params.iter().all(is_plain) || !result.is_plain() {
+        return None;
+    }
     let has_promise = f.decl.has("ensures") || f.decl.has("spec");
     let contract = match &f.contract {
         Some(contract) => contract.clone(),
@@ -681,7 +693,9 @@ fn suggest(chars: &[char], f: &passes::Function, examples: &[Example]) -> Option
 fn has_sub(expr: &Expr) -> bool {
     match expr {
         Expr::Bin(op, a, b) => *op == Op::Sub || has_sub(a) || has_sub(b),
-        Expr::Call(_, args) | Expr::Own(_, args) => args.iter().any(has_sub),
+        Expr::Call(_, args) | Expr::Own(_, args) | Expr::Cases(_, _, _, args) => {
+            args.iter().any(has_sub)
+        }
         _ => false,
     }
 }

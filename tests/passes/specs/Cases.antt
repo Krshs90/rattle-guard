@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use List, length, ℕ, ◌≡◌, ◌≤◌, ◌++◌, ◌∷◌, []
+
+pub sum : List ℕ → ℕ
+sum [] = 0
+sum (x ∷ xs) = x + sum xs
+
+pub Sorted : List ℕ → Type 0
+Sorted [] = ⊤
+Sorted (x ∷ []) = ⊤
+Sorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)
+
+pub odd : ℕ → Bool
+odd zero = false
+odd (suc n) = not (odd n)
+
+-- Doubles its work with each step, so large inputs stay undecided.
+pub fib : ℕ → ℕ
+fib zero = 0
+fib (suc zero) = 1
+fib (suc (suc n)) = fib n + fib (suc n)
+
+length_of : List ℕ → ℕ
+length_of xs = elim xs [ [] ↦ zero | n ∷ rest ↦ suc (length_of rest) ]

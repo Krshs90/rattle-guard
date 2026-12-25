@@ -41,7 +41,11 @@ test("offers fixes at the editor's own offsets", () => {
   const apply = (f) => text.slice(0, f.start) + f.text + text.slice(f.end);
   assert.match(apply(fixes[0]), /-> u8 ensures \{ result ≡ max x y \} \{ if/);
   assert.match(apply(fixes[1]), /\| None ↦ ⊥ \]/);
-  assert.deepEqual(hovers[0].lines, ["Promises that x is at most result."]);
+  assert.deepEqual(hovers[0].lines, [
+    "Promises that x is at most result.",
+    "Wrong code that it accepts: fn f(x: u8, y: u8) -> u8 { u8::MAX }",
+    "f(1, 2) gives 255.",
+  ]);
 });
 
 test("splits a command without a shell", () => {

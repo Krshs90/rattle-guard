@@ -1,0 +1,96 @@
+// Makes a long report short: one finding for the same thing said of many
+// functions in a file, and the few findings to read first. The same code as
+// `src/digest.rs`.
+
+// Rules that say one thing of each function, so that a file can have hundreds.
+const GROUPED = {
+  RG008: (n, list) => `This file has ${n} uses of \`unsafe\`, on lines ${list}.`,
+  RG009: (n, list) => `${n} public functions here have no \`ensures\`: ${list}.`,
+  RG010: (n, list) => `${n} public functions here omit \`#[total]\`, so they may loop or panic: ${list}.`,
+  RG036: (n, list) => `${n} foreign functions here say too little about what Rattle has to assume: ${list}.`,
+};
+const SHOWN = 5;
+
+// The function that a finding is about, or its line.
+function subjectOf(f) {
+  if (f.ruleId === "RG008") return String(f.line);
+  // `main` has a message of its own.
+  const isNamed = f.message.startsWith("Public function `") || f.ruleId === "RG036";
+  return isNamed ? `\`${f.message.split("`")[1]}\`` : null;
+}
+
+// Joins findings of one rule in one file, where that rule repeats itself. The
+// score is about each function, so it stays as it was.
+export function groupFindings(findings) {
+  const out = [];
+  const groups = new Map();
+  for (const f of findings) {
+    const subject = GROUPED[f.ruleId] ? subjectOf(f) : null;
+    const key = `${f.ruleId} ${f.file}`;
+    if (subject === null) out.push({ ...f, count: 1 });
+    else if (groups.has(key)) groups.get(key).subjects.push(subject);
+    else {
+      const first = { ...f, count: 1 };
+      groups.set(key, { first, subjects: [subject] });
+      out.push(first);
+    }
+  }
+  for (const { first, subjects } of groups.values()) {
+    const n = subjects.length;
+    if (n < 2) continue;
+    const more = n > SHOWN ? ` and ${n - SHOWN} more` : "";
+    first.count = n;
+    first.message = GROUPED[first.ruleId](n, subjects.slice(0, SHOWN).join(", ") + more);
+  }
+  return out;
+}
+
+// What to read first, and why it comes before the rest.
+const ORDER = [
+  ["RG029", "this change edits what the audit looks at"],
+  ["RG015", "this change lets the function do more than before"],
+  ["RG003", "nothing that this target builds is proved"],
+  ["RG019", "these modules aren't proved, so their contracts are only claims"],
+  ["RG006", "a proof or a body isn't finished"],
+  ["RG032", "it never returns, so any contract holds"],
+  ["RG001", "this contract is met by any code"],
+  ["RG002", "no call can meet this, so the proof says nothing"],
+  ["RG021", "this contract doesn't test what it seems to test"],
+  ["RG030", "this asks callers for something that they can't promise"],
+  ["RG020", "contracts that cite this say nothing"],
+  ["RG024", "this text isn't what it looks like"],
+  ["RG014", "this contract says nothing about the answer"],
+  ["RG013", "this lets the function panic at any time"],
+  ["RG036", "Rattle takes this on trust, and it says very little"],
+  ["RG005", "an axiom that is false would undo every proof"],
+  ["RG037", "nothing checks this code"],
+  ["RG035", "these proofs may never run"],
+  ["RG028", "contracts mean something else now, with no edit to them"],
+  ["RG027", "two different values count as equal here"],
+  ["RG016", "this contract only repeats the type"],
+  ["RG025", "the function can change this and nobody would know"],
+  ["RG004", "one false contract on foreign code would undo every proof"],
+  ["RG007", "the verdict rests on these axioms"],
+  ["RG022", "this contract was rewritten, so check it says as much"],
+];
+// An example or a test can be wrong on purpose.
+const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "examples", "fixtures"].includes(seg));
+
+// Up to three findings to read first, one for each of the top rules.
+export function readFirst(findings) {
+  const out = [];
+  for (const [rule, why] of ORDER) {
+    const all = findings.filter((f) => f.ruleId === rule);
+    if (all.length) out.push({ finding: all.find((f) => !isTestPath(f.file)) ?? all[0], why });
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+// A report with its findings joined, and counts to match.
+export function shorten(report) {
+  const findings = groupFindings(report.findings);
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: findings.length };
+  for (const f of findings) counts[f.severity] += 1;
+  return { ...report, findings, counts };
+}

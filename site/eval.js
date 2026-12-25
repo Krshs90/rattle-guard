@@ -6,6 +6,19 @@ export const U128 = 1n << 128n;
 export const num = (v) => (v < U128 ? { t: "num", v } : null);
 export const bool = (v) => ({ t: "bool", v });
 export const prop = (v) => ({ t: "prop", v });
+// `v` is how the value reads, so that equal values have an equal `v`.
+export const some = (held) => ({ t: "option", v: `Some(${held.v})`, held });
+export const NOTHING = { t: "option", v: "None", held: null };
+// A short list of numbers. A longer one leaves a claim undecided.
+const MAX_LIST = 4;
+export const list = (items) => (items.length <= MAX_LIST && items.every((n) => n < 1n << 64n)
+  ? { t: "list", v: `[${items.join(", ")}]`, items } : null);
+const EMPTY = list([]);
+
+// How many equations to use for one claim, and how deep. A definition can go on
+// for as long as its argument is large.
+const MAX_STEPS = 4000;
+const MAX_CALLS = 300;
 
 // How tightly each operator binds, and to which side it groups, as AnTT declares.
 const FIXITY = {
@@ -13,7 +26,10 @@ const FIXITY = {
   "≡": [4, "none"], "≢": [4, "none"], "||": [30, "left"], "&&": [35, "left"],
   "≤": [50, "none"], "<": [50, "none"], "+": [65, "left"], "-": [65, "left"],
   "*": [70, "left"], "/": [70, "left"], "%": [70, "left"], "^": [75, "right"],
+  "++": [65, "left"], "∷": [67, "right"],
 };
+// `a > b` is `b < a`, by the prelude's own definition.
+const TURNED = { ">": "<", "≥": "≤" };
 const isOp = (word) => word !== undefined && Object.hasOwn(FIXITY, word);
 
 export const minus1 = (v) => (v > 0n ? v - 1n : 0n);
@@ -33,6 +49,10 @@ const FUNCTIONS = {
   bit_or: [2, "num num", (a, b) => num(a | b)],
   bit_xor: [2, "num num", (a, b) => num(a ^ b)],
   cond: [3],
+  Some: [1],
+  length: [1, "list", (a, whole) => num(BigInt(whole[0].items.length))],
+  take: [2, "num list", (n, _, whole) => list(whole[1].items.filter((x, i) => BigInt(i) < n))],
+  drop: [2, "num list", (n, _, whole) => list(whole[1].items.filter((x, i) => BigInt(i) >= n))],
 };
 export const isFunction = (word) => word !== undefined && Object.hasOwn(FUNCTIONS, word);
 
@@ -84,8 +104,11 @@ class Parser {
   binary(least) {
     let left = this.application();
     let closed = null;
-    while (left && isOp(this.words[this.at])) {
-      const op = this.words[this.at];
+    while (left) {
+      const word = this.words[this.at];
+      const isTurned = word !== undefined && Object.hasOwn(TURNED, word);
+      const op = isTurned ? TURNED[word] : word;
+      if (!isOp(op)) break;
       const [level, side] = FIXITY[op];
       if (level < least) break;
       if (closed === level) return null;
@@ -93,17 +116,76 @@ class Parser {
       const right = this.binary(side === "right" ? level : level + 1);
       if (!right) return null;
       closed = side === "none" ? level : null;
-      left = { op, left, right };
+      left = isTurned ? { op, left: right, right: left } : { op, left, right };
     }
     return left;
   }
 
   startsAtom() {
     const word = this.words[this.at];
-    return word !== undefined && word !== ")" && !isOp(word);
+    return word !== undefined && ![")", "[", "]", "|", ",", "↦", ">", "≥"].includes(word) && !isOp(word);
+  }
+
+  takes(word) {
+    const isNext = this.words[this.at] === word;
+    if (isNext) this.at += 1;
+    return isNext;
+  }
+
+  // The cases of an `elim`, after what it takes apart.
+  cases() {
+    if (!this.takes("[")) return null;
+    const out = [];
+    for (;;) {
+      const pattern = this.pattern(true);
+      if (!pattern || !this.takes("↦")) return null;
+      const body = this.binary(0);
+      if (!body) return null;
+      out.push([pattern, body]);
+      if (this.takes("]")) return out;
+      if (!this.takes("|")) return null;
+    }
+  }
+
+  // One pattern. Only an outer one can have an argument without brackets.
+  pattern(isOuter) {
+    const first = this.simplePattern(isOuter);
+    if (!first || !isOuter || !this.takes("∷")) return first;
+    const rest = this.pattern(true);
+    return rest && { cons: [first, rest] };
+  }
+
+  simplePattern(isOuter) {
+    const word = this.words[this.at];
+    if (word === undefined) return null;
+    this.at += 1;
+    if (word === "(") {
+      const inner = this.pattern(true);
+      return inner && this.takes(")") ? inner : null;
+    }
+    if (isOuter && (word === "suc" || word === "Some" || word === "some")) {
+      const inner = this.pattern(false);
+      return inner && (word === "suc" ? { suc: inner } : { some: inner });
+    }
+    if (word === "_") return { any: true };
+    if (word === "zero") return { is: num(0n) };
+    if (word === "None" || word === "none") return { is: NOTHING };
+    if (word === "[]") return { is: EMPTY };
+    if (word === "true" || word === "false") return { is: bool(word === "true") };
+    if (/^[0-9]+$/.test(word)) {
+      const value = num(BigInt(word));
+      return value && { is: value };
+    }
+    // Uppercase, it may be the constructor of another type.
+    return isPlainName(word) && !/^[A-Z]/.test(word) ? { name: word } : null;
   }
 
   application() {
+    if (this.takes("elim")) {
+      const of = this.atom();
+      const cases = of && this.cases();
+      return cases && !this.startsAtom() ? { elim: of, cases } : null;
+    }
     const name = this.words[this.at];
     if (isFunction(name)) {
       this.at += 1;
@@ -139,6 +221,19 @@ class Parser {
       return inner;
     }
     if (word === "true" || word === "false") return { is: bool(word === "true") };
+    if (word === "None") return { is: NOTHING };
+    if (word === "elim") return null;
+    if (word === "[]") return { is: EMPTY };
+    if (word === "[") {
+      // `[ a , b ]` is `a ∷ b ∷ []`.
+      const items = [];
+      do {
+        const item = this.binary(0);
+        if (!item) return null;
+        items.push(item);
+      } while (this.takes(","));
+      return this.takes("]") ? items.reduceRight((right, left) => ({ op: "∷", left, right }), { is: EMPTY }) : null;
+    }
     if (word === "⊤" || word === "⊥") return { is: prop(word === "⊤") };
     if (/^[0-9]+$/.test(word)) {
       const value = num(BigInt(word));
@@ -158,23 +253,99 @@ export function parseWords(list) {
   return expr && parser.at === list.length ? expr : null;
 }
 
+// The patterns at the left of an equation, as in `P zero (suc n) = ..`, or null.
+export function parsePatterns(list) {
+  const parser = new Parser(list);
+  const out = [];
+  while (parser.at < list.length) {
+    const pattern = parser.pattern(false);
+    if (!pattern) return null;
+    out.push(pattern);
+  }
+  return out;
+}
+
+export const patternBinds = (p, name) => p.name === name || Boolean(p.suc && patternBinds(p.suc, name))
+  || Boolean(p.some && patternBinds(p.some, name)) || Boolean(p.cons?.some((q) => patternBinds(q, name)));
+
+export function namesIn(p) {
+  if (p.name !== undefined) return [p.name];
+  if (p.cons) return p.cons.flatMap(namesIn);
+  return p.suc || p.some ? namesIn(p.suc ?? p.some) : [];
+}
+
+// Whether a value fits, or null if the two are of different types. The names
+// that the pattern gives go into `scope`.
+function fits(p, value, scope) {
+  if (p.any) return true;
+  if (p.name !== undefined) {
+    scope.set(p.name, value);
+    return true;
+  }
+  if (p.is) return p.is.t === value.t ? p.is.v === value.v : null;
+  if (p.suc) return value.t !== "num" ? null : value.v > 0n && fits(p.suc, num(value.v - 1n), scope);
+  if (p.some) return value.t !== "option" ? null : value.held !== null && fits(p.some, value.held, scope);
+  if (value.t !== "list") return null;
+  if (!value.items.length) return false;
+  const first = fits(p.cons[0], num(value.items[0]), scope);
+  return first && fits(p.cons[1], list(value.items.slice(1)), scope);
+}
+
+let steps = 0;
+
 export function evaluate(expr, scope) {
+  steps = MAX_STEPS;
+  return evaluateIn(expr, scope, null, 0);
+}
+
+// The rules at hand, if any, and how deep it is.
+function evaluateIn(expr, scope, rules, depth) {
+  const evaluate = (e, inner = scope) => evaluateIn(e, inner, rules, depth);
   if (expr.is) return expr.is;
+  if (expr.elim) {
+    const value = evaluate(expr.elim);
+    if (!value) return null;
+    for (const [pattern, body] of expr.cases) {
+      const inner = new Map(scope);
+      const fit = fits(pattern, value, inner);
+      if (fit === null) return null;
+      if (fit) return evaluate(body, inner);
+    }
+    return null;
+  }
+  if (expr.at !== undefined) {
+    const args = expr.args.map((a) => evaluate(a));
+    const known = expr.rules ?? rules;
+    if (args.includes(null) || steps === 0 || depth === MAX_CALLS) return null;
+    steps -= 1;
+    for (const { patterns, body } of known[expr.at]) {
+      const inner = new Map();
+      let fit = patterns.length === args.length;
+      for (let i = 0; i < patterns.length && fit; i += 1) fit = fits(patterns[i], args[i], inner);
+      if (fit === null) return null;
+      if (fit) return evaluateIn(body, inner, known, depth + 1);
+    }
+    return null;
+  }
   if (expr.own !== undefined) return null;
   if (expr.name !== undefined) return scope.get(expr.name) ?? null;
   if (expr.call) {
-    const args = expr.args.map((a) => evaluate(a, scope));
+    const args = expr.args.map((a) => evaluate(a));
     if (args.includes(null)) return null;
+    if (expr.call === "Some") return args[0].t === "num" || args[0].t === "bool" ? some(args[0]) : null;
     if (expr.call === "cond") {
       const [c, a, b] = args;
       return c.t === "bool" && a.t === b.t ? (c.v ? a : b) : null;
     }
     const [, types, run] = FUNCTIONS[expr.call];
-    return args.map((a) => a.t).join(" ") === types ? run(...args.map((a) => a.v)) : null;
+    return args.map((a) => a.t).join(" ") === types ? run(...args.map((a) => a.v), args) : null;
   }
-  const a = evaluate(expr.left, scope);
-  const b = evaluate(expr.right, scope);
-  if (!a || !b || a.t !== b.t) return null;
+  const a = evaluate(expr.left);
+  const b = evaluate(expr.right);
+  if (!a || !b) return null;
+  if (expr.op === "∷") return a.t === "num" && b.t === "list" ? list([a.v, ...b.items]) : null;
+  if (a.t !== b.t) return null;
+  if (expr.op === "++") return a.t === "list" ? list([...a.items, ...b.items]) : null;
   if (expr.op === "≡" || expr.op === "≢") return a.t === "prop" ? null : prop((a.v === b.v) === (expr.op === "≡"));
   const [type, run] = OPERATORS[expr.op];
   return a.t === type ? run(a.v, b.v) : null;
@@ -186,7 +357,8 @@ export function showExpr(expr) {
   const atom = (e) => (e.is || e.name !== undefined || (e.own !== undefined && !e.args.length) ? showExpr(e) : `(${showExpr(e)})`);
   if (expr.is) return expr.is.t === "prop" ? (expr.is.v ? "⊤" : "⊥") : String(expr.is.v);
   if (expr.name !== undefined) return expr.name;
-  if (expr.args) return [expr.own ?? expr.call, ...expr.args.map(atom)].join(" ");
+  if (expr.elim) return `elim ${atom(expr.elim)} [ ${expr.cases.map(([p, e]) => `${showPattern(p)} ↦ ${showExpr(e)}`).join(" | ")} ]`;
+  if (expr.args) return [expr.own ?? expr.call ?? expr.cites ?? "…", ...expr.args.map(atom)].join(" ");
   const [level, side] = FIXITY[expr.op];
   const part = (e, here) => {
     const inner = e.op ? FIXITY[e.op][0] : Infinity;
@@ -195,8 +367,27 @@ export function showExpr(expr) {
   return `${part(expr.left, "left")} ${expr.op} ${part(expr.right, "right")}`;
 }
 
+function showPattern(p) {
+  const inner = (q) => (q.suc || q.some || q.cons ? `(${showPattern(q)})` : showPattern(q));
+  if (p.any) return "_";
+  if (p.name !== undefined) return p.name;
+  if (p.is) return showExpr(p);
+  if (p.cons) return `${inner(p.cons[0])} ∷ ${showPattern(p.cons[1])}`;
+  return p.suc ? `suc ${inner(p.suc)}` : `Some ${inner(p.some)}`;
+}
+
+// Whether a claim takes a value apart, here or in a definition.
+export function hasCases(expr) {
+  if (expr.elim || expr.at !== undefined) return true;
+  if (expr.args) return expr.args.some(hasCases);
+  return Boolean(expr.op) && (hasCases(expr.left) || hasCases(expr.right));
+}
+
 // How many operations, names and values a claim has.
 export function sizeOf(expr) {
+  if (expr.elim) return 1 + sizeOf(expr.elim) + expr.cases.reduce((n, [, e]) => n + sizeOf(e), 0);
+  // Each use of a rule is work too.
+  if (expr.at !== undefined) return 21 + expr.args.reduce((n, a) => n + sizeOf(a), 0);
   if (expr.args) return 1 + expr.args.reduce((n, a) => n + sizeOf(a), 0);
   return expr.op ? 1 + sizeOf(expr.left) + sizeOf(expr.right) : 1;
 }

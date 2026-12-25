@@ -1,3 +1,5 @@
+use crate::lexer::is_ident_char;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Truth {
     AlwaysTrue,
@@ -821,6 +823,126 @@ pub fn is_redundant_unsigned_bound(body: &str, var: &str, max_val: Option<u128>)
     })
 }
 
+/// Whether an operator or a binder looser than `×` stands outside of brackets,
+/// so that a `×` there doesn't split the whole claim.
+fn has_loose_operator(text: &str) -> bool {
+    let mut depth = 0i32;
+    let mut word = String::new();
+    // A binder is `(x : T)` with nothing but `×` or `→` after it.
+    let mut has_binder = false;
+    for ch in text.chars().chain([' ']) {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ':' if depth == 1 => has_binder = true,
+            _ => {}
+        }
+        let is_name = is_ident_char(ch) || matches!(ch, '.' | '-' | '\'');
+        if depth == 0 && matches!(ch, '→' | '↔' | '⊎' | '∨' | 'λ' | '|' | '↦' | '=') {
+            return true;
+        }
+        if depth == 0 && is_name {
+            word.push(ch);
+        } else {
+            if matches!(word.as_str(), "let" | "in" | "if" | "elim") {
+                return true;
+            }
+            word.clear();
+        }
+    }
+    has_binder
+}
+
+/// The text inside brackets that hold all of it, such as `a` of `( (a) )`.
+fn unwrapped(text: &str) -> &str {
+    let mut text = text.trim();
+    while let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        let mut depth = 0i32;
+        if inner.chars().any(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth < 0
+        }) {
+            break;
+        }
+        text = inner.trim();
+    }
+    text
+}
+
+/// Splits at a sign outside of brackets.
+fn split_outside<'a>(text: &'a str, signs: &[char]) -> Vec<&'a str> {
+    let mut depth = 0i32;
+    text.split(|c: char| {
+        depth += i32::from("([{".contains(c)) - i32::from(")]}".contains(c));
+        depth == 0 && signs.contains(&c)
+    })
+    .collect()
+}
+
+/// The parts of a claim, each with a key. Two that say the same get one key,
+/// whatever their brackets, spaces and order: `(b ≡ a)` and `a ≡ b`.
+pub fn claims(body: &str) -> Vec<(String, String)> {
+    let body = unwrapped(body);
+    let shown = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let spaced = |text: &str| {
+        let mut out = String::new();
+        for ch in text.chars() {
+            if matches!(ch, '(' | ')' | '[' | ']') {
+                out.extend([' ', ch, ' ']);
+            } else {
+                out.push(ch);
+            }
+        }
+        shown(&out)
+    };
+    // `a ≡ b && c` is about `b && c`. With no `≡`, `&&` joins two claims.
+    let signs: &[char] = if body.contains('≡') {
+        &['×', '∧']
+    } else {
+        &['×', '∧', '&']
+    };
+    let mut parts = split_outside(body, signs);
+    parts.retain(|p| !p.trim().is_empty());
+    if has_loose_operator(body) {
+        // `P → A × B` promises both only under `P`, so its parts say so.
+        let mut under = String::from("…");
+        let mut out = Vec::new();
+        for part in &parts {
+            let mut depth = 0i32;
+            let mut cut = 0;
+            for (at, c) in part.char_indices() {
+                depth += i32::from("([{".contains(c)) - i32::from(")]}".contains(c));
+                if depth == 0 && matches!(c, '→' | '↔' | '⊎' | '∨') {
+                    cut = at + c.len_utf8();
+                }
+            }
+            let is_other = cut == 0 && has_loose_operator(part);
+            let (above, own) = part.split_at(cut);
+            under.push_str(&spaced(above));
+            out.push((format!("{under} {}", spaced(own)), shown(part)));
+            if is_other {
+                under.push_str(&spaced(own));
+            }
+        }
+        return out;
+    }
+    if parts.len() > 1 {
+        return parts.iter().flat_map(|p| claims(p)).collect();
+    }
+    let sides: Vec<&str> = split_outside(body, &['≡']);
+    let key = if let [a, b] = sides.as_slice() {
+        let (a, b) = (spaced(unwrapped(a)), spaced(unwrapped(b)));
+        if a <= b {
+            format!("{a} ≡ {b}")
+        } else {
+            format!("{b} ≡ {a}")
+        }
+    } else {
+        spaced(body)
+    };
+    vec![(key, shown(body))]
+}
+
 pub fn split_conjuncts(body: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
@@ -907,6 +1029,34 @@ mod tests {
             "(⊤",
         ] {
             assert_eq!(truth(body), Truth::Unknown, "{body}");
+        }
+    }
+
+    #[test]
+    fn compares_claims_by_what_they_say() {
+        let same = |a: &str, b: &str| {
+            let sorted = |t: &str| {
+                let mut c: Vec<_> = claims(t).into_iter().map(|(key, _)| key).collect();
+                c.sort();
+                c
+            };
+            sorted(a) == sorted(b)
+        };
+        assert!(same("result ≡ max x y", "(max x y) ≡ result"));
+        assert!(same("a ≤ b × (c ≡ d × e)", "e × ((d ≡ c)) × a ≤ b"));
+        assert!(same("result ≡ (a && b)", "a && b ≡ result"));
+        assert!(same("f(a) ≡ b", " b ≡ f ( a )"));
+        assert!(same("(P → A × B)", "P → A × B"));
+        for (a, b) in [
+            ("a ≤ b", "b ≤ a"),
+            ("a → b × c", "(a → b) × c"),
+            ("a ⊎ b × c", "(a ⊎ b) × c"),
+            ("(x : ℕ) × x ≡ y", "x ≡ y × (x : ℕ)"),
+            ("a - b ≡ c", "b - a ≡ c"),
+            ("let a = b in c × d", "d × let a = b in c"),
+            ("(a) + (b) ≡ c", "a) + (b ≡ c"),
+        ] {
+            assert!(!same(a, b), "{a} / {b}");
         }
     }
 

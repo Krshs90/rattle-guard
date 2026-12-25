@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use crate::baseline::{fingerprint, Baseline};
-use crate::expr::{eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
+use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::git;
 use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, parse_fns, FnDecl,
@@ -136,6 +136,18 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             analyze(kind, rel, &old, specs, ignored, &mut before);
             let mut known = Baseline::from_findings(&before);
             findings.retain(|f| !known.take(&fingerprint(f)));
+            // A finding about a whole function is the same one when its contract is laid out anew.
+            let mut same: Vec<_> = before
+                .iter()
+                .filter(|f| known.take(&fingerprint(f)) && names_a_function(f))
+                .map(|f| (f.rule_id, f.message.clone()))
+                .collect();
+            findings.retain(|f| {
+                let at = same
+                    .iter()
+                    .position(|(rule, said)| *rule == f.rule_id && *said == f.message);
+                at.map(|at| same.swap_remove(at)).is_none()
+            });
         }
         match kind {
             SourceKind::Rt => {
@@ -411,7 +423,7 @@ fn analyze(
 ) {
     match kind {
         SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
-        SourceKind::Antt => analyze_antt(file, raw, metrics, findings),
+        SourceKind::Antt => analyze_antt(file, raw, specs, metrics, findings),
         SourceKind::Bazel => analyze_bazel(file, raw, metrics, findings),
         SourceKind::VerdictAxioms => analyze_verdict_axioms(file, raw, metrics, findings),
     }
@@ -562,6 +574,7 @@ fn push_finding(
         snippet: snippet.trim().to_string(),
         message,
         remediation: def.remediation,
+        count: 1,
     });
 }
 
@@ -717,29 +730,36 @@ struct FnContract {
     name: String,
     line: usize,
     is_total: bool,
-    requires: Vec<String>,
-    ensures: Vec<String>,
+    who: &'static str,
+    /// Each part of its clauses, as a key to compare and as written.
+    requires: Vec<(String, String)>,
+    ensures: Vec<(String, String)>,
 }
 
-fn pub_fn_contracts(raw: &str) -> Vec<FnContract> {
+fn shared_contracts(raw: &str) -> Vec<FnContract> {
     let clean = clean_rt(raw);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     let all_total = file_is_total(&clean);
-    let conjuncts = |decl: &FnDecl, keyword: &str| -> Vec<String> {
+    let parts = |decl: &FnDecl, keyword: &str| -> Vec<(String, String)> {
         decl.bodies(keyword)
             .iter()
-            .flat_map(|c| split_conjuncts(&c.body))
+            .flat_map(|c| claims(&c.body))
             .collect()
     };
     parse_fns(&chars)
         .into_iter()
-        .filter(|decl| decl.is_pub)
+        .filter(FnDecl::is_shared)
         .map(|decl| FnContract {
+            who: if decl.is_pub {
+                "Public function"
+            } else {
+                "Function"
+            },
             line: lines.locate(decl.offset).0,
             is_total: decl.is_total || (all_total && !decl.is_partial()),
-            requires: conjuncts(&decl, "requires"),
-            ensures: conjuncts(&decl, "ensures"),
+            requires: parts(&decl, "requires"),
+            ensures: parts(&decl, "ensures"),
             name: decl.name,
         })
         .collect()
@@ -756,12 +776,14 @@ fn check_contract_regressions(
     all_opened: &[Opened],
     findings: &mut Vec<Finding>,
 ) {
-    let old_fns = pub_fn_contracts(old_raw);
-    let new_fns = pub_fn_contracts(new_raw);
+    let old_fns = shared_contracts(old_raw);
+    let new_fns = shared_contracts(new_raw);
     let new_lines: Vec<&str> = new_raw.lines().collect();
+    let has = |all: &[(String, String)], key: &String| all.iter().any(|(k, _)| k == key);
 
     for (idx, old_fn) in old_fns.iter().enumerate() {
         let name = &old_fn.name;
+        let who = old_fn.who;
         // A file may have several `new`s, one for each impl: pair them in order.
         let nth = old_fns[..idx].iter().filter(|f| f.name == *name).count();
         let Some(new_fn) = new_fns.iter().filter(|n| n.name == *name).nth(nth) else {
@@ -775,7 +797,7 @@ fn check_contract_regressions(
         if old_fn.is_total && !new_fn.is_total {
             report(
                 "RG015",
-                format!("Public function `{name}` removed `#[total]` compared to diff base."),
+                format!("{who} `{name}` removed `#[total]` compared to diff base."),
             );
         }
 
@@ -786,38 +808,43 @@ fn check_contract_regressions(
         let removed: Vec<&str> = old_fn
             .ensures
             .iter()
-            .filter(|c| !new_fn.ensures.contains(c))
-            .map(String::as_str)
+            .filter(|(key, _)| !has(&new_fn.ensures, key))
+            .map(|(_, shown)| shown.as_str())
             .collect();
-        let added = new_fn.ensures.iter().any(|c| !old_fn.ensures.contains(c));
+        let added = new_fn
+            .ensures
+            .iter()
+            .any(|(key, _)| !has(&old_fn.ensures, key));
         if !removed.is_empty() {
             let list = removed.join("`, `");
             if new_fn.ensures.is_empty() {
                 report(
                     "RG015",
-                    format!("Public function `{name}` removed its `ensures` postcondition compared to diff base."),
+                    format!(
+                        "{who} `{name}` removed its `ensures` postcondition compared to diff base."
+                    ),
                 );
             } else if !added {
                 report(
                     "RG015",
-                    format!("Public function `{name}` dropped `ensures` conjunct(s) compared to diff base: `{list}`.{shown}"),
+                    format!("{who} `{name}` dropped `ensures` conjunct(s) compared to diff base: `{list}`.{shown}"),
                 );
             } else if removed.iter().any(|c| pins_result(c))
-                && !new_fn.ensures.iter().any(|c| pins_result(c))
+                && !new_fn.ensures.iter().any(|(_, c)| pins_result(c))
             {
                 report(
                     "RG015",
-                    format!("Public function `{name}` no longer says what `result` equals. Removed: `{list}`.{shown}"),
+                    format!("{who} `{name}` no longer says what `result` equals. Removed: `{list}`.{shown}"),
                 );
             } else if example.is_some() {
                 report(
                     "RG015",
-                    format!("Public function `{name}` may return answers that it couldn't before. Removed: `{list}`.{shown}"),
+                    format!("{who} `{name}` may return answers that it couldn't before. Removed: `{list}`.{shown}"),
                 );
             } else {
                 report(
                     "RG022",
-                    format!("Public function `{name}` rewrote part of its `ensures`: `{list}`. Check that the new clause isn't weaker."),
+                    format!("{who} `{name}` rewrote part of its `ensures`: `{list}`. Check that the new clause isn't weaker."),
                 );
             }
         }
@@ -825,14 +852,14 @@ fn check_contract_regressions(
         let added_reqs: Vec<&str> = new_fn
             .requires
             .iter()
-            .filter(|c| !old_fn.requires.contains(c))
-            .map(String::as_str)
+            .filter(|(key, _)| !has(&old_fn.requires, key))
+            .map(|(_, shown)| shown.as_str())
             .collect();
         if !added_reqs.is_empty() {
             report(
                 "RG015",
                 format!(
-                    "Public function `{name}` strengthened precondition (`requires`) compared to diff base: `{}`.",
+                    "{who} `{name}` strengthened precondition (`requires`) compared to diff base: `{}`.",
                     added_reqs.join("`, `")
                 ),
             );
@@ -840,7 +867,8 @@ fn check_contract_regressions(
     }
 }
 
-/// Top-level definitions, as (name, line, text without comments).
+/// Top-level definitions, as (name, line, text without comments). The text has
+/// a line for the type and one for each equation.
 pub fn spec_definitions(raw: &str) -> Vec<(String, usize, String)> {
     let clean = clean_antt(raw);
     let mut defs: Vec<(String, usize, String)> = Vec::new();
@@ -867,6 +895,9 @@ pub fn spec_definitions(raw: &str) -> Vec<(String, usize, String)> {
             };
         }
         if let Some(at) = current {
+            if !line.starts_with(char::is_whitespace) && !defs[at].2.is_empty() {
+                defs[at].2.push('\n');
+            }
             for word in line.split_whitespace() {
                 defs[at].2.push_str(word);
                 defs[at].2.push(' ');
@@ -876,17 +907,36 @@ pub fn spec_definitions(raw: &str) -> Vec<(String, usize, String)> {
     defs
 }
 
+fn names_a_function(f: &Finding) -> bool {
+    f.message.contains("unction `") || f.message.contains("ontract of `")
+}
+
+/// What a definition says, equation by equation, whatever the brackets and
+/// order of the claims in each. One with a `=` of its own inside stays whole.
+fn says(text: &str) -> Vec<Vec<String>> {
+    let one = |equation: &str| match equation.split(" = ").collect::<Vec<_>>().as_slice() {
+        [head, body] => {
+            let mut parts: Vec<String> = claims(body).into_iter().map(|(key, _)| key).collect();
+            parts.sort();
+            parts.push(head.to_string());
+            parts
+        }
+        _ => vec![equation.trim().to_string()],
+    };
+    text.lines().map(one).collect()
+}
+
 fn check_spec_changes(file: &str, old_raw: &str, new_raw: &str, findings: &mut Vec<Finding>) {
     if !file.split('/').any(|seg| seg == "specs") {
         return;
     }
     let old: HashMap<_, _> = spec_definitions(old_raw)
         .into_iter()
-        .map(|(name, _, text)| (name, text))
+        .map(|(name, _, text)| (name, says(&text)))
         .collect();
     let lines: Vec<&str> = new_raw.lines().collect();
     for (name, line, text) in spec_definitions(new_raw) {
-        if old.get(&name).is_some_and(|before| *before != text) {
+        if old.get(&name).is_some_and(|before| *before != says(&text)) {
             push_finding(
                 findings,
                 "RG028",
@@ -1225,6 +1275,101 @@ fn misleading_pattern(body: &str) -> Option<String> {
     })
 }
 
+/// Where a line asks for more memory than there can be. Such a call never
+/// returns, so it meets any contract.
+fn endless_memory(line: &str) -> Option<usize> {
+    if let Some(at) = find_word(line, "out_of_memory") {
+        let is_call = line[at + 13..].trim_start().starts_with('(');
+        if is_call && !line[..at].trim_end().ends_with("fn") {
+            return Some(at);
+        }
+    }
+    for name in ["from_elem", "with_capacity", "vec"] {
+        let Some(at) = find_word(line, name) else {
+            continue;
+        };
+        let rest = &line[at + name.len()..];
+        let rest = rest.strip_prefix('!').unwrap_or(rest).trim_start();
+        let Some(rest) = rest.strip_prefix(['(', '[']) else {
+            continue;
+        };
+        let mut depth = 0i32;
+        let Some(end) = rest.find(|c| {
+            depth += i32::from(matches!(c, '(' | '[')) - i32::from(matches!(c, ')' | ']'));
+            depth < 0
+        }) else {
+            continue;
+        };
+        let sign = if name == "vec" { ';' } else { ',' };
+        let Some((_, last)) = rest[..end].rsplit_once(sign) else {
+            continue;
+        };
+        if matches!(last.trim(), "!0" | "!0usize" | "usize::MAX") {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// What an attribute does so that nothing checks its item, if it does.
+fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
+    let line: String = clean.split_whitespace().collect();
+    if ["any()", "false", "not(all())"]
+        .iter()
+        .any(|never| line.starts_with(&format!("#[cfg({never})]")))
+    {
+        return Some("This `cfg` is never true, so nothing checks or proves the item under it.");
+    }
+    if !line.starts_with("#[path=") {
+        return None;
+    }
+    let (path, _) = raw.split_once('"')?.1.split_once('"')?;
+    (path.starts_with('/') || path.split('/').any(|part| part == "..")).then_some(
+        "This module is a file outside of the crate's folder, which this scan doesn't read.",
+    )
+}
+
+/// The text inside each foreign block, from its `{` to its `}`.
+fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let clean: String = chars.iter().collect();
+    if find_word(&clean, "extern").is_none() {
+        return out;
+    }
+    let raw: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let is_word = chars[i..].starts_with(&['e', 'x', 't', 'e', 'r', 'n'])
+            && (i == 0 || !is_ident_char(chars[i - 1]))
+            && !chars.get(i + 6).copied().is_some_and(is_ident_char);
+        if !is_word {
+            i += 1;
+            continue;
+        }
+        let mut at = i + 6;
+        while chars.get(at).is_some_and(|c| c.is_whitespace()) {
+            at += 1;
+        }
+        let abi: String = raw.get(i..at).unwrap_or(&[]).iter().collect();
+        if chars.get(at) != Some(&'{') || abi.contains("\"Rattle\"") {
+            i += 6;
+            continue;
+        }
+        let start = at;
+        let mut depth = 0i32;
+        while at < chars.len() {
+            depth += i32::from(chars[at] == '{') - i32::from(chars[at] == '}');
+            if depth == 0 {
+                break;
+            }
+            at += 1;
+        }
+        out.push((start, at));
+        i = at + 1;
+    }
+    out
+}
+
 pub fn is_test_path(file: &str) -> bool {
     file.split('/').any(|seg| seg == "tests" || seg == "test")
 }
@@ -1318,6 +1463,21 @@ fn analyze_rt(
         };
         if let Some((rule, message)) = found {
             push_finding(findings, rule, file, line, column, raw_line(line), message);
+        }
+
+        let counts = ["bytes_in", "bytes_out"]
+            .into_iter()
+            .find(|w| clause.io && find_word(body, w).is_some());
+        if let Some(name) = counts {
+            push_finding(
+                findings,
+                "RG034",
+                file,
+                line,
+                column,
+                raw_line(line),
+                format!("`{name}` misses calls such as `pwrite64` and a file that is opened again, so this clause may allow more than it seems to."),
+            );
         }
 
         if clause.keyword == "requires" {
@@ -1416,6 +1576,63 @@ fn analyze_rt(
                 raw_line(line_no),
                 "Unfinished implementation macro (`todo!` / `unimplemented!`) leaves a runtime panic or proof hole.".to_string(),
             );
+        }
+    }
+
+    for (i, line) in clean_lines.iter().enumerate() {
+        if let Some(col) = endless_memory(line) {
+            push_finding(
+                findings,
+                "RG032",
+                file,
+                i + 1,
+                line[..col].chars().count() + 1,
+                raw_line(i + 1),
+                "This asks for more memory than there can be, so it never returns, and any contract holds.".to_string(),
+            );
+        }
+        if line.trim_start().starts_with('#') {
+            if let Some(why) = unchecked_by(line, raw_line(i + 1)) {
+                push_finding(
+                    findings,
+                    "RG037",
+                    file,
+                    i + 1,
+                    1,
+                    raw_line(i + 1),
+                    why.to_string(),
+                );
+            }
+        }
+    }
+
+    let foreign = foreign_blocks(&chars, raw);
+    for decl in &decls {
+        let (line, column) = lines.locate(decl.offset);
+        let name = &decl.name;
+        let mut push = |rule: &'static str, message: String| {
+            push_finding(findings, rule, file, line, column, raw_line(line), message);
+        };
+        let has_word = |w: &str| find_word(&decl.prefix, w).is_some();
+        if has_word("const") && decl.is_shared() && decl.has("requires") {
+            push("RG033", format!("`{name}` is a `const fn`, so its `requires` doesn't bind a constant that calls it."));
+        }
+        if !foreign
+            .iter()
+            .any(|(a, b)| *a < decl.offset && decl.offset < *b)
+        {
+            continue;
+        }
+        let is_starred = decl
+            .clauses
+            .iter()
+            .any(|c| chars.get(c.offset + c.keyword.len()) == Some(&'*'));
+        if decl.params.contains("*mut ") || decl.params.contains("*const ") {
+            if !is_starred && (has_word("safe") || !decl.clauses.is_empty()) {
+                push("RG036", format!("Foreign function `{name}` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there."));
+            }
+        } else if has_word("safe") && decl.clauses.is_empty() {
+            push("RG036", format!("Foreign function `{name}` is `safe` with no contract, so Rattle assumes that any call to it is safe."));
         }
     }
 
@@ -1584,7 +1801,13 @@ fn analyze_rt(
     }
 }
 
-fn analyze_antt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
+fn analyze_antt(
+    file: &str,
+    raw: &str,
+    specs: Option<&Specs>,
+    metrics: &mut CrateMetrics,
+    findings: &mut Vec<Finding>,
+) {
     let raw_lines: Vec<&str> = raw.lines().collect();
     let is_spec = file.split('/').any(|seg| seg == "specs");
     if is_spec {
@@ -1632,6 +1855,31 @@ fn analyze_antt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mu
     }
 
     if is_spec {
+        for (line_no, body) in spec_blocks(&clean) {
+            // An uppercase name may be a constructor here, unless `src/` has it as
+            // a constant.
+            let is_wrong = |found: &String| {
+                let name = found.rsplit(' ').next().unwrap_or_default();
+                !name.starts_with(|c: char| c.is_ascii_uppercase())
+                    || specs.is_some_and(|s| s.constant(&format!("types.{name}")).is_some())
+            };
+            let pattern = patterns(&body)
+                .into_iter()
+                .filter_map(|(_, pattern)| misleading_pattern(pattern))
+                .find(is_wrong)
+                .or_else(|| disguised_variable(&body).filter(|w| !w.contains('◌')));
+            if let Some(pattern) = pattern {
+                push_finding(
+                    findings,
+                    "RG021",
+                    file,
+                    line_no,
+                    1,
+                    raw_lines.get(line_no - 1).copied().unwrap_or(""),
+                    format!("In a pattern, `{pattern}` binds a new variable and matches any value, so this definition may say less than it seems to."),
+                );
+            }
+        }
         for (line_no, name) in trivial_definitions(&clean) {
             push_finding(
                 findings,
@@ -1682,6 +1930,26 @@ fn find_antt_hole(line: &str) -> Option<(usize, String)> {
         }
     }
     None
+}
+
+/// The body of each equation at the top level of a spec, with its first line.
+fn spec_blocks(clean: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut is_equation = false;
+    for (i, line) in clean.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if !line.starts_with(char::is_whitespace) {
+            let body = line.split_once(" = ").map(|(_, body)| body);
+            is_equation = body.is_some() || line.ends_with(" =");
+            out.push((i + 1, body.unwrap_or_default().to_string()));
+        } else if let Some((_, body)) = out.last_mut().filter(|_| is_equation) {
+            body.push(' ');
+            body.push_str(line.trim());
+        }
+    }
+    out
 }
 
 /// Top-level spec definitions whose every equation is `⊤`. Ones that match on a
@@ -1837,7 +2105,37 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         }
     }
 
+    for (at, value) in bazel_settings(&code, "proves_on_build") {
+        if find_word(resolve(&code, value), "False").is_some() {
+            push(
+                "RG035",
+                line_of(at),
+                "A build of this target doesn't check its proofs (`proves_on_build = False`). Only a `theorem_test` or a verdict does.".to_string(),
+            );
+        }
+    }
+    for (at, value) in bazel_settings(&code, "unproved_tests") {
+        if is_nonempty_list(resolve(&code, value)) {
+            push(
+                "RG035",
+                line_of(at),
+                "This target leaves some tests unproved (`unproved_tests = [...]`).".to_string(),
+            );
+        }
+    }
+
     for (i, line) in code.lines().enumerate() {
+        let is_join = line
+            .trim_start()
+            .strip_prefix("rattle_join")
+            .is_some_and(|rest| rest.trim_start().starts_with('('));
+        if is_join && !is_test {
+            push(
+                "RG035",
+                i + 1,
+                "`rattle_join` checks no proof, so what it builds has no guarantee.".to_string(),
+            );
+        }
         if line.contains("prechecked_proofs") {
             push(
                 "RG011",

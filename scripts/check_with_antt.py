@@ -1,6 +1,6 @@
 """Checks `rattle-guard passes` against AnTT, Rattle's own proof assistant.
 
-It writes random claims about numbers and booleans, asks rattle-guard whether
+It writes random claims about numbers, booleans, options and short lists, asks rattle-guard whether
 each one is true, and has AnTT prove that answer. A claim that rattle-guard
 leaves undecided isn't checked.
 
@@ -21,10 +21,13 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target/release/rattle-guard"
 
 NUMBERS = ["+", "-", "*", "/", "%", "^"]
-HEADER = """from Prim.Native.Nat use max, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+HEADER = """from Prim.Native.Nat use max, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use Empty, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use Option, none as None, some as Some
 from std.Path use ◌≡◌
 """
 BOTTOM = "\nabbrev ⊥ : Type 0\n⊥ = Empty\n"
@@ -41,7 +44,39 @@ def own(r: random.Random, depth: int, kind: str) -> str | None:
     if not fitting or r.random() < 0.7:
         return None
     name, count = r.choice(fitting)
-    return f"({name} {' '.join(atom(number(r, max(depth - 1, 0))) for _ in range(count))})"
+    return f"({name} {' '.join(given(r, max(depth - 1, 0), name, i) for i in range(count))})"
+
+
+def given(r: random.Random, depth: int, name: str, i: int) -> str:
+    """What a call gives for an argument. The names of some say that it's a list."""
+    if i == 0 and name.split(".")[-1].startswith("list_"):
+        return numbers(r, min(depth, 1))
+    # Definitions that call themselves go on for as long as this is large.
+    if name.split(".")[-1].startswith("rec_"):
+        return str(r.randrange(6))
+    return atom(number(r, depth))
+
+
+def numbers(r: random.Random, depth: int) -> str:
+    """A list. Most stay short enough for rattle-guard to follow."""
+    if depth == 0 or r.random() < 0.3:
+        return r.choice(["(drop 9 ((0 + 1) ∷ []))", "((0 + 1) ∷ [])", "((0 + 2) ∷ 0 ∷ [])", "((0 + 0) ∷ 3 ∷ [])"])
+    if call := own(r, depth, "List ℕ"):
+        return call
+    pick = r.random()
+    if pick < 0.35:
+        return f"({numbers(r, depth - 1)} ++ {numbers(r, depth - 1)})"
+    if pick < 0.7:
+        return f"({atom(number(r, depth - 1))} ∷ {numbers(r, depth - 1)})"
+    return f"({r.choice(['take', 'drop'])} {atom(number(r, depth - 1))} {numbers(r, depth - 1)})"
+
+
+def option(r: random.Random, depth: int) -> str:
+    if r.random() < 0.3:
+        return "None"
+    if call := own(r, depth, "Option ℕ"):
+        return call
+    return f"(Some (0 + {atom(number(r, depth - 1))}))"
 
 
 def number(r: random.Random, depth: int) -> str:
@@ -52,6 +87,10 @@ def number(r: random.Random, depth: int) -> str:
     if call := own(r, depth, "ℕ"):
         return call
     pick = r.random()
+    if pick < 0.12:
+        return f"(length {numbers(r, depth - 1)})"
+    if pick < 0.24:
+        return f"(elim {option(r, depth)} [ Some v ↦ v + {atom(number(r, depth - 1))} | None ↦ {number(r, depth - 1)} ])"
     if pick < 0.7:
         op = r.choice(NUMBERS)
         return wrap(r, f"{number(r, depth - 1)} {op} {number(r, depth - 1)}", 0.4)
@@ -79,6 +118,10 @@ def claim(r: random.Random, depth: int) -> str:
     if depth <= 1 or r.random() < 0.35:
         if r.random() < 0.3:
             return f"{boolean(r, 2)} {r.choice(['≡', '≢'])} {boolean(r, 2)}"
+        if r.random() < 0.25:
+            return f"{option(r, 2)} {r.choice(['≡', '≢'])} (Some (0 + {atom(number(r, 1))}))"
+        if r.random() < 0.3:
+            return f"(0 + 0) ∷ {numbers(r, 2)} {r.choice(['≡', '≢'])} {numbers(r, 2)}"
         # AnTT can't tell the type of `7 ≢ 2` alone.
         return f"0 + {number(r, 2)} {r.choice(['≡', '≢', '≤', '<', '<'])} {number(r, 2)}"
     op = r.choice(["→", "⊎", "×", "×", "⊎", "↔"])
@@ -104,6 +147,24 @@ def spec_files(r: random.Random) -> dict[str, str]:
             if taken:
                 texts["Lib"] += f"pub from {r.choice(['More', 'Rattle.claims.specs.More'])} use {', '.join(name for name, _, _ in taken)}\n"
             FUNCTIONS[:] = taken
+        # Definitions with cases that call themselves.
+        base = module.lower()
+        for i in range(2):
+            kind = r.choice(["ℕ", "Bool", "Type 0"])
+            name, step = f"rec_{base}{i}", {"ℕ": "{} + {}", "Bool": "not ({}) || {}", "Type 0": "({}) ⊎ {}"}[kind]
+            parts = {"ℕ": number, "Bool": boolean, "Type 0": claim}[kind]
+            NAMES[:] = ["y"]
+            first = parts(r, 1)
+            NAMES[:] = ["n", "y"]
+            more = parts(r, 1)
+            texts[module] += f"\npub {name} : ℕ → ℕ → {kind}\n{name} zero y = {first}\n{name} (suc n) y = {step.format(f'{name} n y', f'({more})')}\n"
+            FUNCTIONS.append((name, kind, 2))
+            name = f"list_{base}{i}"
+            NAMES[:] = ["x", "y"]
+            more = parts(r, 1)
+            NAMES[:] = []
+            texts[module] += f"\npub {name} : List ℕ → {kind}\n{name} [] = {parts(r, 0)}\n{name} (x ∷ []) = {parts(r, 1)}\n{name} (x ∷ y ∷ rest) = {step.format(f'{name} (y ∷ rest)', f'({more})')}\n"
+            FUNCTIONS.append((name, kind, 1))
         for i in range(6):
             kind, count = r.choice(["ℕ", "Bool", "Type 0"]), r.choice([1, 1, 2])
             NAMES[:] = ["x", "y"][:count]
@@ -163,7 +224,7 @@ def main() -> None:
         output = ran.stdout + ran.stderr
         done = re.search(r"(\d+) declaration\(s\) admitted, (\d+) rejected", output)
         if not done or int(done[1]) != len(wanted) + 1 or done[2] != "0":
-            print(output[:4000])
+            print("\n".join(l for l in output.splitlines() if "DependsOn" not in l)[:5000])
             for i in sorted({int(n) for n in re.findall(r"in `c(\d+)`", output)})[:10]:
                 print(f"c{i}: {claims[i]}  rattle-guard: {verdicts[i]}")
             raise SystemExit(f"seed {seed}: AnTT disagrees")

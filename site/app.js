@@ -5,7 +5,9 @@ import {
   isScannablePath,
   toSarif,
 } from "./engine.js";
+import { readFirst, shorten } from "./digest.js";
 import { linkedContract, startLab } from "./lab.js";
+import { startTour } from "./tour.js";
 import { AI_CHEATED as BUILTIN_AI_CHEATED, VERIFIED as BUILTIN_CLEAN } from "./examples.js";
 
 const CLEAN_SANDBOX = {
@@ -177,7 +179,8 @@ function sevBadgeClass(sev) {
     : "badge-info";
 }
 
-function renderReport(mount, report, state) {
+function renderReport(mount, fullReport, state) {
+  const report = shorten(fullReport);
   mount.replaceChildren();
   const statusClass = statusClassFor(report.tcbStatus);
 
@@ -228,7 +231,7 @@ function renderReport(mount, report, state) {
         textContent: label,
         onClick: () => {
           state.filter = key;
-          renderReport(mount, report, state);
+          renderReport(mount, fullReport, state);
         },
       })
     )
@@ -292,7 +295,17 @@ function renderReport(mount, report, state) {
     el("div", { className: "action-row" }, [copyLinkBtn, ...(report.isPartial ? [] : [copyBtn]), sarifBtn]),
   ]);
 
-  const card = el("div", { className: "report-card" }, [header, kpiGrid, toolbar]);
+  const first = report.findings.length > 3 ? readFirst(report.findings) : [];
+  const readFirstList = first.length === 0 ? null : el("section", { className: "read-first" }, [
+    el("h3", { textContent: "Read first" }),
+    el("ol", {}, first.map(({ finding, why }) =>
+      el("li", {}, [
+        el("code", { textContent: `${finding.file}:${finding.line}` }),
+        el("span", { textContent: ` ${why}.` }),
+      ]))),
+  ]);
+
+  const card = el("div", { className: "report-card" }, [header, kpiGrid, readFirstList, toolbar].filter(Boolean));
 
   const visible =
     state.filter === "all"
@@ -363,7 +376,7 @@ function showBuiltin(kind) {
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (19 of the 29 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (19 of the 35 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -988,7 +1001,15 @@ window.addEventListener("hashchange", () => {
   selectTab(tabLab);
 });
 
+const tour = startTour(el, {
+  onDone: () => {
+    selectTab(tabLab, true);
+    document.getElementById("panel-lab").scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+});
+
 const params = new URLSearchParams(window.location.search);
+if (params.has("tour")) tour.open();
 if (params.get("tab") === "lab" || linkedContract() !== null) {
   selectTab(tabLab);
 } else if (params.get("tab") === "reports" || window.location.hash === "#reports") {

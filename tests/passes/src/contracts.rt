@@ -37,4 +37,14 @@ pub fn io(x: u8) -> u8 ensures io { result ≡ x } { x }
 pub fn find(x: u8) -> Option<u8> ensures { elim result [ Some n ↦ (n ≡ x) × n < 9 | None ↦ ⊤ ] } { None }
 pub fn read(x: u8) -> Result<u8, E> ensures { elim result [ Ok n ↦ elim x [ None ↦ ⊤ | _ ↦ ⊥ ] | Err why ↦ ⊤ ] } { x }
 pub fn rebinds(x: u8) -> Option<&Hue> ensures { let x = result in elim result [ Some Hue::Warm ↦ ⊤ | x∷[] ↦ ⊥ ] } { x }
+pub fn total(items: &[u8]) -> u64 ensures { result ≡ specs.Cases.sum items.now } { 0 }
+pub fn sort(items: Vec<u32>) -> Vec<u32> ensures { specs.Cases.Sorted result } { items }
+pub fn joined(a: &[u8], b: &'a Vec<u8>) -> Vec<u8> ensures { result ≡ a.now ++ b.now } { }
+pub fn same_size(a: &[u8]) -> Vec<u8> ensures { length result ≡ length a.now } { }
+pub fn is_odd(n: u32) -> bool ensures { result ≡ specs.Cases.odd n } { true }
+pub fn first(a: &[u8]) -> Option<u8> ensures { elim a.now [ x ∷ _ ↦ result ≡ Some x | [] ↦ result ≡ None ] } { None }
+pub fn big(n: u8) -> bool ensures { result ≡ true ↔ n > 9 } { true }
+pub fn deep(n: u64) -> u64 ensures { result ≤ specs.Cases.fib n } { n }
+pub fn near(a: &'a [u16], b: &Option<bool>) -> Option<u16> requires { length a.now ≤ 2 } ensures { result ≡ None ⊎ result ≡ Some (length (drop 1 a.now)) } { None }
+pub fn literal(n: u8) -> Vec<u8> ensures { result ≡ [ n , 1 ] ++ take n (2 ∷ []) } { n }
 fn main() -> u8 ensures { (20 ≤ result) × (result ≤ 100) } { 49 }

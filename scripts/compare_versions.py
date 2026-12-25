@@ -20,7 +20,7 @@ from pathlib import Path
 import accuracy
 
 ROOT = accuracy.ROOT
-PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"]
+PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0"]
 GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
 
 
@@ -115,7 +115,8 @@ def measure(program: Path, folders: list[Path]) -> dict:
             scan = run(program, "scan", folder, "--format", "json")
             times.append(time.perf_counter() - start)
         out["seconds"] += min(times)
-        out["severity"].update(f["severity"] for f in json.loads(scan.stdout)["findings"])
+        for f in json.loads(scan.stdout)["findings"]:
+            out["severity"][f["severity"]] += f.get("count", 1)  # v0.8.0 groups the same finding in one file.
         found = run(program, "passes", folder, "--format", "json")
         if not found.returncode:
             out["tried"] += sum(f["verdict"] in ("one", "several", "nothing", "always") for f in json.loads(found.stdout)["functions"])
@@ -149,6 +150,10 @@ FEATURES = [
     ("Suggests a stronger contract (`suggest`), with fixes in editors", "0.7.0"),
     ("Language server for Neovim, Helix, Emacs and others", "0.7.0"),
     ("Scans on several threads", "0.7.0"),
+    ("Writes wrong code that a contract accepts (`cheat`)", "0.8.0"),
+    ("Tries values in lists, options and definitions with cases", "0.8.0"),
+    ("Says what to read first, and groups what repeats", "0.8.0"),
+    ("Sets up a repository in one command (`init`)", "0.8.0"),
 ]
 
 
@@ -221,10 +226,11 @@ The contract is in one file, and what it means is in another. "✓" means that s
 ## How far to trust this
 
 - **The {n} cases favor the newer releases.** Many come from Rattle's own list of contracts that mislead, which shaped the rules of v0.4.0, and v0.5.0 and v0.6.0 each added checks for the ones still missed. A full score says that those checks work, and not that nothing gets past them.
-- **The {m} that span files were written for v0.6.0.** They show what following definitions adds, and not how often it is right on your code. Three of them need definitions that it can't follow yet.
+- **The {m} that span files were written for v0.6.0.** They show what following definitions adds, and not how often it is right on your code. Three of them needed definitions that it couldn't follow until v0.8.0, which was made to catch them.
 - **Neither set is large, and Rattle hasn't compiled them.** [Accuracy](accuracy.md) has every case.
-- `prove`, `deps`, `mutate`, `says` and `suggest` find or say other things, so only the table above mentions them.
+- `prove`, `deps`, `mutate`, `says`, `suggest` and `cheat` find or say other things, so only the table above mentions them.
 - A false alarm here means any rule but `RG010`, which both versions of a case can break.
+- [The comparison with other tools](comparison.md) uses changes that no release had seen, so it is the better guide to what gets caught.
 - Times are the best of three runs on one machine.
 
 ## The code

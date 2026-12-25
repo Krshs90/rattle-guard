@@ -135,10 +135,14 @@ pub fn clear(n: u8) -> u8
 
 ### A definition over a list
 ```antt specs/Lib.antt
+from RattleGenerated.Prelude use List, length, ℕ, ◌≡◌
+
 pub Same : List ℕ → List ℕ → Type 0
-Same xs ys = len xs ≡ len ys
+Same xs ys = length xs ≡ length ys
 ```
 ```fixed specs/Lib.antt
+from RattleGenerated.Prelude use List, length, ℕ, ◌≡◌
+
 pub Same : List ℕ → List ℕ → Type 0
 Same xs ys = xs ≡ ys
 ```

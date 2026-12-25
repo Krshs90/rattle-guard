@@ -871,6 +871,17 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   margin-top: 14px;
 }
 
+.read-first {
+  margin-top: 14px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.read-first h3 { margin: 0 0 6px; font-size: 13.5px; }
+.read-first ol { margin: 0; padding-inline-start: 20px; font-size: 13.5px; line-height: 1.7; }
+.read-first code { overflow-wrap: anywhere; }
+
 .finding-card {
   border: 1px solid var(--border);
   border-inline-start-width: 2px;
@@ -1563,3 +1574,45 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .lab-try { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; }
 .lab-try[hidden] { display: none; }
 .lab-words { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+/* The guided tour, and the wrong code that a contract accepts. */
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 14px; margin: 0 0 26px; }
+.hero-actions .btn-primary { min-block-size: 44px; padding: 0 22px; font-size: 15px; }
+.hero-actions span { font-size: 13px; color: var(--muted); }
+.tour { max-inline-size: 620px; margin: 0 auto 30px; text-align: start; }
+.tour[hidden] { display: none; }
+.tour-card { padding: 18px 22px 22px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); }
+.tour-top { display: flex; justify-content: space-between; align-items: center; }
+.tour-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tour-close {
+  inline-size: 44px;
+  block-size: 44px;
+  margin: -10px -14px -6px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 22px;
+  cursor: pointer;
+}
+.tour-close:hover { color: var(--text); }
+.tour-title { margin: 2px 0 14px; font-size: clamp(20px, 4vw, 25px); letter-spacing: -0.02em; line-height: 1.2; }
+.tour-title:focus { outline: none; }
+.tour-code, .lab-cheat pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font: clamp(11.5px, 3.1vw, 13.5px)/1.6 ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+.tour-code { min-block-size: 92px; }
+.tour-says { margin: 16px 0 6px; font-size: 17px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.tour-says.is-good { color: var(--clean); }
+.tour-says.is-bad { color: var(--crit); }
+.tour-note { margin: 0; min-block-size: 4.6em; font-size: 14.5px; line-height: 1.55; color: var(--muted); }
+.tour-actions { display: flex; flex-direction: row; gap: 10px; margin-top: 14px; }
+.tour-actions .btn-primary { min-block-size: 44px; font-size: 14px; }
+.lab-cheat { display: grid; gap: 6px; margin-top: 14px; font-size: 14px; }
+.lab-cheat[hidden] { display: none; }
+.lab-cheat pre { white-space: pre-wrap; overflow-wrap: anywhere; }

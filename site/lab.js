@@ -1,4 +1,5 @@
 // The contract lab: which answers a contract lets a function return.
+import { cheats } from "./cheat.js";
 import { explore } from "./passes.js";
 import { linesOf, says as readContracts } from "./says.js";
 import { suggestions } from "./suggest.js";
@@ -80,7 +81,11 @@ export function startLab(el) {
     }
   }
 
-  // What the contract says in words, and one that would leave a single answer.
+  const cheat = document.getElementById("lab-cheat");
+  const cheatCode = document.getElementById("lab-cheat-code");
+  const cheatSays = document.getElementById("lab-cheat-says");
+
+  // What the contract says in words, wrong code that it accepts, and one that would leave a single answer.
   let edit = null;
   function explain() {
     const files = { "lab.rt": editor.value };
@@ -88,6 +93,12 @@ export function startLab(el) {
     words.replaceChildren(...(contract ? linesOf(contract).slice(0, 8) : []).map((text) => el("li", { textContent: text })));
     const found = suggestions(files).find((s) => s.clauses.length === 1)?.clauses[0];
     edit = found?.edit ?? null;
+    const [wrong] = cheats(files);
+    cheat.hidden = !wrong;
+    if (wrong) {
+      cheatCode.textContent = wrong.code;
+      cheatSays.textContent = `${wrong.call} gives ${wrong.returns}.`;
+    }
     stronger.hidden = !found;
     clause.textContent = found?.clause ?? "";
   }

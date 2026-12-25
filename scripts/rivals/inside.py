@@ -35,7 +35,7 @@ def run(*args, ok=(0, 1), cwd=None) -> str:
 
 def rattle_guard(path, base):
     program = TOOLS / "rattle-guard/target/release/rattle-guard"
-    out = json.loads(run(program, "scan", path, "--format", "json", *(["--diff", base] if base else [])))
+    out = json.loads(run(program, "scan", path, "--format", "json", *(["--diff", base, "--new-only"] if base else [])))
     return [[f["rule_id"], f["file"], f["line"], f["message"], f["severity"]] for f in out["findings"]]
 
 
@@ -192,9 +192,65 @@ def projects(folder: Path, sample: int) -> dict:
     return out
 
 
+def change(root: Path, cases: list[dict]) -> list[dict]:
+    """What each tool newly says about each change, as if it were a pull request."""
+    out: list[dict] = [{} for _ in cases]
+    by_crate = collections.defaultdict(list)
+    for i, case in enumerate(cases):
+        by_crate[case["crate"]].append((i, case))
+    for home, group in sorted(by_crate.items()):
+        lay_out_crate(root / home)
+        before = {tool: counted(ways, None) for tool, (ways, _) in RUNS.items()}
+        for i, case in group:
+            path = WORK / case["file"]
+            old = path.read_bytes().decode("utf-8")
+            assert old[case["start"]:case["end"]] == case["old"], case
+            path.write_bytes((old[:case["start"]] + case["new"] + old[case["end"]:]).encode("utf-8"))
+            git("add", "-A")
+            git("commit", "-qm", "after")
+            for tool, (ways, compares) in RUNS.items():
+                after, diff = counted(ways, None), counted(ways, "main") if compares else {}
+                bad = next((x for x in (before[tool], after, diff) if isinstance(x, str)), None)
+                if bad:
+                    out[i][tool] = bad
+                    continue
+                new = {rule: say for rule, (n, say) in after.items() if n > before[tool].get(rule, (0, ""))[0]}
+                out[i][tool] = {**new, **{f"diff {rule}": say for rule, (n, say) in diff.items()}}
+            git("reset", "-q", "--hard", "main")
+    return out
+
+
+def counted(ways, base) -> dict | str:
+    """How often each rule fires, and one thing that it said. What a tool calls info or a note doesn't count."""
+    try:
+        found = [f for way in ways for f in way(WORK, base) if f[4] not in ("info", "note")]
+    except (Failed, ValueError, KeyError, OSError) as e:
+        return f"{type(e).__name__}: {e}"
+    count = collections.Counter(f[0] for f in found)
+    return {f[0]: (count[f[0]], f"{f[1]}:{f[2]} {f[3]}"[:300]) for f in found}
+
+
+def lay_out_crate(home: Path) -> None:
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir()
+    for p in home.rglob("*"):
+        if p.is_file() and not p.is_symlink() and ".git" not in p.parts and (
+                p.suffix in (".rt", ".antt", ".bzl") or p.name in ("BUILD", "BUILD.bazel")):
+            to = WORK / p.relative_to(home)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_bytes(p.read_bytes())
+    git("init", "-q")
+    git("add", "-Af")
+    git("commit", "-qm", "before")
+    git("checkout", "-qb", "change")
+
+
 def main() -> None:
     os.environ.update(HOME="/tmp", PYTHONPATH=str(TOOLS / "rattle-assure"), PYTHONDONTWRITEBYTECODE="1")
     given = json.load(sys.stdin)
+    if "changes" in given:
+        json.dump(change(Path("/projects"), given["changes"]), sys.stdout)
+        return
     cases = [{"misleading": look(c["before"], c["misleading"]), "fixed": look(c["before"], c["fixed"])} for c in given["cases"]]
     where = Path("/projects")
     json.dump({"cases": cases, "projects": projects(where, given["sample"]) if where.is_dir() else None}, sys.stdout)

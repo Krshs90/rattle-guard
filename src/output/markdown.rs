@@ -1,5 +1,6 @@
 use std::fmt::Write;
 
+use crate::digest;
 use crate::model::AuditReport;
 use crate::output::text::{markdown, markdown_code};
 
@@ -83,6 +84,18 @@ pub fn render(report: &AuditReport) -> String {
 
     if report.findings.is_empty() {
         return out;
+    }
+    // With a handful, the table is short enough to read.
+    if report.findings.len() > 3 {
+        let first = digest::first(&report.findings);
+        for (i, (f, why)) in first.iter().enumerate() {
+            if i == 0 {
+                let _ = writeln!(out, "**Read first**\n");
+            }
+            let place = markdown_code(&format!("{}:{}", f.file, f.line));
+            let _ = writeln!(out, "{}. {place} `{}`: {why}.", i + 1, f.rule_id);
+        }
+        let _ = writeln!(out);
     }
     let _ = writeln!(out, "| Severity | Rule | Location | Message |");
     let _ = writeln!(out, "| :--- | :--- | :--- | :--- |");

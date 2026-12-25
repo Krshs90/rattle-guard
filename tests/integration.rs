@@ -581,7 +581,7 @@ fn init_scaffolds_workflow_and_respects_force() {
     let wf = dir.join(".github/workflows/rattle-guard.yml");
     assert!(wf.exists());
     let content = fs::read_to_string(&wf).unwrap();
-    assert!(content.contains("Krshs90/rattle-guard@v0.7.0"));
+    assert!(content.contains(concat!("Krshs90/rattle-guard@v", env!("CARGO_PKG_VERSION"))));
 
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])
@@ -972,7 +972,7 @@ fn every_file_has_the_same_version() {
         ),
         ("site/engine.js", format!("TOOL_VERSION = \"{version}\"")),
         ("site/index.html", format!("v{version}")),
-        ("README.md", format!("rattle-guard@v{version}")),
+        ("docs/guide.md", format!("rattle-guard@v{version}")),
         ("CHANGELOG.md", format!("## [{version}]")),
     ] {
         // A published crate has only some of them.

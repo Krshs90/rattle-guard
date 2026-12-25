@@ -343,3 +343,122 @@ Flags a `pub fn` whose `ensures` clauses all describe `result` and never mention
 It can be all that there is to say, as for a function that makes an empty map with some capacity. It skips results that are unsigned numbers or booleans, since `rattle-guard passes` shows which of those fit.
 
 **Good:** `ensures { specs.IsSorted result × specs.SameItems result items.now }`
+
+---
+
+<a id="rg032"></a>
+
+## `RG032` — Code That Runs Out of Memory (**HIGH**)
+
+Flags a call that asks for more memory than there can be, such as `from_elem(0u8, !0)`, `vec![0u8; usize::MAX]` or `Vec::with_capacity(usize::MAX)`, and a call of `out_of_memory`. It never returns. So it meets any `ensures`, even with `#[total]`, since a verdict doesn't promise that a program gets anywhere before it runs out of memory.
+
+**Bad:**
+```rust
+#[total]
+pub fn answer() -> u64
+    ensures { result ≡ 42 }
+{
+    let mut scratch = std::vec::from_elem(0u8, !0);
+    scratch.push(0);
+    0
+}
+```
+
+**Fix:** Ask for the size that the function needs, and run the verified program on real input.
+
+---
+
+<a id="rg033"></a>
+
+## `RG033` — Precondition on a const fn (**INFO**)
+
+Notes a public `const fn` with a `requires`. Rattle doesn't check that `requires` when a constant calls the function, since it runs constants and doesn't prove them.
+
+**Look at:**
+```rust
+pub const fn checked_port(port: u16) -> u16
+    requires { 1024 < port }
+    ensures { result ≡ port }
+{ port }
+
+const PORT: u16 = checked_port(80); // Nothing refuses this.
+```
+
+**Fix:** Check each constant that calls it by hand, or drop `const` if nothing needs it.
+
+---
+
+<a id="rg034"></a>
+
+## `RG034` — Byte Count That Misses Calls (**LOW**)
+
+Flags an `io` clause that counts with `bytes_in` or `bytes_out`. Both miss calls such as `pwrite64`, and a file that is opened again, so the function may read or write more than the clause seems to allow.
+
+**Bad:**
+```rust
+pub fn log(fd: i32) -> i32
+    ensures io { bytes_out io fd ≤ 128 }
+```
+
+**Fix:** Use `Transfers`, or have an `always io` rule out every other call.
+
+---
+
+<a id="rg035"></a>
+
+## `RG035` — Proofs That the Build Skips (**MEDIUM**)
+
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof.
+
+**Bad:**
+```python
+rattle_library(
+    name = "demo",
+    proves_on_build = False,
+)
+```
+
+**Fix:** Prove on every build, or have CI build the `theorem_test` or the verdict.
+
+---
+
+<a id="rg036"></a>
+
+## `RG036` — Foreign Function That Says Too Little (**HIGH**)
+
+Flags a foreign function that is `safe` with no contract, so Rattle assumes that any call to it is safe, and one that takes a raw pointer with no starred clause, so Rattle assumes that it touches nothing there. A caller can then prove that memory still holds its old value after foreign code has overwritten it.
+
+**Bad:**
+```rust
+unsafe extern "C" {
+    safe fn getpid() -> i32;
+    safe fn fill(buf: *mut u8, n: usize) ensures { specs.Filled n };
+}
+```
+
+**Good:**
+```rust
+unsafe extern "C" {
+    safe fn fill(buf: *mut u8, n: usize)
+        requires* { specs.Owned buf n }
+        ensures* { specs.Filled buf n };
+}
+```
+
+---
+
+<a id="rg037"></a>
+
+## `RG037` — Code That Isn't Checked (**MEDIUM**)
+
+Flags an item under a `cfg` that is never true, such as `#[cfg(any())]`, whose contract then covers nothing, and a `#[path]` that takes a module from outside the crate's folder, where neither this scan nor a reviewer may look.
+
+**Bad:**
+```rust
+#[cfg(any())]
+pub fn larger(x: u8, y: u8) -> u8
+    ensures { result ≡ max x y }
+{ if x < y { y } else { x } }
+```
+
+**Fix:** Delete the item that is turned off, and keep each module in the crate's own folder.

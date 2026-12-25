@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.7.0";
+export const TOOL_VERSION = "0.8.0";
 
 export const RULES = [
   {
@@ -234,6 +234,54 @@ export const RULES = [
     category: "Spec Soundness",
     summary: "Every `ensures` describes `result`, and none mentions a parameter, as when a sort promises only that its result is sorted.",
     remediation: "Say how `result` follows from the input, such as that it has the same items.",
+  },
+  {
+    id: "RG032",
+    title: "Code That Runs Out of Memory",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "Asks for more memory than there can be, as in `from_elem(0u8, !0)`, or calls `out_of_memory`. Such a call never returns, so it meets any contract, even with `#[total]`.",
+    remediation: "Ask for the size that the function needs, and run its verified build on real input.",
+  },
+  {
+    id: "RG033",
+    title: "Precondition on a const fn",
+    severity: "info",
+    category: "Spec Soundness",
+    summary: "A `const fn` has a `requires`, which doesn't bind a constant that calls it.",
+    remediation: "Check each constant that calls it by hand, or drop `const` if nothing needs it.",
+  },
+  {
+    id: "RG034",
+    title: "Byte Count That Misses Calls",
+    severity: "low",
+    category: "Spec Soundness",
+    summary: "A clause counts IO with `bytes_in` or `bytes_out`, which miss calls such as `pwrite64` and a file that is opened again.",
+    remediation: "Use `Transfers`, or have an `always io` rule out every other call.",
+  },
+  {
+    id: "RG035",
+    title: "Proofs That the Build Skips",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "A build that says less than it seems: `proves_on_build = False`, a non-empty `unproved_tests`, or a `rattle_join`, which checks no proof.",
+    remediation: "Prove on every build, or have CI build the `theorem_test` or the verdict.",
+  },
+  {
+    id: "RG036",
+    title: "Foreign Function That Says Too Little",
+    severity: "high",
+    category: "Axiom Boundary",
+    summary: "A foreign function is `safe` with no contract, or takes a raw pointer and has no starred clause. Rattle then assumes that any call is safe, or that it touches nothing there.",
+    remediation: "Say what it needs and does with `requires*` and `ensures*`, or have it take a `&mut`.",
+  },
+  {
+    id: "RG037",
+    title: "Code That Isn't Checked",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "A `cfg` that is never true turns an item off, or `#[path]` takes a module from outside the crate, so a contract here may cover nothing.",
+    remediation: "Delete the item that is turned off, and keep each module in the crate's own folder.",
   },
 ];
 
@@ -584,6 +632,9 @@ function parseFn(chars, at) {
     hasMutParam: params.includes("&mut") || params.includes("&pin mut"),
     isPartial: prefix.includes("#[partial"),
     isUnconfined: prefix.includes("#[unconfined]"),
+    isShared: findWord(prefix, "pub") !== -1,
+    isConst: findWord(prefix, "const") !== -1,
+    isSafe: findWord(prefix, "safe") !== -1,
     params,
     returnType,
     clauses,
@@ -1312,6 +1363,52 @@ function misleadingPattern(body) {
   return null;
 }
 
+// Where a line asks for more memory than there can be, or -1. Such a call never
+// returns.
+function endlessMemory(line) {
+  const out = findWord(line, "out_of_memory");
+  if (out !== -1 && line.slice(out + 13).trimStart().startsWith("(") && !line.slice(0, out).trimEnd().endsWith("fn")) return out;
+  for (const name of ["from_elem", "with_capacity", "vec"]) {
+    const at = findWord(line, name);
+    if (at === -1) continue;
+    const args = /^!?\s*[([]([^()[\]]*(?:\([^()]*\))?[^()[\]]*)[)\]]/.exec(line.slice(at + name.length));
+    const parts = args ? args[1].split(name === "vec" ? ";" : ",") : [];
+    const last = parts.length > 1 ? trim(parts.at(-1)) : "";
+    if (last === "!0" || last === "!0usize" || last === "usize::MAX") return at;
+  }
+  return -1;
+}
+
+// Whether an attribute turns its item off for good, or takes it from elsewhere.
+function uncheckedBy(clean, raw) {
+  const line = clean.replace(/\s/g, "");
+  if (/^#\[cfg\((any\(\)|false|not\(all\(\)\))\)\]/.test(line)) return "off";
+  if (!line.startsWith("#[path=")) return null;
+  const path = /"([^"]*)"/.exec(raw)?.[1] ?? "";
+  return path.startsWith("/") || path.split("/").includes("..") ? "elsewhere" : null;
+}
+
+// The text inside each foreign block, as [start, end] offsets.
+function foreignBlocks(chars, raw) {
+  const out = [];
+  const text = [...raw];
+  for (let i = 0; i < chars.length; i += 1) {
+    if (chars[i] !== "e" || wordAt(chars, i)?.text !== "extern") continue;
+    let at = skipWs(chars, i + 6);
+    if (chars[at] !== "{" || text.slice(i, at).join("").includes('"Rattle"')) continue;
+    const start = at;
+    let depth = 0;
+    for (; at < chars.length; at += 1) {
+      if (chars[at] === "{") depth += 1;
+      else if (chars[at] === "}") depth -= 1;
+      if (depth === 0) break;
+    }
+    out.push([start, at]);
+    i = at;
+  }
+  return out;
+}
+
 const isTestPath = (file) => file.split("/").some((seg) => seg === "tests" || seg === "test");
 
 function findAnttHole(line) {
@@ -1329,6 +1426,19 @@ function findAnttHole(line) {
     if (starts && (after === "" || after.startsWith(";") || after.startsWith("}"))) return [pos, kw];
   }
   return null;
+}
+
+// The body of each equation at the top level of a spec, with its first line.
+function specBlocks(lines) {
+  const out = [];
+  lines.forEach((line, i) => {
+    if (trim(line) === "") return;
+    if (!isSpace(line[0])) {
+      const eq = line.indexOf(" = ");
+      out.push([i + 1, eq === -1 ? "" : line.slice(eq + 3), eq !== -1 || line.endsWith(" =")]);
+    } else if (out.length && out.at(-1)[2]) out.at(-1)[1] += ` ${trim(line)}`;
+  });
+  return out;
 }
 
 function trivialDefinitions(lines) {
@@ -1436,6 +1546,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns) {
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
     }
+    const counts = clause.io && ["bytes_in", "bytes_out"].find((w) => findWord(body, w) !== -1);
+    if (counts) push("RG034", line, column, `\`${counts}\` misses calls such as \`pwrite64\` and a file that is opened again, so this clause may allow more than it seems to.`);
     const later = keyword === "requires" && owner ? asksForLater(owner, body) : undefined;
     if (later !== undefined) {
       push("RG030", line, column, `\`requires { ${body} }\` is about \`${later}.new\`, the value after the call. No caller can promise that, and the proof may assume it.`);
@@ -1470,6 +1582,29 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG006", i + 1, stub + 1, "Unfinished implementation macro (`todo!` / `unimplemented!`) leaves a runtime panic or proof hole.");
     }
   });
+
+  cleanLines.forEach((line, i) => {
+    const endless = endlessMemory(line);
+    if (endless !== -1) push("RG032", i + 1, endless + 1, "This asks for more memory than there can be, so it never returns, and any contract holds.");
+    const unchecked = uncheckedBy(line, rawLines[i] ?? "");
+    if (unchecked === "off") push("RG037", i + 1, 1, "This `cfg` is never true, so nothing checks or proves the item under it.");
+    if (unchecked === "elsewhere") push("RG037", i + 1, 1, "This module is a file outside of the crate's folder, which this scan doesn't read.");
+  });
+
+  const foreign = foreignBlocks(chars, raw);
+  for (const decl of decls) {
+    const [line, column] = locate(decl.offset);
+    if (decl.isConst && decl.isShared && decl.has("requires")) {
+      push("RG033", line, column, `\`${decl.name}\` is a \`const fn\`, so its \`requires\` doesn't bind a constant that calls it.`);
+    }
+    if (!foreign.some(([a, b]) => a < decl.offset && decl.offset < b)) continue;
+    const isStarred = decl.clauses.some((c) => chars[c.offset + c.keyword.length] === "*");
+    if (decl.params.includes("*mut ") || decl.params.includes("*const ")) {
+      if (!isStarred && (decl.isSafe || decl.clauses.length > 0)) push("RG036", line, column, `Foreign function \`${decl.name}\` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there.`);
+    } else if (decl.isSafe && decl.clauses.length === 0) {
+      push("RG036", line, column, `Foreign function \`${decl.name}\` is \`safe\` with no contract, so Rattle assumes that any call to it is safe.`);
+    }
+  }
 
   for (const decl of decls) {
     const [line, column] = locate(decl.offset);
@@ -1531,7 +1666,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
   }
 }
 
-function analyzeAntt(file, raw, metrics, findings) {
+function analyzeAntt(file, raw, specs, metrics, findings) {
   const rawLines = splitLines(raw);
   const isSpec = file.split("/").includes("specs");
   metrics[isSpec ? "anttSpecFiles" : "anttProofFiles"] += 1;
@@ -1554,6 +1689,20 @@ function analyzeAntt(file, raw, metrics, findings) {
   });
 
   if (isSpec) {
+    for (const [line, body] of specBlocks(cleanLines)) {
+      // An uppercase name may be a constructor here, unless `src/` has it as a
+      // constant.
+      const isWrong = (found) => {
+        const name = found.split(" ").at(-1);
+        return !/^[A-Z]/.test(name) || Boolean(specs?.constants.has(name));
+      };
+      const other = disguisedVariable(body);
+      const pattern = clausePatterns(body).map(([, p]) => misleadingPattern(p)).find((p) => p && isWrong(p)) ?? (other?.includes("◌") ? null : other);
+      if (pattern) {
+        pushFinding(findings, "RG021", file, line, 1, rawLines[line - 1] ?? "",
+          `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this definition may say less than it seems to.`);
+      }
+    }
     for (const [line, name] of trivialDefinitions(cleanLines)) {
       pushFinding(findings, "RG020", file, line, 1, rawLines[line - 1] ?? "",
         `Spec \`${name}\` is always \`⊤\`, so a contract that cites it says nothing.`);
@@ -1603,7 +1752,21 @@ function analyzeBazel(file, raw, metrics, findings) {
     }
   }
 
+  for (const [at, value] of bazelSettings(code, "proves_on_build")) {
+    if (findWord(resolveBazel(code, value), "False") !== -1) {
+      push("RG035", lineOf(at), "A build of this target doesn't check its proofs (`proves_on_build = False`). Only a `theorem_test` or a verdict does.");
+    }
+  }
+  for (const [at, value] of bazelSettings(code, "unproved_tests")) {
+    if (isNonemptyList(resolveBazel(code, value))) {
+      push("RG035", lineOf(at), "This target leaves some tests unproved (`unproved_tests = [...]`).");
+    }
+  }
+
   splitLines(code).forEach((line, i) => {
+    if (!isTest && /^\s*rattle_join\s*\(/.test(line)) {
+      push("RG035", i + 1, "`rattle_join` checks no proof, so what it builds has no guarantee.");
+    }
     if (line.includes("prechecked_proofs")) {
       push("RG011", i + 1, "Build rule consumes `prechecked_proofs`, trusting external proof generation artifacts.");
     }
@@ -1679,7 +1842,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
       analyzeRt(file, text, specs.get(crateOf(file)), metrics, findings);
       checkHiddenText("rt", file, content, findings);
     } else if (name.endsWith(".antt")) {
-      analyzeAntt(file, text, metrics, findings);
+      analyzeAntt(file, text, specs.get(crateOf(file)), metrics, findings);
       checkHiddenText("antt", file, content, findings);
     } else if (
       name === "BUILD.bazel" ||

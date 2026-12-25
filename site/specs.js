@@ -1,7 +1,7 @@
 // What a crate's `specs/` define, so that a contract that cites a definition can
 // be read as if it were written out. The same code as `src/specs.rs`.
 import { cleanAntt, cleanRt, findWord, isSpace, normalizeWs, splitLines, trim } from "./engine.js";
-import { isFunction, isPlainName, num, parseWords, sizeOf, words } from "./eval.js";
+import { isFunction, isPlainName, namesIn, num, parsePatterns, parseWords, patternBinds, sizeOf, words } from "./eval.js";
 
 const MAX_SIZE = 400;
 const MAX_DEPTH = 24;
@@ -13,8 +13,8 @@ const MAX_TEXT = 400;
 
 // Modules whose operators and functions mean what `eval.js` takes them to mean.
 const USUAL = new Set([
-  "Prim.Native.Nat", "RattleGenerated.Prelude", "RattleSpecs.ThisTarget", "native.Bool", "native.Nat",
-  "std.Bool", "std.Logic", "std.Nat", "std.Path",
+  "Prim.Native.Nat", "RattleGenerated.Prelude", "RattleSpecs.ThisTarget", "native.Bool", "native.List", "native.Nat",
+  "std.Bool", "std.List", "std.Logic", "std.Nat", "std.Option", "std.Path",
 ]);
 
 // The folder of the crate that a file belongs to, and the path in its folder.
@@ -78,7 +78,10 @@ function readConstants(raw) {
   return new Map([...out].filter(([, value]) => value));
 }
 
-const isUsual = (name) => isFunction(name) || name.includes("◌");
+// Names that a file may well use for something of its own. Then only what cites
+// them there is left alone.
+const COMMON = ["Some", "length", "take", "drop", "none", "some"];
+const isUsual = (name) => (isFunction(name) && !COMMON.includes(name)) || name.includes("◌");
 const EMPTY = () => ({ definitions: new Map(), imports: new Map() });
 
 // Reads one file, or gives an empty module if it might change what a usual name
@@ -148,9 +151,9 @@ function readBlocks(blocks, module) {
     if (sign === -1) definition.equations.push(null);
     else if (block[sign] === ":") definition.isSimple = isSimpleType([...block.slice(1, sign), ...block.slice(sign + 1)]);
     else {
-      const params = block.slice(1, sign);
-      const body = params.every((p) => p === "_" || isPlainName(p)) ? parseWords(block.slice(sign + 1)) : null;
-      definition.equations.push(body && { params, body });
+      const patterns = parsePatterns(block.slice(1, sign));
+      const body = patterns && parseWords(block.slice(sign + 1));
+      definition.equations.push(body && { patterns, body });
     }
   }
   return out;
@@ -190,7 +193,7 @@ function isSimpleType(list) {
   for (const word of list) {
     if (word === "(") inNames = true;
     else if (word === ":") inNames = false;
-    else if ([")", "→", "ℕ", "Bool", "Type", "0"].includes(word)) {
+    else if ([")", "→", "ℕ", "Bool", "Option", "List", "Type", "0"].includes(word)) {
       // `(ℕ → ℕ) → ..`: a function as an argument.
       if (inNames) return false;
     } else if (!inNames || !(isPlainName(word) || word === "_")) return false;
@@ -238,6 +241,80 @@ export function textOf(specs, name) {
   return null;
 }
 
+// Whether a file of the specs gives a usual name a meaning of its own.
+function hasOwn(specs, module, name) {
+  const here = specs.modules.get(module);
+  return Boolean(here && (here.definitions.has(name) || here.imports.has(name)));
+}
+
+// Whether a claim uses a name that a pattern gives.
+function mentions(e, pattern) {
+  if (e.name !== undefined) return patternBinds(pattern, e.name);
+  if (e.elim) return mentions(e.elim, pattern) || e.cases.some(([, body]) => mentions(body, pattern));
+  if (e.args) return e.args.some((a) => mentions(a, pattern));
+  return Boolean(e.op) && (mentions(e.left, pattern) || mentions(e.right, pattern));
+}
+
+// The most definitions that one claim can need.
+const MAX_RULES = 32;
+
+// Collects a definition with cases, and those that it needs, so that they can
+// call each other. Gives its place in `rules`, or null.
+function addRule(specs, rules, places, home, cited, { equations, isSimple }, arity) {
+  if (!isSimple || !equations.length || !equations.every((q) => q && q.patterns.length === arity)) return null;
+  const name = cited.slice(cited.lastIndexOf(".") + 1);
+  const key = `${home} ${name}`;
+  if (places.has(key)) return places.get(key);
+  const at = rules.length;
+  if (at === MAX_RULES) return null;
+  places.set(key, at);
+  rules.push(null);
+  const bodyOf = (e, names) => {
+    const all = (list) => {
+      const out = [];
+      for (const item of list) {
+        const value = bodyOf(item, names);
+        if (!value) return null;
+        out.push(value);
+      }
+      return out;
+    };
+    if (e.is) return e;
+    if (e.elim) {
+      const of = bodyOf(e.elim, names);
+      const cases = [];
+      for (const [pattern, body] of of ? e.cases : []) {
+        const says = bodyOf(body, [...names, ...namesIn(pattern)]);
+        if (!says) return null;
+        cases.push([pattern, says]);
+      }
+      return of && { elim: of, cases };
+    }
+    if (e.call && hasOwn(specs, home, e.call)) return null;
+    if (e.call || e.op) {
+      const args = all(e.op ? [e.left, e.right] : e.args);
+      if (!args) return null;
+      return e.op ? { op: e.op, left: args[0], right: args[1] } : { call: e.call, args };
+    }
+    if (e.name !== undefined && names.includes(e.name)) return e;
+    if (e.name === "zero") return { is: num(0n) };
+    const args = all(e.args ?? []);
+    const own = e.name ?? e.own;
+    if (!args || names.includes(own)) return null;
+    const found = find(specs, own, home);
+    const place = found && addRule(specs, rules, places, found[0], own, found[1], args.length);
+    return place === null ? null : { at: place, args };
+  };
+  const out = [];
+  for (const { patterns, body } of equations) {
+    const says = bodyOf(body, patterns.flatMap(namesIn));
+    if (!says) return null;
+    out.push({ patterns, body: says });
+  }
+  rules[at] = out;
+  return at;
+}
+
 // Writes out the definitions and constants that a claim cites, or gives null.
 export function expand(specs, expr) {
   let left = MAX_SIZE;
@@ -258,6 +335,23 @@ export function expand(specs, expr) {
       return out;
     };
     if (e.is) return e;
+    if (e.elim) {
+      const of = writeOut(e.elim, module, known, depth);
+      if (!of) return null;
+      const cases = [];
+      for (const [pattern, body] of e.cases) {
+        // What the case names hides what had that name. A value that is written
+        // out could then mean another thing.
+        const inner = new Map([...known].filter(([name]) => !patternBinds(pattern, name)));
+        if (module !== null && [...inner.values()].some((value) => mentions(value, pattern))) return null;
+        for (const name of namesIn(pattern)) inner.set(name, { name });
+        const says = writeOut(body, module, inner, depth);
+        if (!says) return null;
+        cases.push([pattern, says]);
+      }
+      return { elim: of, cases };
+    }
+    if (e.call && module !== null && hasOwn(specs, module, e.call)) return null;
     if (e.call) {
       const args = all(e.args);
       return args && { call: e.call, args };
@@ -280,13 +374,21 @@ export function expand(specs, expr) {
       const value = specs.constants.get(name.slice(6));
       return value && !given.length ? { is: value } : null;
     }
+    if (module !== null && name === "zero" && !given.length) return { is: num(0n) };
     const args = all(given);
     const found = args && find(specs, name, module);
     if (!found) return null;
-    const [home, { equations, isSimple }] = found;
-    if (equations.length !== 1 || !equations[0] || !isSimple || equations[0].params.length !== args.length) return null;
-    const inner = new Map(equations[0].params.map((p, i) => [p, args[i]]));
-    return writeOut(equations[0].body, home, inner, depth + 1);
+    const [home, definition] = found;
+    if (!definition.isSimple) return null;
+    const [first] = definition.equations;
+    if (definition.equations.length !== 1 || !first || first.patterns.length !== args.length
+      || !first.patterns.every((p) => p.any || p.name !== undefined)) {
+      const rules = [];
+      const at = addRule(specs, rules, new Map(), home, name, definition, args.length);
+      return at === null || rules.includes(null) ? null : { cites: name, rules, at, args };
+    }
+    const inner = new Map(first.patterns.map((p, i) => [p.name ?? "_", args[i]]));
+    return writeOut(first.body, home, inner, depth + 1);
   };
   return writeOut(expr, null, new Map(), 0);
 }
@@ -302,7 +404,7 @@ export function alwaysTrue(specs, clause) {
     if (e.op === "×") return isTrue(e.left, module, depth) && isTrue(e.right, module, depth);
     if (e.op === "⊎" || e.op === "∨₁") return isTrue(e.left, module, depth) || isTrue(e.right, module, depth);
     if (e.op === "→") return isTrue(e.right, module, depth);
-    if (e.op || e.call) return false;
+    if (e.op || e.call || e.elim) return false;
     const name = e.name ?? e.own;
     if (module !== null && e.name === "Unit") return true;
     if (depth === MAX_DEPTH) return false;
@@ -311,7 +413,7 @@ export function alwaysTrue(specs, clause) {
     const [home, { equations }] = found;
     const holds = equations.length > 0 && equations.every((q) =>
       // A parameter hides a definition of its name.
-      q && !(q.body.name !== undefined && q.params.includes(q.body.name)) && isTrue(q.body, home, depth + 1));
+      q && !(q.body.name !== undefined && q.patterns.some((p) => patternBinds(p, q.body.name))) && isTrue(q.body, home, depth + 1));
     if (holds && module === null) because ??= name;
     return holds;
   };
@@ -321,6 +423,7 @@ export function alwaysTrue(specs, clause) {
 // Whether a claim cites one of the crate's own definitions or constants.
 export function citesOwn(expr) {
   if (expr.own !== undefined) return true;
+  if (expr.elim) return citesOwn(expr.elim) || expr.cases.some(([, e]) => citesOwn(e));
   if (expr.args) return expr.args.some(citesOwn);
   return Boolean(expr.op) && (citesOwn(expr.left) || citesOwn(expr.right));
 }

@@ -143,7 +143,7 @@ def scan_repo(binary: Path, dest: Path) -> tuple[dict | None, float, str | None]
     t0 = time.perf_counter()
     try:
         p = subprocess.run(
-            [str(binary), "scan", str(dest), "--format", "json"],
+            [str(binary), "scan", str(dest), "--format", "json", "--all"],
             capture_output=True,
             text=True,
             encoding="utf-8",
