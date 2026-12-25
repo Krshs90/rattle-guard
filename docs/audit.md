@@ -13,7 +13,9 @@ Both versions in the second audit read the same new projects. Version 0.8.2 fixe
 - 0.8.2 no longer reports 6 of the 10 false ones.
 - It still reports all 7 true ones, and all 3 undecidable ones.
 
-**So about half of these findings are still wrong or not worth telling.** 20 is few: chance alone could explain the step from 41% to 53%. The share says nothing about one rule, or about the two rules that were left out.
+**So about half of these findings are still wrong or not worth telling.** 20 is few: chance alone could explain the step from 41% to 53%. With so few, the real share could be anywhere from 22% to 64% for 0.8.1, and from 32% to 73% for 0.8.2 (95% intervals). The share says nothing about one rule, or about the two rules that were left out.
+
+**0.8.2 found nothing new.** The two rows are separate draws of 20, with no finding in both. So the 10 true ones in the last row are other findings than the 7 above it, and not 3 more. 0.8.1 reports all 10 as well. Of the findings that this audit draws from, 0.8.1 has 632 and 0.8.2 has 340, and each of the 340 is one of the 632. What the new rules do is leave things out.
 
 What is still wrong in 0.8.2, and next to fix:
 
