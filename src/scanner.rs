@@ -136,6 +136,18 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             analyze(kind, rel, &old, specs, ignored, &mut before);
             let mut known = Baseline::from_findings(&before);
             findings.retain(|f| !known.take(&fingerprint(f)));
+            // A finding about a whole function is the same one when its contract is laid out anew.
+            let mut same: Vec<_> = before
+                .iter()
+                .filter(|f| known.take(&fingerprint(f)) && names_a_function(f))
+                .map(|f| (f.rule_id, f.message.clone()))
+                .collect();
+            findings.retain(|f| {
+                let at = same
+                    .iter()
+                    .position(|(rule, said)| *rule == f.rule_id && *said == f.message);
+                at.map(|at| same.swap_remove(at)).is_none()
+            });
         }
         match kind {
             SourceKind::Rt => {
@@ -855,7 +867,8 @@ fn check_contract_regressions(
     }
 }
 
-/// Top-level definitions, as (name, line, text without comments).
+/// Top-level definitions, as (name, line, text without comments). The text has
+/// a line for the type and one for each equation.
 pub fn spec_definitions(raw: &str) -> Vec<(String, usize, String)> {
     let clean = clean_antt(raw);
     let mut defs: Vec<(String, usize, String)> = Vec::new();
@@ -882,6 +895,9 @@ pub fn spec_definitions(raw: &str) -> Vec<(String, usize, String)> {
             };
         }
         if let Some(at) = current {
+            if !line.starts_with(char::is_whitespace) && !defs[at].2.is_empty() {
+                defs[at].2.push('\n');
+            }
             for word in line.split_whitespace() {
                 defs[at].2.push_str(word);
                 defs[at].2.push(' ');
@@ -891,18 +907,23 @@ pub fn spec_definitions(raw: &str) -> Vec<(String, usize, String)> {
     defs
 }
 
-/// What a definition says, whatever the brackets and order of its claims. Only
-/// one with a single equation is taken apart.
-fn says(text: &str) -> Vec<String> {
-    match text.split(" = ").collect::<Vec<_>>().as_slice() {
+fn names_a_function(f: &Finding) -> bool {
+    f.message.contains("unction `") || f.message.contains("ontract of `")
+}
+
+/// What a definition says, equation by equation, whatever the brackets and
+/// order of the claims in each. One with a `=` of its own inside stays whole.
+fn says(text: &str) -> Vec<Vec<String>> {
+    let one = |equation: &str| match equation.split(" = ").collect::<Vec<_>>().as_slice() {
         [head, body] => {
             let mut parts: Vec<String> = claims(body).into_iter().map(|(key, _)| key).collect();
             parts.sort();
             parts.push(head.to_string());
             parts
         }
-        _ => vec![text.to_string()],
-    }
+        _ => vec![equation.trim().to_string()],
+    };
+    text.lines().map(one).collect()
 }
 
 fn check_spec_changes(file: &str, old_raw: &str, new_raw: &str, findings: &mut Vec<Finding>) {

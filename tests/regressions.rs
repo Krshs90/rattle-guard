@@ -713,6 +713,64 @@ fn a_contract_written_another_way_is_no_finding() {
     assert!(found(old, "b ≤ a × (b ≡ 1)").contains("RG028"));
 }
 
+/// The same, for a definition with an equation for each case, and for a
+/// finding that the old contract had too.
+#[test]
+fn what_was_there_before_is_no_new_finding() {
+    let code = |clause: &str| {
+        format!("#[total]\npub fn f(x: &[u8]) -> Vec<u8>\n    ensures {{{clause}}}\n{{ g(x) }}\n")
+    };
+    let spec = |no: &str, yes: &str| {
+        format!("pub P : Bool → ℕ → Type 0\nP false a = {no}\nP true a = {yes}\n")
+    };
+    let dir = Dir::new(
+        "before",
+        &[
+            ("src/lib.rt", &code(" specs.Fine result ")),
+            ("specs/Lib.antt", &spec("a ≤ 4", "Q a")),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let path = dir.0.to_str().unwrap();
+    let found = |clause: &str, spec: String| {
+        fs::write(dir.0.join("src/lib.rt"), code(clause)).unwrap();
+        fs::write(dir.0.join("specs/Lib.antt"), spec).unwrap();
+        run(&[
+            "scan",
+            path,
+            "--diff",
+            "main",
+            "--new-only",
+            "--format",
+            "json",
+        ])
+        .1
+    };
+    let same = "\n  specs.Fine\n  result\n";
+    let out = found(same, spec("(a ≤ 4)", "(Q a)"));
+    assert!(out.contains("\"total\": 0"), "{out}");
+    for changed in [
+        spec("a ≤ 5", "Q a"),
+        spec("Q a", "a ≤ 4"),
+        spec("a ≤ 4", "⊤"),
+    ] {
+        assert!(found(same, changed.clone()).contains("RG028"), "{changed}");
+    }
+    // A second function with the same weakness is new.
+    fs::write(
+        dir.0.join("src/lib.rt"),
+        code(same) + &code(same).replace("fn f", "fn h"),
+    )
+    .unwrap();
+    let out = run(&["scan", path, "--diff", "main", "--new-only"]).1;
+    assert!(
+        out.contains("RG031") && out.contains("`h`") && !out.contains("`f`"),
+        "{out}"
+    );
+}
+
 #[test]
 fn diff_mode_sees_edits_that_are_not_committed() {
     let dir = Dir::new(

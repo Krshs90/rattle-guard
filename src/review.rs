@@ -45,7 +45,7 @@ pub fn render(target: &Path, opts: &ScanOptions) -> io::Result<String> {
                     definitions
                         .entry(name)
                         .or_default()
-                        .push(format!("{rel}:{line}  {}", text.trim()));
+                        .push(format!("{rel}:{line}  {}", text.trim().replace('\n', "")));
                 }
             }
             continue;
