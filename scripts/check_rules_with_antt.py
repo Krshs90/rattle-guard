@@ -2,16 +2,18 @@
 
 RG001 says that a postcondition always holds, and RG002 that a precondition
 never does. This writes random claims about `x` and `result`, scans them, and
-has AnTT try to prove each one, or its opposite. It fails if a rule fires on a
-claim that AnTT can't prove, and counts the claims that AnTT proves and the
+has AnTT try to prove what the rule would say of each. It fails if a rule fires
+on a claim that AnTT can't prove, and counts the claims that AnTT proves and the
 rule leaves out.
+
+The claims are built from a grammar, so AnTT can read and type every one, and
+this fails if it can't. They look nothing like the contracts that people write.
 
     ANTT=/path/to/antt ANTT_LIB=/path/to/rattle/antt/lib \\
         python3 scripts/check_rules_with_antt.py [how many] [seed]
 
-`--table FILE` writes each claim where AnTT and the rule disagree, with what each
-says. It doesn't say who is right: a rule can be too weak, and AnTT can know more
-than the rule was ever meant to.
+`--table FILE` writes each claim where AnTT and the rule disagree, and why the
+rule stays silent.
 """
 
 import json
@@ -49,6 +51,70 @@ def claim(r: random.Random, names: list[str], depth: int) -> str:
     return f" {r.choice(['→', '⊎', '⊎', '×', '×', '↔'])} ".join(f"({p})" for p in parts)
 
 
+# Why a rule stays silent, whether it was meant to see this, and what to do.
+WHY = {
+    "zero": ("Divides by zero", "Yes", "Fix the rule. Dividing by 0 gives 0 in AnTT, and the rule gives up there"),
+    "numbers": ("`min` or `max` of two numbers", "Yes", "Fix the rule. It never works these out"),
+    "min": ("Has a `min` or `max` of something unknown", "Yes", "Extend the rule, then look again. Some of these need the next row too"),
+    "algebra": ("Needs algebra with `x` or `result`, such as `x - y ≤ x`", "Not in general", "Known limitation, since AnTT is the prover. A few are easy to add, such as `0 % x ≡ 0`"),
+}
+WORK_OUT = {
+    "+": lambda a, b: a + b, "-": lambda a, b: max(a - b, 0), "*": lambda a, b: a * b,
+    "/": lambda a, b: a // b if b else 0, "%": lambda a, b: a % b if b else a,
+    "^": lambda a, b: a**b, "min": min, "max": max,
+}
+
+
+def worked_out(claim: str, *, min_max: bool) -> str:
+    """The same claim, with divisions by zero gone, and every sum of numbers done.
+    With `min_max`, a `min` or `max` of two numbers is done too."""
+    parts: list[str] = []
+
+    def one(m: re.Match) -> str:
+        inside = m[1].strip()
+        words = inside.split()
+        if len(words) == 1:
+            return inside
+        if len(words) == 3:
+            name, a, b = words if words[0] in ("min", "max") else (words[1], words[0], words[2])
+            if name in WORK_OUT and (min_max or name not in ("min", "max")):
+                if a.isdigit() and b.isdigit():
+                    return str(WORK_OUT[name](int(a), int(b)))
+                if b == "0" and name in "/%":
+                    return "0" if name == "/" else a
+        parts.append(f"({inside})")
+        return f"§{len(parts) - 1}"
+
+    while "(" in claim:
+        claim = re.sub(r"\(([^()]*)\)", one, claim)
+    while "§" in claim:
+        claim = re.sub(r"§(\d+)", lambda m: parts[int(m[1])], claim)
+    return claim
+
+
+def fired(cases: list[tuple[str, str]]) -> set[tuple[str, int]]:
+    """Which rule fires on which claim, each given with the rule that it is for."""
+    with tempfile.TemporaryDirectory() as tmp:
+        word = {"RG001": "ensures", "RG002": "requires"}
+        code = "".join(f"pub fn f{i}(x: u64) -> u64 {word[rule]} {{ {c} }} {{ x }}\n" for i, (rule, c) in enumerate(cases))
+        (Path(tmp) / "lib.rt").write_text(code, encoding="utf-8")
+        ran = subprocess.run([BIN, "scan", tmp, "--all", "--format", "json"], capture_output=True, text=True, check=True, encoding="utf-8")
+        return {(f["rule_id"], f["line"] - 1) for f in json.loads(ran.stdout)["findings"]}
+
+
+def reasons(silent: list[tuple[str, str]]) -> list[str]:
+    """Why each claim gets no finding, by making it simpler until it does."""
+    no_zero = fired([(rule, worked_out(c, min_max=False)) for rule, c in silent])
+    no_numbers = fired([(rule, worked_out(c, min_max=True)) for rule, c in silent])
+    return [
+        "zero" if (rule, i) in no_zero
+        else "numbers" if (rule, i) in no_numbers
+        else "min" if re.search(r"\bmin |\bmax ", worked_out(c, min_max=True))
+        else "algebra"
+        for i, (rule, c) in enumerate(silent)
+    ]
+
+
 def main() -> None:
     args = sys.argv[1:]
     table = None
@@ -60,62 +126,82 @@ def main() -> None:
     count = args[0] if args else 300
     seed = args[1] if len(args) > 1 else random.randrange(1 << 30)
     r = random.Random(seed)
-    # The clause, the claim in it, and what AnTT has to prove if the rule fires.
+    # The rule, the claim, and what AnTT has to prove if the rule fires.
     cases = []
     for i in range(count):
         if i % 2 == 0:
             c = claim(r, ["x", "result"], 2)
-            cases.append(("RG001", f"ensures {{ {c} }}", c, f"(x result : ℕ) → ({c})"))
+            cases.append(("RG001", c, f"(x result : ℕ) → ({c})"))
         else:
             c = claim(r, ["x"], 2)
-            cases.append(("RG002", f"requires {{ {c} }}", c, f"(x : ℕ) → ({c}) → ⊥"))
+            cases.append(("RG002", c, f"(x : ℕ) → ({c}) → ⊥"))
+    found = fired([(rule, c) for rule, c, _ in cases])
+
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder / "crate/src").mkdir(parents=True)
-        code = "".join(f"pub fn f{i}(x: u64) -> u64 {clause} {{ x }}\n" for i, (_, clause, _, _) in enumerate(cases))
-        (folder / "crate/src/lib.rt").write_text(code, encoding="utf-8")
-        ran = subprocess.run([BIN, "scan", folder / "crate", "--all", "--format", "json"], capture_output=True, text=True, check=True, encoding="utf-8")
-        found = {(f["rule_id"], f["line"] - 1) for f in json.loads(ran.stdout)["findings"]}
-
         lib = os.environ["ANTT_LIB"]
         project = {"name": "claims", "mounts": {"std": lib, "native": f"{lib}/native"}, "native-extensions": ["nat"]}
         (folder / "antt-project.json").write_text(json.dumps(project))
         (folder / "src").mkdir()
         (folder / "src/Lib.antt").write_text("mod Claims\n")
-        text = HEADER + BOTTOM + "".join(f"\nc{i} : {says}\nc{i} = grind\n" for i, (_, _, _, says) in enumerate(cases))
+        text = HEADER + BOTTOM + "".join(f"\nc{i} : {says}\nc{i} = grind\n" for i, (_, _, says) in enumerate(cases))
         (folder / "src/Claims.antt").write_text(text, encoding="utf-8")
         ran = subprocess.run([os.environ["ANTT"], "check", "src/Claims.antt"], cwd=folder, capture_output=True, text=True, check=False, encoding="utf-8")
         output = ran.stdout + ran.stderr
-        done = re.search(r"(\d+) declaration\(s\) admitted, (\d+) rejected", output)
-        unproved = {int(n) for n in re.findall(r"in `c(\d+)`", output)}
-        if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != count + 1:
-            raise SystemExit(f"seed {seed}: couldn't read what AnTT says:\n{output[-2000:]}")
+    done = re.search(r"(\d+) declaration\(s\) admitted, (\d+) rejected", output)
+    # The only thing that may go wrong is that there is no proof. A claim that
+    # AnTT can't read or type would say nothing about the rule.
+    unproved = {int(n) for n in re.findall(r"NoProofFound: .*?\bin `c(\d+)`", output)}
+    refuted = {int(n) for n in re.findall(r"NoProofFound: in `c(\d+)`.*the goal does not follow", output)}
+    if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != count + 1:
+        raise SystemExit(f"seed {seed}: couldn't read what AnTT says:\n{output[-2000:]}")
 
-    proved, agreed, wrong, rows = Counter(), Counter(), [], []
-    for i, (rule, clause, c, _) in enumerate(cases):
-        fires = (rule, i) in found
-        if fires == (i in unproved):
-            holds = "always holds" if rule == "RG001" else "never holds"
-            rows.append(f"| {rule} | `{clause}` | {'not proved' if i in unproved else holds} | {holds if fires else 'no finding'} |")
-        if i in unproved:
-            wrong += [f"{rule}: {c}"] if fires else []
-            continue
-        proved[rule] += 1
-        agreed[rule] += fires
+    fires = [(rule, i) in found for i, (rule, _, _) in enumerate(cases)]
+    wrong = [i for i in range(count) if fires[i] and i in unproved]
+    silent = [i for i in range(count) if not fires[i] and i not in unproved]
     if table:
-        table.write_text(
-            "# Where a rule and AnTT disagree\n\n"
-            f"`python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE` wrote this. Of {count} random contracts, "
-            f"AnTT and the rule disagree on these {len(rows)}.\n\n"
-            "This table doesn't say who is right. A rule can be too weak, and AnTT can know more than the rule was ever meant to. "
-            "\"Not proved\" means that AnTT's `grind` found no proof, and not that the claim is false.\n\n"
-            "| Rule | Contract | AnTT says | The rule says |\n| :--- | :--- | :--- | :--- |\n" + "\n".join(rows) + "\n",
-            encoding="utf-8",
-        )
+        version = subprocess.run([os.environ["ANTT"], "--version"], capture_output=True, text=True, check=True).stdout.strip()
+        why = reasons([cases[i][:2] for i in silent])
+        table.write_text(page(count, seed, version, cases, sum(fires), wrong, refuted, unproved, silent, why), encoding="utf-8")
     if wrong:
-        raise SystemExit(f"seed {seed}: AnTT can't prove what these findings say:\n" + "\n".join(wrong))
-    counts = ", ".join(f"{rule} found {agreed[rule]} of {proved[rule]}" for rule in sorted(proved))
-    print(f"seed {seed}: AnTT proved every finding. Of the claims that it proves, {counts}")
+        raise SystemExit(f"seed {seed}: AnTT can't prove what these findings say:\n" + "\n".join(f"{cases[i][0]}: {cases[i][1]}" for i in wrong))
+    proved = Counter(rule for i, (rule, _, _) in enumerate(cases) if i not in unproved)
+    left = Counter(cases[i][0] for i in silent)
+    counts = ", ".join(f"{rule} found {proved[rule] - left[rule]} of {proved[rule]}" for rule in sorted(proved))
+    print(f"seed {seed}: AnTT proved all {sum(fires)} findings. Of the claims that it proves, {counts}")
+
+
+def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, why) -> str:
+    clause = lambda i: f"`{'ensures' if cases[i][0] == 'RG001' else 'requires'} {{ {cases[i][1]} }}`"
+    says = {"RG001": "always holds", "RG002": "never holds"}
+    kinds = [k for k in WHY if k in why]
+    per = Counter((k, cases[i][0]) for i, k in zip(silent, why))
+    rules = sorted({cases[i][0] for i in silent})
+    rows = [f"| {cases[i][0]} | {clause(i)} | {'false' if i in refuted else 'not decided'} | {says[cases[i][0]]} | wrong, or not known |" for i in wrong]
+    rows += [f"| {cases[i][0]} | {clause(i)} | {says[cases[i][0]]} | no finding | {WHY[k][0]} |" for i, k in sorted(zip(silent, why), key=lambda t: (kinds.index(t[1]), t[0]))]
+    out = [
+        "# Where a rule and AnTT disagree", "",
+        f"RG001 says that a postcondition always holds, and RG002 that a precondition never does. This is how often that is right on {count} random contracts, going by AnTT, Rattle's own proof assistant.", "",
+        "| | Contracts |", "| :--- | ---: |",
+        f"| **The rule fires, and AnTT has no proof** | **{len(wrong)} of {fires}** |",
+        f"| The rule is silent, and AnTT has a proof | {len(silent)} of {count - len(unproved)} |", "",
+        "The first row is the one that must stay at zero, and the script fails if it doesn't. The second row is what the rules miss:", "",
+        f"| Why the rule is silent | {' | '.join(rules)} | Meant to see it? | What to do |",
+        f"| :--- |{' ---: |' * len(rules)} :--- | :--- |",
+        *(f"| {WHY[k][0]} | {' | '.join(str(per[k, rule]) for rule in rules)} | {WHY[k][1]} | {WHY[k][2]} |" for k in kinds), "",
+        "The script finds the reason by making the contract simpler until the rule fires. Whether the rule was meant to see it is our own call.", "",
+        "## Run it again", "", "```sh", f"python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE", "```", "",
+        f"- **Seed:** {seed}. The same seed gives the same contracts.",
+        f"- **AnTT:** `{version}`", "",
+        "## What the contracts are", "",
+        "- **None is malformed.** A grammar builds them, AnTT reads and types every one, and the script fails if it can't.",
+        "- **None is realistic.** Each compares sums of `x`, `result` and the numbers 0 to 3, with `+ - * / % ^ min max`, up to two deep. Half join two or more of those with `×`, `⊎`, `→` or `↔`. People don't write contracts like that, and far fewer of theirs are useless, so these shares say nothing about real projects. [The audit](../docs/audit.md) does.",
+        f"- **AnTT gives up on some.** It shows that {len(refuted)} of the {len(unproved)} without a proof don't follow, and leaves {len(unproved - refuted)} undecided.",
+        "- **Not covered:** definitions, lists, options, `elim`, quantifiers, and signs that the rules also read and AnTT may not, such as `==` and `&&`.", "",
+        "## Every disagreement", "",
+        "| Rule | Contract | AnTT says | The rule says | Why |", "| :--- | :--- | :--- | :--- | :--- |", *rows, "",
+    ]
+    return "\n".join(out)
 
 
 if __name__ == "__main__":

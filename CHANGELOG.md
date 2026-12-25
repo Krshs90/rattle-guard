@@ -24,8 +24,8 @@ This release also has everything in 0.8.1 below, which had no release of its own
 
 ### Added
 - RG001 and RG002 find more contracts that always or never hold, such as `0 ≤ result * 2` and `requires { x ≢ x }`. They now read `≢`, `↔` and `^`. Of 664 random contracts that AnTT proves to be like that, they find 431, up from 133.
-- `scripts/check_rules_with_antt.py` has AnTT prove what these two rules say of random contracts, and fails if it can't. It runs with this project's own proof checks.
-- [A table](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) of every contract in one such run where AnTT and a rule disagree, with what each says.
+- `scripts/check_rules_with_antt.py` has AnTT prove what these two rules say of random contracts, and fails if it can't. In 25 runs with 10,000 contracts, AnTT proved all 1,711 findings. It runs with this project's own proof checks.
+- [A table](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) of every contract in one such run where AnTT and a rule disagree, with the reason for each, and the seed and the build of AnTT to run it again.
 - [Two audits](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) of what rattle-guard reports on public projects, with a call and a reason for each finding. In the second, 10 of the 19 that could be decided were right, so there is more to do.
 
 ### Fixed
