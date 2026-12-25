@@ -654,6 +654,25 @@ fn init_sets_up_a_project_in_one_go() {
     .unwrap();
     assert_eq!(run(&gate).0, 1);
     assert_eq!(run(&["init", inner]).0, 2);
+
+    // It keeps a list of known findings that someone may have picked.
+    fs::remove_file(dir.0.join(".github/workflows/rattle-guard.yml")).unwrap();
+    dir.write("rattle-guard.baseline", "# mine\n");
+    let (code, out, _) = run(&["init", inner]);
+    assert!(code == 0 && out.contains("Kept"), "{out}");
+    assert_eq!(text("rattle-guard.baseline"), "# mine\n");
+    assert!(text(".github/workflows/rattle-guard.yml").contains("baseline:"));
+
+    // It writes nothing through a link that leads out of the project.
+    #[cfg(unix)]
+    {
+        let away = Dir::new("init_away", &[("x", "")]);
+        fs::remove_dir_all(dir.0.join(".github")).unwrap();
+        std::os::unix::fs::symlink(&away.0, dir.0.join(".github")).unwrap();
+        assert_eq!(run(&["init", inner, "--force"]).0, 2);
+        assert_eq!(text("rattle-guard.baseline"), "# mine\n");
+        assert_eq!(fs::read_dir(&away.0).unwrap().count(), 1);
+    }
 }
 
 /// A contract that is only written another way says as much as before.

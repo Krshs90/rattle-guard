@@ -254,6 +254,33 @@ h2 { font-size: 16px; font-weight: 600 } .of { color: #a1a1aa; font-size: 14px; 
 )
 
 
+COMPARISON = (
+    BASE
+    + """
+body { width: 1080px; padding: 34px 40px 32px }
+h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 } h1 + p { color: #a1a1aa; font-size: 15px; margin: 6px 0 24px }
+.rows { display: grid; grid-template-columns: 130px 1fr 1fr; column-gap: 28px; row-gap: 11px; align-items: center }
+h2 { font-size: 16px; font-weight: 600 } h2 span { display: block; color: #a1a1aa; font-size: 14px; font-weight: 400; margin: 3px 0 6px }
+.name { color: #a1a1aa; font-size: 15px; white-space: nowrap } .bar { display: flex; align-items: center; gap: 10px; border-left: 1px solid #3f3f46; height: 24px }
+.bar i { height: 18px; background: #71717a; border-radius: 0 4px 4px 0 } .bar b { font-size: 15px; font-weight: 600; color: #d4d4d8 }
+.us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa }
+</style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>"""
+)
+
+
+def comparison_page() -> str:
+    data = json.loads((ROOT / "scripts/media/comparison.json").read_text(encoding="utf-8"))
+    rows = f"""<span></span><h2>Weaker contracts caught<span>Of {data['weaker']}. More is better</span></h2><h2>False alarms on harmless changes<span>Of {data['harmless']}. Fewer is better</span></h2>"""
+    for tool in data["tools"]:
+        us = " us" if tool["name"] == "rattle-guard" else ""
+        rows += f'<span class="name{us}">{tool["name"]}</span>'
+        for key, of in (("caught", data["weaker"]), ("false", data["harmless"])):
+            share = tool[key] / of * 100
+            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.0f}%</b></div>'
+    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before this release was written"
+    return COMPARISON.replace("__NOTE__", note).replace("__ROWS__", rows)
+
+
 def versions_page() -> str:
     data = json.loads((ROOT / "scripts/media/versions.json").read_text(encoding="utf-8"))
 
@@ -416,6 +443,10 @@ def main() -> None:
         chart.evaluate("document.fonts.ready")
         chart.screenshot(path=str(assets / "versions.png"))
         shutil.copy(assets / "versions.png", ROOT / "site/versions.png")
+        chart.set_viewport_size({"width": 1080, "height": 100})
+        chart.set_content(comparison_page())
+        chart.evaluate("document.fonts.ready")
+        chart.screenshot(path=str(assets / "comparison.png"), full_page=True)
 
         report = tmp_path / "report.html"
         subprocess.run([BIN, "scan", "examples/ai_cheated_crate", "--html", report], cwd=ROOT, stdout=subprocess.DEVNULL, check=False)

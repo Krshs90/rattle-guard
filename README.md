@@ -97,7 +97,7 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 
 - **It doesn't prove your code.** It reads text, and only `prove` runs AnTT, on contracts alone. `NO_FINDINGS` means that no rule matched, not that a crate is verified or its contracts are right.
 - **It can't judge meaning.** A contract can be specific and still wrong.
-- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows only simple definitions, of numbers, booleans and claims about them, and doesn't expand macros.
+- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows definitions of numbers, booleans, options and lists, tries them on small values, and doesn't expand macros.
 - **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. The rules point at what to read.
 
 Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
@@ -108,7 +108,7 @@ On 2026-12-25, v0.7.0 scanned 100 public Rattle repos (13,360 files) in 2.8 seco
 
 ## Safe on code you don't trust
 
-It only reads. Apart from `mutate`, which runs the build that you give it, it never builds or runs what it scans. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
+It never builds or runs what it scans, apart from `mutate`, which runs the build that you give it. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
 
 ## Contributing
 

@@ -156,8 +156,10 @@ pub fn run(settings: &Settings) -> Result<String, String> {
         .iter()
         .filter(|f| f.severity >= Severity::High)
         .count();
-    let has_known = serious > 0;
-    if has_known {
+    // Someone may have picked what is in the one that is there.
+    let keeps_known = root.join(KNOWN).exists() && !settings.force;
+    let has_known = serious > 0 || keeps_known;
+    if serious > 0 && !keeps_known {
         let known = Baseline::from_findings(&report.findings);
         plan.push(Planned {
             path: root.join(KNOWN),
@@ -209,6 +211,21 @@ pub fn run(settings: &Settings) -> Result<String, String> {
         (None, false) => {}
     }
 
+    // Nothing is written if a link leads out of the project.
+    for file in &plan {
+        let inside = file.path.strip_prefix(&root).unwrap_or(&file.path);
+        let mut at = root.clone();
+        for part in inside.components() {
+            at.push(part);
+            if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(format!(
+                    "'{}' is a symbolic link, and this doesn't write through one",
+                    visible(&at.display().to_string())
+                ));
+            }
+        }
+    }
+
     let _ = writeln!(
         out,
         "{}",
@@ -257,6 +274,9 @@ pub fn run(settings: &Settings) -> Result<String, String> {
                 f.line
             );
         }
+    }
+    if keeps_known {
+        let _ = writeln!(out, "\nKept `{KNOWN}` as it was. --force writes it again.");
     }
     if let Some(note) = badge_note {
         let _ = writeln!(out, "\n{note}");
