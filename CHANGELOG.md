@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `proved/score`, the scoring rule written in Rattle with its proofs. A test compares it with the Rust scoring.
 - A workflow that proves it and `examples/verified_bytes` with a prebuilt Rattle compiler. It runs only when started by hand.
 
+### Changed
+- `examples/verified_bytes` no longer depends on Rattle's standard library, which it didn't use.
+
 ## [0.4.0] - 2026-12-24
 
 The scanner now reads Rattle's own syntax, and scores will change, mostly down. The terminal report prints findings first and the verdict last, with at most 10 findings for each rule.

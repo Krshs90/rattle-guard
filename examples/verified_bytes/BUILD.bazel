@@ -1,6 +1,3 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
-rattle_library(
-    name = "verified_bytes",
-    deps = ["@rattle//library/std"],
-)
+rattle_library(name = "verified_bytes")

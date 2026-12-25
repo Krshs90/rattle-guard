@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
+# Neither crate uses the standard library, whose proofs need far more memory.
 jobs:
-  prove:
+  score:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,8 +36,18 @@ jobs:
             echo "- Exit status: $status, as its contract says"
             echo "- SHA-256 of the executable: \`$(sha256sum "./$program" | cut -d ' ' -f 1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - uses: CS21B043/setup-rattle@0f790c421bc7aa635cd3db409cca551f849e0fa5 # v1.0.3
       - name: Prove examples/verified_bytes
-        if: ${{ !cancelled() }}
         run: |
           cp -r examples/verified_bytes "$RUNNER_TEMP/verified_bytes"
           cd "$RUNNER_TEMP/verified_bytes"
