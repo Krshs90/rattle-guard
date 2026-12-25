@@ -186,7 +186,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.8.0
+      - uses: Krshs90/rattle-guard@v0.8.1
         with:
           fail-on: "high"
           comment: "true"

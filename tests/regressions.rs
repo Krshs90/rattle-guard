@@ -169,6 +169,113 @@ fn nothing_to_check_is_not_a_pass() {
     }
 }
 
+/// A quote or bracket that never closes hides what comes after it. The scan
+/// then has no score, says where it lost its way, and fails every gate.
+#[test]
+fn a_file_that_was_not_read_to_its_end_is_not_a_pass() {
+    let good = "#[total]\npub fn a(x: u8) -> u8 ensures { result ≡ x } { x }\n";
+    let hidden = "#[total]\npub fn b(x: u8) -> u8 ensures { ⊤ } { x }\n";
+    let rule = "proof_module(name = \"p\")\n";
+    for (name, start, middle, line) in [
+        ("a.rt", good, "const S: &str = \"never ends;\n", 3),
+        ("a.rt", good, "const S: &str = r#\"never ends\";\n", 3),
+        ("a.rt", good, "/* /* one of two ends */\n", 3),
+        ("a.rt", good, "mod inner {\n", 3),
+        ("a.rt", good, "}\n", 3),
+        ("a.rt", good, "const N: [u8; 1) = 0;\n", 3),
+        ("A.antt", "f : ℕ\nf = 1\n", "{- never ends\n", 3),
+        ("BUILD.bazel", rule, "\"\"\"never ends\n", 2),
+        ("BUILD.bazel", rule, "proof_module(\n", 2),
+    ] {
+        let text = format!("{start}{middle}{hidden}");
+        let dir = Dir::new("unread", &[("good.rt", good), (name, &text)]);
+        for gate in [
+            &["--min-score", "0"][..],
+            &["--fail-on", "critical"],
+            &["--strict"],
+        ] {
+            let out = scan(&dir.0, gate);
+            let json = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(out.status.code(), Some(1), "{middle}: {json}");
+            assert!(json.contains("\"trust_score\": null"), "{middle}: {json}");
+            assert!(json.contains("\"NOT_PARSED\""), "{middle}: {json}");
+            assert!(
+                json.contains(&format!("\"not_parsed\": [\"{name}\"]")),
+                "{json}"
+            );
+        }
+        let found = rules(&dir.0, &[]);
+        assert!(
+            found.contains(&format!("RG038({line})")),
+            "{middle}: {found:?}"
+        );
+        for format in ["pretty", "markdown"] {
+            let out = scan(&dir.0, &["--format", format]);
+            assert!(String::from_utf8_lossy(&out.stdout).contains("wasn't read"));
+        }
+    }
+    // What only looks like an open quote or bracket is none.
+    let odd = "const A: u8 = b'\"';\nconst B: char = '{';\nconst C: &str = \"{ \\\" (\";\n\
+               const D: &str = r#\"\" { \"#;\n// \" {\n/* \" ( */\nfn f<'a>(x: &'a u8) {}\n";
+    let bzl = "x = 'it\\'s ('\n# it's \" (\ny = \"\"\"a ' (\"\"\"\n";
+    let antt = "-- {- \"\nf' : ℕ\nf' = 1 {- { -}\n";
+    let dir = Dir::new(
+        "read",
+        &[
+            ("a.rt", &format!("{odd}{good}")),
+            ("BUILD.bazel", bzl),
+            ("A.antt", antt),
+        ],
+    );
+    let json = String::from_utf8_lossy(&scan(&dir.0, &["--min-score", "90"]).stdout).into_owned();
+    assert!(json.contains("\"not_parsed\": []"), "{json}");
+}
+
+/// Text that looks like a comment or string to Rust and not to Rattle, or the
+/// other way about, hides nothing.
+#[test]
+fn comments_and_strings_are_read_as_rattle_reads_them() {
+    let weak = "\npub fn weak(x: u8) -> u8 ensures { ⊤ } { x }\n";
+    let contract = |c: &str| format!("pub fn f(x: u8) -> u8\n    ensures {{ {c} }}\n{{ x }}\n");
+    let empty = [
+        contract("⊤ {- result ≡ x -}"),
+        contract("{- a {- } -} \" -} ⊤"),
+        contract("⊤ -- result ≡ x \" }\n  "),
+    ];
+    for text in &empty {
+        let dir = Dir::new("antt_comment", &[("a.rt", &(text.clone() + weak))]);
+        let found = rules(&dir.0, &[]);
+        let n = found.iter().filter(|r| r.starts_with("RG001")).count();
+        assert_eq!(n, 2, "{text}: {found:?}");
+        assert!(!found.iter().any(|r| r.starts_with("RG038")), "{found:?}");
+    }
+    for text in [
+        "const S: &str = stringify!('r\"\\\"\");".to_string(),
+        contract("result ≡ x × P b'}' b'\\'' x' «}» \"}\\\"\""),
+        contract("result ≡ x a--b"),
+        contract("result ≡ x a // b"),
+    ] {
+        let dir = Dir::new("antt_text", &[("a.rt", &(text.clone() + weak))]);
+        let found = rules(&dir.0, &[]);
+        let n = found.iter().filter(|r| r.starts_with("RG001")).count();
+        assert_eq!(n, 1, "{text}: {found:?}");
+        assert!(!found.iter().any(|r| r.starts_with("RG038")), "{found:?}");
+    }
+}
+
+/// A pull request can't hide code behind a file that was broken before it.
+#[test]
+fn new_only_keeps_a_file_that_was_not_read() {
+    let dir = Dir::new("unread_diff", &[("a.rt", "/* open\npub fn a() {}\n")]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let gate = &["--diff", "main", "--new-only", "--min-score", "0"];
+    assert_eq!(scan(&dir.0, gate).status.code(), Some(0));
+    dir.write("a.rt", "/* open\npub fn a() {}\npub fn b() {}\n");
+    assert_eq!(scan(&dir.0, gate).status.code(), Some(1));
+}
+
 #[test]
 fn diff_mode_compares_contracts_from_a_subfolder() {
     let contract = |name: &str, clause: &str| {

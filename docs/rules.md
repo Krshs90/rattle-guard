@@ -462,3 +462,25 @@ pub fn larger(x: u8, y: u8) -> u8
 ```
 
 **Fix:** Delete the item that is turned off, and keep each module in the crate's own folder.
+
+---
+
+<a id="rg038"></a>
+
+## `RG038` — File Not Read to Its End (**HIGH**)
+
+Flags a comment, string or bracket that never closes, or a closing bracket with no partner. What comes after it was skipped, or may be read wrong, so a file like this can hide anything. The scan then says `NOT_PARSED` in place of a score, and fails if it has any gate. JSON lists the files under `not_parsed`. With `--new-only`, a change to such a file counts as new even if the file was broken before.
+
+A clause is AnTT, and `--` starts a comment there. So `ensures { result ≡ x -- note }` on one line comments out its own `}`.
+
+**Bad:**
+```rust
+/* The end of this comment is missing.
+
+#[total]
+pub fn larger(x: u8, y: u8) -> u8
+    ensures { ⊤ }
+{ x }
+```
+
+**Fix:** Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.

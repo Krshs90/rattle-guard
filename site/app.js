@@ -376,7 +376,7 @@ function showBuiltin(kind) {
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (19 of the 35 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (19 of the 36 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -610,6 +610,7 @@ function statusClassFor(verdict) {
 function verdictShort(verdict) {
   return isClean(verdict) ? "NO MAJOR"
     : verdict === "NOT_ENOUGH_DATA" ? "NOT SCORED"
+    : verdict === "NOT_PARSED" ? "NOT READ"
     : verdict === "REVIEW_REQUIRED" ? "REVIEW"
     : "UNVERIFIED";
 }
@@ -621,6 +622,7 @@ function buildReportsView(data) {
   const v = agg.verdicts || {};
   const vc = CLEAN_VERDICTS.reduce((n, k) => n + (v[k] || 0), 0);
   const ns = v.NOT_ENOUGH_DATA || 0;
+  const np = v.NOT_PARSED || 0;
   const rr = v.REVIEW_REQUIRED || 0;
   const uc = v.UNVERIFIED_OR_COMPROMISED || 0;
   const sev = agg.severity_totals || {};
@@ -904,6 +906,7 @@ function buildReportsView(data) {
     ["REVIEW_REQUIRED", `Review ${rr}`],
     ["UNVERIFIED_OR_COMPROMISED", `Unverified ${uc}`],
     ...(ns ? [["NOT_ENOUGH_DATA", `Not scored ${ns}`]] : []),
+    ...(np ? [["NOT_PARSED", `Not fully read ${np}`]] : []),
   ];
 
   const filterStripEl = el("div", { className: "filter-strip", role: "group", "aria-label": "Filter repositories by verdict" });

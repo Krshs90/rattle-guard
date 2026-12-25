@@ -9,8 +9,8 @@ use crate::baseline::{fingerprint, Baseline};
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::git;
 use crate::lexer::{
-    clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, parse_fns, FnDecl,
-    LineIndex,
+    clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
+    lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
 use crate::model::{AuditReport, CrateMetrics, Finding, SeverityCounts};
 use crate::passes::{self, specs_of, Opened};
@@ -25,6 +25,8 @@ const MAX_DEPTH: usize = 64;
 const MAX_THREADS: usize = 8;
 /// The stack of each thread that reads clauses. The parser recurses.
 pub const STACK: usize = 64 * 1024 * 1024;
+/// The rule for a file that wasn't read to its end.
+pub const UNREAD: &str = "RG038";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -135,7 +137,8 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             let ignored = &mut CrateMetrics::default();
             analyze(kind, rel, &old, specs, ignored, &mut before);
             let mut known = Baseline::from_findings(&before);
-            findings.retain(|f| !known.take(&fingerprint(f)));
+            // It is new that nobody knows what this change does to such a file.
+            findings.retain(|f| f.rule_id == UNREAD || !known.take(&fingerprint(f)));
             // A finding about a whole function is the same one when its contract is laid out anew.
             let mut same: Vec<_> = before
                 .iter()
@@ -429,7 +432,42 @@ fn analyze(
     }
     if kind != SourceKind::VerdictAxioms {
         check_hidden_text(kind, file, raw, findings);
+        check_unread(kind, file, raw, findings);
     }
+}
+
+/// A file that wasn't read to its end can hide anything, so it has no score.
+fn check_unread(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
+    // The lines of a `.bazelrc` are options for a shell, with no brackets to pair.
+    if file.ends_with(".bazelrc") {
+        return;
+    }
+    let (clean, open) = match kind {
+        SourceKind::Rt => lex_rt(raw),
+        SourceKind::Antt => lex_antt(raw),
+        _ => lex_bazel(raw, true),
+    };
+    let Some((at, why)) = unread(open, &clean) else {
+        return;
+    };
+    let before = raw.chars().take(at).filter(|c| *c == '\n').count();
+    let start = raw
+        .chars()
+        .take(at)
+        .collect::<Vec<_>>()
+        .iter()
+        .rposition(|c| *c == '\n')
+        .map_or(0, |n| n + 1);
+    let line = raw.lines().nth(before).unwrap_or("");
+    push_finding(
+        findings,
+        UNREAD,
+        file,
+        before + 1,
+        at - start + 1,
+        line,
+        why,
+    );
 }
 
 #[derive(Default)]

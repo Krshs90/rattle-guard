@@ -47,6 +47,7 @@ export function groupFindings(findings) {
 
 // What to read first, and why it comes before the rest.
 const ORDER = [
+  ["RG038", "nobody knows what the rest of this file holds"],
   ["RG029", "this change edits what the audit looks at"],
   ["RG015", "this change lets the function do more than before"],
   ["RG003", "nothing that this target builds is proved"],

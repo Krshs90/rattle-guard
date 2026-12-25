@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-25
+
+A file that rattle-guard can't read to its end no longer passes as a clean one. Thanks to the readers on dev.to who asked for this.
+
+### Added
+- RG038 for a comment, string or bracket that never closes. The scan then says `NOT_PARSED` and gives no score, and any gate fails: `--min-score`, `--fail-on`, `--strict` and the Action. Before, a file with an unclosed string could score 98/100, with everything after it skipped. JSON lists such files under `not_parsed`.
+
+### Fixed
+- Comments and strings in a clause follow the rules of Rattle's own parser. A contract that is only `⊤` with a comment `{- … -}` beside it is now found, and so is code after a quote or brace in such a comment.
+- A lifetime such as `'r` before a string no longer looks like the start of a raw string, which hid the code after it.
+- An AnTT name that ends in `--` no longer starts a comment.
+
+### Changed
+- A project that keeps broken files on purpose, such as tests of a parser, now has to leave them out with `ignore` in `rattle-guard.toml` to get a score.
+
 ## [0.8.0] - 2026-12-25
 
 Shorter reports, wrong code that your contracts would accept, and six new rules.

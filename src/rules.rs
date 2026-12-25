@@ -327,6 +327,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL_DETAILS.md — 'Code under a false `cfg` is neither checked nor proved'",
         remediation: "Delete the item that is turned off, and keep each module in the crate's own folder.",
     },
+    RuleDef {
+        id: "RG038",
+        title: "File Not Read to Its End",
+        severity: Severity::High,
+        category: Category::ProofHygiene,
+        summary: "A comment, string or bracket never closes, so what comes after it was skipped or may be read wrong. The scan gives no score, and fails if it has a gate.",
+        threat_model_ref: "A limit of rattle-guard, and not of Rattle: a file that can't be read isn't a clean one",
+        remediation: "Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.",
+    },
 ];
 
 /// Where each rule has a page, at its id in lowercase.
