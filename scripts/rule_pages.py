@@ -42,17 +42,33 @@ def inline(text: str) -> str:
     return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, joined)
 
 
+def blocks(markdown: str) -> list[str]:
+    """Paragraphs, lists and blocks of code, each on its own."""
+    out: list[list[str]] = [[]]
+    in_code = False
+    for line in markdown.strip().split("\n"):
+        is_fence = line.startswith("```")
+        if (is_fence and not in_code) or (not line and not in_code):
+            out.append([])
+        if line or in_code:
+            out[-1].append(line)
+        if is_fence:
+            if in_code:
+                out.append([])
+            in_code = not in_code
+    return ["\n".join(b) for b in out if b]
+
+
 def body(markdown: str) -> str:
     out: list[str] = []
-    for block in re.split(r"\n\n(?=(?:[^`]*```[^`]*```)*[^`]*\Z)|\n(?=```\w)", markdown.strip()):
-        block = block.strip("\n")
+    for block in blocks(markdown):
         if block.startswith("```"):
-            code = block.split("\n", 1)[1].rsplit("```", 1)[0].rstrip("\n")
+            code = "\n".join(block.split("\n")[1:-1])
             out.append(f'<pre class="rule-code" tabindex="0"><code>{html.escape(code)}</code></pre>')
         elif block.startswith("- "):
-            items = re.split(r"\n- ", block[2:])
+            items = block[2:].split("\n- ")
             out.append("<ul>" + "".join(f"<li>{inline(i)}</li>" for i in items) + "</ul>")
-        elif block:
+        else:
             out.append(f"<p>{inline(block)}</p>")
     return "\n        ".join(out)
 

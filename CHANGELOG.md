@@ -9,10 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.0] - 2026-12-25
 
-Works in more editors.
+Helps you fix a weak contract, in more editors, and scans in half the time.
 
 ### Added
-- `rattle-guard lsp`, a language server that shows findings and which answers each contract lets through. Tested in Neovim, Helix and Emacs. [docs/editors.md](https://github.com/Krshs90/rattle-guard/blob/main/docs/editors.md) has the settings.
+- `rattle-guard suggest` writes a contract that leaves one answer, from the function's body, from what the contract already says, or from examples such as `--example "larger(1, 2) = 2"`. It also says when the body gives an answer that the contract refuses. In 14 public projects it had 45 suggestions, and AnTT proved that each leaves one answer.
+- `rattle-guard says` puts each contract in plain words, and looks up the definitions, constants and imported names that it cites.
+- `rattle-guard lsp`, a language server with findings, answers, plain words and quick fixes. Tested in Neovim, Helix and Emacs. [docs/editors.md](https://github.com/Krshs90/rattle-guard/blob/main/docs/editors.md) has the settings.
+- Quick fixes in VS Code and through the language server: write the suggested contract, or change a slip such as `Nome` to `None`.
+- VS Code shows a contract in plain words when you point at it, and has commands that run `prove` and `mutate` in a folder that you trust.
+- `rattle-guard deps --outside` follows the crates of modules outside the folder, from local paths and from what Bazel fetched.
+- The contract lab says what a contract promises, and can put in a stronger one.
+- `says` and `suggest` as tools for coding agents, and the file that lists the server in the MCP Registry.
+- [A page for each rule](https://krshs90.github.io/rattle-guard/rules/), which findings now link to.
+- A Linux ARM download, also for Homebrew and the install script.
+- An extension for Zed. It compiles, and hasn't been tried in Zed yet.
+
+### Fixed
+- The browser and the command line could name different answers for a function with two parameters of one name, which doesn't compile. Both now leave it undecided.
+
+### Changed
+- Scans run on several threads and match words faster. On our test code, that took 6.7 seconds on two cores, down from 14.0 in v0.6.0.
+- The [report on 100 public projects](https://github.com/Krshs90/rattle-guard/blob/main/docs/report-latest.md) and the [comparison of releases](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) are redone with this version.
 
 ## [0.6.1] - 2026-12-25
 

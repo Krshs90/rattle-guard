@@ -53,6 +53,9 @@ jobs:
       - name: Check that the accuracy page is up to date
         run: python3 scripts/accuracy.py --check
 
+      - name: Check that the rule pages are up to date
+        run: python3 scripts/rule_pages.py --check
+
       - name: Test the VS Code extension
         working-directory: editors/vscode
         run: npm test

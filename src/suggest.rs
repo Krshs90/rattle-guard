@@ -830,9 +830,9 @@ pub fn text(all: &[Suggestion], target: &str) -> String {
             s.line
         );
         match (&s.found, s.now.as_str()) {
-            (_, "") => out.push_str("    now:  no `ensures`\n"),
+            (_, "") => out.push_str("    now:    no `ensures`\n"),
             (_, now) => {
-                let _ = writeln!(out, "    now:  {}", visible(now));
+                let _ = writeln!(out, "    now:    {}", visible(now));
             }
         }
         match &s.found {

@@ -10,7 +10,7 @@
 [![crates.io](https://img.shields.io/crates/v/rattle-guard.svg)](https://crates.io/crates/rattle-guard)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/) · [Contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) · [Rules](docs/rules.md) · [Accuracy](docs/accuracy.md) · [v0.1 to v0.6](docs/versions.md) · [Ecosystem report](docs/report-latest.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/) · [Contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Accuracy](docs/accuracy.md) · [v0.1 to v0.7](docs/versions.md) · [Ecosystem report](docs/report-latest.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/demo.gif" alt="A change replaces a contract with a weaker one and lists a module as unproved. The build still passes. rattle-guard reports both, and shows that larger(1, 2) may now return 0." width="820" />
 
@@ -59,6 +59,8 @@ There is also [support for your editor](#in-your-editor), a [GitHub Action](#git
 rattle-guard scan .                                 # find weak contracts and skipped proofs
 rattle-guard scan . --diff origin/main --new-only   # only what this change adds or weakens
 rattle-guard passes . --diff origin/main            # wrong answers that this change lets through
+rattle-guard says .                                 # each contract in plain words
+rattle-guard suggest .                              # contracts that leave one answer
 rattle-guard prove . --diff origin/main             # have AnTT prove that a rewrite isn't weaker
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
@@ -107,6 +109,20 @@ The [contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) does the sam
 
 <img src="assets/lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." width="820" />
 
+### Say it in plain words, and get a stronger one
+
+`says` puts each contract in plain words and looks up every definition that it cites. `suggest` writes one that leaves a single answer:
+
+<img src="assets/suggest.gif" alt="says explains that a contract promises only that x is at most result, and that another says nothing when the result is false. suggest gives a full contract for each." width="820" />
+
+A suggestion comes from the function's body if that is one plain expression, or else from what the contract already says. For the rest, give it a right answer or two:
+
+```sh
+rattle-guard suggest . --example "half(9) = 4" --example "half(20) = 10"
+```
+
+It covers functions of whole numbers and booleans, and tries each suggestion on the same inputs as `passes`. In 14 public projects it had 45, and AnTT proved that each leaves one answer for every input. One from the body says what the code does, right or wrong, so check that it's what you want. If the body gives an answer that the contract refuses, it says that instead.
+
 ### Prove it for every input
 
 `passes` tries small inputs, so it can only show that a contract is loose. `prove` turns contracts into claims about every input and gives them to AnTT, Rattle's own proof assistant:
@@ -133,7 +149,7 @@ Rattle won't let a proved crate depend on an unproved one. But a crate below you
   4 crates rest on it, as in //tls/client:cascabel_tls_client → //tls:cascabel_tls → //tls/ffi:cascabel_tls_ffi
 ```
 
-It also lists the modules from outside your folder, and says which of them aren't fixed to a version. It doesn't look inside those. With `--strict`, it fails if there is anything to trust.
+It also lists the modules from outside your folder, and says which of them aren't fixed to a version. Add `--outside` to look inside those too: local paths, and what Bazel has fetched. A crate that uses Rattle's own `std` rests on it and on `alloc`, and both leave a few modules unproved. With `--strict`, it fails if there is anything to trust.
 
 ### Mistakes that your build accepts
 
@@ -149,13 +165,15 @@ It works in a copy next to your project and removes it at the end. This is the o
 
 See what each contract lets through as you type, and findings where they are:
 
-<img src="assets/vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. After the contract is typed out in full, it says that one answer fits each input tried." width="820" />
+<img src="assets/vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. A quick fix writes the full contract, and then one answer fits each input tried." width="820" />
+
+Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as `Nome` for `None`. In VS Code, two commands run `prove` and `mutate` for you.
 
 **VS Code**, and editors built on it such as Cursor and Windsurf: download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
 
-**Neovim, Helix, Emacs** and any other editor that speaks the Language Server Protocol: use `rattle-guard lsp`. [docs/editors.md](docs/editors.md) has the settings to copy.
+**Neovim, Helix, Emacs** and any other editor that speaks the Language Server Protocol: use `rattle-guard lsp`. [docs/editors.md](docs/editors.md) has the settings to copy, and a first extension for **Zed**.
 
-Both only read your files.
+Nothing runs or changes until you pick a fix or one of those two commands.
 
 ### For coding agents
 
@@ -172,6 +190,8 @@ For another MCP client, add this to its settings:
 ```json
 { "mcpServers": { "rattle-guard": { "command": "rattle-guard", "args": ["mcp", "."] } } }
 ```
+
+Its name in the MCP Registry is `mcp-name: io.github.Krshs90/rattle-guard`
 
 ### GitHub Action
 
@@ -256,9 +276,9 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 
 It catches all 39 of our small cases that mislead, and raises no false alarm on their fixed versions. The first run caught 28, and each miss led to a new check, so that is what it was built to do and not proof that nothing gets past it. [docs/accuracy.md](docs/accuracy.md) lists every case, and says why this doesn't tell you how it does on your code.
 
-<img src="assets/versions.png" alt="Of 39 cases, the releases from v0.1.1 to v0.6.0 catch 3, 3, 7, 22, 34 and 39. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1 and 5." width="820" />
+<img src="assets/versions.png" alt="Of 39 cases, the releases from v0.1.1 to v0.7.0 catch 3, 3, 7, 22, 34, 39 and 39. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1, 5 and 5." width="820" />
 
-[From v0.1.1 to v0.6.0](docs/versions.md) runs every release on the same cases and the same public code.
+[From v0.1.1 to v0.7.0](docs/versions.md) runs every release on the same cases and the same public code.
 
 The answers that `passes` gives were checked against AnTT, Rattle's own proof assistant. It proved all 19,632 answers to random claims about numbers and booleans, and 10,661 more about claims that cite definitions in other files. [`scripts/check_with_antt.py`](scripts/check_with_antt.py) repeats that.
 
@@ -283,7 +303,7 @@ Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/
 
 ## The ecosystem
 
-On 2026-12-24, v0.4.0 scanned 100 public Rattle repos (12,823 files). 21 had a target built without proofs, 12 had foreign code, and 7 had no findings. Some of these repos are tutorials or test suites that contain bad contracts on purpose. The [full report](docs/report-latest.md) has every number and how to reproduce it.
+On 2026-12-25, v0.7.0 scanned 100 public Rattle repos (13,360 files) in 2.8 seconds. 21 had a target built without proofs, 12 had foreign code, and 7 had no findings. Only 26% of their public functions have an `ensures`. Some of these repos are tutorials or test suites that contain bad contracts on purpose. The [full report](docs/report-latest.md) has every number and how to reproduce it.
 
 ## Safe on code you don't trust
 

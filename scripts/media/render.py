@@ -46,6 +46,8 @@ SCAN = "rattle-guard scan . --diff main --new-only"
 DIFF = "git diff main"
 PASSES = "rattle-guard passes . --diff main"
 PROVE = "rattle-guard prove . --diff main"
+SAYS = "rattle-guard says ."
+SUGGEST = "rattle-guard suggest ."
 
 OLD = """#[total]
 pub fn larger(x: u64, y: u64) -> u64
@@ -57,6 +59,17 @@ pub fn is_small(size: u64) -> bool
     ensures { result ≡ true ↔ size ≤ 4096 }
 { size <= 4096 }
 """
+LOOSE = """#[total]
+pub fn larger(x: u8, y: u8) -> u8
+    ensures { x ≤ result }
+{ if x < y { y } else { x } }
+
+#[total]
+pub fn in_range(size: u64) -> bool
+    ensures { specs.InRange result size }
+{ size >= 16 && size <= 4096 }
+"""
+LOOSE_SPEC = "from Prim.Native.Nat use ℕ, ◌≤◌\n\nInRange : Bool → ℕ → Type 0\nInRange answer size = answer ≡ true → size ≤ 4096\n"
 NEW = OLD.replace("result ≡ max x y", "(x ≤ result) × (y ≤ result) × (result ≡ x ⊎ result ≡ y)").replace("↔ size", "→ size")
 
 
@@ -166,7 +179,7 @@ draw(0);
 )
 
 LAB_FRAME = """
-.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .more-grid, .lab-detail, #lab-copy { display: none !important }
+.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .more-grid, .lab-detail, .lab-words, .lab-try, #lab-copy { display: none !important }
 main.container { max-width: none; padding: 20px 26px; margin: 0 }
 .panel-body { padding: 0; margin: 0 } .chip-strip { padding-top: 0 }
 .lab-panel { display: grid; justify-items: center } .lab-says { font-size: 17px }
@@ -203,10 +216,10 @@ h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 }
 .panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 56px }
 .panel { display: flex; flex-direction: column }
 h2 { font-size: 16px; font-weight: 600 } .of { color: #a1a1aa; font-size: 14px; margin: 4px 0 18px }
-.bars { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid #3f3f46 }
-.col { position: relative } .col i { position: absolute; bottom: 0; left: 50%; width: 38px; margin-left: -19px; background: #38bdf8; border-radius: 4px 4px 0 0 }
+.bars { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid #3f3f46 }
+.col { position: relative } .col i { position: absolute; bottom: 0; left: 50%; width: 34px; margin-left: -17px; background: #38bdf8; border-radius: 4px 4px 0 0 }
 .col b { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700; padding-bottom: 6px }
-.names { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; color: #a1a1aa; font-size: 14px; padding-top: 9px }
+.names { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; color: #a1a1aa; font-size: 13px; padding-top: 9px }
 .names :last-child { color: #fafafa; font-weight: 700 }
 </style><h1>What each release of rattle-guard catches</h1><div class="panels">__PANELS__</div>"""
 )
@@ -221,7 +234,7 @@ def versions_page() -> str:
         return f'<div class="panel"><h2>{title}</h2><p class="of">{note}</p><div class="bars">{bars}</div><div class="names mono">{names}</div></div>'
 
     first = panel("Contracts and builds that mislead", f"Caught, of {data['cases']}", "caught", data["cases"])
-    second = panel("When the meaning is in another file", f"Caught, of {data['across']}. Written for the newest release", "across", data["across"])
+    second = panel("When the meaning is in another file", f"Caught, of {data['across']}. Written for v0.6.0", "across", data["across"])
     return VERSIONS.replace("__PANELS__", first + second)
 
 
@@ -250,10 +263,10 @@ def encode(frames: Path, target: Path, colors: int = 0) -> None:
     subprocess.run([*source, *how, str(target)], check=True)
 
 
-def film_terminal(browser, folder: Path, height: int, scenes: list[dict]) -> Path:
+def film_terminal(browser, folder: Path, height: int, scenes: list[dict], title: str = "bytes: fix-build") -> Path:
     page = browser.new_page(viewport={"width": 1080, "height": height}, device_scale_factor=1)
     data = json.dumps({"scenes": scenes}).replace("</", "<\\/")
-    page.set_content(DEMO.replace("__HEIGHT__", str(height)).replace("__DATA__", data))
+    page.set_content(DEMO.replace("bytes: fix-build", title).replace("__HEIGHT__", str(height)).replace("__DATA__", data))
     page.evaluate("document.fonts.ready")
     for size in page.evaluate("scenes.map((s) => (draw(s.end - 0.01), [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))"):
         if size[0] > 1080 or size[1] > height:
@@ -330,6 +343,15 @@ def main() -> None:
         frames = film_terminal(browser, tmp_path / "demo", 660, scenes)
         encode(frames, assets / "demo.gif", 64)
         encode(frames, ROOT / "demo.mp4")
+        repo = tmp_path / "loose"
+        for name, text in {"src/lib.rt": LOOSE, "specs/Lib.antt": LOOSE_SPEC}.items():
+            (repo / name).parent.mkdir(parents=True)
+            (repo / name).write_text(text, encoding="utf-8")
+        scenes = [
+            {"note": "Both contracts are proved. What do they promise?", "cmd": SAYS, "out": show(repo, SAYS), "pace": 0.07, "hold": 5.5},
+            {"note": "What would say all of it?", "cmd": SUGGEST, "out": show(repo, SUGGEST), "pace": 0.07, "hold": 7.0, "last": True},
+        ]
+        encode(film_terminal(browser, tmp_path / "suggest", 410, scenes, "bytes"), assets / "suggest.gif", 64)
         if os.environ.get("ANTT"):
             repo = tmp_path / "rewrite"
             change(repo, {"src/lib.rt": OLD}, {"src/lib.rt": NEW})

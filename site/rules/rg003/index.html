@@ -37,9 +37,8 @@
       <p class="eyebrow">RG003 <span class="rule-sev is-crit">critical</span></p>
       <h1>Unproved Build Target</h1>
       <div class="rule-body">
-        <p>Flags <code>proved = False</code>, <code>--unproved</code>, or <code>--output_groups=code</code> in production Bazel files (<code>BUILD.bazel</code>, <code>BUILD</code>, <code>*.bzl</code>).
-
-&gt; <strong>Note:</strong> Under <code>tests/</code> or <code>test/</code> directories, <code>proved = False</code> is automatically downgraded to **<code>RG012</code> (INFO)** so negative/refusal test harnesses do not trigger critical failures.</p>
+        <p>Flags <code>proved = False</code>, <code>--unproved</code>, or <code>--output_groups=code</code> in production Bazel files (<code>BUILD.bazel</code>, <code>BUILD</code>, <code>*.bzl</code>).</p>
+        <p>&gt; <strong>Note:</strong> Under <code>tests/</code> or <code>test/</code> directories, <code>proved = False</code> is automatically downgraded to **<code>RG012</code> (INFO)** so negative/refusal test harnesses do not trigger critical failures.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

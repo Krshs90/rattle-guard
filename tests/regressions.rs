@@ -795,7 +795,7 @@ fn deps_follows_trust_through_crates() {
         "as in //top → //middle → //middle:alias → //ffi",
         "Nothing found under 1 of 5 proved crates",
         "guaranteed:\n    //raw\n",
-        "@rattle  git branch main, which changes  (NOT FIXED)  MODULE.bazel:3",
+        "@rattle  git branch main, which changes  (NOT FIXED, not followed)  MODULE.bazel:3",
         "so not followed: //gone",
     ] {
         assert!(out.contains(want), "no {want:?} in\n{out}");
@@ -803,6 +803,122 @@ fn deps_follows_trust_through_crates() {
     assert_eq!(run(&["deps", path, "--strict"]).0, 1);
     let lone = dir.0.join("lone");
     assert_eq!(run(&["deps", lone.to_str().unwrap(), "--strict"]).0, 0);
+}
+
+#[test]
+fn deps_follows_modules_outside() {
+    const LOAD: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n";
+    let library = |text: &str| format!("{LOAD}rattle_library({text})\n");
+    let dir = Dir::new(
+        "outside",
+        &[
+            ("app/MODULE.bazel", "module(name = \"app\")\nbazel_dep(name = \"lib_mod\", repo_name = \"lib\")\nlocal_path_override(module_name = \"lib_mod\", path = \"../lib\")\nbazel_dep(name = \"far\", version = \"9\")\n"),
+            ("app/top/BUILD.bazel", &library("name = \"top\", deps = [\"@lib//low\", \"@far//x\"]")),
+            ("lib/MODULE.bazel", "module(name = \"lib_mod\")\nbazel_dep(name = \"tiny\", version = \"1.2.0\")\n"),
+            ("lib/low/BUILD.bazel", &library("name = \"low\", unproved = [\"sort\"], deps = [\"@tiny\"]")),
+            ("ext/tiny+1.2.0/MODULE.bazel", "module(name = \"tiny\")\n"),
+            ("ext/tiny+1.2.0/BUILD.bazel", &library("name = \"tiny\", axioms = [\"Magic\"], deps = [\"@lib_mod//low\"]")),
+            ("ext/tiny_other/MODULE.bazel", "module(name = \"tiny_other\")\n"),
+        ],
+    );
+    let app = dir.0.join("app");
+    let ext = dir.0.join("ext");
+    let (app, ext) = (app.to_str().unwrap(), ext.to_str().unwrap());
+    let (_, out, _) = run(&["deps", app]);
+    assert!(
+        !out.contains("sort") && out.contains("add --outside"),
+        "{out}"
+    );
+    let (code, out, _) = run(&["deps", app, "--external", ext, "--strict"]);
+    assert_eq!(code, 1);
+    for want in [
+        "@lib_mod//low proves all but sort\n    RG019  @lib_mod/low/BUILD.bazel:2",
+        "@tiny assumes Magic as an axiom",
+        "as in //top → @lib_mod//low → @tiny",
+        "@lib  whatever is in ../lib  (NOT FIXED, followed)",
+        "@far  version 9  (fixed, not followed)",
+        "so not followed: @far//x",
+        "0 of 1 proved crates",
+    ] {
+        assert!(out.contains(want), "no {want:?} in\n{out}");
+    }
+}
+
+#[test]
+fn says_what_a_contract_promises() {
+    let dir = Dir::new(
+        "says",
+        &[
+            ("specs/Text.antt", "-- Fine.\npub good : ℕ → Type 0\ngood 0 = ⊤\ngood n = n < 9\n"),
+            (
+                "src/lib.rt",
+                "ghost { from Rattle.my_app.specs.Text use good as fine };\nconst MOST: u8 = 7;\n\
+                 pub fn a(x: u8, y: &mut u8) -> u8 requires { x ≤ types.MOST } ensures { (result ≡ cond (ltb x 3) 3 x) × (y.new ≡ x - 1) } { x }\n\
+                 pub fn b(x: u8) -> Option<u8> ensures { elim result [ Some n ↦ fine n × x < n | None ↦ x ≡ 0 → ⊥ ] } { None }\n\
+                 pub fn c(x: u8) -> u8 ensures { (n m : ℕ) → n < m → Odd n → m ≤ result } { x }\n\
+                 pub fn d(x: u8) -> bool ensures { result ≡ not (eqb x 1) || ltb 5 x } { true }\n",
+            ),
+        ],
+    );
+    let (code, out, _) = run(&["says", dir.0.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    for want in [
+        "Asks that x is at most 7.",
+        "Promises that result equals the larger of x and 3.",
+        "Promises that y.new equals x - 1.",
+        "`types.MOST`: 7",
+        "`y.new`: y after the call",
+        "`-` stops at 0",
+        "if result is `Some n`, `fine n` holds and x is less than n; if result is `None`, if x equals 0, then `⊥` holds",
+        "`fine`: good 0 = ⊤; good n = n < 9 (specs/Text.antt:3)",
+        "for every n, m in `ℕ`, if n is less than m and `Odd n` holds, then m is at most result.",
+        "result is true exactly when x differs from 1 or 5 is less than x.",
+    ] {
+        assert!(out.contains(want), "no {want:?} in\n{out}");
+    }
+}
+
+#[test]
+fn suggests_contracts_that_leave_one_answer() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suggest");
+    let (code, out, _) = run(&["suggest", path]);
+    assert_eq!(code, 0);
+    let clause = |name: &str| {
+        let at = out.find(&format!("\n  {name}  src/lib.rt:"))?;
+        let part = out[at + 1..].split("\n\n").next()?;
+        part.contains("ensures { ").then(|| {
+            let text = part.split("ensures { ").nth(1).unwrap();
+            text.split(" }").next().unwrap().to_string()
+        })
+    };
+    for (name, want) in [
+        ("larger", "result ≡ max x y"),
+        ("smaller", "result ≡ min x y"),
+        ("clamp", "result ≡ min (max value low) high"),
+        ("is_digit", "result ≡ leb 48 byte && leb byte 57"),
+        ("add", "result ≡ x + y"),
+        ("sign", "result ≡ cond (eqb x 0) 0 (cond (ltb x 10) 1 2)"),
+        ("more", "result ≡ min (x + 1) 255"),
+        ("bits", "result ≡ bit_or (bit_and x 15) (bit_xor y 3)"),
+        ("flip", "result ≡ not yes || no && true"),
+        ("top", "result ≡ max x y"),
+        ("within", "result ≡ min high (max value low)"),
+    ] {
+        assert_eq!(clause(name).as_deref(), Some(want), "{name}\n{out}");
+    }
+    assert!(out.contains("The body gives 1 for wrong(1, 2), and the contract refuses that"));
+    for name in [
+        "exact", "anything", "half", "cast", "shift", "chain", "text", "loops", "unread", "asks",
+        "private", "doubles",
+    ] {
+        assert!(!out.contains(&format!("\n  {name}  ")), "{name}\n{out}");
+    }
+    let half = ["--example", "half(9) = 4", "--example", "half(20)=10"];
+    let (_, out, _) = run(&[&["suggest", path][..], &half].concat());
+    assert!(out.contains("ensures { result ≡ x / 2 }"), "{out}");
+    let (code, _, err) = run(&["suggest", path, "--example", "half(9)"]);
+    assert!(code == 2 && err.contains("larger(1, 2) = 2"), "{err}");
 }
 
 /// Needs AnTT, so it runs only where `ANTT` is set, as in the Prove workflow.
@@ -1075,6 +1191,24 @@ fn lsp_shows_findings_and_answers() {
         }
     };
     assert!(hover.contains("f(1) may return 1, 2, 3 … 255"), "{hover}");
+
+    // A change to offer, over the clause, in UTF-16 columns.
+    let text = "/* 😀 */ pub fn h(x: u8, y: u8) -> u8 ensures { x ≤ result } { if x < y { y } else { x } }";
+    send(open("c/src/lib.rt", text));
+    send(format!(
+        r#"{{"jsonrpc":"2.0","id":7,"method":"textDocument/codeAction","params":{{"textDocument":{{"uri":"{root}/c/src/lib.rt"}},"range":{{"start":{{"line":0,"character":9}},"end":{{"line":0,"character":9}}}},"context":{{"diagnostics":[]}}}}}}"#
+    ));
+    let actions = loop {
+        let message = receive();
+        if message.contains(r#""id":7"#) {
+            break message;
+        }
+    };
+    assert!(
+        actions.contains(r#""newText":"{ result ≡ max x y }""#)
+            && actions.contains(r#""start":{"line":0,"character":46}"#),
+        "{actions}"
+    );
 
     send(open("old/x.rt", "pub fn g() -> u8 ensures { true } { 0 }"));
     send(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown"}"#.to_string());

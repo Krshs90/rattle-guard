@@ -16,7 +16,7 @@ use crate::model::Severity;
 use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::passes::{self, Entry};
-use crate::rules::rule_by_id;
+use crate::rules::{rule_by_id, RULES_URL};
 use crate::says::{self, Says};
 use crate::scanner::{check_text, read_text_lossy, source_files, ScanOptions, TOOL_VERSION};
 use crate::specs::{crate_of, read_all, Specs};
@@ -26,7 +26,6 @@ use crate::suggest::{self, Fix};
 const MAX_MESSAGE: u64 = 64 << 20;
 /// How long the typing has to stop before it checks again.
 const PAUSE: Duration = Duration::from_millis(200);
-const RULES_URL: &str = "https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md";
 
 fn quoted(text: &str) -> String {
     format!("\"{}\"", escape_json(text))
@@ -202,7 +201,7 @@ impl Server {
                 };
                 let rule = rule_by_id(f.rule_id);
                 format!(
-                    "{{\"range\":{},\"severity\":{level},\"code\":\"{}\",\"codeDescription\":{{\"href\":\"{RULES_URL}#{}\"}},\"source\":\"rattle-guard\",\"message\":{}}}",
+                    "{{\"range\":{},\"severity\":{level},\"code\":\"{}\",\"codeDescription\":{{\"href\":\"{RULES_URL}{}/\"}},\"source\":\"rattle-guard\",\"message\":{}}}",
                     range(line, self.width(start), self.width(text)),
                     f.rule_id,
                     f.rule_id.to_lowercase(),

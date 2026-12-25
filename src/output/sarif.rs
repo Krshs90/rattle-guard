@@ -5,7 +5,7 @@ use crate::baseline::fingerprint;
 use crate::model::AuditReport;
 use crate::output::json::escape_json;
 use crate::output::text::uri_path;
-use crate::rules::RULES;
+use crate::rules::{RULES, RULES_URL};
 
 pub fn render(report: &AuditReport) -> String {
     let mut out = String::new();
@@ -53,7 +53,8 @@ pub fn render(report: &AuditReport) -> String {
         );
         let _ = writeln!(
             out,
-            "              \"helpUri\": \"https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md\","
+            "              \"helpUri\": \"{RULES_URL}{}/\",",
+            r.id.to_lowercase()
         );
         let _ = writeln!(
             out,

@@ -37,15 +37,11 @@
       <p class="eyebrow">RG020 <span class="rule-sev is-warn">medium</span></p>
       <h1>Trivial Spec Definition</h1>
       <div class="rule-body">
-        <p>Flags a top-level definition in <code>specs/</code> whose every equation is <code>⊤</code> or <code>Unit</code>. A contract that cites it looks specific and says nothing.
-
-<strong>Bad:</strong>
-``<code>
-abbrev pub IsSafe : ℕ → Type 0
-IsSafe _ = ⊤
-</code>`<code>
-
-A definition that is </code>⊤` in one case and says more in another is fine.</p>
+        <p>Flags a top-level definition in <code>specs/</code> whose every equation is <code>⊤</code> or <code>Unit</code>. A contract that cites it looks specific and says nothing.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>abbrev pub IsSafe : ℕ → Type 0
+IsSafe _ = ⊤</code></pre>
+        <p>A definition that is <code>⊤</code> in one case and says more in another is fine.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

@@ -8,11 +8,12 @@
 - `prove` runs `antt` from `--antt`, `$ANTT` or an absolute folder on your PATH, never one from the scanned folder. It writes its claims in a new temporary folder, from what it parsed, and copies no text from the scanned files into them.
 - It doesn't follow symbolic links while it scans, and won't write a report through one.
 - `--diff` and report paths run your own `git`, with the repository's hooks, filters, text conversion, file monitor and lazy fetches turned off.
-- `rattle-guard lsp` reads the files that the editor has open and the `specs/` and root files of their crates. It writes nothing, runs nothing and opens no port.
+- `rattle-guard lsp` reads the files that the editor has open and the `specs/` and root files of their crates. It writes nothing, runs nothing and opens no port. A fix is an edit that it offers, and your editor makes it only if you pick it.
 - `rattle-guard mcp` reads files only inside the folder it was started for, writes nothing, and opens no port.
 - Text from scanned files is escaped in terminal, Markdown, HTML, SARIF and GitHub output.
 - The action's pull request comment uses the job's own token. It only edits a comment that a bot wrote and that starts with its mark, and works without `pull_request_target`.
-- The VS Code extension reads files through the editor and runs nothing, so it also works in folders that you haven't trusted.
+- The VS Code extension reads files through the editor. It starts a program only for its two commands, `prove` and `mutate`, and only in a folder that you trust. It takes `rattle-guard` from your own settings or an absolute folder on your PATH, never from the open folder, and uses no shell. The rest also works in folders that you haven't trusted.
+- `deps` reads outside the scanned folder only with `--outside` or `--external`. Then it reads the folders that `MODULE.bazel` names and what Bazel fetched.
 
 A settings file, `rattle-guard.toml`, is read from the scanned folder. It can turn rules off and leave files out, and each report says so. With `--diff`, a change to it is a finding.
 

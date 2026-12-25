@@ -37,11 +37,12 @@
       <p class="eyebrow">RG025 <span class="rule-sev is-clean">low</span></p>
       <h1>Unspecified Mutation</h1>
       <div class="rule-body">
-        <p>Flags a <code>pub fn</code> that takes a <code>&amp;mut</code> when no <code>ensures</code> says what it is afterwards. <code>x.new</code> counts, and so does passing the whole <code>x</code> to a spec. <code>x.old</code> alone doesn't.
-
-<strong>Bad:</strong></p>
+        <p>Flags a <code>pub fn</code> that takes a <code>&amp;mut</code> when no <code>ensures</code> says what it is afterwards. <code>x.new</code> counts, and so does passing the whole <code>x</code> to a spec. <code>x.old</code> alone doesn't.</p>
+        <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>pub fn push(&amp;mut self, value: u8) -&gt; usize
     ensures { result ≡ length self.old }</code></pre>
+        <p><strong>Good:</strong> add <code>ensures { self.new ≡ self.old ++ [ value ] }</code>.</p>
+        <p>It's low because a cache or a scratch buffer often needs no promise. Parameters that start with <code>_</code>, and a <code>&amp;mut F</code> for a closure, don't count.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

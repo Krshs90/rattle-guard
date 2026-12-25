@@ -5,7 +5,7 @@ const { statSync } = require("node:fs");
 const { delimiter, isAbsolute, join, relative } = require("node:path");
 const vscode = require("vscode");
 
-const RULES = "https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md";
+const RULES = "https://krshs90.github.io/rattle-guard/rules/";
 const DELAY = 250;
 
 // The program from the settings or an absolute folder on the PATH, and never one
@@ -115,7 +115,7 @@ async function activate(context) {
         vscode.DiagnosticSeverity[severity],
       );
       item.source = "rattle-guard";
-      item.code = { value: f.ruleId, target: vscode.Uri.parse(`${RULES}#${f.ruleId.toLowerCase()}`) };
+      item.code = { value: f.ruleId, target: vscode.Uri.parse(`${RULES}${f.ruleId.toLowerCase()}/`) };
       return item;
     }));
     lenses.set(document.uri.toString(), options.get("showAnswers", true) ? found.lenses : []);

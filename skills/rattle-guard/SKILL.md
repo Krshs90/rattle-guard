@@ -16,6 +16,8 @@ rattle-guard scan .                                  # everything
 rattle-guard scan . --diff origin/main --new-only    # what this change adds or weakens
 rattle-guard passes . --diff origin/main             # wrong answers that this change lets through
 rattle-guard prove . --diff origin/main              # needs AnTT: proves that a rewritten contract isn't weaker
+rattle-guard says src/lib.rt                         # each contract in plain words, with what it cites
+rattle-guard suggest . --example "half(9) = 4"       # a contract that leaves one answer
 rattle-guard deps .                                  # what these crates trust through the crates below them
 rattle-guard explain RG021                           # one rule and its fix
 rattle-guard review .                                # the text that a person must read
@@ -23,9 +25,11 @@ rattle-guard review .                                # the text that a person mu
 
 Exit code 0 is a pass, 1 is a failed gate and 2 means that it couldn't run. Add `--format json` to parse the result.
 
-If this session has the `rattle-guard` MCP tools, use `scan` and `passes` in place of the commands. Both count edits that aren't committed.
+If this session has the `rattle-guard` MCP tools, use those in place of the commands. They count edits that aren't committed.
 
 `passes` shows answers that a contract would accept. If it says that `larger(1, 2)` may now return 0, tell the user that, since it shows what the change gave up. More than one answer can be right, so ask when you can't tell.
+
+`suggest` takes a contract from the body where it can, so it says what the code does and not what the user wants. Compare it with what they asked for before you use it, and say where it came from. If it says that the body and the contract disagree, find out which one is wrong.
 
 `prove` settles a rewritten contract for every input. If it says "Not proved", that isn't proof of a mistake. `rattle-guard mutate` runs the project's build many times, so ask before you use it.
 

@@ -32,6 +32,8 @@ export function readParams(decl) {
     const typeName = trim(param.slice(idx + 1));
     const type = readType(typeName);
     if (!isPlainName(name) || name === "result" || params.length === 4 || type === null) return null;
+    // Two of one name don't compile, and a clause couldn't say which it means.
+    if (params.some((p) => p.name === name)) return null;
     params.push({ name, type, typeName });
   }
   return params;
@@ -70,10 +72,9 @@ function readContract(decl, line, specs) {
   return requires.every(isClaim) && ensures.every(isClaim) ? contract : null;
 }
 
-// A repeated name means its first parameter, as in the Rust code.
 export function scopeOf(contract, inputs) {
   const scope = new Map();
-  contract.params.forEach((p, i) => { if (!scope.has(p.name)) scope.set(p.name, inputs[i]); });
+  contract.params.forEach((p, i) => scope.set(p.name, inputs[i]));
   return scope;
 }
 

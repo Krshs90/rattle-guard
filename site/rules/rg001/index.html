@@ -37,9 +37,8 @@
       <p class="eyebrow">RG001 <span class="rule-sev is-crit">critical</span></p>
       <h1>Vacuous Postcondition</h1>
       <div class="rule-body">
-        <p>Flags <code>ensures { true }</code>, <code>ensures { ⊤ }</code>, <code>ensures { () ≡ () }</code>, <code>ensures { () == () }</code>, or <code>ensures { () }</code> (including named clauses such as <code>ensures ok { true }</code>).
-
-It also follows simple definitions, so <code>ensures { specs.IsSafe result }</code> is flagged if <code>IsSafe</code> in <code>specs/</code> is always <code>⊤</code>.</p>
+        <p>Flags <code>ensures { true }</code>, <code>ensures { ⊤ }</code>, <code>ensures { () ≡ () }</code>, <code>ensures { () == () }</code>, or <code>ensures { () }</code> (including named clauses such as <code>ensures ok { true }</code>).</p>
+        <p>It also follows simple definitions, so <code>ensures { specs.IsSafe result }</code> is flagged if <code>IsSafe</code> in <code>specs/</code> is always <code>⊤</code>.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>#[total]
 pub fn validate(buf: &amp;[u8]) -&gt; bool

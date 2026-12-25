@@ -275,6 +275,9 @@ pub const RULES: &[RuleDef] = &[
     },
 ];
 
+/// Where each rule has a page, at its id in lowercase.
+pub const RULES_URL: &str = "https://krshs90.github.io/rattle-guard/rules/";
+
 pub fn rule_by_id(id: &str) -> &'static RuleDef {
     RULES
         .iter()

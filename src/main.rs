@@ -32,7 +32,7 @@ use config::Config;
 use model::Severity;
 use output::text::visible;
 use review::write_file;
-use rules::RULES;
+use rules::{RULES, RULES_URL};
 use scanner::{scan_path, scan_path_with_options, ScanOptions};
 
 const WORKFLOW_TEMPLATE: &str = r#"name: Rattle TCB Audit
@@ -687,14 +687,15 @@ fn cmd_explain(args: &[String]) -> ExitCode {
 fn explain(id: &str) -> Option<String> {
     let r = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id))?;
     Some(format!(
-        "{} {} ({}, {})\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md\n",
+        "{} {} ({}, {})\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: {RULES_URL}{}/\n",
         r.id,
         r.title,
         r.severity.as_str(),
         r.category.as_str(),
         r.summary,
         r.remediation,
-        r.threat_model_ref
+        r.threat_model_ref,
+        r.id.to_lowercase()
     ))
 }
 

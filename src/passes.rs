@@ -90,6 +90,10 @@ pub fn parameters(decl: &FnDecl) -> Option<Vec<(String, Type)>> {
         if !is_plain_name(name) || name == "result" || params.len() == 4 {
             return None;
         }
+        // Two of one name don't compile, and a clause couldn't say which it means.
+        if params.iter().any(|(known, _)| known == name) {
+            return None;
+        }
         params.push((name.to_string(), Type::read(ty)?));
     }
     Some(params)

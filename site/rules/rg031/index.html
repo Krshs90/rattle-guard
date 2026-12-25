@@ -37,11 +37,9 @@
       <p class="eyebrow">RG031 <span class="rule-sev is-clean">low</span></p>
       <h1>Postcondition Ignores the Input</h1>
       <div class="rule-body">
-        <p>Flags a <code>pub fn</code> whose <code>ensures</code> clauses all describe <code>result</code> and never mention a parameter, as in <code>ensures { specs.IsSorted result }</code> on a sort. An empty list is sorted, so code that drops every item still meets that contract.
-
-It can be all that there is to say, as for a function that makes an empty map with some capacity. It skips results that are unsigned numbers or booleans, since <code>rattle-guard passes</code> shows which of those fit.
-
-<strong>Good:</strong> <code>ensures { specs.IsSorted result × specs.SameItems result items.now }</code></p>
+        <p>Flags a <code>pub fn</code> whose <code>ensures</code> clauses all describe <code>result</code> and never mention a parameter, as in <code>ensures { specs.IsSorted result }</code> on a sort. An empty list is sorted, so code that drops every item still meets that contract.</p>
+        <p>It can be all that there is to say, as for a function that makes an empty map with some capacity. It skips results that are unsigned numbers or booleans, since <code>rattle-guard passes</code> shows which of those fit.</p>
+        <p><strong>Good:</strong> <code>ensures { specs.IsSorted result × specs.SameItems result items.now }</code></p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

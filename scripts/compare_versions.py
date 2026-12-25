@@ -9,6 +9,7 @@ such as a few cloned projects. The page names the commits it was made from.
 
 import collections
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from pathlib import Path
 import accuracy
 
 ROOT = accuracy.ROOT
-PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0"]
+PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"]
 GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
 
 
@@ -144,6 +145,10 @@ FEATURES = [
     ("Traces trust through dependencies (`deps`)", "0.6.0"),
     ("Tests your proofs with mistakes (`mutate`)", "0.6.0"),
     ("Pull request comment, VS Code extension, Homebrew", "0.6.0"),
+    ("Says each contract in plain words (`says`)", "0.7.0"),
+    ("Suggests a stronger contract (`suggest`), with fixes in editors", "0.7.0"),
+    ("Language server for Neovim, Helix, Emacs and others", "0.7.0"),
+    ("Scans on several threads", "0.7.0"),
 ]
 
 
@@ -171,6 +176,8 @@ def main() -> None:
     total = lambda r, key: sum(r[key].values())
     serious = lambda r: r["severity"]["critical"] + r["severity"]["high"]
     grew = (new["tried"] / last["tried"] - 1) * 100
+    more = f", up from {last['tried']:,}" if grew > 0.5 else ""
+    since = next(v for v, r in zip(versions, rows) if r["tried"])
     out = f"""# From v{old['version']} to v{now}
 
 Each release was built from its tag and run on the same cases and the same code. `scripts/compare_versions.py` writes this page.
@@ -178,9 +185,9 @@ Each release was built from its tag and run on the same cases and the same code.
 <img src="../assets/versions.png" alt="Cases caught by each release, out of {n}: {', '.join(f"{v} {total(r, 'one')}" for v, r in zip(versions, rows))}. Cases that span files, out of {m}: {', '.join(f"{v} {total(r, 'two')}" for v, r in zip(versions, rows))}." width="820" />
 
 - **On {n} contracts and builds that mislead, it went from {total(old, 'one')} caught to {total(new, 'one')}.** No release raised a false alarm on the fixed versions of these.
-- **When a contract's meaning is in another file, it catches {total(new, 'two')} of {m}.** v{last['version']} caught {total(last, 'two')}.
-- **On public code, it can now try values in {new['tried']:,} contracts, up from {last['tried']:,}** ({grew:.0f}% more).
-- **It got slower:** {old['seconds']:.1f} seconds then and {new['seconds']:.1f} now, for all of the code below.
+- **When a contract's meaning is in another file, it catches {total(new, 'two')} of {m}.** v{old['version']} caught {total(old, 'two')}.
+- **On public code, it can try values in {new['tried']:,} contracts**{more}. {since} was the first that could.
+- **It takes {new['seconds']:.1f} seconds to scan all of the code below**, on {os.cpu_count()} processor cores. v{last['version']} took {last['seconds']:.1f}, and v{old['version']} took {old['seconds']:.1f}.
 
 ## The numbers
 
@@ -214,9 +221,9 @@ The contract is in one file, and what it means is in another. "✓" means that s
 ## How far to trust this
 
 - **The {n} cases favor the newer releases.** Many come from Rattle's own list of contracts that mislead, which shaped the rules of v0.4.0, and v0.5.0 and v0.6.0 each added checks for the ones still missed. A full score says that those checks work, and not that nothing gets past them.
-- **The {m} that span files were written for v{now}.** They show what following definitions adds, and not how often it is right on your code. Three of them need definitions that it can't follow yet.
+- **The {m} that span files were written for v0.6.0.** They show what following definitions adds, and not how often it is right on your code. Three of them need definitions that it can't follow yet.
 - **Neither set is large, and Rattle hasn't compiled them.** [Accuracy](accuracy.md) has every case.
-- `prove`, `deps` and `mutate` have no earlier version to compare with, so only the table above mentions them.
+- `prove`, `deps`, `mutate`, `says` and `suggest` find or say other things, so only the table above mentions them.
 - A false alarm here means any rule but `RG010`, which both versions of a case can break.
 - Times are the best of three runs on one machine.
 

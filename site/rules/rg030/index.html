@@ -37,9 +37,8 @@
       <p class="eyebrow">RG030 <span class="rule-sev is-high">high</span></p>
       <h1>Precondition on a Later Value</h1>
       <div class="rule-body">
-        <p>Flags a <code>requires</code> about <code>x.new</code>, where <code>x</code> is a <code>&amp;mut</code> parameter. That is the value after the call, so no caller can promise it, while the proof may assume it. Rattle refuses the plain form, and says that its check misses others, such as <code>( x ).new</code> and <code>max (x.new)(y)</code>.
-
-<strong>Good:</strong> <code>requires { x.old ≡ 0 } ensures { x.new ≡ 1 }</code></p>
+        <p>Flags a <code>requires</code> about <code>x.new</code>, where <code>x</code> is a <code>&amp;mut</code> parameter. That is the value after the call, so no caller can promise it, while the proof may assume it. Rattle refuses the plain form, and says that its check misses others, such as <code>( x ).new</code> and <code>max (x.new)(y)</code>.</p>
+        <p><strong>Good:</strong> <code>requires { x.old ≡ 0 } ensures { x.new ≡ 1 }</code></p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

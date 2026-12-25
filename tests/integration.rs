@@ -950,3 +950,34 @@ fn scans_bazelrc_files_for_rg003_and_skips_comments() {
         "expected finding in ci.bazelrc, json: {json}"
     );
 }
+
+/// Each of these names the version that it is for.
+#[test]
+fn every_file_has_the_same_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let version = env!("CARGO_PKG_VERSION");
+    for (file, text) in [
+        ("server.json", format!("\"version\": \"{version}\"")),
+        (
+            ".claude-plugin/plugin.json",
+            format!("\"version\": \"{version}\""),
+        ),
+        (
+            "editors/vscode/package.json",
+            format!("\"version\": \"{version}\""),
+        ),
+        (
+            "editors/zed/extension.toml",
+            format!("version = \"{version}\""),
+        ),
+        ("site/engine.js", format!("TOOL_VERSION = \"{version}\"")),
+        ("site/index.html", format!("v{version}")),
+        ("README.md", format!("rattle-guard@v{version}")),
+        ("CHANGELOG.md", format!("## [{version}]")),
+    ] {
+        // A published crate has only some of them.
+        if let Ok(found) = fs::read_to_string(root.join(file)) {
+            assert!(found.contains(&text), "{file} isn't for {version}");
+        }
+    }
+}
