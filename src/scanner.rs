@@ -1323,7 +1323,7 @@ fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
     if !line.starts_with("#[path=") {
         return None;
     }
-    let path = raw.split('"').nth(1)?;
+    let (path, _) = raw.split_once('"')?.1.split_once('"')?;
     (path.starts_with('/') || path.split('/').any(|part| part == "..")).then_some(
         "This module is a file outside of the crate's folder, which this scan doesn't read.",
     )
