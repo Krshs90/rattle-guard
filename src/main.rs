@@ -189,6 +189,7 @@ struct ScanArgs {
     max: Option<usize>,
     only: Option<String>,
     examples: Vec<suggest::Example>,
+    outside: Option<deps::Follow>,
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
@@ -213,6 +214,7 @@ impl ScanArgs {
             max: None,
             only: None,
             examples: Vec::new(),
+            outside: None,
             baseline: None,
             write_baseline: None,
             min_score: None,
@@ -274,6 +276,15 @@ impl ScanArgs {
                                 visible(&text)
                             )
                         })?);
+                }
+                "--outside" => {
+                    out.outside.get_or_insert_with(Default::default);
+                }
+                "--external" => {
+                    let dir = value("the folder of modules that Bazel fetched")?;
+                    out.outside = Some(deps::Follow {
+                        external: Some(dir.into()),
+                    });
                 }
                 "--links" => out.links = Some(value("the URL of a commit's files")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
@@ -609,8 +620,8 @@ fn cmd_deps(args: &[String]) -> ExitCode {
             return Ok(ExitCode::SUCCESS);
         }
         let opts = args.options()?;
-        let found =
-            deps::run(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))?;
+        let found = deps::run(Path::new(&args.target), &opts, args.outside.as_ref())
+            .map_err(|e| visible(&e.to_string()))?;
         emit(&match args.format.as_str() {
             "json" => found.json(),
             "pretty" => found.text(&args.target, args.all),
@@ -783,7 +794,9 @@ COMMANDS:
                      that COMMAND, such as your build, still accepts.
                      --max N (default 20), --only FILE
     deps [PATH]      Show what each crate trusts without proof, through the
-                     crates below it. --strict exits 1 if there is any
+                     crates below it. --strict exits 1 if there is any.
+                     --outside also follows modules outside the folder, from
+                     local paths and what Bazel fetched (--external DIR)
     comment [PATH]   Print what a change does, as Markdown for its pull request.
                      Needs --diff REF. --links URL makes the places links
     badge [PATH]     Print a Markdown badge (or --svg)

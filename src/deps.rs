@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::output::json::escape_json;
 use crate::output::text::visible;
@@ -240,12 +240,28 @@ impl Target {
 /// A module from outside this folder, and what decides its content.
 #[derive(Debug)]
 struct Outside {
+    /// The name that labels use for it here, and its own.
     name: String,
+    module: String,
     source: String,
     is_fixed: bool,
     file: String,
     line: usize,
+    /// The folder that a `local_path_override` names.
+    path: Option<String>,
+    /// Whether its crates were followed too.
+    is_read: bool,
 }
+
+/// Where to look for the modules from outside the folder.
+#[derive(Debug, Clone, Default)]
+pub struct Follow {
+    /// A folder of modules that Bazel fetched. Without it, `bazel-*/external`.
+    pub external: Option<PathBuf>,
+}
+
+/// The most modules to follow.
+const MAX_MODULES: usize = 200;
 
 /// Something that a crate rests on, with the crates that lead there.
 struct Below<'a> {
@@ -262,6 +278,8 @@ pub struct Deps {
     flags: Vec<(String, usize)>,
     /// Labels in this folder that no `BUILD` file here declares by name.
     missing: BTreeSet<String>,
+    /// The modules from outside that were followed.
+    read: BTreeSet<String>,
 }
 
 fn folder(path: &str) -> &str {
@@ -371,6 +389,12 @@ fn outside(file: &str, raw: &str) -> Vec<Outside> {
             };
             Some(Outside {
                 name: dep.text("repo_name").unwrap_or(name).to_string(),
+                module: name.to_string(),
+                path: by
+                    .filter(|c| c.kind == "local_path_override")
+                    .and_then(|c| c.text("path"))
+                    .map(str::to_string),
+                is_read: false,
                 source,
                 is_fixed,
                 file: file.to_string(),
@@ -380,7 +404,118 @@ fn outside(file: &str, raw: &str) -> Vec<Outside> {
         .collect()
 }
 
-pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
+/// A folder that holds this module, among those that Bazel fetched. Bazel adds a
+/// `+` or a `~` to its name, and a version if there are several.
+fn fetched(external: &Path, module: &str) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(external)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.strip_prefix(module).is_some_and(|rest| {
+                let version = rest.strip_prefix(['+', '~']).unwrap_or(rest);
+                rest.is_empty()
+                    || (version.len() < rest.len()
+                        && version.chars().all(|c| c.is_ascii_digit() || c == '.'))
+            })
+        })
+        .map(|e| e.path())
+        .filter(|p| p.join("MODULE.bazel").is_file())
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// What each crate rests on. With `follow`, also through modules from outside.
+pub fn run(target: &Path, opts: &ScanOptions, follow: Option<&Follow>) -> io::Result<Deps> {
+    let mut out = read(target, opts)?;
+    if let Some(follow) = follow {
+        let base = if target.is_dir() {
+            target
+        } else {
+            target.parent().unwrap_or(target)
+        };
+        follow_outside(base, &mut out, follow)?;
+    }
+    for target in out.targets.values().filter(|t| t.is_crate()) {
+        for dep in &target.deps {
+            let is_known = out.targets.contains_key(dep);
+            let is_outside = follow.is_none() && module_of(dep).is_some();
+            if !is_known && !is_outside {
+                out.missing.insert(dep.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The module of an id such as `@json//lib:lib`.
+fn module_of(id: &str) -> Option<&str> {
+    id.strip_prefix('@')?.split_once("//").map(|(m, _)| m)
+}
+
+fn follow_outside(base: &Path, out: &mut Deps, follow: &Follow) -> io::Result<()> {
+    let mut externals: Vec<PathBuf> = follow.external.iter().cloned().collect();
+    if externals.is_empty() {
+        // Bazel's own link, such as `bazel-my_project`, to where it builds.
+        let links = fs::read_dir(base)?.filter_map(Result::ok).filter(|e| {
+            let name = e.file_name();
+            let is_output = ["bazel-bin", "bazel-out", "bazel-testlogs"];
+            let name = name.to_string_lossy();
+            name.starts_with("bazel-") && !is_output.contains(&name.as_ref())
+        });
+        externals.extend(links.map(|e| e.path().join("external")));
+    }
+    // Only the project's own overrides count, whoever asks for the module.
+    let paths: BTreeMap<String, PathBuf> = out
+        .outside
+        .iter()
+        .filter_map(|m| {
+            let path = base.join(folder(&m.file)).join(m.path.as_deref()?);
+            Some((m.module.clone(), path))
+        })
+        .collect();
+    let wanted = |targets: &BTreeMap<String, Target>| -> Vec<String> {
+        let deps = targets.values().flat_map(|t| &t.deps);
+        deps.filter_map(|d| module_of(d))
+            .map(str::to_string)
+            .collect()
+    };
+    let mut queue = VecDeque::from(wanted(&out.targets));
+    let mut seen = BTreeSet::new();
+    while let Some(module) = queue.pop_front() {
+        if seen.len() == MAX_MODULES || !seen.insert(module.clone()) {
+            continue;
+        }
+        let found = match paths.get(&module) {
+            Some(path) => Some(path.clone()).filter(|p| p.is_dir()),
+            None => externals.iter().find_map(|e| fetched(e, &module)),
+        };
+        let Some(dir) = found else { continue };
+        let inner = read(&dir, &ScanOptions::default())?;
+        out.read.insert(module.clone());
+        queue.extend(wanted(&inner.targets));
+        for (id, mut target) in inner.targets {
+            let rename = |id: &str| match module_of(id) {
+                Some(_) => id.to_string(),
+                None => format!("@{module}//{id}"),
+            };
+            target.deps = target.deps.iter().map(|d| rename(d)).collect();
+            target.file = format!("@{module}/{}", target.file);
+            for trust in &mut target.own {
+                trust.file = format!("@{module}/{}", trust.file);
+            }
+            out.targets.insert(rename(&id), target);
+        }
+    }
+    for m in &mut out.outside {
+        m.is_read = out.read.contains(&m.module);
+    }
+    Ok(())
+}
+
+fn read(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
     let mut out = Deps::default();
     let mut builds = Vec::new();
     let mut packages = BTreeSet::new();
@@ -456,6 +591,19 @@ pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
                     match resolve(&label, root, package, own_names) {
                         Ok(id) => deps.push(id),
                         Err(module) if call.kind.starts_with("rattle_") => {
+                            let known = modules.get(root).into_iter().flatten();
+                            let own = known.into_iter().find(|m| m.name == module);
+                            let own = own.map_or(module.as_str(), |m| &m.module);
+                            let path = label.split_once("//").map_or("", |(_, path)| path);
+                            let (dir, name) = path.split_once(':').unwrap_or((
+                                path,
+                                if path.is_empty() {
+                                    &module
+                                } else {
+                                    file_name(path)
+                                },
+                            ));
+                            deps.push(format!("@{own}//{dir}:{name}"));
                             used.insert((root.to_string(), module));
                         }
                         Err(_) => {}
@@ -535,11 +683,6 @@ pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
             }
         }
     }
-    for target in out.targets.values().filter(|t| t.is_crate()) {
-        for dep in target.deps.iter().filter(|d| !out.targets.contains_key(*d)) {
-            out.missing.insert(dep.clone());
-        }
-    }
     Ok(out)
 }
 
@@ -575,13 +718,24 @@ fn phrase(target: &Target, Trust { rule, count, .. }: &Trust) -> String {
 
 /// `dir:name` as Bazel writes it.
 fn label(id: &str) -> String {
+    let (start, id) = match module_of(id) {
+        Some(module) => (format!("@{module}"), &id[module.len() + 3..]),
+        None => (String::new(), id),
+    };
     match id.rsplit_once(':') {
-        Some((dir, name)) if file_name(dir) == name => format!("//{dir}"),
-        _ => format!("//{id}"),
+        Some(("", name)) if start.strip_prefix('@') == Some(name) => start,
+        Some((dir, name)) if file_name(dir) == name => format!("{start}//{dir}"),
+        _ => format!("{start}//{id}"),
     }
 }
 
 impl Deps {
+    /// The crates of this folder, and not those that were followed outside.
+    fn crates(&self) -> impl Iterator<Item = (&String, &Target)> {
+        let mut all = self.targets.iter();
+        std::iter::from_fn(move || all.find(|(id, t)| t.is_crate() && module_of(id).is_none()))
+    }
+
     /// All that a crate rests on, nearest first, and how many crates are below it.
     fn below<'a>(&'a self, top: &'a str) -> (Vec<Below<'a>>, usize) {
         let mut from: BTreeMap<&str, Option<&str>> = BTreeMap::from([(top, None)]);
@@ -618,7 +772,7 @@ impl Deps {
 
     /// Whether any crate here rests on something unproved.
     pub fn has_trust(&self) -> bool {
-        let crates = self.targets.iter().filter(|(_, t)| t.is_crate());
+        let crates = self.crates();
         !self.flags.is_empty()
             || crates
                 .into_iter()
@@ -635,7 +789,7 @@ impl Deps {
         );
         // Bazel skips the proofs of all that is below one of these too.
         let is_unproved = |t: &Target| t.own.iter().any(|t| t.rule == "RG003");
-        let crates = || self.targets.iter().filter(|(_, t)| t.is_crate());
+        let crates = || self.crates();
         let unproved: Vec<String> = crates()
             .filter(|(_, t)| is_unproved(t))
             .map(|(id, _)| visible(&label(id)))
@@ -727,15 +881,20 @@ impl Deps {
             );
         }
         if !self.outside.is_empty() {
-            out.push_str("From outside, and not checked here\n\n");
+            out.push_str("From outside this folder\n\n");
             let most = if all { usize::MAX } else { SHOWN };
             for m in self.outside.iter().take(most) {
                 let fixed = if m.is_fixed { "fixed" } else { "NOT FIXED" };
                 let _ = writeln!(
                     out,
-                    "  @{}  {}  ({fixed})  {}:{}",
+                    "  @{}  {}  ({fixed}, {})  {}:{}",
                     visible(&m.name),
                     visible(&m.source),
+                    if m.is_read {
+                        "followed"
+                    } else {
+                        "not followed"
+                    },
                     visible(&m.file),
                     m.line
                 );
@@ -746,6 +905,9 @@ impl Deps {
                     "  {} more. See them with --all.",
                     self.outside.len() - most
                 );
+            }
+            if self.outside.iter().all(|m| !m.is_read) {
+                out.push_str("  To see what their crates trust, add --outside.\n");
             }
             out.push('\n');
         }
@@ -766,9 +928,7 @@ impl Deps {
     pub fn json(&self) -> String {
         let text = |s: &str| format!("\"{}\"", escape_json(s));
         let crates: Vec<String> = self
-            .targets
-            .iter()
-            .filter(|(_, t)| t.is_crate())
+            .crates()
             .map(|(id, t)| {
                 let (found, count) = self.below(id);
                 let trusts: Vec<String> = found
@@ -802,10 +962,11 @@ impl Deps {
             .iter()
             .map(|m| {
                 format!(
-                    "{{\"module\":{},\"source\":{},\"fixed\":{},\"file\":{},\"line\":{}}}",
+                    "{{\"module\":{},\"source\":{},\"fixed\":{},\"followed\":{},\"file\":{},\"line\":{}}}",
                     text(&m.name),
                     text(&m.source),
                     m.is_fixed,
+                    m.is_read,
                     text(&m.file),
                     m.line
                 )

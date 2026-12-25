@@ -205,7 +205,7 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
             found.text(argument("path").unwrap_or("the project"), false)
         }
         "deps" => {
-            let found = deps::run(&target, &opts).map_err(failed)?;
+            let found = deps::run(&target, &opts, None).map_err(failed)?;
             found.text(argument("path").unwrap_or("the project"), false)
         }
         "says" => says::text(
