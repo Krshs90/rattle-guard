@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.8.0";
+export const TOOL_VERSION = "0.8.1";
 
 export const RULES = [
   {
@@ -283,7 +283,18 @@ export const RULES = [
     summary: "A `cfg` that is never true turns an item off, or `#[path]` takes a module from outside the crate, so a contract here may cover nothing.",
     remediation: "Delete the item that is turned off, and keep each module in the crate's own folder.",
   },
+  {
+    id: "RG038",
+    title: "File Not Read to Its End",
+    severity: "high",
+    category: "Proof Hygiene",
+    summary: "A comment, string or bracket never closes, so what comes after it was skipped or may be read wrong. The scan gives no score, and fails if it has a gate.",
+    remediation: "Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.",
+  },
 ];
+
+// The rule for a file that wasn't read to its end.
+const UNREAD = "RG038";
 
 const RULE_MAP = new Map(RULES.map((r) => [r.id, r]));
 const SEV_ORDER = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
@@ -353,7 +364,7 @@ function charLiteralLen(chars, i) {
   return chars[i + 2] === "'" ? 3 : 0;
 }
 
-function rawStringEnd(chars, i) {
+function rawStringEnd(chars, i, open = () => {}) {
   if (hasNamePrefix(chars, i)) return -1;
   let j = i + 1;
   while (chars[j] === "#") j += 1;
@@ -365,6 +376,7 @@ function rawStringEnd(chars, i) {
     while (k <= hashes && chars[j + k] === "#") k += 1;
     if (k > hashes) return j + hashes + 1;
   }
+  open(i, "string");
   return chars.length;
 }
 
@@ -373,7 +385,8 @@ function lineEnd(chars, i) {
   return i;
 }
 
-function nestedEnd(chars, i, open, close) {
+function nestedEnd(chars, i, open, close, never) {
+  const start = i;
   let depth = 1;
   i += 2;
   while (i < chars.length && depth > 0) {
@@ -382,60 +395,148 @@ function nestedEnd(chars, i, open, close) {
     else if (two === close) { depth -= 1; i += 2; }
     else i += 1;
   }
+  if (depth > 0) never(start, "comment");
   return i;
 }
 
-export function cleanRt(src) {
+const PARTNER = { ")": "(", "]": "[", "}": "{" };
+
+// Where reading a file goes wrong: a comment or string that never ends, or a
+// bracket with no partner.
+function whereUnread(clean, open) {
+  if (open) return [open[0], `This ${open[1]} never ends, so what comes after it wasn't read.`];
+  const stack = [];
+  let at = -1;
+  for (const c of clean) {
+    at += 1;
+    if (c === "(" || c === "[" || c === "{") stack.push([at, c]);
+    else if (PARTNER[c] && stack.pop()?.[1] !== PARTNER[c]) {
+      return [at, `This \`${c}\` closes nothing that is open, so what is around it may have been read wrong.`];
+    }
+  }
+  return stack.length ? [stack[0][0], `This \`${stack[0][1]}\` never closes, so what comes after it may have been read wrong.`] : null;
+}
+
+// Whether an AnTT word can start at `i`. A `--` further on is part of a name,
+// and so is one after a tab. These are the rules of Rattle's own parser, in
+// `rattle/compiler/syntax/src/antt_text.rt`.
+const startsPiece = (chars, i) => i === 0 || " \n(){}⦃⦄.;,@\"»".includes(chars[i - 1]);
+
+// The end of the AnTT comment, quoted name or string at `i`, and whether to
+// blank it. The last two end with their line.
+function anttPiece(chars, i, open) {
+  const closing = (c) => {
+    let k = i + 1;
+    while (k < chars.length && chars[k] !== c && chars[k] !== "\n") {
+      k += c === '"' && chars[k] === "\\" && chars[k + 1] !== "\n" ? 2 : 1;
+    }
+    return Math.min(chars[k] === c ? k + 1 : k, chars.length);
+  };
+  const next = chars[i + 1];
+  if (chars[i] === "-" && next === "-" && startsPiece(chars, i)) return [lineEnd(chars, i), true];
+  if (chars[i] === "{" && next === "-") return [nestedEnd(chars, i, "{-", "-}", open), true];
+  if (chars[i] === '"') return [closing('"'), true];
+  if (chars[i] === "«") return [closing("»"), false];
+  return null;
+}
+
+// Blanks a piece, or only the brackets in a quoted name such as `«}»`.
+function hide(out, from, to, all) {
+  if (all) blank(out, from, to);
+  else for (let k = from; k < to; k += 1) if ("(){}[]".includes(out[k])) out[k] = "_";
+}
+
+// Where the block of a clause starts, for one whose keyword ends at `j`, and
+// whether it is an `io` one.
+function clauseBlock(chars, j) {
+  if (chars[j] === "*") j += 1;
+  j = skipWs(chars, j);
+  let io = false;
+  for (let n = 0; n < 2; n += 1) {
+    const label = wordAt(chars, j);
+    if (!label) continue;
+    io ||= label.text === "io";
+    j = skipWs(chars, label.end);
+  }
+  return [j, io];
+}
+
+// The `{` of the block that the word at `i` puts before AnTT text, or -1.
+function anttBlock(chars, i) {
+  if (!/[a-z]/.test(chars[i])) return -1;
+  const word = wordAt(chars, i);
+  let j = -1;
+  if (word?.text === "prove") j = skipWs(chars, word.end + (chars[word.end] === "!" ? 1 : 0));
+  else if (word?.text === "ghost") j = skipWs(chars, word.end);
+  else if (word && CLAUSE_KEYWORDS.has(word.text)) [j] = clauseBlock(chars, word.end);
+  return chars[j] === "{" ? j : -1;
+}
+
+// `open` is called with where a comment or string starts that never ends.
+export function cleanRt(src, open = () => {}) {
   const chars = Array.from(src);
   const out = chars.slice();
+  // The block that a clause or `prove!` starts next, and how many braces deep
+  // this is in one. The text there is AnTT, with comments of its own.
+  let block = -1;
+  let depth = 0;
   let i = 0;
   while (i < chars.length) {
     const ch = chars[i];
     const next = chars[i + 1];
     let end = i + 1;
-    if (ch === "/" && next === "/") blank(out, i, end = lineEnd(chars, i));
-    else if (ch === "/" && next === "*") blank(out, i, end = nestedEnd(chars, i, "/*", "*/"));
-    else if (ch === "r" && rawStringEnd(chars, i) !== -1) blank(out, i, end = rawStringEnd(chars, i));
-    else if (ch === '"') {
+    const piece = depth > 0 ? anttPiece(chars, i, open) : null;
+    if (block === i) {
+      block = -1;
+      depth = 1;
+    } else if (piece) {
+      end = piece[0];
+      hide(out, i, end, piece[1]);
+    } else if (ch === "/" && next === "/" && depth === 0) blank(out, i, end = lineEnd(chars, i));
+    else if (ch === "/" && next === "*" && depth === 0) blank(out, i, end = nestedEnd(chars, i, "/*", "*/", open));
+    else if (ch === "{" && depth > 0) depth += 1;
+    else if (ch === "}" && depth > 0) depth -= 1;
+    else if (ch === "r" && depth === 0 && rawStringEnd(chars, i) !== -1) blank(out, i, end = rawStringEnd(chars, i, open));
+    else if (ch === '"' && depth === 0) {
       while (end < chars.length && chars[end] !== '"') end += chars[end] === "\\" ? 2 : 1;
+      if (end >= chars.length) open(i, "string");
       end = Math.min(end + 1, chars.length);
       blank(out, i, end);
+    } else if (ch === "'" && depth > 0 && !(i > 0 && chars[i - 1] === "b" && startsPiece(chars, i - 1))) {
+      // AnTT has only `b'x'`, and a `'` elsewhere is part of a name.
     } else if (ch === "'") {
       const len = charLiteralLen(chars, i);
       if (len) {
         blank(out, i + 1, i + len - 1);
         end = i + len;
+      } else {
+        // A lifetime. In `'r"a"`, the `r` is its name, and no raw string starts.
+        while (depth === 0 && end < chars.length && isIdentChar(chars[end])) end += 1;
       }
-    }
+    } else if (depth === 0 && block === -1) block = anttBlock(chars, i);
     i = end;
   }
   return out;
 }
 
-export function cleanAntt(src) {
+export function cleanAntt(src, open = () => {}) {
   const chars = Array.from(src);
   const out = chars.slice();
   let i = 0;
   while (i < chars.length) {
-    const ch = chars[i];
-    const next = chars[i + 1];
+    const piece = anttPiece(chars, i, open);
+    const len = chars[i] === "'" ? charLiteralLen(chars, i) : 0;
     let end = i + 1;
-    if (ch === "-" && next === "-") blank(out, i, end = lineEnd(chars, i));
-    else if (ch === "{" && next === "-") blank(out, i, end = nestedEnd(chars, i, "{-", "-}"));
-    else if (ch === '"') {
-      let k = i + 1;
-      while (k < chars.length && chars[k] !== '"' && chars[k] !== "\n") k += chars[k] === "\\" ? 2 : 1;
-      if (chars[k] === '"') blank(out, i, end = k + 1);
-    } else if (ch === "'") {
-      const len = charLiteralLen(chars, i);
-      if (len) blank(out, i, end = i + len);
-    }
+    if (piece) {
+      end = piece[0];
+      hide(out, i, end, piece[1]);
+    } else if (len) blank(out, i, end = i + len);
     i = end;
   }
   return out;
 }
 
-function cleanBazel(src, strings) {
+function cleanBazel(src, strings, open = () => {}) {
   const chars = Array.from(src);
   const out = chars.slice();
   let i = 0;
@@ -457,6 +558,7 @@ function cleanBazel(src, strings) {
         else if (triple ? isTriple(i) : chars[i] === q) break;
         else i += 1;
       }
+      if (triple && i >= chars.length) open(start, "string");
       if (triple || strings) blank(out, start + 1, i);
       i += width;
     } else i += 1;
@@ -492,8 +594,6 @@ function readBlock(chars, i) {
       depth -= 1;
       if (depth === 0) return { body: normalizeWs(body), end: j + 1 };
       body += "}";
-    } else if (chars[j] === "-" && chars[j + 1] === "-") {
-      j = lineEnd(chars, j) - 1;
     } else body += chars[j];
   }
   return null;
@@ -502,16 +602,7 @@ function readBlock(chars, i) {
 function clauseAt(chars, i) {
   const word = wordAt(chars, i);
   if (!word || !CLAUSE_KEYWORDS.has(word.text)) return null;
-  let j = word.end;
-  if (chars[j] === "*") j += 1;
-  j = skipWs(chars, j);
-  let io = false;
-  for (let n = 0; n < 2; n += 1) {
-    const label = wordAt(chars, j);
-    if (!label) continue;
-    io ||= label.text === "io";
-    j = skipWs(chars, label.end);
-  }
+  const [j, io] = clauseBlock(chars, word.end);
   const block = readBlock(chars, j);
   return block && { keyword: word.text, body: block.body, io, offset: i, end: block.end };
 }
@@ -1270,6 +1361,18 @@ function checkHiddenText(kind, file, text, findings) {
   });
 }
 
+// A file that wasn't read to its end can hide anything, so it has no score.
+function checkUnread(kind, file, raw, findings) {
+  if (file.endsWith(".bazelrc")) return;
+  let open = null;
+  const never = (at, what) => { open = [at, what]; };
+  const clean = kind === "rt" ? cleanRt(raw, never) : kind === "antt" ? cleanAntt(raw, never) : Array.from(cleanBazel(raw, true, never));
+  const found = whereUnread(clean, open);
+  if (!found) return;
+  const before = Array.from(raw).slice(0, found[0]).join("").split("\n");
+  pushFinding(findings, UNREAD, file, before.length, Array.from(before.at(-1)).length + 1, splitLines(raw)[before.length - 1] ?? "", found[1]);
+}
+
 // The patterns of each `elim .. [ A ↦ .. | B ↦ .. ]`, by the `elim` they are in.
 function elimPatterns(body) {
   const out = [];
@@ -1516,7 +1619,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   rawLines.forEach((text, i) => {
     const trimmed = trim(text);
-    if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/u.test(trimmed)) {
+    if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/su.test(trimmed)) {
       push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a specification was disabled.");
     }
     if (trimmed.includes("rattle-guard:ignore") || trimmed.includes("allow(unverified)")) {
@@ -1809,6 +1912,9 @@ export function isScannablePath(path) {
   );
 }
 
+// As the command line sorts them, whatever the language of the browser.
+const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
 export function auditFiles(filesMap, targetLabel = "sandbox") {
   const metrics = {
     rtFiles: 0,
@@ -1832,7 +1938,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   const findings = [];
 
   const specs = readSpecs(Object.fromEntries(Object.entries(filesMap).map(([path, text]) => [path.replace(/\\/g, "/"), text])));
-  const entries = Object.entries(filesMap).sort(([a], [b]) => a.localeCompare(b));
+  const entries = Object.entries(filesMap).sort(([a], [b]) => inOrder(a, b));
   for (const [rawPath, content] of entries) {
     const file = rawPath.replace(/\\/g, "/");
     // JavaScript and Rust differ on whether these two are white space.
@@ -1841,9 +1947,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     if (name.endsWith(".rt")) {
       analyzeRt(file, text, specs.get(crateOf(file)), metrics, findings);
       checkHiddenText("rt", file, content, findings);
+      checkUnread("rt", file, content, findings);
     } else if (name.endsWith(".antt")) {
       analyzeAntt(file, text, specs.get(crateOf(file)), metrics, findings);
       checkHiddenText("antt", file, content, findings);
+      checkUnread("antt", file, content, findings);
     } else if (
       name === "BUILD.bazel" ||
       name === "BUILD" ||
@@ -1852,6 +1960,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     ) {
       analyzeBazel(file, text, metrics, findings);
       checkHiddenText("bazel", file, content, findings);
+      checkUnread("bazel", file, content, findings);
     } else if (name.endsWith(".verdict.axioms")) {
       analyzeVerdictAxioms(file, text, metrics, findings);
     }
@@ -1860,9 +1969,9 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   findings.sort(
     (a, b) =>
       SEV_ORDER[b.severity] - SEV_ORDER[a.severity] ||
-      a.file.localeCompare(b.file) ||
+      inOrder(a.file, b.file) ||
       a.line - b.line ||
-      a.ruleId.localeCompare(b.ruleId)
+      inOrder(a.ruleId, b.ruleId)
   );
 
   const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: findings.length };
@@ -1879,8 +1988,9 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   let trustScore = Math.max(0, 100 - (critHighPenalty + medPenalty + lowPenalty));
   if (counts.critical > 0 && trustScore > 49) trustScore = 49;
 
-  // With no function to check, a score would mean nothing.
-  const scored = metrics.fnCount > 0 || counts.critical + counts.high + counts.medium > 0;
+  // With no function to check, or a file that was only read in part, a score would mean nothing.
+  const notParsed = findings.filter((f) => f.ruleId === UNREAD).map((f) => f.file);
+  const scored = notParsed.length === 0 && (metrics.fnCount > 0 || counts.critical + counts.high + counts.medium > 0);
   if (!scored) trustScore = null;
 
   const grade =
@@ -1892,6 +2002,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     trustScore >= 60 ? "D" : "F";
 
   const tcbStatus =
+    notParsed.length ? "NOT_PARSED" :
     !scored ? "NOT_ENOUGH_DATA" :
     counts.critical > 0 ? "UNVERIFIED_OR_COMPROMISED" :
     counts.high > 0 || counts.medium > 0 ? "REVIEW_REQUIRED" :
@@ -1910,6 +2021,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     trustScore,
     grade,
     tcbStatus,
+    notParsed,
     counts,
     metrics: {
       ...metrics,

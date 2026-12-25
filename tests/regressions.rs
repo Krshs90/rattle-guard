@@ -231,6 +231,38 @@ fn a_file_that_was_not_read_to_its_end_is_not_a_pass() {
     assert!(json.contains("\"not_parsed\": []"), "{json}");
 }
 
+/// Text that looks like a comment or string to Rust and not to Rattle, or the
+/// other way about, hides nothing.
+#[test]
+fn comments_and_strings_are_read_as_rattle_reads_them() {
+    let weak = "\npub fn weak(x: u8) -> u8 ensures { ⊤ } { x }\n";
+    let contract = |c: &str| format!("pub fn f(x: u8) -> u8\n    ensures {{ {c} }}\n{{ x }}\n");
+    let empty = [
+        contract("⊤ {- result ≡ x -}"),
+        contract("{- a {- } -} \" -} ⊤"),
+        contract("⊤ -- result ≡ x \" }\n  "),
+    ];
+    for text in &empty {
+        let dir = Dir::new("antt_comment", &[("a.rt", &(text.clone() + weak))]);
+        let found = rules(&dir.0, &[]);
+        let n = found.iter().filter(|r| r.starts_with("RG001")).count();
+        assert_eq!(n, 2, "{text}: {found:?}");
+        assert!(!found.iter().any(|r| r.starts_with("RG038")), "{found:?}");
+    }
+    for text in [
+        "const S: &str = stringify!('r\"\\\"\");".to_string(),
+        contract("result ≡ x × P b'}' b'\\'' x' «}» \"}\\\"\""),
+        contract("result ≡ x a--b"),
+        contract("result ≡ x a // b"),
+    ] {
+        let dir = Dir::new("antt_text", &[("a.rt", &(text.clone() + weak))]);
+        let found = rules(&dir.0, &[]);
+        let n = found.iter().filter(|r| r.starts_with("RG001")).count();
+        assert_eq!(n, 1, "{text}: {found:?}");
+        assert!(!found.iter().any(|r| r.starts_with("RG038")), "{found:?}");
+    }
+}
+
 /// A pull request can't hide code behind a file that was broken before it.
 #[test]
 fn new_only_keeps_a_file_that_was_not_read() {

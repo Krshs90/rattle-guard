@@ -15,6 +15,14 @@ pub fn compute_score(
     counts: &SeverityCounts,
     fn_count: usize,
 ) -> ScoreResult {
+    if findings.iter().any(|f| f.rule_id == crate::scanner::UNREAD) {
+        return ScoreResult {
+            scored: false,
+            trust_score: 0,
+            grade: "N/A",
+            tcb_status: TcbStatus::NotParsed,
+        };
+    }
     if fn_count == 0 && counts.critical + counts.high + counts.medium == 0 {
         return ScoreResult {
             scored: false,

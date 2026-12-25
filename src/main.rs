@@ -402,7 +402,14 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
     let reaches = |least: Severity| report.findings.iter().any(|f| f.severity >= least);
     let mut failed = args.strict && reaches(Severity::Low);
     failed |= args.fail_on.is_some_and(reaches);
-    if let Some(min) = args.min_score {
+    let not_parsed = report.not_parsed().len();
+    if not_parsed > 0 {
+        // What wasn't read can't pass, whatever the gate asks for.
+        if args.strict || args.fail_on.is_some() || args.min_score.is_some() {
+            eprintln!("error: {not_parsed} file(s) weren't read to their end (RG038)");
+            failed = true;
+        }
+    } else if let Some(min) = args.min_score {
         if report.scored {
             failed |= report.trust_score < min;
         } else if args.diff.is_none() {

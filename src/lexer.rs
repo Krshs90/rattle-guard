@@ -59,8 +59,9 @@ fn char_literal_len(chars: &[char], i: usize) -> Option<usize> {
     }
 }
 
-/// End of the raw string (`r"…"`, `r#"…"#`, `br"…"`) whose `r` is at `i`.
-fn raw_string_end(chars: &[char], i: usize) -> Option<usize> {
+/// End of the raw string (`r"…"`, `r#"…"#`, `br"…"`) whose `r` is at `i`, and
+/// whether it closes there.
+fn raw_string_end(chars: &[char], i: usize) -> Option<(usize, bool)> {
     if i > 0 && is_ident_char(chars[i - 1]) {
         let byte_prefix = chars[i - 1] == 'b' && (i < 2 || !is_ident_char(chars[i - 2]));
         if !byte_prefix {
@@ -78,138 +79,303 @@ fn raw_string_end(chars: &[char], i: usize) -> Option<usize> {
     j += 1;
     while j < chars.len() {
         if chars[j] == '"' && (1..=hashes).all(|k| chars.get(j + k) == Some(&'#')) {
-            return Some(j + hashes + 1);
+            return Some((j + hashes + 1, true));
         }
         j += 1;
     }
-    Some(chars.len())
+    Some((chars.len(), false))
+}
+
+/// Whether an AnTT word can start at `i`. A `--` further on is part of a name,
+/// and so is one after a tab. These are the rules of Rattle's own parser, in
+/// `rattle/compiler/syntax/src/antt_text.rt`.
+fn starts_piece(chars: &[char], i: usize) -> bool {
+    i == 0 || " \n(){}⦃⦄.;,@\"»".contains(chars[i - 1])
+}
+
+fn line_end(chars: &[char], i: usize) -> usize {
+    chars[i..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map_or(chars.len(), |n| i + n)
+}
+
+/// End of the nested comment that opens at `i`, and whether it closes there.
+fn nested_end(chars: &[char], mut i: usize, open: [char; 2], close: [char; 2]) -> (usize, bool) {
+    let mut depth = 1;
+    i += 2;
+    while i < chars.len() && depth > 0 {
+        if chars[i..].starts_with(&open) {
+            depth += 1;
+            i += 2;
+        } else if chars[i..].starts_with(&close) {
+            depth -= 1;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    (i.min(chars.len()), depth == 0)
+}
+
+/// The end of the AnTT comment, quoted name or string at `i`, whether to blank
+/// it, and what it is if it never ends. The last two end with their line.
+fn antt_piece(chars: &[char], i: usize) -> Option<(usize, bool, Option<&'static str>)> {
+    let closing = |c: char| {
+        let mut k = i + 1;
+        while k < chars.len() && chars[k] != c && chars[k] != '\n' {
+            let escapes = c == '"' && chars[k] == '\\' && chars.get(k + 1) != Some(&'\n');
+            k += if escapes { 2 } else { 1 };
+        }
+        (k + usize::from(chars.get(k) == Some(&c))).min(chars.len())
+    };
+    match (chars[i], chars.get(i + 1)) {
+        ('-', Some('-')) if starts_piece(chars, i) => Some((line_end(chars, i), true, None)),
+        ('{', Some('-')) => {
+            let (end, closes) = nested_end(chars, i, ['{', '-'], ['-', '}']);
+            Some((end, true, (!closes).then_some("comment")))
+        }
+        ('"', _) => Some((closing('"'), true, None)),
+        ('«', _) => Some((closing('»'), false, None)),
+        _ => None,
+    }
+}
+
+/// Blanks a piece, or only the brackets in a quoted name such as `«}»`.
+fn hide(out: &mut [char], from: usize, to: usize, all: bool) {
+    if all {
+        return blank(out, from, to);
+    }
+    for c in &mut out[from..to] {
+        if "(){}[]".contains(*c) {
+            *c = '_';
+        }
+    }
+}
+
+/// The `{` of the block that the word at `i` puts before AnTT text.
+fn antt_block(chars: &[char], i: usize) -> Option<usize> {
+    let first = chars[i];
+    let is_start = first.is_ascii_lowercase() && (i == 0 || !is_ident_char(chars[i - 1]));
+    let starts = |k: &&str| k.starts_with(first);
+    if !is_start
+        || !CLAUSE_KEYWORDS
+            .iter()
+            .chain(&["prove", "ghost"])
+            .any(starts)
+    {
+        return None;
+    }
+    let word = word_at(chars, i)?;
+    let mut j = i + word.len();
+    if spells(word, "prove") {
+        j += usize::from(chars.get(j) == Some(&'!'));
+        j = skip_ws(chars, j);
+    } else if spells(word, "ghost") {
+        j = skip_ws(chars, j);
+    } else if CLAUSE_KEYWORDS.iter().any(|k| spells(word, k)) {
+        j = clause_block(chars, j).0;
+    } else {
+        return None;
+    }
+    (chars.get(j) == Some(&'{')).then_some(j)
+}
+
+/// Where the block of a clause starts, for one whose keyword ends at `j`, and
+/// whether it is an `io` one.
+fn clause_block(chars: &[char], mut j: usize) -> (usize, bool) {
+    if chars.get(j) == Some(&'*') {
+        j += 1;
+    }
+    j = skip_ws(chars, j);
+    // An optional `io` and an optional clause name.
+    let mut io = false;
+    for _ in 0..2 {
+        if let Some(label) = word_at(chars, j) {
+            io |= spells(label, "io");
+            j = skip_ws(chars, j + label.len());
+        }
+    }
+    (j, io)
+}
+
+/// Where a comment or string starts that never ends, and what it is.
+type Open = Option<(usize, &'static str)>;
+
+/// Where reading a file goes wrong: a comment or string that never ends, or a
+/// bracket with no partner. A place in the text, and what is wrong with it.
+pub fn unread(open: Open, clean: &str) -> Option<(usize, String)> {
+    if let Some((at, what)) = open {
+        return Some((
+            at,
+            format!("This {what} never ends, so what comes after it wasn't read."),
+        ));
+    }
+    let mut stack: Vec<(usize, char)> = Vec::new();
+    for (at, c) in clean.chars().enumerate() {
+        let opener = match c {
+            '(' | '[' | '{' => {
+                stack.push((at, c));
+                continue;
+            }
+            ')' => '(',
+            ']' => '[',
+            '}' => '{',
+            _ => continue,
+        };
+        if stack.pop().is_none_or(|(_, last)| last != opener) {
+            return Some((at, format!("This `{c}` closes nothing that is open, so what is around it may have been read wrong.")));
+        }
+    }
+    let (at, c) = *stack.first()?;
+    Some((
+        at,
+        format!("This `{c}` never closes, so what comes after it may have been read wrong."),
+    ))
 }
 
 /// Blanks comments, strings and the inside of char literals in `.rt` source.
 pub fn clean_rt(src: &str) -> String {
+    lex_rt(src).0
+}
+
+/// The same, and what never ends.
+pub fn lex_rt(src: &str) -> (String, Open) {
     let chars: Vec<char> = src.chars().collect();
     let mut out = chars.clone();
+    let mut open = None;
+    // The block that a clause or `prove!` starts next, and how many braces deep
+    // this is in one. The text there is AnTT, with comments of its own.
+    let mut block = None;
+    let mut depth = 0usize;
     let mut i = 0;
     while i < chars.len() {
         let next = chars.get(i + 1).copied();
+        if block == Some(i) {
+            block = None;
+            depth = 1;
+            i += 1;
+            continue;
+        }
+        if depth > 0 {
+            if let Some((end, blanks, never)) = antt_piece(&chars, i) {
+                if let Some(what) = never {
+                    open = Some((i, what));
+                }
+                hide(&mut out, i, end, blanks);
+                i = end;
+                continue;
+            }
+        }
         match chars[i] {
-            '/' if next == Some('/') => {
-                let start = i;
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-                blank(&mut out, start, i);
-            }
-            '/' if next == Some('*') => {
-                let start = i;
-                let mut depth = 1;
-                i += 2;
-                while i < chars.len() && depth > 0 {
-                    match (chars[i], chars.get(i + 1)) {
-                        ('/', Some('*')) => {
-                            depth += 1;
-                            i += 2;
-                        }
-                        ('*', Some('/')) => {
-                            depth -= 1;
-                            i += 2;
-                        }
-                        _ => i += 1,
-                    }
-                }
-                blank(&mut out, start, i);
-            }
-            'r' if raw_string_end(&chars, i).is_some() => {
-                let end = raw_string_end(&chars, i).unwrap_or(chars.len());
+            '/' if depth == 0 && next == Some('/') => {
+                let end = line_end(&chars, i);
                 blank(&mut out, i, end);
                 i = end;
             }
-            '"' => {
+            '/' if depth == 0 && next == Some('*') => {
+                let (end, closes) = nested_end(&chars, i, ['/', '*'], ['*', '/']);
+                if !closes {
+                    open = Some((i, "comment"));
+                }
+                blank(&mut out, i, end);
+                i = end;
+            }
+            '{' if depth > 0 => {
+                depth += 1;
+                i += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                i += 1;
+            }
+            'r' if depth == 0 && raw_string_end(&chars, i).is_some() => {
+                let (end, closes) = raw_string_end(&chars, i).unwrap_or((chars.len(), false));
+                if !closes {
+                    open = Some((i, "string"));
+                }
+                blank(&mut out, i, end);
+                i = end;
+            }
+            '"' if depth == 0 => {
                 let start = i;
                 i += 1;
                 while i < chars.len() && chars[i] != '"' {
                     i += if chars[i] == '\\' { 2 } else { 1 };
                 }
+                if i >= chars.len() {
+                    open = Some((start, "string"));
+                }
                 i = (i + 1).min(chars.len());
                 blank(&mut out, start, i);
+            }
+            // AnTT has only `b'x'`, and a `'` elsewhere is part of a name.
+            '\'' if depth > 0 && !(i > 0 && chars[i - 1] == 'b' && starts_piece(&chars, i - 1)) => {
+                i += 1;
             }
             '\'' => match char_literal_len(&chars, i) {
                 Some(len) => {
                     blank(&mut out, i + 1, i + len - 1);
                     i += len;
                 }
-                None => i += 1,
+                // A lifetime. In `'r"a"`, the `r` is its name, and no raw string starts.
+                None => {
+                    i += 1;
+                    while depth == 0 && chars.get(i).copied().is_some_and(is_ident_char) {
+                        i += 1;
+                    }
+                }
             },
-            _ => i += 1,
+            _ => {
+                if depth == 0 && block.is_none() {
+                    block = antt_block(&chars, i);
+                }
+                i += 1;
+            }
         }
     }
-    out.into_iter().collect()
+    (out.into_iter().collect(), open)
 }
 
 /// Blanks `--` and nested `{- -}` comments and one-line strings in `.antt` source.
 pub fn clean_antt(src: &str) -> String {
+    lex_antt(src).0
+}
+
+/// The same, and what never ends.
+pub fn lex_antt(src: &str) -> (String, Open) {
     let chars: Vec<char> = src.chars().collect();
     let mut out = chars.clone();
+    let mut open = None;
     let mut i = 0;
     while i < chars.len() {
-        let next = chars.get(i + 1).copied();
-        match chars[i] {
-            '-' if next == Some('-') => {
-                let start = i;
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-                blank(&mut out, start, i);
+        if let Some((end, blanks, never)) = antt_piece(&chars, i) {
+            if let Some(what) = never {
+                open = Some((i, what));
             }
-            '{' if next == Some('-') => {
-                let start = i;
-                let mut depth = 1;
-                i += 2;
-                while i < chars.len() && depth > 0 {
-                    match (chars[i], chars.get(i + 1)) {
-                        ('{', Some('-')) => {
-                            depth += 1;
-                            i += 2;
-                        }
-                        ('-', Some('}')) => {
-                            depth -= 1;
-                            i += 2;
-                        }
-                        _ => i += 1,
-                    }
-                }
-                blank(&mut out, start, i);
-            }
-            '"' => {
-                let mut k = i + 1;
-                while k < chars.len() && chars[k] != '"' && chars[k] != '\n' {
-                    k += if chars[k] == '\\' { 2 } else { 1 };
-                }
-                if chars.get(k) == Some(&'"') {
-                    blank(&mut out, i, k + 1);
-                    i = k + 1;
-                } else {
-                    i += 1;
-                }
-            }
-            '\'' => match char_literal_len(&chars, i) {
-                Some(len) => {
-                    blank(&mut out, i, i + len);
-                    i += len;
-                }
-                None => i += 1,
-            },
-            _ => i += 1,
+            hide(&mut out, i, end, blanks);
+            i = end;
+        } else if let ('\'', Some(len)) = (chars[i], char_literal_len(&chars, i)) {
+            blank(&mut out, i, i + len);
+            i += len;
+        } else {
+            i += 1;
         }
     }
-    out.into_iter().collect()
+    (out.into_iter().collect(), open)
 }
 
 /// Blanks `#` comments and docstrings in Bazel files. With `strings`, it also
 /// blanks what is inside quotes, so that text can't pass for a setting.
 pub fn clean_bazel(src: &str, strings: bool) -> String {
+    lex_bazel(src, strings).0
+}
+
+/// The same, and what never ends. A string in one quote ends with its line.
+pub fn lex_bazel(src: &str, strings: bool) -> (String, Open) {
     let chars: Vec<char> = src.chars().collect();
     let mut out = chars.clone();
+    let mut open = None;
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
@@ -236,6 +402,9 @@ pub fn clean_bazel(src: &str, strings: bool) -> String {
                     }
                     i += if chars[i] == '\\' { 2 } else { 1 };
                 }
+                if triple && i >= chars.len() {
+                    open = Some((start, "string"));
+                }
                 if triple || strings {
                     blank(&mut out, start + 1, i);
                 }
@@ -244,7 +413,7 @@ pub fn clean_bazel(src: &str, strings: bool) -> String {
             _ => i += 1,
         }
     }
-    out.into_iter().collect()
+    (out.into_iter().collect(), open)
 }
 
 const CLAUSE_KEYWORDS: &[&str] = &[
@@ -284,7 +453,7 @@ fn spells(word: &[char], text: &str) -> bool {
     word.iter().copied().eq(text.chars())
 }
 
-/// Reads a `{ … }` block at `i`. A clause body is AnTT, so `--` ends its line.
+/// Reads a `{ … }` block at `i`, in text without comments.
 fn read_block(chars: &[char], i: usize) -> Option<(String, usize)> {
     if chars.get(i) != Some(&'{') {
         return None;
@@ -308,12 +477,6 @@ fn read_block(chars: &[char], i: usize) -> Option<(String, usize)> {
                 }
                 body.push('}');
             }
-            '-' if chars.get(j + 1) == Some(&'-') => {
-                while j < chars.len() && chars[j] != '\n' {
-                    j += 1;
-                }
-                continue;
-            }
             c => body.push(c),
         }
         j += 1;
@@ -331,19 +494,7 @@ fn clause_at(chars: &[char], i: usize) -> Option<(Clause, usize)> {
     }
     let word = word_at(chars, i)?;
     let keyword = CLAUSE_KEYWORDS.iter().copied().find(|k| spells(word, k))?;
-    let mut j = i + word.len();
-    if chars.get(j) == Some(&'*') {
-        j += 1;
-    }
-    j = skip_ws(chars, j);
-    // An optional `io` and an optional clause name.
-    let mut io = false;
-    for _ in 0..2 {
-        if let Some(label) = word_at(chars, j) {
-            io |= spells(label, "io");
-            j = skip_ws(chars, j + label.len());
-        }
-    }
+    let (j, io) = clause_block(chars, i + word.len());
     let (body, end) = read_block(chars, j)?;
     Some((
         Clause {

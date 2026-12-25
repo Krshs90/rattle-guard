@@ -42,6 +42,12 @@ pub fn render(report: &AuditReport) -> String {
     let _ = writeln!(out, "  \"trust_score\": {score},");
     let _ = writeln!(out, "  \"grade\": \"{}\",", escape_json(report.grade));
     let _ = writeln!(out, "  \"tcb_status\": \"{}\",", report.tcb_status.as_str());
+    let files: Vec<String> = report
+        .not_parsed()
+        .iter()
+        .map(|f| format!("\"{}\"", escape_json(f)))
+        .collect();
+    let _ = writeln!(out, "  \"not_parsed\": [{}],", files.join(", "));
     let _ = writeln!(
         out,
         "  \"summary\": {{ \"total\": {}, \"critical\": {}, \"high\": {}, \"medium\": {}, \"low\": {}, \"info\": {} }},",

@@ -184,6 +184,8 @@ pub enum TcbStatus {
     ReviewRequired,
     UnverifiedOrCompromised,
     NotEnoughData,
+    /// A file wasn't read to its end, so nothing can be said of the whole.
+    NotParsed,
 }
 
 impl TcbStatus {
@@ -192,6 +194,7 @@ impl TcbStatus {
             TcbStatus::NoFindings => "NO_FINDINGS",
             TcbStatus::MinorFindings => "MINOR_FINDINGS",
             TcbStatus::NotEnoughData => "NOT_ENOUGH_DATA",
+            TcbStatus::NotParsed => "NOT_PARSED",
             TcbStatus::ReviewRequired => "REVIEW_REQUIRED",
             TcbStatus::UnverifiedOrCompromised => "UNVERIFIED_OR_COMPROMISED",
         }
@@ -202,6 +205,7 @@ impl TcbStatus {
             TcbStatus::NoFindings => "brightgreen",
             TcbStatus::MinorFindings => "green",
             TcbStatus::NotEnoughData => "lightgrey",
+            TcbStatus::NotParsed => "red",
             TcbStatus::ReviewRequired => "yellow",
             TcbStatus::UnverifiedOrCompromised => "red",
         }
@@ -211,7 +215,7 @@ impl TcbStatus {
         match self {
             TcbStatus::NoFindings | TcbStatus::MinorFindings => "#22c55e",
             TcbStatus::ReviewRequired => "#eab308",
-            TcbStatus::UnverifiedOrCompromised => "#ef4444",
+            TcbStatus::UnverifiedOrCompromised | TcbStatus::NotParsed => "#ef4444",
             TcbStatus::NotEnoughData => "#64748b",
         }
     }
@@ -262,7 +266,8 @@ impl SeverityCounts {
 pub struct AuditReport {
     pub target: String,
     pub tool_version: &'static str,
-    /// False when there was no Rattle function to check. The score is then 0.
+    /// False when there was no Rattle function to check, or a file wasn't read
+    /// to its end. The score is then 0.
     pub scored: bool,
     pub trust_score: u32,
     pub grade: &'static str,
@@ -283,5 +288,30 @@ impl AuditReport {
         } else {
             "not scored".to_string()
         }
+    }
+
+    /// The files that weren't read to their end.
+    pub fn not_parsed(&self) -> Vec<&str> {
+        let mut files: Vec<&str> = self
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == crate::scanner::UNREAD)
+            .map(|f| f.file.as_str())
+            .collect();
+        files.dedup();
+        files
+    }
+
+    /// Why there is no score, or nothing if there is one.
+    pub fn not_scored(&self) -> Option<String> {
+        if self.scored {
+            return None;
+        }
+        Some(match self.not_parsed().len() {
+            0 => "Not scored: no Rattle functions were found to check.".to_string(),
+            1 => "Not scored: 1 file wasn't read to its end, so anything could be in the rest of it."
+                .to_string(),
+            n => format!("Not scored: {n} files weren't read to their end, so anything could be in the rest of them."),
+        })
     }
 }

@@ -69,11 +69,8 @@ pub fn render(report: &AuditReport) -> String {
         let _ = writeln!(out, "> {}\n", markdown(note));
     }
 
-    if !report.scored {
-        let _ = writeln!(
-            out,
-            "Not scored: no Rattle functions were found to check.\n"
-        );
+    if let Some(why) = report.not_scored() {
+        let _ = writeln!(out, "{why}\n");
     } else if report.findings.is_empty() {
         let _ = writeln!(
             out,

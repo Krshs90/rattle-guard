@@ -101,7 +101,7 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
         TcbStatus::NoFindings | TcbStatus::MinorFindings => c.green,
         TcbStatus::NotEnoughData => c.dim,
         TcbStatus::ReviewRequired => c.yellow,
-        TcbStatus::UnverifiedOrCompromised => c.red,
+        TcbStatus::UnverifiedOrCompromised | TcbStatus::NotParsed => c.red,
     };
     let _ = writeln!(out, "{}{}{}", c.dim, "─".repeat(72), c.reset);
     let _ = writeln!(
@@ -137,8 +137,8 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
     for note in &report.notes {
         let _ = writeln!(out, "{}Note: {}{}", c.yellow, visible(note), c.reset);
     }
-    if !report.scored {
-        let _ = writeln!(out, "Not scored: no Rattle functions were found to check.");
+    if let Some(why) = report.not_scored() {
+        let _ = writeln!(out, "{why}");
     } else if report.findings.is_empty() {
         let _ = writeln!(
             out,
