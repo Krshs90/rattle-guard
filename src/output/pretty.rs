@@ -15,6 +15,10 @@ const WIDTH: usize = 98;
 pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
     let c = Palette::new(use_color);
     let mut out = String::new();
+    for (i, line) in report.unread_lines().iter().enumerate() {
+        let (color, indent) = if i == 0 { (c.red, "\n") } else { ("", "  ") };
+        let _ = writeln!(out, "{indent}{color}{}{}", visible(line), c.reset);
+    }
     let _ = writeln!(
         out,
         "\n{}rattle-guard{} {} {}{}{}\n",

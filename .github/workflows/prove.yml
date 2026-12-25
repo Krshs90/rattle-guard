@@ -62,10 +62,12 @@ jobs:
         working-directory: rattle/antt
       - name: Compare this tool's answers with AnTT's
         run: |
+          set -o pipefail
           cargo build --release --locked
           export ANTT="$PWD/rattle/antt/target/release/antt" ANTT_LIB="$PWD/rattle/antt/lib"
           for seed in 1 2 3 4 5; do
             python3 scripts/check_with_antt.py 400 "$seed" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 scripts/check_rules_with_antt.py 400 "$seed" | tee -a "$GITHUB_STEP_SUMMARY"
           done
           cargo test --locked prove_agrees_with_antt
 

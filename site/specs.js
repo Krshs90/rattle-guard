@@ -1,6 +1,6 @@
 // What a crate's `specs/` define, so that a contract that cites a definition can
 // be read as if it were written out. The same code as `src/specs.rs`.
-import { cleanAntt, cleanRt, findWord, isSpace, normalizeWs, splitLines, trim } from "./engine.js";
+import { cleanAntt, cleanRt, findClauses, findWord, isSpace, normalizeWs, splitLines, trim, trivialDefinitions } from "./engine.js";
 import { isFunction, isPlainName, namesIn, num, parsePatterns, parseWords, patternBinds, sizeOf, words } from "./eval.js";
 
 const MAX_SIZE = 400;
@@ -50,8 +50,59 @@ export function readSpecs(filesMap) {
   }
   // With both a `lib.rt` and a `main.rt`, `types` could be either's.
   for (const [home, count] of roots) if (count > 1) of(home).constants.clear();
+  const passed = onlyPassed(filesMap);
+  for (const specs of out.values()) specs.passed = passed;
   return out;
 }
+
+// The definitions that are always true, that no clause cites, and that specs only
+// hand to another definition, as `default` in `Reads run default`. In a clause,
+// even one that is handed on can empty it, as in `Own anything io.log`.
+function onlyPassed(filesMap) {
+  const isSpec = (path) => path.endsWith(".antt") && splitAt(path, "specs/") !== null;
+  const names = new Set();
+  for (const [path, raw] of Object.entries(filesMap)) {
+    if (!isSpec(path) || !(raw.includes("⊤") || raw.includes("Unit"))) continue;
+    for (const [, name] of trivialDefinitions(splitLines(cleanAntt(raw).join("")))) names.add(name);
+  }
+  const claimed = new Set();
+  const passed = new Set();
+  if (!names.size) return passed;
+  for (const [path, raw] of Object.entries(filesMap)) {
+    const isCode = path.endsWith(".rt");
+    if (!(isCode || isSpec(path)) || ![...names].some((n) => raw.includes(n))) continue;
+    for (const text of claimTexts(raw, isCode)) {
+      const all = normalizeWs(text.replace(/[(){}[\],;]/g, " $& ")).split(" ");
+      all.forEach((word, i) => {
+        const last = word.split(/[.-]/).at(-1);
+        const name = names.has(word) ? word : names.has(last) ? last : null;
+        if (name === null) return;
+        let k = i - 1;
+        while (k >= 0 && all[k] === "(") k -= 1;
+        const isClaim = k < 0 || all[k].endsWith(".") || all[k] === "in" || /^[×⊎→↔↦∧∨¬=:,;{[|]+$/.test(all[k]);
+        (isCode || isClaim ? claimed : passed).add(name);
+      });
+    }
+  }
+  for (const name of claimed) passed.delete(name);
+  return passed;
+}
+
+// The clauses of a Rattle file, or the types and bodies of a spec's definitions.
+function claimTexts(raw, isCode) {
+  if (isCode) return findClauses(cleanRt(raw)).map((c) => c.body);
+  const blocks = [];
+  for (const line of splitLines(cleanAntt(raw).join(""))) {
+    if (blocks.length && isSpace(line[0])) blocks[blocks.length - 1] += ` ${line}`;
+    else blocks.push(line);
+  }
+  return blocks.map((block) => {
+    const starts = [block.indexOf(" : "), block.indexOf(" = ")].filter((at) => at !== -1);
+    return starts.length ? block.slice(Math.min(...starts) + 3) : "";
+  });
+}
+
+export const isOnlyPassed = (specs, name) => Boolean(specs.passed?.has(name));
 
 // The whole numbers that a crate's root names, as in `const LIMIT: u8 = 10;`.
 function readConstants(raw) {

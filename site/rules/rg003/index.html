@@ -38,7 +38,9 @@
       <h1>Unproved Build Target</h1>
       <div class="rule-body">
         <p>Flags <code>proved = False</code>, <code>--unproved</code>, or <code>--output_groups=code</code> in production Bazel files (<code>BUILD.bazel</code>, <code>BUILD</code>, <code>*.bzl</code>).</p>
-        <p>&gt; <strong>Note:</strong> Under <code>tests/</code> or <code>test/</code> directories, <code>proved = False</code> is automatically downgraded to **<code>RG012</code> (INFO)** so negative/refusal test harnesses do not trigger critical failures.</p>
+        <p>These become **<code>RG012</code> (INFO)** and count for nothing:</p>
+        <ul><li>A test: <code>rattle_test</code>, <code>testonly</code>, a name with the word <code>test</code> in it, or <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a>.</li><li>A target that is the same as a proved one in the same file, such as a quick build for development.</li></ul>
+        <p>A target that had its proofs and loses them in a <code>--diff</code> counts in full, even if it is a test. A program that is only for development, such as a benchmark, still counts.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

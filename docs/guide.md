@@ -58,6 +58,8 @@ fail_on = "high"
 
 A finding that repeats across a file is shown once, with the functions that it is about. Reports end with up to three findings to read first, and why. `--all` shows each finding on its own.
 
+Findings in tests count for nothing, so the report leaves them out and says how many there were. `--all` shows them, and `--fail-on info` still fails on them. [Tests](rules.md#tests) has the details, and [the audit](audit.md) how often a finding is right.
+
 ## See what a contract lets through
 
 `passes` tries small inputs in each contract and shows the answers that fit. If more than one does, wrong code could pass the proof:
@@ -186,7 +188,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.8.1
+      - uses: Krshs90/rattle-guard@v0.8.2
         with:
           fail-on: "high"
           comment: "true"

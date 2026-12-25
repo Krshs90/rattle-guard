@@ -1,6 +1,6 @@
-import { alwaysTrue, crateOf, readSpecs } from "./specs.js";
+import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.8.1";
+export const TOOL_VERSION = "0.8.2";
 
 export const RULES = [
   {
@@ -811,14 +811,14 @@ function tokenizeExpr(text) {
     if (ch === "⊤") { toks.push({ t: "bool", v: true }); i += 1; continue; }
     if (ch === "⊥") { toks.push({ t: "bool", v: false }); i += 1; continue; }
     if (ch === "≡" || ch === "=") { toks.push({ t: "eq" }); i += 1; continue; }
-    if (ch === "≠") { toks.push({ t: "ne" }); i += 1; continue; }
+    if (ch === "≠" || ch === "≢") { toks.push({ t: "ne" }); i += 1; continue; }
     if (ch === "≤") { toks.push({ t: "le" }); i += 1; continue; }
     if (ch === "≥") { toks.push({ t: "ge" }); i += 1; continue; }
     if (ch === "∧" || ch === "×") { toks.push({ t: "and" }); i += 1; continue; }
     if (ch === "∨" || ch === "⊎") { toks.push({ t: "or" }); i += input[i + 1] === "₁" ? 2 : 1; continue; }
     if (ch === "¬" || ch === "!") { toks.push({ t: "not" }); i += 1; continue; }
     if (ch === "→" || ch === "⇒") { toks.push({ t: "imp" }); i += 1; continue; }
-    const single = { "(": "lp", ")": "rp", ",": "comma", "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "pct", "<": "lt", ">": "gt" };
+    const single = { "(": "lp", ")": "rp", ",": "comma", "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "pct", "^": "caret", "↔": "iff", "<": "lt", ">": "gt" };
     if (single[ch]) { toks.push({ t: single[ch] }); i += 1; continue; }
     if (/[0-9]/.test(ch)) {
       let s = "";
@@ -857,7 +857,7 @@ function isTooLarge(toks) {
   for (const tk of toks) {
     if (tk.t === "lp") depth += 1;
     else if (tk.t === "rp") depth -= 1;
-    else if (tk.t === "not" || tk.t === "imp") nested += 1;
+    else if (tk.t === "not" || tk.t === "imp" || tk.t === "caret") nested += 1;
     deepest = Math.max(deepest, depth);
   }
   return toks.length > 4096 || deepest > 64 || nested > 256;
@@ -871,7 +871,7 @@ function parseExprStr(body) {
   const next = () => toks[pos++] || null;
 
   function parseImp() {
-    const lhs = parseOr();
+    const lhs = parseIff();
     if (!lhs) return null;
     if (peek()?.t === "imp") {
       next();
@@ -880,6 +880,13 @@ function parseExprStr(body) {
       return { k: "imp", l: lhs, r: rhs };
     }
     return lhs;
+  }
+  function parseIff() {
+    const lhs = parseOr();
+    if (!lhs || peek()?.t !== "iff") return lhs;
+    next();
+    const rhs = parseOr();
+    return rhs ? { k: "iff", l: lhs, r: rhs } : null;
   }
   function parseOr() {
     let lhs = parseAnd();
@@ -935,15 +942,22 @@ function parseExprStr(body) {
     return lhs;
   }
   function parseMul() {
-    let lhs = parseUnary();
+    let lhs = parsePower();
     if (!lhs) return null;
     while (peek() && ["star", "slash", "pct"].includes(peek().t)) {
       const op = next().t;
-      const rhs = parseUnary();
+      const rhs = parsePower();
       if (!rhs) return null;
       lhs = { k: "bin", op, l: lhs, r: rhs };
     }
     return lhs;
+  }
+  function parsePower() {
+    const base = parseUnary();
+    if (!base || peek()?.t !== "caret") return base;
+    next();
+    const exponent = parsePower();
+    return exponent ? { k: "bin", op: "pow", l: base, r: exponent } : null;
   }
   function parseUnary() {
     if (peek()?.t === "minus") { next(); const e = parseUnary(); return e ? { k: "neg", e } : null; }
@@ -1011,6 +1025,7 @@ function evalConstBig(e) {
   if (e.op === "star") return checked(l * r);
   if (e.op === "slash" && r !== 0n) return checked(l / r);
   if (e.op === "pct" && r !== 0n) return checked(l % r);
+  if (e.op === "pow" && r >= 0n && r < 128n) return checked(l ** r);
   return null;
 }
 
@@ -1033,7 +1048,8 @@ function simplifyArith(e) {
     if (e.op === "star" && ((l.k === "int" && l.v === 0n) || (r.k === "int" && r.v === 0n))) return { k: "int", v: 0n };
     if (e.op === "star" && r.k === "int" && r.v === 1n) return l;
     if (e.op === "star" && l.k === "int" && l.v === 1n) return r;
-    if (e.op === "slash" && r.k === "int" && r.v === 1n) return l;
+    if ((e.op === "slash" || e.op === "pow") && r.k === "int" && r.v === 1n) return l;
+    if (e.op === "pow" && r.k === "int" && r.v === 0n) return { k: "int", v: 1n };
     return { k: "bin", op: e.op, l, r };
   }
   return e;
@@ -1088,6 +1104,41 @@ const hasContradiction = (parts) =>
     return Boolean(b1 && b2 && b1.name === b2.name && boundsConflict(b1, b2));
   });
 
+// The least that a natural number can be, and the most, or `null` for either
+// where that isn't known.
+function rangeOf(e, unsignedSet) {
+  if (e.k === "int") return e.v >= 0n ? [e.v, e.v] : null;
+  if (e.k === "atom") return unsignedSet.has(e.v) ? [0n, null] : null;
+  if (e.k !== "bin") return null;
+  const left = rangeOf(e.l, unsignedSet);
+  const right = left && rangeOf(e.r, unsignedSet);
+  if (!right) return null;
+  const [low, high] = left;
+  const [by, byMost] = right;
+  const capped = (v) => (isI128(v) ? v : (1n << 127n) - 1n);
+  const most = (f) => (high === null || byMost === null || !isI128(f(high, byMost)) ? null : f(high, byMost));
+  if (e.op === "plus") return [capped(low + by), most((a, b) => a + b)];
+  if (e.op === "star") return [capped(low * by), most((a, b) => a * b)];
+  if (e.op === "pow") return [low > 0n ? 1n : 0n, null];
+  // Subtraction on ℕ stops at 0.
+  if (e.op !== "pct" || by === 0n || byMost === null) return [0n, high];
+  return [0n, high === null || byMost - 1n < high ? byMost - 1n : high];
+}
+
+// What two numbers compare to, if every one that they can be agrees.
+function compareRanges(op, left, right) {
+  if (op === "gt") return compareRanges("lt", right, left);
+  if (op === "ge") return compareRanges("le", right, left);
+  const below = left[1] !== null && left[1] < right[0];
+  const above = right[1] !== null && right[1] < left[0];
+  const [yes, no] =
+    op === "eq" ? [false, below || above]
+    : op === "ne" ? [below || above, false]
+    : op === "lt" ? [below, right[1] !== null && right[1] <= left[0]]
+    : [left[1] !== null && left[1] <= right[0], above];
+  return yes ? "true" : no ? "false" : "unknown";
+}
+
 function evalTruthNode(e, unsignedSet) {
   if (e.k === "bool") return e.v ? "true" : "false";
   if (e.k === "not") {
@@ -1102,6 +1153,8 @@ function evalTruthNode(e, unsignedSet) {
       return b ? "true" : "false";
     }
     if (exprEq(l, r)) return e.op === "eq" || e.op === "le" || e.op === "ge" ? "true" : "false";
+    const [left, right] = [rangeOf(l, unsignedSet), rangeOf(r, unsignedSet)];
+    if (left && right) return compareRanges(e.op, left, right);
     if (e.op === "lt" && l.k === "atom" && r.k === "int" && r.v <= 0n && unsignedSet.has(l.v)) return "false";
     if (e.op === "gt" && l.k === "int" && r.k === "atom" && l.v <= 0n && unsignedSet.has(r.v)) return "false";
     if ((e.op === "le" || e.op === "eq") && l.k === "atom" && r.k === "int" && r.v < 0n && unsignedSet.has(l.v)) return "false";
@@ -1117,6 +1170,13 @@ function evalTruthNode(e, unsignedSet) {
     if (truths.every((t) => t === neutral)) return neutral;
     const clash = parts.length <= MAX_PAIRED && (e.k === "and" ? hasContradiction(parts) : hasTautology(parts));
     return clash ? decides : "unknown";
+  }
+  if (e.k === "iff") {
+    const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
+    if (exprEq(e.l, e.r)) return "true";
+    if (isNegationOf(e.l, e.r)) return "false";
+    if (lt === "unknown" || rt === "unknown") return "unknown";
+    return lt === rt ? "true" : "false";
   }
   if (e.k === "imp") {
     const lt = evalTruthNode(e.l, unsignedSet), rt = evalTruthNode(e.r, unsignedSet);
@@ -1136,6 +1196,14 @@ function evalTruth(body, unsignedSet = new Set()) {
   if (norm === "false" || norm === "⊥" || norm === "0 ≡ 1" || norm === "0 == 1") return "false";
   const expr = parseExprStr(body);
   return expr ? evalTruthNode(expr, unsignedSet) : "unknown";
+}
+
+// Whether a clause always or never holds. One that only says what the type of
+// `result` does is left to RG016.
+function clauseTruth(body, owner) {
+  const ret = owner?.returnType ? unsignedTypeMax(owner.returnType) : null;
+  if (ret && isRedundantUnsignedBound(body, "result", ret.max)) return "unknown";
+  return evalTruth(body, owner ? unsignedVars(owner) : new Set());
 }
 
 function isRedundantUnsignedBound(body, varName, maxVal) {
@@ -1474,9 +1542,17 @@ function endlessMemory(line) {
   for (const name of ["from_elem", "with_capacity", "vec"]) {
     const at = findWord(line, name);
     if (at === -1) continue;
-    const args = /^!?\s*[([]([^()[\]]*(?:\([^()]*\))?[^()[\]]*)[)\]]/.exec(line.slice(at + name.length));
-    const parts = args ? args[1].split(name === "vec" ? ";" : ",") : [];
-    const last = parts.length > 1 ? trim(parts.at(-1)) : "";
+    const open = /^!?\s*[([]/.exec(line.slice(at + name.length));
+    if (!open) continue;
+    const start = at + name.length + open[0].length;
+    let end = start;
+    for (let depth = 0; end < line.length; end += 1) {
+      if (line[end] === "(" || line[end] === "[") depth += 1;
+      else if (line[end] === ")" || line[end] === "]") depth -= 1;
+      if (depth < 0) break;
+    }
+    const cut = end < line.length ? line.slice(start, end).lastIndexOf(name === "vec" ? ";" : ",") : -1;
+    const last = cut === -1 ? "" : trim(line.slice(start + cut + 1, end));
     if (last === "!0" || last === "!0usize" || last === "usize::MAX") return at;
   }
   return -1;
@@ -1512,7 +1588,16 @@ function foreignBlocks(chars, raw) {
   return out;
 }
 
-const isTestPath = (file) => file.split("/").some((seg) => seg === "tests" || seg === "test");
+// Whether a file is only for tests, going by the folders that it is in.
+const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "fixtures", "testdata"].includes(seg));
+
+// What only counts outside of tests.
+const PROMISES = [
+  "fnCount", "pubFnCount", "ensuresCount", "totalCount", "unsafeCount", "externCount", "axiomCount", "holeCount", "unprovedTargets",
+];
+
+// What a test path leaves as serious as elsewhere.
+const SAME_IN_TESTS = ["RG015", "RG022", "RG023", "RG024", "RG028", "RG029"];
 
 function findAnttHole(line) {
   const probe = line.indexOf("{!");
@@ -1544,7 +1629,7 @@ function specBlocks(lines) {
   return out;
 }
 
-function trivialDefinitions(lines) {
+export function trivialDefinitions(lines) {
   const defs = new Map();
   lines.forEach((line, i) => {
     const eq = line.indexOf(" =");
@@ -1587,9 +1672,14 @@ function bazelSettings(code, name) {
   }
 }
 
-function resolveBazel(code, value) {
-  if (!value || !Array.from(value).every(isIdentChar)) return value;
-  return bazelSettings(code, value)[0]?.[1] ?? value;
+// Follows a value that is only a name to that name's assignment in this file.
+function bazelNames(code) {
+  const known = new Map();
+  return (value) => {
+    if (!value || ["True", "False", "None"].includes(value) || !Array.from(value).every(isIdentChar)) return value;
+    if (!known.has(value)) known.set(value, bazelSettings(code, value)[0]?.[1] ?? value);
+    return known.get(value);
+  };
 }
 
 const isNonemptyList = (value) => value.includes("[") && /["']/.test(value);
@@ -1636,7 +1726,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   for (const clause of findClauses(chars)) {
     const owner = decls.find((d) => d.offset < clause.offset && clause.offset < d.headerEnd);
-    const truth = evalTruth(clause.body, owner ? unsignedVars(owner) : new Set());
+    const truth = clauseTruth(clause.body, owner);
     const neverReturns = owner?.returnType === "!";
     const [line, column] = locate(clause.offset);
     const { keyword, body } = clause;
@@ -1646,7 +1736,9 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG001", line, column, `Postcondition \`ensures { ${body} }\` is always true, since \`${alwaysTrue(specs, body)}\` is \`⊤\` whatever it is given.`);
     } else if (keyword === "requires" && truth === "false" && !neverReturns) {
       push("RG002", line, column, `Contradictory precondition \`requires { ${body} }\` makes the function vacuously proved.`);
-    } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns) {
+    } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns && owner?.isShared) {
+      // A closure keeps its crate's `#![never_panics]` unless it says this, and a
+      // test has to be able to fail. A private function promises nothing.
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
     }
     const counts = clause.io && ["bytes_in", "bytes_out"].find((w) => findWord(body, w) !== -1);
@@ -1673,7 +1765,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (extCol !== -1) {
       const after = cleanLines.slice(i, i + 3).join(" ").slice(extCol + "extern".length);
       // Rattle proves the body of an `extern "Rattle"` function elsewhere.
-      if (after.trimStart().startsWith("{") && !(rawLines[i] ?? "").includes('extern "Rattle"')) {
+      const isEmpty = /^\s*\{\s*\}/.test(after);
+      if (after.trimStart().startsWith("{") && !isEmpty && !(rawLines[i] ?? "").includes('extern "Rattle"')) {
         metrics.externCount += 1;
         push("RG004", i + 1, extCol + 1, "Foreign `extern` boundary detected; its contract becomes an unverified axiom and downgrades verification to MIR.");
       }
@@ -1688,7 +1781,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   cleanLines.forEach((line, i) => {
     const endless = endlessMemory(line);
-    if (endless !== -1) push("RG032", i + 1, endless + 1, "This asks for more memory than there can be, so it never returns, and any contract holds.");
+    if (endless !== -1) push("RG032", i + 1, endless + 1, "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.");
     const unchecked = uncheckedBy(line, rawLines[i] ?? "");
     if (unchecked === "off") push("RG037", i + 1, 1, "This `cfg` is never true, so nothing checks or proves the item under it.");
     if (unchecked === "elsewhere") push("RG037", i + 1, 1, "This module is a file outside of the crate's folder, which this scan doesn't read.");
@@ -1746,15 +1839,15 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (decl.returnType === null) continue;
 
     const vars = unsignedVars(decl);
-    const solid = decl.clauses.filter((c) => c.keyword === "ensures" && evalTruth(c.body, vars) !== "true");
+    const solid = decl.clauses.filter((c) => c.keyword === "ensures" && clauseTruth(c.body, decl) !== "true");
     if (solid.length === 0) continue;
-    if (decl.returnType !== "()" && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1)) {
-      const [l, c] = locate(solid[0].offset);
-      push("RG014", l, c, `Pure public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
-    }
-    const ret = unsignedTypeMax(decl.returnType);
     // `ensures*` describes memory, and can say more than its text shows.
     const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");
+    if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1)) {
+      const [l, c] = locate(solid[0].offset);
+      push("RG014", l, c, `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
+    }
+    const ret = unsignedTypeMax(decl.returnType);
     if (decl.returnType !== "()" && decl.returnType !== "bool" && !ret && isPlain && ignoresInput(decl, solid)) {
       const [l, c] = locate(solid[0].offset);
       push("RG031", l, c, `The contract of \`${decl.name}\` describes \`result\` without a word about its input, so an answer that ignores the input can pass.`);
@@ -1807,40 +1900,129 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
       }
     }
     for (const [line, name] of trivialDefinitions(cleanLines)) {
+      // As a default for another definition, it says nothing by itself.
+      if (specs && isOnlyPassed(specs, name)) continue;
       pushFinding(findings, "RG020", file, line, 1, rawLines[line - 1] ?? "",
         `Spec \`${name}\` is always \`⊤\`, so a contract that cites it says nothing.`);
     }
   }
 }
 
+// Arguments that two builds of one program may differ in.
+const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", "timeout", "whole_program"];
+const namesATest = (name) => name.split(/[^A-Za-z0-9]/).some((word) => word === "test" || word === "tests");
+
+// Every call with a `name`: which are only for tests, and what each is made of.
+// The same as `src/bazel.rs`.
+function bazelTargets(raw) {
+  const text = Array.from(cleanBazel(raw, false));
+  const code = Array.from(cleanBazel(raw, true));
+  const open = [];
+  const out = [];
+  let line = 1;
+  code.forEach((c, i) => {
+    if (c === "\n") line += 1;
+    else if ("([{".includes(c)) open.push([c, i, line]);
+    else if (")]}".includes(c) && open.length) {
+      const [opener, start, first] = open.pop();
+      let from = start;
+      while (from > 0 && (isIdentChar(code[from - 1]) || code[from - 1] === ".")) from -= 1;
+      if (opener !== "(" || from === start) return;
+      const target = bazelTarget(code.slice(from, start).join(""), code, text, start + 1, i);
+      if (target) out.push({ ...target, first, last: line });
+    }
+  });
+  out.sort((a, b) => a.first - b.first || a.last - b.last);
+  // The innermost one on each line: the shortest is painted last, and of two
+  // alike the first.
+  const onLine = new Array(line + 2);
+  const order = out.map((t, i) => [t.last - t.first, i]).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  for (const [, i] of order) onLine.fill(out[i], out[i].first, out[i].last + 1);
+  const proved = new Map();
+  for (const t of out) if (!t.isUnproved && !t.isTest && !proved.has(t.same)) proved.set(t.same, t);
+  return { at: (n) => onLine[n], proved, checked: new Set(out.map((t) => t.checks)) };
+}
+
+function bazelTarget(rule, code, text, from, to) {
+  const same = [];
+  let name;
+  let checks;
+  const isTheorem = rule.split(".").pop() === "theorem_test";
+  let isTest = /_tests?$/.test(rule.split(".").pop());
+  let isUnproved = false;
+  let depth = 0;
+  let start = from;
+  for (let i = from; i <= to; i += 1) {
+    if ("([{".includes(code[i])) depth += 1;
+    else if (")]}".includes(code[i]) && i < to) depth -= 1;
+    if (i < to && (code[i] !== "," || depth > 0)) continue;
+    const plain = text.slice(start, i).join("");
+    start = i + 1;
+    const eq = plain.indexOf("=");
+    if (eq === -1) continue;
+    const key = trim(plain.slice(0, eq));
+    const value = trim(plain.slice(eq + 1));
+    if (key === "name") {
+      name = value.replace(/^["']+|["']+$/g, "");
+      isTest ||= name !== value && namesATest(name);
+    } else if (key === "root") isTest ||= isTestPath(value.replace(/^["']+|["']+$/g, ""));
+    else if (key === "crate") {
+      const of = value.replace(/^["']+|["']+$/g, "");
+      checks = isTheorem && of.startsWith(":") ? of.slice(1) : undefined;
+    } else if (key === "testonly") isTest ||= value === "True" || value === "1";
+    else if (key === "proved") isUnproved = value === "False";
+    if (!FREE.includes(key)) same.push(`${key}=${normalizeWs(value).replaceAll(" ", "")}`);
+  }
+  return name === undefined ? null : { name, isTest, isUnproved, checks, same: [rule, ...same.sort()].join("\n") };
+}
+
 function analyzeBazel(file, raw, metrics, findings) {
   metrics.bazelFiles += 1;
-  const isTest = isTestPath(file);
+  const targets = bazelTargets(raw);
+  const begin = findings.length;
+  const isForTests = (line) => isTestPath(file) || Boolean(targets.at(line)?.isTest);
   const rawLines = splitLines(raw);
   const code = cleanBazel(raw, true);
-  const lineOf = (at) => code.slice(0, at).split("\n").length;
+  const resolve = bazelNames(code);
+  const breaks = [];
+  for (let at = code.indexOf("\n"); at !== -1; at = code.indexOf("\n", at + 1)) breaks.push(at);
+  const lineOf = (at) => {
+    let [low, high] = [0, breaks.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (breaks[middle] < at) low = middle + 1;
+      else high = middle;
+    }
+    return low + 1;
+  };
   const push = (rule, line, message) =>
     pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
 
   const unproved = bazelSettings(code, "proved")
-    .filter(([, value]) => findWord(resolveBazel(code, value), "False") !== -1)
+    .filter(([, value]) => findWord(resolve(value), "False") !== -1)
     .map(([at]) => lineOf(at));
   splitLines(cleanBazel(raw, false)).forEach((line, i) => {
     const flag = line.includes("--output_groups=code") || /--unproved(?![-_])/.test(line);
     if (flag && !unproved.includes(i + 1)) unproved.push(i + 1);
   });
   for (const line of unproved) {
-    if (isTest) {
+    const target = targets.at(line);
+    const same = target && targets.proved.get(target.same);
+    const twin = same && same.name !== target.name ? same : undefined;
+    if (isForTests(line)) {
       push("RG012", line, "Test target disables proof checking (`proved = False`); verify production targets remain proved.");
+    } else if (twin) {
+      push("RG012", line, `\`${target.name}\` is built without its proofs, and \`${twin.name}\` is the same target with them.`);
     } else {
       metrics.unprovedTargets += 1;
-      push("RG003", line, "Bazel target or flag disables formal proof checking (`proved = False` / `--unproved`).");
+      const what = target ? `Bazel target \`${target.name}\`` : "Bazel target or flag";
+      push("RG003", line, `${what} disables formal proof checking (\`proved = False\` / \`--unproved\`).`);
     }
   }
 
   for (const [at, value] of bazelSettings(code, "unproved")) {
-    if (!isNonemptyList(resolveBazel(code, value))) continue;
-    if (isTest) {
+    if (!isNonemptyList(resolve(value))) continue;
+    if (isForTests(lineOf(at))) {
       push("RG012", lineOf(at), "Test target leaves some modules unproved (`unproved = [...]`).");
     } else {
       metrics.unprovedTargets += 1;
@@ -1849,39 +2031,51 @@ function analyzeBazel(file, raw, metrics, findings) {
   }
 
   for (const [at, value] of bazelSettings(code, "axioms")) {
-    if (isNonemptyList(resolveBazel(code, value))) {
+    if (isNonemptyList(resolve(value))) {
       metrics.axiomCount += 1;
       push("RG005", lineOf(at), "Bazel target opts into non-empty proof axioms (`axioms = [...]`).");
     }
   }
 
   for (const [at, value] of bazelSettings(code, "proves_on_build")) {
-    if (findWord(resolveBazel(code, value), "False") !== -1) {
+    if (findWord(resolve(value), "False") !== -1) {
       push("RG035", lineOf(at), "A build of this target doesn't check its proofs (`proves_on_build = False`). Only a `theorem_test` or a verdict does.");
     }
   }
   for (const [at, value] of bazelSettings(code, "unproved_tests")) {
-    if (isNonemptyList(resolveBazel(code, value))) {
+    if (isNonemptyList(resolve(value))) {
       push("RG035", lineOf(at), "This target leaves some tests unproved (`unproved_tests = [...]`).");
     }
   }
 
   splitLines(code).forEach((line, i) => {
-    if (!isTest && /^\s*rattle_join\s*\(/.test(line)) {
+    if (!isForTests(i + 1) && /^\s*rattle_join\s*\(/.test(line)) {
       push("RG035", i + 1, "`rattle_join` checks no proof, so what it builds has no guarantee.");
     }
     if (line.includes("prechecked_proofs")) {
       push("RG011", i + 1, "Build rule consumes `prechecked_proofs`, trusting external proof generation artifacts.");
     }
   });
+  // What a test takes on trust, nothing else does. And a `theorem_test` beside a
+  // target checks what its build leaves out.
+  for (const f of findings.slice(begin)) {
+    if (f.ruleId !== "RG005" && f.ruleId !== "RG035") continue;
+    const target = f.message.includes("`proves_on_build") ? targets.at(f.line) : undefined;
+    if (isForTests(f.line) || (target && targets.checked.has(target.name))) f.severity = "info";
+  }
 }
 
 function analyzeVerdictAxioms(file, raw, metrics, findings) {
   metrics.verdictAxiomFiles += 1;
   const lines = splitLines(raw);
+  // Rattle writes `axiom path::name, of the symbol ..` and the contract below it.
+  // A list with a name on each line has no such word.
+  const isTold = lines.some((line) => line.startsWith("axiom "));
   for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
+    let trimmed = trim(lines[i]);
     if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) continue;
+    if (lines[i].startsWith("axiom ")) trimmed = trim(lines[i].slice(6).split(",")[0]);
+    else if (isTold) continue;
     metrics.axiomCount += 1;
     pushFinding(
       findings,
@@ -1944,6 +2138,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     // JavaScript and Rust differ on whether these two are white space.
     const text = content.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
     const name = file.split("/").pop() || "";
+    const begin = findings.length;
+    const before = { ...metrics };
     if (name.endsWith(".rt")) {
       analyzeRt(file, text, specs.get(crateOf(file)), metrics, findings);
       checkHiddenText("rt", file, content, findings);
@@ -1964,10 +2160,23 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     } else if (name.endsWith(".verdict.axioms")) {
       analyzeVerdictAxioms(file, text, metrics, findings);
     }
+    // Nobody relies on what a test promises, and a parser's tests are often
+    // broken on purpose. These stay in the report, and count for nothing.
+    if (isTestPath(file)) {
+      for (const f of findings.slice(begin)) {
+        if (SAME_IN_TESTS.includes(f.ruleId) || RULE_MAP.get(f.ruleId).severity === "info") continue;
+        f.severity = "info";
+        f.testOnly = true;
+      }
+      for (const key of PROMISES) metrics[key] = before[key];
+    }
   }
 
+  // What wasn't read comes before anything that was.
+  const isUnread = (f) => f.ruleId === UNREAD && f.severity !== "info";
   findings.sort(
     (a, b) =>
+      isUnread(b) - isUnread(a) ||
       SEV_ORDER[b.severity] - SEV_ORDER[a.severity] ||
       inOrder(a.file, b.file) ||
       a.line - b.line ||
@@ -1989,7 +2198,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   if (counts.critical > 0 && trustScore > 49) trustScore = 49;
 
   // With no function to check, or a file that was only read in part, a score would mean nothing.
-  const notParsed = findings.filter((f) => f.ruleId === UNREAD).map((f) => f.file);
+  const notParsed = findings.filter(isUnread).map((f) => f.file);
   const scored = notParsed.length === 0 && (metrics.fnCount > 0 || counts.critical + counts.high + counts.medium > 0);
   if (!scored) trustScore = null;
 

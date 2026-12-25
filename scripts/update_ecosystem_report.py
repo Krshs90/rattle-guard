@@ -247,7 +247,7 @@ def render_markdown(payload: dict) -> str:
         f"| Total files scanned | **{agg['total_files']:,}** (`.rt`: {agg['rt_files']:,}, specs: {agg['spec_files']:,}, proofs: {agg['proof_files']:,}, Bazel: {agg['bazel_files']:,}, verdict axioms: {agg['verdict_files']:,}) |",
         f"| Total `.rt` / `.antt` lines | **{agg['total_lines']:,}** |",
         f"| Total findings detected | **{agg['total_findings']:,}** (Crit: {sev['critical']:,}, High: {sev['high']:,}, Med: {sev['medium']:,}, Low: {sev['low']:,}, Info: {sev['info']:,}) |",
-        f"| Mean / Median Trust Score | **{agg['mean_score']:.1f} / {agg['median_score']:.1f}** |",
+        f"| Mean / Median Trust Score, of those with a score | **{agg['mean_score']:.1f} / {agg['median_score']:.1f}** |",
         f"| Weighted `ensures` coverage (`pub fn`) | **{agg['avg_contract_coverage_pct']:.1f}%** ({agg['total_ensures']:,} / {agg['total_pub_fn']:,}) |",
         f"| Weighted `#[total]` coverage (`pub fn`) | **{agg['avg_total_coverage_pct']:.1f}%** ({agg['total_total_fn']:,} / {agg['total_pub_fn']:,}) |",
         f"| Total `unsafe` / axiom occurrences | **{agg['total_unsafe']:,}** / **{agg['total_axioms']:,}** |",
@@ -286,6 +286,11 @@ def render_markdown(payload: dict) -> str:
         lines.append(
             f"| `{u['repo']}` | {u['files']} | {u['lines']:,} | {u['contract_coverage_pct']:.1f}% | {u['total_coverage_pct']:.1f}% | **{score(u)}** | `{u['grade']}` | `{u['tcb_status']}` |"
         )
+
+    unread = [x for x in results if x["tcb_status"] == "NOT_PARSED"]
+    if unread:
+        lines.extend(["", "## Not read to their end, so not scored", ""])
+        lines.extend(f"- [`{r['repo']}`](https://github.com/{r['repo']}) at `{r['sha']}`" for r in unread)
 
     lines.extend([
         "",
@@ -397,7 +402,9 @@ def main() -> int:
         print(f"ERROR: only {len(results)} valid repos scanned; aborting update to preserve previous report.")
         return 1
 
-    results.sort(key=lambda r: (r["trust_score"] is None, -(r["trust_score"] or 0), -r["files"], r["repo"].lower()))
+    # A project that wasn't read to its end comes first, and one with nothing to
+    # score comes last. Neither is a 0.
+    results.sort(key=lambda r: (r["tcb_status"] != "NOT_PARSED", r["trust_score"] is None, -(r["trust_score"] or 0), -r["files"], r["repo"].lower()))
 
     total_files = sum(r["files"] for r in results)
     total_lines = sum(r["lines"] for r in results)
@@ -405,7 +412,10 @@ def main() -> int:
     total_pub_fn = sum(r["pub_fn"] for r in results)
     total_ensures = sum(r["ensures"] for r in results)
     total_total_fn = sum(r["total_fn"] for r in results)
-    scores = [r["trust_score"] for r in results if r["trust_score"] is not None] or [0]
+    scores = [r["trust_score"] for r in results if r["trust_score"] is not None]
+    if not scores:
+        print("ERROR: no repository got a score; aborting update to preserve previous report.")
+        return 1
     scan_sec = max(total_scan_ms / 1000.0, 0.001)
 
     verdicts_c = Counter(r["tcb_status"] for r in results)

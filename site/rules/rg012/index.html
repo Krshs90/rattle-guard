@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG012: Commented-Out Contract, Test Unproved Target, or Suppression in Rattle</title>
-  <meta name="description" content="Flags: - Commented-out // requires ... or // ensures ... lines - rattle-guard:ignore or allow(unverified) suppressions - proved = False inside tests/ or…" />
+  <meta name="description" content="Flags: - Commented-out // requires ... or // ensures ... lines - rattle-guard:ignore or allow(unverified) suppressions - proved = False on a test, or on…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg012/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG012: Commented-Out Contract, Test Unproved Target, or Suppression in Rattle" />
-  <meta property="og:description" content="Flags: - Commented-out // requires ... or // ensures ... lines - rattle-guard:ignore or allow(unverified) suppressions - proved = False inside tests/ or…" />
+  <meta property="og:description" content="Flags: - Commented-out // requires ... or // ensures ... lines - rattle-guard:ignore or allow(unverified) suppressions - proved = False on a test, or on…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg012/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -40,7 +40,7 @@
         <p>Flags:
 - Commented-out <code>// requires ...</code> or <code>// ensures ...</code> lines
 - <code>rattle-guard:ignore</code> or <code>allow(unverified)</code> suppressions
-- <code>proved = False</code> inside <code>tests/</code> or <code>test/</code> Bazel directories</p>
+- <code>proved = False</code> on a test, or on a target with a proved twin (<a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#rg003"><code>RG003</code></a>)</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

@@ -81,17 +81,18 @@ const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "ex
 export function readFirst(findings) {
   const out = [];
   for (const [rule, why] of ORDER) {
-    const all = findings.filter((f) => f.ruleId === rule);
+    const all = findings.filter((f) => f.ruleId === rule && f.severity !== "info");
     if (all.length) out.push({ finding: all.find((f) => !isTestPath(f.file)) ?? all[0], why });
     if (out.length === 3) break;
   }
   return out;
 }
 
-// A report with its findings joined, and counts to match.
+// A report without what only tests have, with its findings joined, and counts to match.
 export function shorten(report) {
-  const findings = groupFindings(report.findings);
+  const kept = report.findings.filter((f) => !f.testOnly);
+  const findings = groupFindings(kept);
   const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: findings.length };
   for (const f of findings) counts[f.severity] += 1;
-  return { ...report, findings, counts };
+  return { ...report, findings, counts, inTests: report.findings.length - kept.length };
 }

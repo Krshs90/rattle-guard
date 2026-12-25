@@ -312,6 +312,12 @@ function renderReport(mount, fullReport, state) {
       ? report.findings
       : report.findings.filter((f) => f.severity === state.filter);
 
+  if (report.inTests > 0) {
+    card.append(el("p", {
+      className: "status-line",
+      textContent: `${report.inTests} finding(s) in tests count for nothing and aren't shown.`,
+    }));
+  }
   if (report.findings.length === 0) {
     card.append(
       el("div", {

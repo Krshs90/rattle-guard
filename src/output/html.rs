@@ -74,9 +74,13 @@ pub fn render(report: &AuditReport) -> String {
         read_first.push_str("</ol></section>");
     }
 
-    let notes: String = report
-        .notes
+    let unread = report.unread_lines();
+    let unread = unread
+        .split_first()
+        .map(|(what, files)| format!("{what} {}", files.join(", ")));
+    let notes: String = unread
         .iter()
+        .chain(&report.notes)
         .map(|n| {
             format!(
                 "<p class=\"fix\"><strong>Note:</strong> {}</p>",

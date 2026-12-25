@@ -2,7 +2,7 @@
   "name": "rattle-guard",
   "displayName": "Rattle Guard",
   "description": "Shows what your Rattle contracts let through, as you type",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "publisher": "krshs90",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/Krshs90/rattle-guard.git", "directory": "editors/vscode" },

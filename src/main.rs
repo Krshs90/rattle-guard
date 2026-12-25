@@ -1,4 +1,5 @@
 mod baseline;
+mod bazel;
 mod cheat;
 mod config;
 mod deps;
@@ -380,6 +381,7 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         ));
         return Ok(ExitCode::SUCCESS);
     }
+    let worst = report.findings.iter().map(|f| f.severity).max();
     if !args.all {
         digest::group(&mut report);
     }
@@ -399,14 +401,22 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         }
     });
 
-    let reaches = |least: Severity| report.findings.iter().any(|f| f.severity >= least);
+    let reaches = |least: Severity| worst.is_some_and(|w| w >= least);
     let mut failed = args.strict && reaches(Severity::Low);
     failed |= args.fail_on.is_some_and(reaches);
     let not_parsed = report.not_parsed().len();
     if not_parsed > 0 {
         // What wasn't read can't pass, whatever the gate asks for.
         if args.strict || args.fail_on.is_some() || args.min_score.is_some() {
-            eprintln!("error: {not_parsed} file(s) weren't read to their end (RG038)");
+            eprintln!(
+                "error: {} (RG038)",
+                report
+                    .unread_lines()
+                    .iter()
+                    .map(|l| visible(l))
+                    .collect::<Vec<_>>()
+                    .join("\n  ")
+            );
             failed = true;
         }
     } else if let Some(min) = args.min_score {
@@ -816,7 +826,8 @@ SCAN OPTIONS:
         --min-score <N>          Exit 1 if the score is below N (0..=100)
         --fail-on <SEV>          Exit 1 at SEV or worse (critical|high|medium|low|info)
         --strict                 Exit 1 on any finding of low or worse
-        --all                    Print every finding, not the first 10 of each rule
+        --all                    Print every finding, those in tests too, not the first
+                                 10 of each rule
         --no-color               No colors
 
 EXIT CODES: 0 passed, 1 a gate failed, 2 couldn't run

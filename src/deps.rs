@@ -13,6 +13,7 @@ use crate::output::text::visible;
 use crate::review::TRUST_RULES;
 use crate::scanner::{
     is_test_path, read_text_lossy, scan_path_with_options, source_files, ScanOptions,
+    IS_UNPROVED_TEST,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -644,7 +645,11 @@ fn read(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
         new_only: false,
         ..opts.clone()
     };
-    for f in scan_path_with_options(target, &everything)?.findings {
+    for mut f in scan_path_with_options(target, &everything)?.findings {
+        // A target that is only called a test can still be under one that isn't.
+        if f.rule_id == "RG012" && f.message == IS_UNPROVED_TEST && !is_test_path(&f.file) {
+            f.rule_id = "RG003";
+        }
         if !TRUST_RULES.contains(&f.rule_id) {
             continue;
         }

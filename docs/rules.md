@@ -5,6 +5,10 @@ The examples use Rattle's own notation: `×` is "and", `⊎` is "or", `→` is "
 Every rule in `rattle-guard` maps to a trust assumption or loophole documented in
 [`anthropics/rattle/rattle/docs/THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
 
+<a id="tests"></a>
+
+**Tests.** What is only about a test's own code counts for nothing. Findings in `tests/`, `test/`, `fixtures/` and `testdata/` become INFO, and only `--all` shows them. The report says how many it left out. These rules still count there, since they are about hiding something or about a contract that got weaker: `RG015`, `RG022`, `RG023`, `RG024`, `RG028` and `RG029`.
+
 ---
 
 <a id="rg001"></a>
@@ -12,6 +16,8 @@ Every rule in `rattle-guard` maps to a trust assumption or loophole documented i
 ## `RG001` — Vacuous Postcondition (**CRITICAL**)
 
 Flags `ensures { true }`, `ensures { ⊤ }`, `ensures { () ≡ () }`, `ensures { () == () }`, or `ensures { () }` (including named clauses such as `ensures ok { true }`).
+
+It also flags one that holds whatever the function does, such as `0 ≤ result * 2`, `result % 8 < 8` or `result ≡ x ⊎ ⊤`. For random contracts, [a script](../scripts/check_rules_with_antt.py) has AnTT prove what this rule and `RG002` say.
 
 It also follows simple definitions, so `ensures { specs.IsSafe result }` is flagged if `IsSafe` in `specs/` is always `⊤`.
 
@@ -41,7 +47,7 @@ pub fn is_empty(&self) -> bool
 
 ## `RG002` — Contradictory Precondition (**CRITICAL**)
 
-Flags `requires { false }`, `requires { ⊥ }`, `requires { 0 ≡ 1 }`, or `requires { 0 == 1 }`. A contradictory precondition makes the function vacuously proved for any body.
+Flags `requires { false }`, `requires { ⊥ }`, `requires { 0 ≡ 1 }`, or `requires { 0 == 1 }`, and others that no input meets, such as `x ≢ x` or `x + 2 ≤ 1`. A contradictory precondition makes the function vacuously proved for any body.
 
 **Bad:**
 ```rust
@@ -62,7 +68,12 @@ pub fn parse(len: usize) -> usize
 
 Flags `proved = False`, `--unproved`, or `--output_groups=code` in production Bazel files (`BUILD.bazel`, `BUILD`, `*.bzl`).
 
-> **Note:** Under `tests/` or `test/` directories, `proved = False` is automatically downgraded to **`RG012` (INFO)** so negative/refusal test harnesses do not trigger critical failures.
+These become **`RG012` (INFO)** and count for nothing:
+
+- A test: `rattle_test`, `testonly`, a name with the word `test` in it, or [a test's path](rules.md#tests).
+- A target that is the same as a proved one in the same file, such as a quick build for development.
+
+A target that had its proofs and loses them in a `--diff` counts in full, even if it is a test. A program that is only for development, such as a benchmark, still counts.
 
 ---
 
@@ -70,7 +81,7 @@ Flags `proved = False`, `--unproved`, or `--output_groups=code` in production Ba
 
 ## `RG004` — Foreign FFI Axiom Boundary (**CRITICAL**)
 
-Flags `extern` declarations in `.rt` files. Per Rattle's threat model, each foreign function contract becomes an unverified axiom—one false axiom voids every guarantee including memory safety—and drops verification from x86-64 machine code back to MIR.
+Flags `extern` declarations in `.rt` files. Per Rattle's threat model, each foreign function contract becomes an unverified axiom—one false axiom voids every guarantee including memory safety—and drops verification from x86-64 machine code back to MIR. An empty block, `extern "C" {}`, is fine.
 
 ---
 
@@ -78,7 +89,7 @@ Flags `extern` declarations in `.rt` files. Per Rattle's threat model, each fore
 
 ## `RG005` — Opted-In Proof Axiom (**HIGH**)
 
-Flags non-empty `axioms = [...]` in Bazel build rules and `axiom` / `postulate` declarations in `.antt` files.
+Flags non-empty `axioms = [...]` in Bazel build rules and `axiom` / `postulate` declarations in `.antt` files. For a test target it is INFO.
 
 ---
 
@@ -96,7 +107,7 @@ An operator such as `≤?`, or a variable that is called `admit`, doesn't count.
 
 ## `RG007` — Active Verdict Axioms Artifact (**HIGH**)
 
-Flags every non-empty, non-comment entry inside `*.verdict.axioms` files generated during Rattle verification.
+Flags each axiom in a `*.verdict.axioms` file, which Rattle writes when it verifies a program. An axiom counts once, however long its text is.
 
 ---
 
@@ -139,7 +150,7 @@ Flags `prechecked_proofs` in Bazel build rules, which shifts trust to the extern
 Flags:
 - Commented-out `// requires ...` or `// ensures ...` lines
 - `rattle-guard:ignore` or `allow(unverified)` suppressions
-- `proved = False` inside `tests/` or `test/` Bazel directories
+- `proved = False` on a test, or on a target with a proved twin ([`RG003`](rules.md#rg003))
 
 ---
 
@@ -147,7 +158,7 @@ Flags:
 
 ## `RG013` — Vacuous `panics_only_if` Clause (**HIGH**)
 
-Flags `panics_only_if { true }`, `panics_only_if { ⊤ }`, `panics_only_if { () ≡ () }`, or named variants in `.rt` files that effectively waive panic freedom.
+Flags `panics_only_if { true }`, `panics_only_if { ⊤ }`, `panics_only_if { () ≡ () }`, or named variants on a public function, which effectively waive panic freedom. A test has to be able to panic, a closure has to say this where it calls code it doesn't know, and a private function promises nothing, so those are fine.
 
 **Bad:**
 ```rust
@@ -172,7 +183,7 @@ pub fn each_chunk<T, F>(items: &mut [T], size: usize, work: &F)
 
 ## `RG014` — Result-Disconnected Postcondition (**HIGH**)
 
-Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`.
+Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`. `ensures*` describes memory, so it is fine.
 
 ---
 
@@ -219,7 +230,7 @@ abbrev pub IsSafe : ℕ → Type 0
 IsSafe _ = ⊤
 ```
 
-A definition that is `⊤` in one case and says more in another is fine.
+A definition that is `⊤` in one case and says more in another is fine. So is one that no contract cites, and that other definitions only pass on, such as a default for "no limit".
 
 ---
 
@@ -408,7 +419,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
@@ -482,5 +493,7 @@ pub fn larger(x: u8, y: u8) -> u8
     ensures { ⊤ }
 { x }
 ```
+
+In [a test's path](rules.md#tests) it is INFO, and the rest of the project still gets a score.
 
 **Fix:** Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.

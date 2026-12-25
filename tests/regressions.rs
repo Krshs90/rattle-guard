@@ -231,6 +231,145 @@ fn a_file_that_was_not_read_to_its_end_is_not_a_pass() {
     assert!(json.contains("\"not_parsed\": []"), "{json}");
 }
 
+/// What an audit of 20 findings by hand found wrong with four rules.
+#[test]
+fn what_is_only_for_tests_or_harmless_counts_for_nothing() {
+    let f = |name: &str, attrs: &str| {
+        format!("{attrs}{name}(x: u8) -> u8\n    ensures {{ result ≡ x }}\n    panics_only_if {{ ⊤ }}\n{{ x }}\n")
+    };
+    let closure = "pub fn sort(x: &mut [u8])\n    ensures { P x.new }\n{\n\
+                   x.sort_by(|a, b|\n        panics_only_if { ⊤ }\n    { a.cmp(b) });\n}\n";
+    let code = f("pub fn told", "") + &f("fn private", "") + &f("fn tested", "#[test]\n") + closure;
+    let build = "rattle_library(name = \"kit\", proved = False)\n\
+                 rattle_test(name = \"kit_check\", proved = False, axioms = [\"a\"])\n\
+                 rattle_binary(name = \"app\", deps = [\":kit\"])\n\
+                 rattle_binary(name = \"app_dev\", proved = False, deps = [\":kit\"])\n\
+                 rattle_binary(name = \"old_app\", proved = False, deps = [\":other\"])\n\
+                 rattle_library(name = \"testing_grounds\", proved = False)\n\
+                 rattle_library(name = \"db_test_helper\", proved = False)\n";
+    let spec = "pub default : ℕ → Type 0\ndefault _ = ⊤\n\
+                pub Loose : ℕ → Type 0\nLoose _ = ⊤\n\
+                pub events : ℕ → Type 0\nevents _ = ⊤\n\
+                pub Reads : ℕ → Type 0\nReads n = From n default\n\
+                pub Whole : ℕ → Type 0\nWhole n = (n ≤ 4) × Loose n\n";
+    let verdict = "this verdict is conditional: it holds if these do\n\n\
+                   axiom a::get, of the symbol `get`\n    // Its type is `fn()`.\n    pub fn get()\n        \
+                   requires { x }\n    ;\n\naxiom a::put, of the symbol `put`\n    pub fn put();\n\n\
+                   No theorem covers the executable.\n";
+    let dir = Dir::new(
+        "harmless",
+        &[
+            ("src/lib.rt", &code),
+            ("src/io.rt", "pub fn run()\n    ensures { Q }\n    always io { Own specs.events io.log }\n{ }\nextern \"C\" {}\n"),
+            ("BUILD.bazel", build),
+            ("specs/Lib.antt", spec),
+            ("app.verdict.axioms", verdict),
+            ("names.verdict.axioms", "a::one\na::two\n"),
+            ("tests/a.rt", "pub fn weak(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n/* never ends\n"),
+        ],
+    );
+    let out = scan(&dir.0, &[]);
+    let json = String::from_utf8(out.stdout).unwrap();
+    // The report leaves out what only tests have, and says so.
+    assert!(!json.contains("tests/a.rt"));
+    assert!(json.contains("3 finding(s) in tests count for nothing. --all shows them."));
+    // A gate at `info` sees them all the same.
+    std::fs::create_dir_all(dir.0.join("only/tests")).unwrap();
+    std::fs::copy(dir.0.join("tests/a.rt"), dir.0.join("only/tests/a.rt")).unwrap();
+    let gate = |sev: &str| scan(&dir.0.join("only"), &["--fail-on", sev]).status.code();
+    assert_eq!((gate("info"), gate("low")), (Some(1), Some(0)));
+    std::fs::remove_dir_all(dir.0.join("only")).unwrap();
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<String> {
+        json.split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let get = |key: &str| {
+                    let rest = f.split_once(&format!("\"{key}\": ")).unwrap().1;
+                    rest.lines()
+                        .next()
+                        .unwrap()
+                        .trim_matches([',', '"'])
+                        .to_string()
+                };
+                format!("{} {}:{}", get("severity"), get("file"), get("line"))
+            })
+            .collect()
+    };
+    assert_eq!(of("RG013"), ["high src/lib.rt:3"]);
+    assert_eq!(
+        of("RG003"),
+        [
+            "critical BUILD.bazel:1",
+            "critical BUILD.bazel:5",
+            "critical BUILD.bazel:6"
+        ]
+    );
+    assert_eq!(
+        of("RG012"),
+        [
+            "info BUILD.bazel:2",
+            "info BUILD.bazel:4",
+            "info BUILD.bazel:7"
+        ]
+    );
+    assert!(json.contains("`app_dev` is built without its proofs, and `app` is the same target"));
+    assert_eq!(of("RG005"), ["info BUILD.bazel:2"]);
+    assert_eq!(
+        of("RG020"),
+        ["medium specs/Lib.antt:4", "medium specs/Lib.antt:6"]
+    );
+    assert_eq!(
+        of("RG007"),
+        [
+            "high app.verdict.axioms:3",
+            "high app.verdict.axioms:9",
+            "high names.verdict.axioms:1",
+            "high names.verdict.axioms:2"
+        ]
+    );
+    assert!(json.contains("artifact: `a::get`."));
+    assert_eq!(of("RG004"), Vec::<String>::new());
+    assert_eq!(of("RG001"), ["info tests/a.rt:2"]);
+    // A broken file among the tests says nothing of the rest.
+    assert_eq!(of("RG038"), ["info tests/a.rt:4"]);
+    assert!(json.contains("\"not_parsed\": []"));
+}
+
+/// A test may have no proofs. One that had them, and loses them, counts.
+#[test]
+fn a_change_that_turns_off_the_proofs_of_a_test_counts() {
+    let target = |name: &str, more: &str| format!("rattle_test(name = \"{name}\"{more})\n");
+    let dir = Dir::new(
+        "test_proofs",
+        &[
+            ("BUILD.bazel", &target("a_test", "")),
+            ("tests/BUILD.bazel", &target("b", "")),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let off = ", proved = False";
+    dir.write(
+        "BUILD.bazel",
+        &(target("a_test", off) + &target("new_test", off)),
+    );
+    dir.write(
+        "tests/BUILD.bazel",
+        &target("b", ", unproved = [\"m\"], axioms = [\"x\"]"),
+    );
+    let out = scan(
+        &dir.0,
+        &["--diff", "main", "--new-only", "--fail-on", "high"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let mut found = rules(&dir.0, &["--diff", "main", "--new-only"]);
+    found.sort();
+    assert_eq!(found, ["RG003(1)", "RG005(1)", "RG012(2)", "RG019(1)"]);
+}
+
 /// Text that looks like a comment or string to Rust and not to Rattle, or the
 /// other way about, hides nothing.
 #[test]
@@ -468,7 +607,7 @@ fn diff_mode_sees_meaning_settings_and_new_findings() {
     dir.git(&["add", "."]);
     dir.git(&["commit", "-qm", "a"]);
     dir.git(&["checkout", "-qb", "feature"]);
-    dir.write("src/lib.rt", &lib(2, "extern \"C\" {\n}\n"));
+    dir.write("src/lib.rt", &lib(2, "extern \"C\" {\nfn c(); }\n"));
     dir.write("src/módulo ñ.rt", WEAK);
     dir.write(
         "specs/Lib.antt",
@@ -1651,4 +1790,33 @@ fn an_unnamed_parameter_ends_the_scan() {
     let path = dir.0.to_str().unwrap();
     assert_eq!(run(&["scan", path]).0, 0);
     assert_eq!(run(&["passes", path]).0, 0);
+}
+
+/// A null score is no 0, and a list of what wasn't read comes before all else.
+#[test]
+fn what_was_not_read_comes_first() {
+    let dir = Dir::new(
+        "unread_first",
+        &[
+            ("a.rt", "pub fn a(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n"),
+            ("z.rt", "pub fn z() { \"never ends }\n"),
+        ],
+    );
+    let out = scan(&dir.0, &["--min-score", "0"]);
+    assert_eq!(out.status.code(), Some(1));
+    let json = String::from_utf8(out.stdout).unwrap();
+    // A critical finding in a file that was read comes after it.
+    let at = |rule: &str| json.find(&format!("\"rule_id\": \"{rule}\"")).unwrap();
+    assert!(at("RG038") < at("RG001"), "{json}");
+    assert!(json.contains("\"trust_score\": null"), "{json}");
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        said.starts_with("error: This file could not be read to its end:\n  z.rt (RG038)"),
+        "{said}"
+    );
+    for format in ["pretty", "markdown"] {
+        let (_, text, _) = run(&["scan", dir.0.to_str().unwrap(), "--format", format]);
+        let (list, score) = (text.find("could not be read"), text.find("not scored"));
+        assert!(list.unwrap() < score.unwrap(), "{text}");
+    }
 }

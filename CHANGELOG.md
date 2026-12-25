@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-25
+
+Fewer false alarms, after [an audit of 20 findings by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) found 8 of them wrong.
+
+This release also has everything in 0.8.1 below, which had no release of its own. The main part: a file that can't be read to its end now says `NOT_PARSED`, gets no score and fails any gate.
+
+### Changed
+- **Files that couldn't be read to their end come first**, before every finding and the score, and the message of a failed gate names them. In the report on public projects, such a project comes above the ones with a score.
+- **What is only about a test counts for nothing.** Findings in `tests/`, `test/`, `fixtures/` and `testdata/` become INFO and don't lower the score. The report leaves them out and says how many, and `--all` shows them. Rules about hidden text and weaker contracts still count there. A project that only has tests gets no score.
+- RG003 leaves out tests, and targets with a proved twin in the same file. A test that had its proofs and loses them in a `--diff` counts in full.
+- RG013 only looks at public functions. A test has to be able to panic, and Rattle's docs have closures say `panics_only_if { ⊤ }`.
+- RG007 counts an axiom once, and not once for each line of its text.
+- RG020 leaves out a definition that other definitions only pass on, such as a default for "no limit".
+- RG005 and RG035 are INFO for tests, and RG035 also where a `theorem_test` checks the target. RG014 leaves out `ensures*`, and RG004 an empty `extern "C" {}`.
+
+### Added
+- RG001 and RG002 find more contracts that always or never hold, such as `0 ≤ result * 2` and `requires { x ≢ x }`. They now read `≢`, `↔` and `^`. Of 664 random contracts that AnTT proves to be like that, they find 431, up from 133.
+- `scripts/check_rules_with_antt.py` has AnTT prove what these two rules say of random contracts, and fails if it can't. In 25 runs with 10,000 contracts, AnTT proved all 1,711 findings. It runs with this project's own proof checks.
+- [A table](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) of every contract in one such run where AnTT and a rule disagree, with the reason for each, and the seed and the build of AnTT to run it again.
+- [Two audits](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) of what rattle-guard reports on public projects, with a call and a reason for each finding. In the second, 10 of the 19 that could be decided were right, so there is more to do.
+
+### Fixed
+- A `BUILD` file with 10,000 targets took over 4 seconds. It now takes a twentieth of one.
+- The website missed RG032 where brackets were nested in its argument, which the command line found.
+- A step in this project's own proof checks could fail without failing the run.
+
 ## [0.8.1] - 2026-12-25
 
 A file that rattle-guard can't read to its end no longer passes as a clean one. Thanks to the readers on dev.to who asked for this.

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::{AuditReport, Finding, SeverityCounts};
+use crate::model::{AuditReport, Finding, Severity, SeverityCounts};
 
 /// Rules that say one thing of each function, so that a file can have hundreds.
 const GROUPED: [(&str, &str); 4] = [
@@ -40,9 +40,18 @@ fn subject(f: &Finding) -> Option<String> {
     is_named.then(|| format!("`{name}`"))
 }
 
-/// Joins findings of one rule in one file, where that rule repeats itself. The
+/// Leaves out what only tests have, and joins findings of one rule in one file,
+/// where that rule repeats itself. The
 /// score is about each function, so it stays as it was.
 pub fn group(report: &mut AuditReport) {
+    let all = report.findings.len();
+    report.findings.retain(|f| !f.is_test_only());
+    if report.findings.len() < all {
+        report.notes.push(format!(
+            "{} finding(s) in tests count for nothing. --all shows them.",
+            all - report.findings.len()
+        ));
+    }
     let mut out: Vec<Finding> = Vec::new();
     let mut subjects: Vec<Vec<String>> = Vec::new();
     let mut groups: HashMap<(&str, String), usize> = HashMap::new();
@@ -148,7 +157,9 @@ pub fn first(findings: &[Finding]) -> Vec<(&Finding, &'static str)> {
                     .split('/')
                     .any(|part| matches!(part, "tests" | "test" | "examples" | "fixtures"))
             };
-            let mut of_rule = findings.iter().filter(|f| f.rule_id == *rule);
+            let mut of_rule = findings
+                .iter()
+                .filter(|f| f.rule_id == *rule && f.severity > Severity::Info);
             let best = of_rule
                 .clone()
                 .find(|f| !is_test(f))

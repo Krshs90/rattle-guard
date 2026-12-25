@@ -37,7 +37,7 @@
       <p class="eyebrow">RG004 <span class="rule-sev is-crit">critical</span></p>
       <h1>Foreign FFI Axiom Boundary</h1>
       <div class="rule-body">
-        <p>Flags <code>extern</code> declarations in <code>.rt</code> files. Per Rattle's threat model, each foreign function contract becomes an unverified axiom—one false axiom voids every guarantee including memory safety—and drops verification from x86-64 machine code back to MIR.</p>
+        <p>Flags <code>extern</code> declarations in <code>.rt</code> files. Per Rattle's threat model, each foreign function contract becomes an unverified axiom—one false axiom voids every guarantee including memory safety—and drops verification from x86-64 machine code back to MIR. An empty block, <code>extern &quot;C&quot; {}</code>, is fine.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>
