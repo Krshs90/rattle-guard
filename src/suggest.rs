@@ -271,7 +271,12 @@ impl Body<'_> {
 }
 
 /// What a function's body returns, if the body is one plain expression.
-fn returned(chars: &[char], decl: &FnDecl, params: &[(String, Type)], ty: Type) -> Option<Expr> {
+pub fn returned(
+    chars: &[char],
+    decl: &FnDecl,
+    params: &[(String, Type)],
+    ty: Type,
+) -> Option<Expr> {
     if chars.get(decl.header_end) != Some(&'{') {
         return None;
     }

@@ -556,6 +556,46 @@ unsafe extern "Rattle" {
     assert_eq!(found, expected);
 }
 
+/// The laziest wrong code that a contract accepts, and none for an exact one.
+#[test]
+fn cheat_writes_code_that_a_contract_accepts() {
+    let dir = Dir::new(
+        "cheat",
+        &[
+            (
+                "src/lib.rt",
+                "pub fn larger(x: u8, y: u8) -> u8\n    ensures { x ≤ result }\n    ensures { y ≤ result }\n{ if x < y { y } else { x } }\n\
+                 pub fn exact(x: u8, y: u8) -> u8 ensures { result ≡ max x y } { x }\n\
+                 pub fn sort(items: &[u32]) -> Vec<u32> ensures { specs.Sorted result } { todo() }\n\
+                 pub fn same_size(items: &'a [u8]) -> Vec<u8> ensures { length result ≡ length items.now } { todo() }\n\
+                 pub fn found(x: u8) -> Option<u8> ensures { elim result [ Some n ↦ n ≡ x | None ↦ x < 9 ] } { None }\n\
+                 pub fn is_less(a: u8, b: u8) -> bool ensures { result ≡ true → a ≤ b } { a < b }\n",
+            ),
+            (
+                "specs/Lib.antt",
+                "pub Sorted : List ℕ → Type 0\nSorted [] = ⊤\nSorted (x ∷ []) = ⊤\nSorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)\n",
+            ),
+        ],
+    );
+    let path = dir.0.to_str().unwrap();
+    let (code, out, _) = run(&["cheat", path]);
+    assert_eq!(code, 0);
+    for line in [
+        "fn larger(x: u8, y: u8) -> u8 { u8::MAX }",
+        "larger(1, 2) gives 255. Your code gives 2.",
+        "fn sort(items: &[u32]) -> Vec<u32> { Vec::new() }",
+        "fn same_size(items: &'a [u8]) -> Vec<u8> { items.to_vec() }",
+        "fn found(x: u8) -> Option<u8> { Some(x) }",
+        "fn is_less(a: u8, b: u8) -> bool { false }",
+        "5 contract(s) can't tell this code from yours.",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    assert_eq!(run(&["cheat", path, "--strict"]).0, 1);
+    let (_, json, _) = run(&["cheat", path, "--format", "json"]);
+    assert_eq!(json.matches("\"proved\": false").count(), 5);
+}
+
 /// One command reads the project, writes its files, and can be run again.
 #[test]
 fn init_sets_up_a_project_in_one_go() {

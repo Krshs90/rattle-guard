@@ -147,6 +147,15 @@ fn claims(c: &Contract) -> Option<Claims> {
     Some(out)
 }
 
+/// The claim that an answer meets a contract for every input, if both can be
+/// written for AnTT.
+pub fn meets(contract: &Contract, answer: &Expr) -> Option<String> {
+    let c = claims(contract)?;
+    let value = write(answer, &names(contract, "r"))?;
+    let ensures = all(&contract.ensures, &names(contract, &value))?;
+    Some(format!("{}{}{}{ensures}", c.params, c.bounds, c.requires))
+}
+
 /// What a proof would say about one contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Question {
@@ -324,6 +333,17 @@ impl Prover {
             antt: plain(antt),
             lib: plain(lib),
         })
+    }
+
+    /// The same for a list of any length, a file at a time.
+    pub fn prove_all(&self, claims: &[String]) -> Result<Vec<usize>, String> {
+        let mut out = Vec::new();
+        for (nth, part) in claims.chunks(PER_FILE).enumerate() {
+            let part: Vec<&str> = part.iter().map(String::as_str).collect();
+            let proved = self.prove(&part)?;
+            out.extend(proved.into_iter().map(|i| nth * PER_FILE + i));
+        }
+        Ok(out)
     }
 
     /// The claims that AnTT proves, by their place in the list.

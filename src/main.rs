@@ -1,4 +1,5 @@
 mod baseline;
+mod cheat;
 mod config;
 mod deps;
 mod digest;
@@ -72,6 +73,7 @@ fn run() -> ExitCode {
         "passes" => cmd_passes(&args[1..]),
         "says" => cmd_says(&args[1..]),
         "suggest" => cmd_suggest(&args[1..]),
+        "cheat" => cmd_cheat(&args[1..]),
         "comment" => cmd_comment(&args[1..]),
         "deps" => cmd_deps(&args[1..]),
         "mutate" => cmd_mutate(&args[1..]),
@@ -141,6 +143,7 @@ struct ScanArgs {
     new_only: bool,
     links: Option<String>,
     antt: Option<String>,
+    prove: bool,
     max: Option<usize>,
     only: Option<String>,
     examples: Vec<suggest::Example>,
@@ -166,6 +169,7 @@ impl ScanArgs {
             new_only: false,
             links: None,
             antt: None,
+            prove: false,
             max: None,
             only: None,
             examples: Vec::new(),
@@ -214,6 +218,7 @@ impl ScanArgs {
                 "--config" | "-c" => out.config = Some(value("a path to rattle-guard.toml")?),
                 "--diff" => out.diff = Some(value("a git base ref (e.g. origin/main)")?),
                 "--new-only" => out.new_only = true,
+                "--prove" => out.prove = true,
                 "--antt" => out.antt = Some(value("the path of AnTT's program")?),
                 "--max" => {
                     let text = value("how many to try")?;
@@ -504,6 +509,33 @@ fn cmd_suggest(args: &[String]) -> ExitCode {
     })
 }
 
+fn cmd_cheat(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let prover = if args.prove || args.antt.is_some() {
+            Some(prove::Prover::find(args.antt.as_deref())?)
+        } else {
+            None
+        };
+        let found = cheat::run(Path::new(&args.target), &opts, prover.as_ref())?;
+        emit(&match args.format.as_str() {
+            "json" => cheat::json(&found),
+            "pretty" => cheat::text(&found, &args.target),
+            _ => return Err("`cheat` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(args.strict && !found.is_empty())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn cmd_prove(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
         let mut args = ScanArgs::parse(args)?;
@@ -741,6 +773,9 @@ COMMANDS:
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
+    cheat [PATH]     Write wrong code that a contract would still accept. With
+                     --prove, AnTT proves that it does. --strict exits 1 if
+                     there is any
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)

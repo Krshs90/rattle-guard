@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::cheat;
 use crate::digest;
 use crate::json::Json;
 use crate::output;
@@ -48,7 +49,7 @@ const DIFF: (&str, &str) = (
     "A git ref, such as origin/main. Reports only what changed since then.",
 );
 
-const TOOLS: [Tool; 8] = [
+const TOOLS: [Tool; 9] = [
     Tool {
         name: "scan",
         title: "Scan Rattle contracts",
@@ -59,6 +60,12 @@ const TOOLS: [Tool; 8] = [
         name: "passes",
         title: "Show what a contract lets through",
         description: "Shows wrong answers that a contract would still accept, such as `larger(1, 2) may return 0`. With `diff`, shows only answers that the change newly lets through.",
+        arguments: &[PATH, DIFF],
+    },
+    Tool {
+        name: "cheat",
+        title: "Write wrong code that a contract accepts",
+        description: "Writes the laziest wrong function that still meets a contract, such as one that always returns 255. Use it on a contract that you wrote: if it finds one, a proof of your code says less than it seems to. Never put that function in the project.",
         arguments: &[PATH, DIFF],
     },
     Tool {
@@ -212,6 +219,10 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
         }
         "says" => says::text(
             &says::run(&target, &opts).map_err(failed)?,
+            argument("path").unwrap_or("the project"),
+        ),
+        "cheat" => cheat::text(
+            &cheat::run(&target, &opts, None)?,
             argument("path").unwrap_or("the project"),
         ),
         "suggest" => {

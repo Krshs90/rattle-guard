@@ -187,7 +187,7 @@ class Body {
 }
 
 // What a function's body returns, if the body is one plain expression.
-function returned(chars, decl, params, type) {
+export function returned(chars, decl, params, type) {
   if (chars[decl.headerEnd] !== "{") return null;
   const start = decl.headerEnd + 1;
   let depth = 1;

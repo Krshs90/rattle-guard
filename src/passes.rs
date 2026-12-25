@@ -772,7 +772,7 @@ pub fn all_functions(raw: &str, specs: &Specs) -> Vec<Function> {
         .collect()
 }
 
-fn ensures_text(decl: &FnDecl) -> Vec<String> {
+pub fn ensures_text(decl: &FnDecl) -> Vec<String> {
     decl.clauses
         .iter()
         .filter(|c| c.keyword == "ensures" && !c.io)

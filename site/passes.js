@@ -39,7 +39,7 @@ function full(ty) {
   return ty.list ? list([0n]) : some(least(ty.maybe));
 }
 
-const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
+export const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
 const requiresText = (decl) => decl.clauses.filter((c) => c.keyword === "requires").map((c) => c.body);
 
 // The parameters, if each has a plain name and a type that this can try, or null.
