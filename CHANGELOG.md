@@ -14,6 +14,7 @@ Fewer false alarms, after [an audit of 20 findings by hand](https://github.com/K
 This release also has everything in 0.8.1 below, which had no release of its own. The main part: a file that can't be read to its end now says `NOT_PARSED`, gets no score and fails any gate.
 
 ### Changed
+- **Files that couldn't be read to their end come first**, before every finding and the score, and the message of a failed gate names them. In the report on public projects, such a project comes above the ones with a score.
 - **What is only about a test counts for nothing.** Findings in `tests/`, `test/`, `fixtures/` and `testdata/` become INFO and don't lower the score. The report leaves them out and says how many, and `--all` shows them. Rules about hidden text and weaker contracts still count there. A project that only has tests gets no score.
 - RG003 leaves out tests, and targets with a proved twin in the same file. A test that had its proofs and loses them in a `--diff` counts in full.
 - RG013 only looks at public functions. A test has to be able to panic, and Rattle's docs have closures say `panics_only_if { ⊤ }`.
@@ -24,6 +25,7 @@ This release also has everything in 0.8.1 below, which had no release of its own
 ### Added
 - RG001 and RG002 find more contracts that always or never hold, such as `0 ≤ result * 2` and `requires { x ≢ x }`. They now read `≢`, `↔` and `^`. Of 664 random contracts that AnTT proves to be like that, they find 431, up from 133.
 - `scripts/check_rules_with_antt.py` has AnTT prove what these two rules say of random contracts, and fails if it can't. It runs with this project's own proof checks.
+- [A table](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) of every contract in one such run where AnTT and a rule disagree, with what each says.
 - [Two audits](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) of what rattle-guard reports on public projects, with a call and a reason for each finding. In the second, 10 of the 19 that could be decided were right, so there is more to do.
 
 ### Fixed

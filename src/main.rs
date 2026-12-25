@@ -408,7 +408,15 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
     if not_parsed > 0 {
         // What wasn't read can't pass, whatever the gate asks for.
         if args.strict || args.fail_on.is_some() || args.min_score.is_some() {
-            eprintln!("error: {not_parsed} file(s) weren't read to their end (RG038)");
+            eprintln!(
+                "error: {} (RG038)",
+                report
+                    .unread_lines()
+                    .iter()
+                    .map(|l| visible(l))
+                    .collect::<Vec<_>>()
+                    .join("\n  ")
+            );
             failed = true;
         }
     } else if let Some(min) = args.min_score {

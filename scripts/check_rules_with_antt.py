@@ -9,7 +9,9 @@ rule leaves out.
     ANTT=/path/to/antt ANTT_LIB=/path/to/rattle/antt/lib \\
         python3 scripts/check_rules_with_antt.py [how many] [seed]
 
-`--show` lists what the rules leave out.
+`--table FILE` writes each claim where AnTT and the rule disagree, with what each
+says. It doesn't say who is right: a rule can be too weak, and AnTT can know more
+than the rule was ever meant to.
 """
 
 import json
@@ -48,8 +50,13 @@ def claim(r: random.Random, names: list[str], depth: int) -> str:
 
 
 def main() -> None:
-    show = "--show" in sys.argv
-    args = [int(a) for a in sys.argv[1:] if a != "--show"]
+    args = sys.argv[1:]
+    table = None
+    if "--table" in args:
+        at = args.index("--table")
+        table = Path(args[at + 1])
+        del args[at : at + 2]
+    args = [int(a) for a in args]
     count = args[0] if args else 300
     seed = args[1] if len(args) > 1 else random.randrange(1 << 30)
     r = random.Random(seed)
@@ -84,16 +91,27 @@ def main() -> None:
         if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != count + 1:
             raise SystemExit(f"seed {seed}: couldn't read what AnTT says:\n{output[-2000:]}")
 
-    proved, agreed, wrong = Counter(), Counter(), []
-    for i, (rule, _, c, _) in enumerate(cases):
+    proved, agreed, wrong, rows = Counter(), Counter(), [], []
+    for i, (rule, clause, c, _) in enumerate(cases):
         fires = (rule, i) in found
+        if fires == (i in unproved):
+            holds = "always holds" if rule == "RG001" else "never holds"
+            rows.append(f"| {rule} | `{clause}` | {'not proved' if i in unproved else holds} | {holds if fires else 'no finding'} |")
         if i in unproved:
             wrong += [f"{rule}: {c}"] if fires else []
             continue
         proved[rule] += 1
         agreed[rule] += fires
-        if show and not fires:
-            print(f"left out by {rule}: {c}")
+    if table:
+        table.write_text(
+            "# Where a rule and AnTT disagree\n\n"
+            f"`python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE` wrote this. Of {count} random contracts, "
+            f"AnTT and the rule disagree on these {len(rows)}.\n\n"
+            "This table doesn't say who is right. A rule can be too weak, and AnTT can know more than the rule was ever meant to. "
+            "\"Not proved\" means that AnTT's `grind` found no proof, and not that the claim is false.\n\n"
+            "| Rule | Contract | AnTT says | The rule says |\n| :--- | :--- | :--- | :--- |\n" + "\n".join(rows) + "\n",
+            encoding="utf-8",
+        )
     if wrong:
         raise SystemExit(f"seed {seed}: AnTT can't prove what these findings say:\n" + "\n".join(wrong))
     counts = ", ".join(f"{rule} found {agreed[rule]} of {proved[rule]}" for rule in sorted(proved))

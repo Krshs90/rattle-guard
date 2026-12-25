@@ -334,6 +334,29 @@ impl AuditReport {
         files
     }
 
+    /// The files that weren't read, a line each, under what it is about. It goes
+    /// before anything else that a report says. Empty if there are none.
+    pub fn unread_lines(&self) -> Vec<String> {
+        const SHOWN: usize = 20;
+        let files = self.not_parsed();
+        let Some(more) = files.len().checked_sub(1) else {
+            return Vec::new();
+        };
+        let mut out = vec![if more == 0 {
+            "This file could not be read to its end:".to_string()
+        } else {
+            format!(
+                "These {} files could not be read to their end:",
+                files.len()
+            )
+        }];
+        out.extend(files.iter().take(SHOWN).map(|f| f.to_string()));
+        if files.len() > SHOWN {
+            out.push(format!("and {} more", files.len() - SHOWN));
+        }
+        out
+    }
+
     /// Why there is no score, or nothing if there is one.
     pub fn not_scored(&self) -> Option<String> {
         if self.scored {

@@ -1791,3 +1791,32 @@ fn an_unnamed_parameter_ends_the_scan() {
     assert_eq!(run(&["scan", path]).0, 0);
     assert_eq!(run(&["passes", path]).0, 0);
 }
+
+/// A null score is no 0, and a list of what wasn't read comes before all else.
+#[test]
+fn what_was_not_read_comes_first() {
+    let dir = Dir::new(
+        "unread_first",
+        &[
+            ("a.rt", "pub fn a(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n"),
+            ("z.rt", "pub fn z() { \"never ends }\n"),
+        ],
+    );
+    let out = scan(&dir.0, &["--min-score", "0"]);
+    assert_eq!(out.status.code(), Some(1));
+    let json = String::from_utf8(out.stdout).unwrap();
+    // A critical finding in a file that was read comes after it.
+    let at = |rule: &str| json.find(&format!("\"rule_id\": \"{rule}\"")).unwrap();
+    assert!(at("RG038") < at("RG001"), "{json}");
+    assert!(json.contains("\"trust_score\": null"), "{json}");
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        said.starts_with("error: This file could not be read to its end:\n  z.rt (RG038)"),
+        "{said}"
+    );
+    for format in ["pretty", "markdown"] {
+        let (_, text, _) = run(&["scan", dir.0.to_str().unwrap(), "--format", format]);
+        let (list, score) = (text.find("could not be read"), text.find("not scored"));
+        assert!(list.unwrap() < score.unwrap(), "{text}");
+    }
+}

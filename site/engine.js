@@ -2172,8 +2172,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     }
   }
 
+  // What wasn't read comes before anything that was.
+  const isUnread = (f) => f.ruleId === UNREAD && f.severity !== "info";
   findings.sort(
     (a, b) =>
+      isUnread(b) - isUnread(a) ||
       SEV_ORDER[b.severity] - SEV_ORDER[a.severity] ||
       inOrder(a.file, b.file) ||
       a.line - b.line ||
@@ -2195,7 +2198,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   if (counts.critical > 0 && trustScore > 49) trustScore = 49;
 
   // With no function to check, or a file that was only read in part, a score would mean nothing.
-  const notParsed = findings.filter((f) => f.ruleId === UNREAD && f.severity !== "info").map((f) => f.file);
+  const notParsed = findings.filter(isUnread).map((f) => f.file);
   const scored = notParsed.length === 0 && (metrics.fnCount > 0 || counts.critical + counts.high + counts.medium > 0);
   if (!scored) trustScore = null;
 

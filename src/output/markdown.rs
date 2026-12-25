@@ -21,6 +21,14 @@ pub fn render(report: &AuditReport) -> String {
 
     let _ = writeln!(out, "## rattle-guard Audit Report");
     let _ = writeln!(out);
+    let unread = report.unread_lines();
+    if let Some((what, files)) = unread.split_first() {
+        let _ = writeln!(out, "**{what}**\n");
+        for file in files {
+            let _ = writeln!(out, "- {}", markdown_code(file));
+        }
+        let _ = writeln!(out);
+    }
     let _ = writeln!(out, "![rattle-guard score]({})", badge_url(report));
     let _ = writeln!(out);
     let _ = writeln!(out, "- **Target:** {}", markdown_code(&report.target));
