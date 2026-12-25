@@ -91,7 +91,13 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 
 ## How accurate it is
 
-@ACC@
+A script made 452 small changes to contracts and builds in 51 public projects that no test of rattle-guard had used. 232 weaken a promise and 220 are harmless. We locked them before we started on this release, and ran rattle-guard and six other public checkers on them.
+
+<img src="assets/comparison.png" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
+
+We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
+
+It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
 ## What it can't tell you
 

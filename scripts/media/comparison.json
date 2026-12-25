@@ -1,0 +1,46 @@
+{
+ "weaker": 232,
+ "harmless": 220,
+ "tools": [
+  {
+   "name": "rattle-guard",
+   "caught": 227,
+   "false": 1
+  },
+  {
+   "name": "v0.7.0",
+   "caught": 193,
+   "false": 49
+  },
+  {
+   "name": "Tool A",
+   "caught": 212,
+   "false": 82
+  },
+  {
+   "name": "Tool B",
+   "caught": 211,
+   "false": 80
+  },
+  {
+   "name": "Tool C",
+   "caught": 189,
+   "false": 80
+  },
+  {
+   "name": "Tool D",
+   "caught": 154,
+   "false": 19
+  },
+  {
+   "name": "Tool E",
+   "caught": 24,
+   "false": 0
+  },
+  {
+   "name": "Tool F",
+   "caught": 20,
+   "false": 0
+  }
+ ]
+}

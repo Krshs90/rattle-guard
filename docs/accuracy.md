@@ -1,6 +1,6 @@
 # Accuracy
 
-What `rattle-guard` 0.7.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
+What `rattle-guard` 0.8.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
 **It caught 39 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 
@@ -27,7 +27,7 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | Case | Caught by |
 | :--- | :--- |
 | A constant in a pattern (item 1) | RG021 |
-| A parameter in a pattern (item 1) | RG021 |
+| A parameter in a pattern (item 1) | RG021, `passes` |
 | A misspelled constructor (item 1) | RG021 |
 | A variant behind a reference (item 2) | RG021 |
 | A literal with a suffix (item 3) | RG021 |

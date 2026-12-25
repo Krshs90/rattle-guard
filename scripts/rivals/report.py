@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write docs/comparison.md from what compare.py found. The page names no other tool: this prints which is which.
 
-    python3 scripts/rivals/report.py CHANGES.json [--before CHANGES_OF_THE_LAST_RELEASE.json]
+    python3 scripts/rivals/report.py CHANGES.json BEFORE.json
 
-CHANGES.json is what `compare.py --changes` wrote. The other cases and the times come from target/rivals/results.json,
+CHANGES.json is what `compare.py --changes` wrote, and BEFORE.json what it wrote for the last release of rattle-guard. The other cases and the times come from target/rivals/results.json,
 which `compare.py` writes when it runs without `--changes`.
 """
 
@@ -46,15 +46,15 @@ class Changes:
         return collections.Counter(c["kind"] for c in self.cases if c["weaker"] == bad)
 
 
-def table(head: list[str], rows: list[list], left: int = 1) -> str:
+def table(head: list[str], rows: list[list], side: str = "---:") -> str:
     line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"  # noqa: E731
-    return "\n".join([line(head), line([":---"] * left + ["---:"] * (len(head) - left)), *(line(r) for r in rows)])
+    return "\n".join([line(head), line([":---"] + [side] * (len(head) - 1)), *(line(r) for r in rows)])
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("changes", type=Path)
-    p.add_argument("--before", type=Path, help="the same changes, with the last release of rattle-guard")
+    p.add_argument("before", type=Path)
     p.add_argument("--results", type=Path, default=ROOT / "target/rivals/results.json")
     args = p.parse_args()
 
@@ -69,10 +69,13 @@ def main() -> None:
     print("\n".join(f"{b} is {a}" for a, b in letter.items()))
     tools = [OURS, *others]
     weaker, harmless = run.size[True], run.size[False]
-    share = lambda n, of: f"{n} ({n / of * 100:.0f}%)"  # noqa: E731
+    share = lambda n, of: f"{n} ({n / of * 100:.{int(0 < n / of < .01)}f}%)"  # noqa: E731
 
     main_rows = [[names[t], share(run.hits(t, True), weaker), spread(run.hits(t, True), weaker),
                   share(run.hits(t, False), harmless), spread(run.hits(t, False), harmless)] for t in tools]
+    before = Changes(args.before)
+    main_rows.append(["rattle-guard 0.7.0, before we worked on this", share(before.hits(OURS, True), weaker), spread(before.hits(OURS, True), weaker),
+                      share(before.hits(OURS, False), harmless), spread(before.hits(OURS, False), harmless)])
     head = ["Tool", f"Caught, of {weaker} that weaken", "95% range", f"False alarms, of {harmless} harmless", "95% range"]
     text = {"score": table(head, main_rows)}
     for bad, key in ((True, "weaker"), (False, "harmless")):
@@ -82,11 +85,9 @@ def main() -> None:
         f"- {names[t]} couldn't run on {run.failed(t)} of the {len(run.cases)} changes. Those count as not caught, and as no false alarm."
         for t in tools if run.failed(t)) or "Every tool ran on every change."
 
-    before = Changes(args.before) if args.before else None
-    if before:
-        text["before"] = table(["", "Caught", "False alarms"], [
-            ["v0.7.0", share(before.hits(OURS, True), weaker), share(before.hits(OURS, False), harmless)],
-            [f"v{version()}", share(run.hits(OURS, True), weaker), share(run.hits(OURS, False), harmless)]])
+    missed = [c for c in run.cases if c["weaker"] and not c["found"][OURS]]
+    text["missed"] = f"{len(missed)}"
+    text["alt"] = ". ".join(f"{t if t == OURS else letter[t]}: {run.hits(t, True)} of {weaker} caught, {run.hits(t, False)} of {harmless} false alarms" for t in tools)
 
     results = json.loads(args.results.read_text(encoding="utf-8"))
     found, sums, lost, lists = iter(results["cases"]), [], [], []
@@ -103,7 +104,7 @@ def main() -> None:
             if not marks[OURS][0] and any(m[0] for m in marks.values()):
                 lost.append(case["name"])
         sums.append((title, len(cases), caught, new))
-        lists.append(f"### {title}\n\n" + table(["Case", OURS, *(letter[t] for t in others)], rows))
+        lists.append(f"### {title}\n\n" + table(["Case", OURS, *(letter[t] for t in others)], rows, ":---:"))
     work = results["projects"]
     text["cases"] = table(
         ["Tool", *(f"{title}, of {n}" for title, n, *_ in sums), "New on the fixed versions", "Findings above low", "Seconds"],
@@ -117,6 +118,7 @@ def main() -> None:
     (ROOT / "docs/comparison.md").write_text(page, encoding="utf-8")
     chart = {"weaker": weaker, "harmless": harmless, "tools": [
         {"name": t if t == OURS else letter[t], "caught": run.hits(t, True), "false": run.hits(t, False)} for t in tools]}
+    chart["tools"].insert(1, {"name": "v0.7.0", "caught": before.hits(OURS, True), "false": before.hits(OURS, False)})
     (ROOT / "scripts/media/comparison.json").write_text(json.dumps(chart, indent=1) + "\n", encoding="utf-8")
     print("wrote docs/comparison.md and scripts/media/comparison.json")
 

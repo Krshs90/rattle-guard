@@ -263,8 +263,10 @@ h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 } h1 + p { color: 
 h2 { font-size: 16px; font-weight: 600 } h2 span { display: block; color: #a1a1aa; font-size: 14px; font-weight: 400; margin: 3px 0 6px }
 .name { color: #a1a1aa; font-size: 15px; white-space: nowrap } .bar { display: flex; align-items: center; gap: 10px; border-left: 1px solid #3f3f46; height: 24px }
 .bar i { height: 18px; background: #71717a; border-radius: 0 4px 4px 0 } .bar b { font-size: 15px; font-weight: 600; color: #d4d4d8 }
-.us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa }
-</style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>"""
+.us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa } .old i { background: #2b6f8f }
+.foot { color: #a1a1aa; font-size: 14px; margin-top: 22px }
+</style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>
+<p class="foot">We wrote rattle-guard and this test. v0.7.0 is from before we had worked with changes like these.</p>"""
 )
 
 
@@ -272,11 +274,11 @@ def comparison_page() -> str:
     data = json.loads((ROOT / "scripts/media/comparison.json").read_text(encoding="utf-8"))
     rows = f"""<span></span><h2>Weaker contracts caught<span>Of {data['weaker']}. More is better</span></h2><h2>False alarms on harmless changes<span>Of {data['harmless']}. Fewer is better</span></h2>"""
     for tool in data["tools"]:
-        us = " us" if tool["name"] == "rattle-guard" else ""
-        rows += f'<span class="name{us}">{tool["name"]}</span>'
+        us = {"rattle-guard": " us", "v0.7.0": " old"}.get(tool["name"], "")
+        rows += f'<span class="name{us}">{"our v0.7.0" if us == " old" else tool["name"]}</span>'
         for key, of in (("caught", data["weaker"]), ("false", data["harmless"])):
             share = tool[key] / of * 100
-            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.0f}%</b></div>'
+            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1)}f}%</b></div>'
     note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before this release was written"
     return COMPARISON.replace("__NOTE__", note).replace("__ROWS__", rows)
 
@@ -447,6 +449,7 @@ def main() -> None:
         chart.set_content(comparison_page())
         chart.evaluate("document.fonts.ready")
         chart.screenshot(path=str(assets / "comparison.png"), full_page=True)
+        shutil.copy(assets / "comparison.png", ROOT / "site/comparison.png")
 
         report = tmp_path / "report.html"
         subprocess.run([BIN, "scan", "examples/ai_cheated_crate", "--html", report], cwd=ROOT, stdout=subprocess.DEVNULL, check=False)

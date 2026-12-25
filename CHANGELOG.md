@@ -18,7 +18,7 @@ Shorter reports, wrong code that your contracts would accept, and six new rules.
 - Reports end with what to read first, and why.
 - Rules for code that runs out of memory on purpose (RG032), a `requires` on a `const fn` (RG033), IO counts that miss calls (RG034), proofs that a build skips (RG035), foreign functions that say too little (RG036), and code that nothing checks (RG037). RG021 also reads patterns in `specs/`.
 - A four-step tour on the website, and [a guide](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md) with what the README used to hold.
-- [A comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) on random changes to public projects that no test of rattle-guard had used.
+- [A comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) with six other checkers, on 452 random changes to public projects that no test of rattle-guard had used. It caught 227 of the 232 that weaken a contract, up from 193 in v0.7.0, with 1 false alarm in 220, down from 49.
 
 ### Changed
 - One finding for each file where a public function has no `ensures` or no `#[total]`, where `unsafe` is used, or where foreign functions say too little. It names the functions. On 14 public projects that is 5,067 findings in place of 37,381. `--all` shows each one. The score is as before.
@@ -43,7 +43,7 @@ Helps you fix a weak contract, in more editors, and scans in half the time.
 - [A page for each rule](https://krshs90.github.io/rattle-guard/rules/), which findings now link to.
 - A Linux ARM download, also for Homebrew and the install script.
 - An extension for Zed. It compiles, and hasn't been tried in Zed yet.
-- [Seven tools on the same cases](https://github.com/Krshs90/rattle-guard/blob/main/docs/rivals.md): rattle-guard and six other checkers, run in a container by `scripts/rivals/compare.py`, with the cases that it misses.
+- [Seven tools on the same cases](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md): rattle-guard and six other checkers, run in a container by `scripts/rivals/compare.py`, with the cases that it misses.
 
 ### Fixed
 - The browser and the command line could name different answers for a function with two parameters of one name, which doesn't compile. Both now leave it undecided.
