@@ -11,7 +11,7 @@ const U32 = (1n << 32n) - 1n;
 const LARGEST = { u8: 255n, u16: 65535n, u32: U32, usize: U32, u64: (1n << 64n) - 1n, u128: U128 - 1n };
 
 // `true` for a boolean, or the largest number.
-function readType(text) {
+export function readType(text) {
   const ty = trim(text);
   if (ty === "bool") return true;
   return Object.hasOwn(LARGEST, ty) ? LARGEST[ty] : null;
@@ -21,20 +21,33 @@ const least = (ty) => (ty === true ? bool(false) : num(0n));
 const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
 const requiresText = (decl) => decl.clauses.filter((c) => c.keyword === "requires").map((c) => c.body);
 
-// Reads a contract, or returns null if any part of it isn't understood.
-function readContract(decl, line, specs) {
-  const result = decl.returnType === null ? null : readType(decl.returnType);
-  if (result === null) return null;
+// The parameters, if each has a plain name and a type that this can try, or null.
+export function readParams(decl) {
   const params = [];
   for (const param of splitTopLevelCommas(decl.params)) {
     if (!trim(param)) continue;
     const idx = param.indexOf(":");
     if (idx === -1) return null;
     const name = trim(trim(param.slice(0, idx)).replace(/^mut /, ""));
-    const type = readType(param.slice(idx + 1));
+    const typeName = trim(param.slice(idx + 1));
+    const type = readType(typeName);
     if (!isPlainName(name) || name === "result" || params.length === 4 || type === null) return null;
-    params.push({ name, type });
+    params.push({ name, type, typeName });
   }
+  return params;
+}
+
+// A contract of these parameters that says nothing.
+export const blankContract = (name, line, params, result) => ({
+  name, line, params, result, requires: [], ensures: [{ is: { t: "prop", v: true } }], text: [], requiresText: [], paramsText: "",
+});
+
+// Reads a contract, or returns null if any part of it isn't understood.
+function readContract(decl, line, specs) {
+  const result = decl.returnType === null ? null : readType(decl.returnType);
+  if (result === null) return null;
+  const params = readParams(decl);
+  if (!params) return null;
   const requires = [];
   const ensures = [];
   for (const { keyword, io, body } of decl.clauses) {
@@ -58,13 +71,13 @@ function readContract(decl, line, specs) {
 }
 
 // A repeated name means its first parameter, as in the Rust code.
-function scopeOf(contract, inputs) {
+export function scopeOf(contract, inputs) {
   const scope = new Map();
   contract.params.forEach((p, i) => { if (!scope.has(p.name)) scope.set(p.name, inputs[i]); });
   return scope;
 }
 
-function constantsOf(contract) {
+export function constantsOf(contract) {
   const out = new Set();
   const walk = (e) => {
     if (e.is?.t === "num") [minus1(e.is.v), e.is.v, plus1(e.is.v)].forEach((v) => out.add(v));
@@ -76,7 +89,7 @@ function constantsOf(contract) {
 }
 const sorted = (set) => [...set].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-const accepts = (contract, inputs) => {
+export const accepts = (contract, inputs) => {
   const scope = scopeOf(contract, inputs);
   return contract.requires.every((e) => evaluate(e, scope)?.v === true);
 };
@@ -86,7 +99,7 @@ const MAX_WORK = 3_000_000;
 const TRIES = [0, 14, 14, 9, 6];
 
 // Inputs that meet its `requires`. The first ones make the best examples.
-function inputsOf(contract, constants) {
+export function inputsOf(contract, constants) {
   const tries = TRIES[contract.params.length];
   const lists = contract.params.map(({ type }, i) => {
     if (type === true) return [bool(true), bool(false)];
@@ -106,6 +119,10 @@ function inputsOf(contract, constants) {
 const BOTH = [bool(false), bool(true)];
 const BYTES = Array.from({ length: 256 }, (_, i) => num(BigInt(i)));
 const triesAll = (contract) => contract.result === true || contract.result === 255n;
+
+export const mostTried = (contract) => contract.result;
+export const allowsFor = (contract, inputs, result) => allows(contract, scopeOf(contract, inputs), result);
+export const answersTried = (...args) => resultsOf(...args);
 
 function resultsOf(contract, inputs, constants) {
   if (contract.result === true) return BOTH;
@@ -135,8 +152,8 @@ function allows(contract, scope, result) {
   return all;
 }
 
-const show = (value) => String(value.v);
-const callOf = (contract, inputs) => `${contract.name}(${inputs.map(show).join(", ")})`;
+export const show = (value) => String(value.v);
+export const callOf = (contract, inputs) => `${contract.name}(${inputs.map(show).join(", ")})`;
 
 // Up to four values, with the last one of a longer list.
 function listOf(values) {
@@ -147,7 +164,7 @@ function listOf(values) {
   return `${names.slice(0, 3).join(", ")} … ${last}`;
 }
 
-function judge(contract) {
+export function judge(contract) {
   const constants = constantsOf(contract);
   const inputs = inputsOf(contract, constants);
   let several = null;
@@ -220,26 +237,29 @@ function alwaysFits(decl) {
   return null;
 }
 
-function functionsOf(raw, specs) {
+export function functionsOf(raw, specs) {
   const chars = Array.from(cleanRt(raw));
   const clean = chars.join("");
   const locate = lineIndex(chars);
   // A ghost member can give the prelude's name another meaning.
   const odd = /ghost m(in|ax)[ :]/.test(clean);
   return parseFns(chars)
-    .filter((d) => (d.isPub || d.name === "main") && d.has("ensures") && d.returnType !== "!")
+    .filter((d) => (d.isPub || d.name === "main") && d.returnType !== "!")
     .map((decl) => {
       const line = locate(decl.offset)[0];
       return { decl, line, contract: odd ? null : readContract(decl, line, specs), pinned: pinnedTo(decl) };
     });
 }
 
+// The public functions with an `ensures`.
+const promisesOf = (raw, specs) => functionsOf(raw, specs).filter((f) => f.decl.has("ensures"));
+
 // What each public contract in these files lets through.
 export function passes(filesMap) {
   const functions = [];
   const specs = readSpecs(filesMap);
   for (const file of Object.keys(filesMap).filter((f) => f.endsWith(".rt")).sort()) {
-    for (const f of functionsOf(filesMap[file], specs.get(crateOf(file)))) {
+    for (const f of promisesOf(filesMap[file], specs.get(crateOf(file)))) {
       let verdict = f.contract ? judge(f.contract) : { verdict: "unknown" };
       if (verdict.verdict === "unknown" && f.pinned !== null) verdict = { verdict: "pinned", to: f.pinned };
       const empty = verdict.verdict === "unknown" ? alwaysFits(f.decl) : null;
@@ -254,7 +274,7 @@ export function passes(filesMap) {
 // `answersFor` gives which bytes or booleans fit an input, or null if the
 // input doesn't meet `requires`.
 export function explore(raw) {
-  const all = functionsOf(raw);
+  const all = promisesOf(raw);
   const found = all.find((f) => f.contract);
   if (!found) return { pinned: all.find((f) => f.pinned !== null)?.pinned ?? null, any: all.length > 0 };
   const { contract } = found;

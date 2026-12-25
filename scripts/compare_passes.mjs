@@ -1,15 +1,35 @@
-// Compares what `rattle-guard passes --format json` printed with the answers
-// of the website's own code. Returns the first difference, or "".
+// Compares what the command line printed as JSON with the answers of the
+// website's own code. Each returns the first difference, or "".
 import { passes } from "../site/passes.js";
+import { says } from "../site/says.js";
+import { suggestions } from "../site/suggest.js";
 
-export function differingPasses(json, files) {
-  const text = (list) => list.map((f) => JSON.stringify(f, Object.keys(f).sort())).sort();
-  const cli = text(JSON.parse(json).functions);
-  const web = text(passes(files).functions);
+// With its keys in one order, all the way down.
+const sorted = (value) => {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])]));
+};
+
+function difference(what, cliList, webList) {
+  const text = (list) => list.map((f) => JSON.stringify(sorted(f))).sort();
+  const cli = text(cliList);
+  const web = text(webList);
   const inCli = new Set(cli);
   const inWeb = new Set(web);
   const onlyCli = cli.filter((line) => !inWeb.has(line));
   const onlyWeb = web.filter((line) => !inCli.has(line));
   if (!onlyCli.length && !onlyWeb.length && cli.length === web.length) return "";
-  return `passes: CLI ${cli.length} functions, web ${web.length}\n  only CLI: ${onlyCli.slice(0, 3).join("\n    ")}\n  only web: ${onlyWeb.slice(0, 3).join("\n    ")}`;
+  return `${what}: CLI ${cli.length}, web ${web.length}\n  only CLI: ${onlyCli.slice(0, 3).join("\n    ")}\n  only web: ${onlyWeb.slice(0, 3).join("\n    ")}`;
 }
+
+export const differingPasses = (json, files) => difference("passes", JSON.parse(json).functions, passes(files).functions);
+export const differingSays = (json, files) => difference("says", JSON.parse(json).contracts, says(files).contracts);
+export const differingSuggestions = (json, files) => difference(
+  "suggest",
+  JSON.parse(json).suggestions,
+  suggestions(files).map((s) => ({ ...s, clauses: s.clauses.map((c) => c.clause) })),
+);
+
+// What each command prints as JSON, with its comparison.
+export const COMPARED = { passes: differingPasses, says: differingSays, suggest: differingSuggestions };

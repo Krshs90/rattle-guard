@@ -181,6 +181,20 @@ export function evaluate(expr, scope) {
 }
 
 
+// Writes a claim as AnTT reads it, with only the brackets that it needs.
+export function showExpr(expr) {
+  const atom = (e) => (e.is || e.name !== undefined || (e.own !== undefined && !e.args.length) ? showExpr(e) : `(${showExpr(e)})`);
+  if (expr.is) return expr.is.t === "prop" ? (expr.is.v ? "⊤" : "⊥") : String(expr.is.v);
+  if (expr.name !== undefined) return expr.name;
+  if (expr.args) return [expr.own ?? expr.call, ...expr.args.map(atom)].join(" ");
+  const [level, side] = FIXITY[expr.op];
+  const part = (e, here) => {
+    const inner = e.op ? FIXITY[e.op][0] : Infinity;
+    return inner < level || (inner === level && side !== here) ? atom(e) : showExpr(e);
+  };
+  return `${part(expr.left, "left")} ${expr.op} ${part(expr.right, "right")}`;
+}
+
 // How many operations, names and values a claim has.
 export function sizeOf(expr) {
   if (expr.args) return 1 + expr.args.reduce((n, a) => n + sizeOf(a), 0);

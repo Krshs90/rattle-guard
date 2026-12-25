@@ -270,14 +270,6 @@ impl Contract {
         out
     }
 
-    /// A contract with other clauses for the same function.
-    pub fn with(&self, ensures: Vec<Expr>) -> Contract {
-        Contract {
-            ensures,
-            ..self.clone()
-        }
-    }
-
     /// A contract of these parameters that says nothing.
     pub fn blank(name: &str, line: usize, params: Vec<(String, Type)>, result: Type) -> Contract {
         Contract {
@@ -403,7 +395,7 @@ impl Contract {
     }
 }
 
-fn show(value: Value) -> String {
+pub fn show(value: Value) -> String {
     match value {
         Value::Num(n) => n.to_string(),
         Value::Bool(b) | Value::Prop(b) => b.to_string(),
@@ -539,14 +531,21 @@ pub fn renames_prelude(clean: &str) -> bool {
     })
 }
 
+/// The public functions with an `ensures`.
 fn functions(raw: &str, specs: &Specs) -> Vec<Function> {
+    let mut all = all_functions(raw, specs);
+    all.retain(|f| f.decl.has("ensures"));
+    all
+}
+
+pub fn all_functions(raw: &str, specs: &Specs) -> Vec<Function> {
     let clean = clean_rt(raw);
     let odd = renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     parse_fns(&chars)
         .into_iter()
-        .filter(|d| (d.is_pub || d.name == "main") && d.has("ensures") && !d.never_returns())
+        .filter(|d| (d.is_pub || d.name == "main") && !d.never_returns())
         .map(|decl| {
             let line = lines.locate(decl.offset).0;
             Function {

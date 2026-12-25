@@ -6,6 +6,11 @@ import { isFunction, isPlainName, num, parseWords, sizeOf, words } from "./eval.
 const MAX_SIZE = 400;
 const MAX_DEPTH = 24;
 
+// What can stand before the name of a definition.
+const MODIFIERS = ["pub", "abbrev", "unfoldable", "opaque"];
+// About how much of a definition's text to keep, in characters.
+const MAX_TEXT = 400;
+
 // Modules whose operators and functions mean what `eval.js` takes them to mean.
 const USUAL = new Set([
   "Prim.Native.Nat", "RattleGenerated.Prelude", "RattleSpecs.ThisTarget", "native.Bool", "native.Nat",
@@ -80,14 +85,48 @@ const EMPTY = () => ({ definitions: new Map(), imports: new Map() });
 // or operator means.
 function readModule(raw, module) {
   const blocks = [];
-  for (const line of splitLines(cleanAntt(raw).join(""))) {
-    if (!trim(line)) continue;
-    if (!isSpace(line[0]) || !blocks.length) blocks.push([]);
+  const lines = [];
+  splitLines(cleanAntt(raw).join("")).forEach((line, i) => {
+    if (!trim(line)) return;
+    if (!isSpace(line[0]) || !blocks.length) {
+      blocks.push([]);
+      lines.push({ line: i + 1, text: "" });
+    }
     blocks.at(-1).push(...words(line));
+    const last = lines.at(-1);
+    for (const word of normalizeWs(line).split(" ")) {
+      if (last.text.endsWith("…") || (!last.text && MODIFIERS.includes(word))) continue;
+      last.text += (last.text ? " " : "") ;
+      last.text += [...last.text].length < MAX_TEXT ? word : "…";
+    }
+  });
+  return { ...readBlocks(blocks, module), texts: readTexts(lines) };
+}
+
+// Each definition as it is written: its equations, or without one, its type.
+function readTexts(lines) {
+  const texts = new Map();
+  for (const { line, text } of lines) {
+    const parts = text.split(" ").filter((w) => w !== "data" && w !== "record");
+    const name = parts[0] ?? "";
+    const isLong = text.includes("= ");
+    let isEquation = false;
+    for (const word of parts.slice(1)) {
+      if (word === ":" && !isLong) break;
+      if (word === "=") isEquation = true;
+    }
+    const known = texts.get(name);
+    if (!known || !known.text || (isEquation && !known.isEquations)) texts.set(name, { line, text, isEquations: isEquation });
+    else if (isEquation && [...known.text].length < MAX_TEXT) known.text += `; ${text}`;
+    else if (isEquation && !known.text.endsWith("…")) known.text += "; …";
   }
+  return texts;
+}
+
+function readBlocks(blocks, module) {
   const out = EMPTY();
   for (let block of blocks) {
-    const start = block.findIndex((w) => !["pub", "abbrev", "unfoldable", "opaque"].includes(w));
+    const start = block.findIndex((w) => !MODIFIERS.includes(w));
     if (start === -1) continue;
     block = block.slice(start);
     const [first] = block;
@@ -175,6 +214,26 @@ function find(specs, name, module) {
     if (here.definitions.has(name)) return [home, here.definitions.get(name)];
     if (!here.imports.has(name)) return null;
     [home, name] = here.imports.get(name);
+  }
+  return null;
+}
+
+const fileOf = (module) => (module ? `specs/${module.replaceAll(".", "/")}.antt` : "specs/Lib.antt");
+
+// The text of a definition that a contract cites, such as `specs.larger`, with
+// its file in the crate and its line, or null.
+export function textOf(specs, name) {
+  if (!name.startsWith("specs.")) return null;
+  const path = name.slice(6);
+  const dot = path.lastIndexOf(".");
+  let home = dot === -1 ? "" : path.slice(0, dot);
+  let own = path.slice(dot + 1);
+  for (let i = 0; i < MAX_DEPTH; i += 1) {
+    const here = specs.modules.get(home);
+    if (!here) return null;
+    if (here.texts.has(own)) return { file: fileOf(home), ...here.texts.get(own) };
+    if (!here.imports.has(own)) return null;
+    [home, own] = here.imports.get(own);
   }
   return null;
 }

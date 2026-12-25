@@ -1,0 +1,53 @@
+//! Contracts that `suggest` finds a stronger one for, and some that it leaves.
+
+// From the body.
+pub fn larger(x: u8, y: u8) -> u8 ensures { x ≤ result } { if x < y { y } else { x } }
+pub fn smaller(x: u8, y: u8) -> u8 ensures { result ≤ x } { if x <= y { x } else { y } }
+pub fn clamp(value: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { low ≤ result }
+    ensures { result ≤ high }
+{
+    let floor = value.max(low);
+    floor.min(high)
+}
+pub fn is_digit(byte: u8) -> bool ensures { result ≡ true → byte < 58 } { byte >= 48 && byte <= 57 }
+pub fn add(x: u8, y: u8) -> u8 { x + y }
+pub fn sign(x: u32) -> u32 { if x == 0 { 0 } else if x < 10 { 1 } else { return 2; } }
+pub fn gap(x: u16, y: u16) -> u16 { x.abs_diff(y) }
+pub fn more(x: u8) -> u8 ensures { x ≤ result } { x.saturating_add(1u8) }
+pub fn mask(x: u8, y: u8) -> u8 { (x & 0x0) | y }
+pub fn bits(x: u8, y: u8) -> u8 { (x & 15) | y ^ 3 }
+pub fn flip(yes: bool, no: bool) -> bool { !yes || no && true }
+    pub fn indented(x: u8) -> u8
+    {
+        x % 7 * 2
+    }
+
+// The body and the contract disagree.
+pub fn wrong(x: u8, y: u8) -> u8 ensures { (x ≤ result) × (y ≤ result) } { if x < y { x } else { y } }
+
+// From the contract alone, since the body has more to it.
+pub fn top(x: u8, y: u8) -> u8 ensures { (x ≤ result) × (y ≤ result) } { let mut m = x; m }
+pub fn within(value: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { (low ≤ result) × (result ≤ high) }
+{ go(value, low, high) }
+
+// Nothing to say.
+pub fn exact(x: u8) -> u8 ensures { result ≡ x } { x }
+pub fn anything(x: u8) -> u8 ensures { result ≤ 255 } { go(x) }
+pub fn half(x: u8) -> u8 ensures { result ≤ x } { go(x) }
+pub fn cast(x: u8) -> u16 { x as u16 }
+pub fn shift(x: u8) -> u8 { x << 1 }
+pub fn chain(x: u8, y: u8) -> bool { x < y == true }
+pub fn text(x: &str) -> u8 { 1 }
+pub fn loops(x: u8) -> u8 { loop { } }
+pub fn unread(x: u8) -> u8 ensures { specs.Good result } { x }
+pub fn asks(x: u8) -> u8 requires { specs.Good x } { x }
+pub fn less(x: u8, y: u8) -> u8 ensures { result ≤ x } { x - y }
+fn private(x: u8) -> u8 { x }
+pub fn doubles(x: u8) -> u8 { let a = x + x; let b = a + a; let c = b + b; let d = c + c; let e = d + d; let f = e + e; let g = f + f; let h = g + g; let i = h + h; let j = i + i; j }
+
+// A slip in a constructor's name.
+pub fn find(x: u8) -> Option<u8> ensures { elim result [ Some n ↦ n ≡ x | Nome ↦ ⊥ ] } { go(x) }

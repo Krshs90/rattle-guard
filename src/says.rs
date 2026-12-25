@@ -18,6 +18,9 @@ use crate::specs::{cites_own, crate_of, Specs};
 /// Where a claim inside a claim stops.
 const MAX_DEPTH: usize = 24;
 
+/// A clause with more characters than this is shown as it is written.
+const MAX_CLAUSE: usize = 4_000;
+
 /// `cond (ltb x y) y x` as `max x y`, and the like.
 pub fn tidy(expr: Expr) -> Expr {
     match expr {
@@ -510,14 +513,17 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Says> {
             .clauses
             .iter()
             .map(|c| {
-                let read = |part| match odd {
-                    true => format!("`{part}`"),
-                    false => words_of(part, specs, 0).0,
+                let is_long = c.body.chars().count() > MAX_CLAUSE;
+                let words = if odd || is_long {
+                    vec![format!("`{}`", c.body)]
+                } else {
+                    let read = |part| words_of(part, specs, 0).0;
+                    parts(&c.body).into_iter().map(read).collect()
                 };
                 Clause {
                     keyword: c.keyword,
                     text: c.body.clone(),
-                    words: parts(&c.body).into_iter().map(read).collect(),
+                    words,
                 }
             })
             .collect();

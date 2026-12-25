@@ -19,6 +19,7 @@ mod says;
 mod scanner;
 mod scoring;
 mod specs;
+mod suggest;
 
 use std::env;
 use std::fs;
@@ -104,6 +105,7 @@ fn run() -> ExitCode {
         "review" => cmd_review(&args[1..]),
         "passes" => cmd_passes(&args[1..]),
         "says" => cmd_says(&args[1..]),
+        "suggest" => cmd_suggest(&args[1..]),
         "comment" => cmd_comment(&args[1..]),
         "deps" => cmd_deps(&args[1..]),
         "mutate" => cmd_mutate(&args[1..]),
@@ -186,6 +188,7 @@ struct ScanArgs {
     antt: Option<String>,
     max: Option<usize>,
     only: Option<String>,
+    examples: Vec<suggest::Example>,
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
@@ -209,6 +212,7 @@ impl ScanArgs {
             antt: None,
             max: None,
             only: None,
+            examples: Vec::new(),
             baseline: None,
             write_baseline: None,
             min_score: None,
@@ -261,6 +265,16 @@ impl ScanArgs {
                         Some(max.ok_or_else(|| format!("invalid --max '{}'", visible(&text)))?);
                 }
                 "--only" => out.only = Some(value("a file or folder")?),
+                "--example" => {
+                    let text = value("a call and its answer, as in \"larger(1, 2) = 2\"")?;
+                    out.examples
+                        .push(suggest::Example::read(&text).ok_or_else(|| {
+                            format!(
+                                "can't read --example '{}'; write it as in \"larger(1, 2) = 2\"",
+                                visible(&text)
+                            )
+                        })?);
+                }
                 "--links" => out.links = Some(value("the URL of a commit's files")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
                 "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
@@ -489,6 +503,29 @@ fn cmd_says(args: &[String]) -> ExitCode {
             "json" => says::json(&found),
             "pretty" => says::text(&found, &args.target),
             _ => return Err("`says` prints pretty or json".into()),
+        });
+        Ok(ExitCode::SUCCESS)
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_suggest(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let found = suggest::run(Path::new(&args.target), &opts, &args.examples)
+            .map_err(|e| visible(&e.to_string()))?;
+        emit(&match args.format.as_str() {
+            "json" => suggest::json(&found),
+            "pretty" => suggest::text(&found, &args.target),
+            _ => return Err("`suggest` prints pretty or json".into()),
         });
         Ok(ExitCode::SUCCESS)
     };

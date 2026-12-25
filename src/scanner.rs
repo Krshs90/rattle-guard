@@ -1097,7 +1097,7 @@ fn ends_in_name(text: &str) -> bool {
 
 /// A capitalized name in a later case that is no constructor of the type that
 /// the other cases are of, as in `[ Some n ↦ .. | Nome ↦ .. ]`.
-fn wrong_constructor(body: &str) -> Option<String> {
+pub fn wrong_constructor(body: &str) -> Option<String> {
     elim_patterns(body).into_iter().find_map(|cases| {
         let heads = || cases.iter().filter_map(|c| c.split_whitespace().next());
         let known = [["Some", "None"], ["Ok", "Err"]]

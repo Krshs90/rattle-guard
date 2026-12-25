@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { differingPasses } from "./compare_passes.mjs";
+import { COMPARED } from "./compare_passes.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { RULES, auditFiles, isScannablePath } = await import("../site/engine.js");
@@ -71,7 +71,7 @@ if (cliRules.join("\n") !== webRules.join("\n")) {
   fail(`rule lists differ:\n${cliRules.join("\n")}\n---\n${webRules.join("\n")}`);
 }
 
-const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", ...process.argv.slice(2)];
+const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", ...process.argv.slice(2)];
 for (const dir of dirs) {
   const path = resolve(root, dir);
   const cli = JSON.parse(run("scan", path, "--format", "json"));
@@ -87,9 +87,15 @@ for (const dir of dirs) {
     fail(`${dir}: only CLI (${onlyCli.length}) ${onlyCli.slice(0, 8).join(", ")}; only web (${onlyWeb.length}) ${onlyWeb.slice(0, 8).join(", ")}`);
   } else if (!isPartial && (cli.trust_score !== web.trustScore || cli.tcb_status !== web.tcbStatus || cli.findings.length !== web.findings.length)) {
     fail(`${dir}: CLI ${cli.trust_score} ${cli.tcb_status} ${cli.findings.length}, web ${web.trustScore} ${web.tcbStatus} ${web.findings.length}`);
-  } else if (differingPasses(run("passes", path, "--format", "json"), readTree(path))) {
-    fail(`${dir}: ${differingPasses(run("passes", path, "--format", "json"), readTree(path))}`);
   } else {
+    const tree = readTree(path);
+    const differs = Object.entries(COMPARED)
+      .map(([command, compare]) => compare(run(command, path, "--format", "json"), tree))
+      .find(Boolean);
+    if (differs) {
+      fail(`${dir}: ${differs}`);
+      continue;
+    }
     console.log(`ok   ${dir}: ${cli.findings.length} findings, ${cli.grade}`);
   }
 }

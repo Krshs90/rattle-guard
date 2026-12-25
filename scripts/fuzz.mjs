@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { differingPasses } from "./compare_passes.mjs";
+import { COMPARED } from "./compare_passes.mjs";
 import { auditFiles, isScannablePath } from "../site/engine.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -45,6 +45,7 @@ collect(join(root, "examples"));
 collect(join(root, "tests/fixtures"));
 // More weight for contracts with arithmetic, which few fixtures have.
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
+for (let i = 0; i < 4; i += 1) collect(join(root, "tests/suggest"));
 
 const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
   .filter((name) => isScannablePath(name))
@@ -59,6 +60,7 @@ const TOKENS = [
   "let ", " in ", "Some ", "1u8", "-1", "LIMIT", "#[total]\n", "#[partial]\n", "#[unconfined]\n", "&mut ", "&'a mut ",
   "Cell<u8>", "u8", "!", "340282366920938463463374607431768211456", "99999999999999999999999999999999999999999999",
   "axiom ", "sorry", "admit", "proved = ", "False", "unproved = [\"a\"]", "axioms = X", "X = [\"b\"]", '"""', "main",
+  "if x < y { y } else { x }", ".max(", ".saturating_add(", "let a = x + y; ", " else ", "return ", "&& ", "(n : ℕ) × ", "(n m : ℕ) (k : List ℕ) → ", " ↔ ", " → ",
   "\u202e", "\u200d", "\u00ad", "\ufeff", "о", "é", "𝔸", "\u0085", "\u2028", "\u0000", "\u001b[31m", "0", "1", "+", "-", "*", "/", "%",
 ];
 
@@ -105,6 +107,11 @@ const HOSTILE = {
   "clauses.rt": "ensures ".repeat(N),
   "open-clauses.rt": "ensures { ".repeat(N / 10),
   "lets.rt": `pub fn f() ensures { ${"let x = y in ".repeat(N / 4)}x } {}`,
+  "let-chain.rt": `pub fn f(x: u8) -> u8 { let a = x + x; ${"let a = a + a; ".repeat(100)}a }`,
+  "diff-chain.rt": `pub fn f(x: u8) -> u8 { x${".abs_diff(x)".repeat(150)} }`,
+  "ifs.rt": `pub fn f(x: u8) -> u8 { ${"if x < 1 { ".repeat(N / 10)}`,
+  "binders.rt": `pub fn f() ensures { ${"(n : ℕ) × ".repeat(390)}⊤ } {}`,
+  "parts.rt": `pub fn f() ensures { ${"[x] → (y) × ".repeat(330)}⊤ } {}`,
   "arms.rt": `pub fn f() ensures { elim x [ ${"a ↦ b | ".repeat(N / 4)}] } {}`,
   "consts.antt": "a = b\n".repeat(N / 4),
   "open.antt": "{-".repeat(N),
@@ -161,10 +168,15 @@ function check(label, files) {
     const onlyWeb = b.filter((x) => !a.includes(x)).slice(0, 5);
     return fail("the engines disagree", `only CLI: ${onlyCli.join(", ")}; only web: ${onlyWeb.join(", ")}`);
   }
-  const run = spawnSync(binary, ["passes", dir, "--format", "json"], { encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000 });
-  if (run.status !== 0) return fail(`\`passes\` ended with ${run.status ?? run.signal}`, run.stderr.slice(0, 300));
-  const differs = differingPasses(run.stdout, files);
-  if (differs) return fail("the engines disagree on `passes`", differs);
+  for (const [command, compare] of Object.entries(COMPARED)) {
+    const before = performance.now();
+    const run = spawnSync(binary, [command, dir, "--format", "json"], { encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000 });
+    if (run.status !== 0) return fail(`\`${command}\` ended with ${run.status ?? run.signal}`, run.stderr.slice(0, 300));
+    const differs = compare(run.stdout, files);
+    if (differs) return fail(`the engines disagree on \`${command}\``, differs);
+    const took = performance.now() - before;
+    if (took > 15000) return fail(`\`${command}\` took ${took.toFixed()} ms in both engines`);
+  }
   if (cliMs > 10000 || webMs > 10000) return fail(`too slow: CLI ${cliMs.toFixed()} ms, web ${webMs.toFixed()} ms`);
   return a.length;
 }

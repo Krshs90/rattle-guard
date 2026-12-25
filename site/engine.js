@@ -468,7 +468,7 @@ function clauseAt(chars, i) {
   return block && { keyword: word.text, body: block.body, io, offset: i, end: block.end };
 }
 
-function findClauses(chars) {
+export function findClauses(chars) {
   const out = [];
   let i = 0;
   while (i < chars.length) {
@@ -1246,7 +1246,7 @@ const charBefore = (text, at) => (/[\udc00-\udfff]/.test(text[at - 1] ?? "") ? t
 
 // A capitalized name in a later case that is no constructor of the type that
 // the other cases are of, as in `[ Some n ↦ .. | Nome ↦ .. ]`.
-function wrongConstructor(body) {
+export function wrongConstructor(body) {
   for (const cases of elimPatterns(body)) {
     const heads = cases.map((c) => wordsOf(c)[0]);
     const known = [["Some", "None"], ["Ok", "Err"]].find((names) => heads.some((h) => names.includes(h)));

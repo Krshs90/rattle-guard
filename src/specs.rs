@@ -32,7 +32,7 @@ const USUAL: [&str; 9] = [
 /// What can stand before the name of a definition.
 const MODIFIERS: [&str; 4] = ["pub", "abbrev", "unfoldable", "opaque"];
 
-/// About how much of a definition's text to keep, in bytes.
+/// About how much of a definition's text to keep, in characters.
 const MAX_TEXT: usize = 400;
 
 #[derive(Debug, Clone, Default)]
@@ -184,7 +184,11 @@ fn read_module(raw: &str, module: &str) -> Module {
                     continue;
                 }
                 text.push_str(if text.is_empty() { "" } else { " " });
-                text.push_str(if text.len() < MAX_TEXT { word } else { "…" });
+                text.push_str(if text.chars().count() < MAX_TEXT {
+                    word
+                } else {
+                    "…"
+                });
             }
         }
     }
@@ -202,7 +206,7 @@ fn read_module(raw: &str, module: &str) -> Module {
                 text,
                 is_equations: is_equation,
             };
-        } else if is_equation && known.text.len() < MAX_TEXT {
+        } else if is_equation && known.text.chars().count() < MAX_TEXT {
             known.text = format!("{}; {text}", known.text);
         } else if is_equation && !known.text.ends_with('…') {
             known.text.push_str("; …");
