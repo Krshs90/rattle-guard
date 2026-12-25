@@ -1,0 +1,203 @@
+"""Runs in the container that compare.py starts. Reads the cases from stdin and writes every tool's findings to stdout.
+
+Each finding is [rule, file, line, message, level], where the level is the tool's own word for how bad it is. Nothing here decides who is right: compare.py scores what this prints.
+"""
+
+import collections
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+TOOLS = Path("/tools")
+WORK = Path("/tmp/work")
+GIT = ["git", "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
+
+
+class Failed(Exception):
+    pass
+
+
+def run(*args, ok=(0, 1), cwd=None) -> str:
+    try:
+        done = subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=600, cwd=cwd)
+    except subprocess.TimeoutExpired as e:
+        raise Failed("took over 10 minutes") from e
+    if done.returncode not in ok:
+        raise Failed(f"exit {done.returncode}: {(done.stderr or done.stdout).strip()[-300:]}")
+    return done.stdout
+
+
+def rattle_guard(path, base):
+    program = TOOLS / "rattle-guard/target/release/rattle-guard"
+    out = json.loads(run(program, "scan", path, "--format", "json", *(["--diff", base] if base else [])))
+    return [[f["rule_id"], f["file"], f["line"], f["message"], f["severity"]] for f in out["findings"]]
+
+
+def rattle_guard_passes(path, base):
+    program = TOOLS / "rattle-guard/target/release/rattle-guard"
+    out = json.loads(run(program, "passes", path, "--format", "json", *(["--diff", base] if base else [])))
+    if base:
+        return [["passes", f["file"], f["line"], f"`{f['name']}` can newly return {f['new_answers']}", "high"] for f in out["opened"]]
+    return [["passes", f["file"], f["line"], f"`{f['name']}`: {f['verdict']}, {f.get('answers', '')}", "medium"]
+            for f in out["functions"] if f["verdict"] in ("several", "nothing", "always")]
+
+
+def rattle_lens(path, base):
+    program = TOOLS / "rattle-lens/bin/rattle-lens.mjs"
+    if base:
+        out = json.loads(run("node", program, ".", "--diff", base, "--format", "json", cwd=path))
+        return [[i["kind"], i["file"], i["line"], i["message"], i["severity"]]
+                for f in out["files"] for i in f["items"] if i["severity"] != "info"]  # Info: it got stronger.
+    out = json.loads(run("node", program, path, "--format", "json"))
+    return [[i["ruleId"], f["file"]["filename"], i["line"], i["title"], i["severity"]] for f in out["files"] for i in f["findings"]]
+
+
+def rattle_assure(path, base):
+    out = json.loads(run("python3", "-m", "rattle_assure", path, "-f", "json", *(["--base", base] if base else [])))
+    return [[f["rule"], f["path"], f["line"], f["message"], f["severity"]] for f in out["findings"]]
+
+
+def rattle_audit(path, base):
+    text = run(TOOLS / "rattle-audit/rattle-audit", path, "--json", *(["--against", base] if base else []))
+    found = []
+    for crate in json.loads(text):
+        if base:
+            # It says itself that these two need no look.
+            found += [[f"contract {c['verdict']}", c["file"], c["line"], c["name"], "warning"]
+                      for c in crate["contracts"] if c["verdict"] not in ("stronger", "reworded")]
+            found += [["meaning changed", m.get("file", ""), m.get("line", 0), m.get("name", ""), "warning"] for m in crate["meanings"]]
+            found += [["more trust", t["where"], 0, t["detail"], "warning"] for t in crate["trust"]]
+        else:
+            # Its list of what is trusted without proof, by the kind that it names.
+            found += [["trusted: " + re.sub(r"rule `[^`]*`: ", "", t["detail"]), *place(t["where"]), t["what"], "warning"] for t in crate["trusted"]]
+        found += [[f["check"], f["file"], f["line"], f"{f['name']} {f['detail']}", f["severity"]] for f in crate["warnings" if base else "findings"]]
+    return found
+
+
+def place(where):
+    name, _, line = where.rpartition(":")
+    return (name, int(line)) if line.isdigit() else (where, 0)
+
+
+def rattle_specguard(path, base):
+    program = TOOLS / "rattle-specguard/target/release/rattle-specguard"
+    way = ["diff", "--base", base] if base else ["scan", "."]
+    out = json.loads(run(program, *way, "--format", "json", cwd=path))
+    return [[f["rule_id"], f["file"], f["line"], f["message"], f["severity"]] for f in (out["findings"] if isinstance(out, dict) else out)]
+
+
+def sarif(file):
+    found = []
+    run_ = json.loads(Path(file).read_text(encoding="utf-8"))["runs"][0]
+    levels = {r["id"]: r.get("defaultConfiguration", {}).get("level", "warning") for r in run_["tool"]["driver"].get("rules", [])}
+    for result in run_["results"]:
+        at = result["locations"][0]["physicalLocation"]
+        found.append([result["ruleId"], at["artifactLocation"]["uri"], at.get("region", {}).get("startLine", 0),
+                      result["message"]["text"], result.get("level", levels.get(result["ruleId"], "warning"))])
+    return found
+
+
+def rattlekit(path, base):
+    run(TOOLS / "rattlekit/target/release/rattle-lint", "--format", "sarif", "-o", "/tmp/out.sarif", path)
+    return sarif("/tmp/out.sarif")
+
+
+def codeql_rattle(path, base):
+    run("python3", TOOLS / "codeql-rattle/rattle_analyze.py", "--root", path, "--output", "/tmp/out.sarif")
+    return sarif("/tmp/out.sarif")
+
+
+# A tool with no way to compare with an older version gets its scan in each case.
+RUNS = {
+    "rattle-guard": ([rattle_guard, rattle_guard_passes], True),
+    "rattle-guard, scan alone": ([rattle_guard], True),
+    "rattle-lens": ([rattle_lens], True),
+    "rattle-assure": ([rattle_assure], True),
+    "rattle-audit": ([rattle_audit], True),
+    "rattle-specguard": ([rattle_specguard], True),
+    "rattlekit": ([rattlekit], False),
+    "codeql-rattle": ([codeql_rattle], False),
+}
+
+
+def lay_out(files: dict[str, str]) -> None:
+    for old in WORK.iterdir():
+        if old.name != ".git":
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    for name, text in files.items():
+        assert not Path(name).is_absolute() and ".." not in Path(name).parts, name
+        path = WORK / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def git(*args) -> None:
+    run(*GIT, "-C", WORK, *args, ok=(0,))
+
+
+def look(before: dict, after: dict) -> dict[str, list | str]:
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir()
+    if before:
+        lay_out(before)
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "before")
+        git("checkout", "-qb", "change")
+        lay_out(after)
+        git("add", "-A")
+        git("commit", "-qm", "after")
+    else:
+        lay_out(after)
+    out = {}
+    for tool, (ways, compares) in RUNS.items():
+        try:
+            found = [f for way in ways for f in way(WORK, None)]
+            if before and compares:
+                found += [[f"diff {f[0]}", *f[1:]] for way in ways for f in way(WORK, "main")]
+            out[tool] = found
+        except (Failed, ValueError, KeyError, OSError) as e:
+            out[tool] = f"{type(e).__name__}: {e}"
+    return out
+
+
+# Only findings that the tool itself puts above low, info or note, which a reader can leave for later.
+def projects(folder: Path, sample: int) -> dict:
+    out = {}
+    names = sorted(p for p in folder.iterdir() if p.is_dir())
+    for tool, (ways, _) in RUNS.items():
+        found, seconds, failed = [], 0.0, []
+        for path in names:
+            times = []
+            try:
+                for _ in range(3):
+                    start = time.perf_counter()
+                    here = [f for way in ways for f in way(path, None)]
+                    times.append(time.perf_counter() - start)
+            except (Failed, ValueError, KeyError, OSError) as e:
+                failed.append([path.name, f"{type(e).__name__}: {e}"])
+                continue
+            seconds += min(times)
+            found += [[path.name, *f] for f in here if f[4] not in ("low", "info", "note")]
+        found.sort(key=str)
+        random.Random(1).shuffle(found)
+        out[tool] = {"seconds": seconds, "failed": failed, "total": len(found),
+                     "rules": collections.Counter(f[1] for f in found), "sample": found[:sample]}
+    return out
+
+
+def main() -> None:
+    os.environ.update(HOME="/tmp", PYTHONPATH=str(TOOLS / "rattle-assure"), PYTHONDONTWRITEBYTECODE="1")
+    given = json.load(sys.stdin)
+    cases = [{"misleading": look(c["before"], c["misleading"]), "fixed": look(c["before"], c["fixed"])} for c in given["cases"]]
+    where = Path("/projects")
+    json.dump({"cases": cases, "projects": projects(where, given["sample"]) if where.is_dir() else None}, sys.stdout)
+
+
+main()

@@ -280,6 +280,8 @@ It catches all 39 of our small cases that mislead, and raises no false alarm on 
 
 [From v0.1.1 to v0.7.0](docs/versions.md) runs every release on the same cases and the same public code.
 
+[Seven tools on the same cases](docs/rivals.md) runs six other checkers for Rattle too, with cases taken from what they look for. It shows where they do better.
+
 The answers that `passes` gives were checked against AnTT, Rattle's own proof assistant. It proved all 19,632 answers to random claims about numbers and booleans, and 10,661 more about claims that cite definitions in other files. [`scripts/check_with_antt.py`](scripts/check_with_antt.py) repeats that.
 
 ## Written in Rattle too

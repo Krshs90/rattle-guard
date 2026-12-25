@@ -23,6 +23,7 @@ Helps you fix a weak contract, in more editors, and scans in half the time.
 - [A page for each rule](https://krshs90.github.io/rattle-guard/rules/), which findings now link to.
 - A Linux ARM download, also for Homebrew and the install script.
 - An extension for Zed. It compiles, and hasn't been tried in Zed yet.
+- [Seven tools on the same cases](https://github.com/Krshs90/rattle-guard/blob/main/docs/rivals.md): rattle-guard and six other checkers, run in a container by `scripts/rivals/compare.py`, with the cases that it misses.
 
 ### Fixed
 - The browser and the command line could name different answers for a function with two parameters of one name, which doesn't compile. Both now leave it undecided.
