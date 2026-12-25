@@ -634,6 +634,7 @@ pub fn opaque_type(ty: &str) -> Option<&'static str> {
         "AtomicI32",
         "AtomicI64",
         "AtomicPtr",
+        "MaybeUninit",
     ]
     .into_iter()
     .find(|t| find_word(ty, t).is_some())
@@ -978,6 +979,146 @@ fn rebound_name(decl: &FnDecl, body: &str) -> Option<String> {
     })
 }
 
+/// The patterns of each `elim .. [ A ↦ .. | B ↦ .. ]`, by the `elim` they are in.
+fn elim_patterns(body: &str) -> Vec<Vec<&str>> {
+    let mut out = Vec::new();
+    // For each open bracket: whether it holds cases, where one starts, and those read.
+    let mut open: Vec<(bool, Option<usize>, Vec<&str>)> = Vec::new();
+    let mut is_elim = false;
+    for (at, c) in body.char_indices() {
+        if c == 'e'
+            && body[at..].starts_with("elim")
+            && !body[at + 4..].starts_with(is_ident_char)
+            && !ends_in_name(&body[..at])
+        {
+            is_elim = true;
+        }
+        let next = at + c.len_utf8();
+        match c {
+            '(' | '[' => {
+                let has_cases = c == '[' && std::mem::take(&mut is_elim);
+                open.push((has_cases, has_cases.then_some(next), Vec::new()));
+            }
+            ')' | ']' => {
+                if let Some((true, _, cases)) = open.pop() {
+                    out.push(cases);
+                }
+            }
+            '|' => {
+                if let Some((true, start, _)) = open.last_mut() {
+                    *start = Some(next);
+                }
+            }
+            '↦' => {
+                if let Some((true, start, cases)) = open.last_mut() {
+                    if let Some(start) = start.take() {
+                        cases.push(body[start..at].trim());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn ends_in_name(text: &str) -> bool {
+    text.chars().next_back().is_some_and(is_ident_char)
+}
+
+/// A capitalized name in a later case that is no constructor of the type that
+/// the other cases are of, as in `[ Some n ↦ .. | Nome ↦ .. ]`.
+fn wrong_constructor(body: &str) -> Option<String> {
+    elim_patterns(body).into_iter().find_map(|cases| {
+        let heads = || cases.iter().filter_map(|c| c.split_whitespace().next());
+        let known = [["Some", "None"], ["Ok", "Err"]]
+            .into_iter()
+            .find(|names| heads().any(|h| names.contains(&h)))?;
+        let wrong = cases.iter().skip(1).find(|c| {
+            c.starts_with(|c: char| c.is_ascii_uppercase())
+                && c.chars().all(is_ident_char)
+                && !known.contains(c)
+        })?;
+        Some((*wrong).to_string())
+    })
+}
+
+/// A parameter's name that "for some" binds again, as in `(x : ℕ) × ..`. The
+/// claim is then of some `x`, and not of the one given. "For every", as in
+/// `(x : ℕ) → ..`, only says more.
+fn quantified_again(decl: &FnDecl, body: &str) -> Option<String> {
+    let params = param_names(decl);
+    // One pass, with the binder that each open bracket starts with.
+    let mut open: Vec<Option<&str>> = Vec::new();
+    for (at, c) in body.char_indices() {
+        if c == '(' {
+            let inside = &body[at + 1..];
+            let end = inside.find(|c: char| !(is_ident_char(c) || c == ' '));
+            let names = end
+                .filter(|e| inside[*e..].starts_with(':'))
+                .map(|e| &inside[..e]);
+            open.push(names.and_then(|names| {
+                let mut names = names.split_whitespace();
+                names.find(|n| params.iter().any(|p| p == n))
+            }));
+        } else if c == ')' {
+            if let Some(Some(name)) = open.pop() {
+                if body[at + 1..].trim_start().starts_with('×') {
+                    return Some(name.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn param_names(decl: &FnDecl) -> Vec<String> {
+    split_top_level_commas(&decl.params)
+        .into_iter()
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| match p.split_once(':') {
+            Some((name, _)) => name.trim().trim_start_matches("mut ").trim().to_string(),
+            None => "self".to_string(),
+        })
+        .collect()
+}
+
+/// `x.new` in a `requires`, for an `x` that the function may change. It is the
+/// value after the call, so a caller can't meet it, and the body may assume it.
+fn asks_for_later(decl: &FnDecl, body: &str) -> Option<String> {
+    let plain = body.replace(['(', ')'], " ");
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    mut_params(decl).into_iter().find(|p| {
+        let whole = format!("{p}.new");
+        words.iter().enumerate().any(|(i, w)| {
+            let is_new = w
+                .strip_prefix(whole.as_str())
+                .is_some_and(|r| !r.starts_with(is_ident_char));
+            // `(x).new`, once its brackets are gone.
+            is_new
+                || (w == p
+                    && words
+                        .get(i + 1)
+                        .is_some_and(|n| *n == ".new" || n.starts_with(".new.")))
+        })
+    })
+}
+
+/// Whether the result is described, and never by any of what the function takes.
+fn ignores_input(decl: &FnDecl, clauses: &[&crate::lexer::Clause]) -> bool {
+    let names = param_names(decl);
+    !names.is_empty()
+        && !names.iter().all(|n| n.starts_with('_'))
+        && !decl.has_mut_param()
+        && !decl.has("spec")
+        && clauses.iter().all(|c| {
+            !c.io
+                && find_word(&c.body, "result").is_some()
+                && !split_conjuncts(&c.body).iter().any(|c| pins_result(c))
+                && !names.iter().any(|n| find_word(&c.body, n).is_some())
+        })
+}
+
 /// A pattern that binds a variable where it looks like a constant. See
 /// "Contracts that mislead" in Rattle's THREAT_MODEL_DETAILS.md.
 fn misleading_pattern(body: &str) -> Option<String> {
@@ -1108,9 +1249,38 @@ fn analyze_rt(
             push_finding(findings, rule, file, line, column, raw_line(line), message);
         }
 
+        if clause.keyword == "requires" {
+            if let Some(param) = owner.and_then(|d| asks_for_later(d, body)) {
+                push_finding(
+                    findings,
+                    "RG030",
+                    file,
+                    line,
+                    column,
+                    raw_line(line),
+                    format!("`requires {{ {body} }}` is about `{param}.new`, the value after the call. No caller can promise that, and the proof may assume it."),
+                );
+            }
+        }
+
+        if clause.keyword == "ensures" {
+            if let Some(name) = owner.and_then(|d| quantified_again(d, body)) {
+                push_finding(
+                    findings,
+                    "RG021",
+                    file,
+                    line,
+                    column,
+                    raw_line(line),
+                    format!("`({name} : ..) ×` means \"for some `{name}`\", so what follows isn't about the parameter `{name}`."),
+                );
+            }
+        }
+
         if let Some(pattern) = misleading_pattern(body)
             .or_else(|| disguised_variable(body))
             .or_else(|| rebound_name(owner?, body))
+            .or_else(|| wrong_constructor(body))
         {
             push_finding(
                 findings,
@@ -1273,7 +1443,11 @@ fn analyze_rt(
                 line,
                 column,
                 raw_line(line),
-                format!("`result ≡ {param}` compares two `{cell}`s, and a clause sees nothing inside one, so `{name}` may return any `{cell}`."),
+                if cell == "MaybeUninit" {
+                    format!("`result ≡ {param}` compares two `MaybeUninit`s. Any two that a clause sees as `None` are equal, whatever bytes they hold, so `{name}` may return another one.")
+                } else {
+                    format!("`result ≡ {param}` compares two `{cell}`s, and a clause sees nothing inside one, so `{name}` may return any `{cell}`.")
+                },
             );
         }
 
@@ -1297,6 +1471,24 @@ fn analyze_rt(
                 column,
                 raw_line(line),
                 format!("Pure public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`."),
+            );
+        }
+        if ret != "()"
+            && ret != "bool"
+            && unsigned_type_max(ret).is_none()
+            && ignores_input(decl, &solid)
+            // `ensures*` describes memory, and can say more than its text shows.
+            && !solid.iter().any(|c| chars.get(c.offset + "ensures".len()) == Some(&'*'))
+        {
+            let (line, column) = lines.locate(first.offset);
+            push_finding(
+                findings,
+                "RG031",
+                file,
+                line,
+                column,
+                raw_line(line),
+                format!("The contract of `{name}` describes `result` without a word about its input, so an answer that ignores the input can pass."),
             );
         }
         if let Some(max) = unsigned_type_max(ret) {

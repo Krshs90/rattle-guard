@@ -200,7 +200,7 @@ export const RULES = [
     title: "Equality on an Opaque Type",
     severity: "medium",
     category: "Spec Soundness",
-    summary: "An `ensures` says that `result` equals a parameter, and both are a cell, a lock, an atomic or a `Weak`. Clauses can't see inside these types, so any two are equal.",
+    summary: "An `ensures` says that `result` equals a parameter, and both are a cell, a lock, an atomic, a `Weak` or a `MaybeUninit`. Clauses can't see all that is inside these types, so different ones can be equal.",
     remediation: "Specify the content through a type that clauses can see, such as `KeyedMutex`, or a ghost.",
   },
   {
@@ -218,6 +218,22 @@ export const RULES = [
     category: "Build Verification",
     summary: "Compared against the `--diff` base ref, `rattle-guard.toml` was added or edited. It can turn rules off, so it can't turn this one off.",
     remediation: "Check which rules and paths it leaves out, and have someone else approve it.",
+  },
+  {
+    id: "RG030",
+    title: "Precondition on a Later Value",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "A `requires` is about `x.new`, the value that a `&mut` has after the call. That can make the contract empty.",
+    remediation: "Say what the value is before the call with `x.old`, and move claims about `x.new` to an `ensures`.",
+  },
+  {
+    id: "RG031",
+    title: "Postcondition Ignores the Input",
+    severity: "low",
+    category: "Spec Soundness",
+    summary: "Every `ensures` describes `result`, and none mentions a parameter, as when a sort promises only that its result is sorted.",
+    remediation: "Say how `result` follows from the input, such as that it has the same items.",
   },
 ];
 
@@ -1086,7 +1102,7 @@ function mentionsNew(body, param) {
 const OPAQUE_TYPES = [
   "Cell", "RefCell", "OnceCell", "Mutex", "RwLock", "OnceLock", "LazyCell", "LazyLock",
   "TakeOnce", "Weak", "Waker", "AtomicBool", "AtomicU8", "AtomicU16", "AtomicU32", "AtomicU64",
-  "AtomicUsize", "AtomicI32", "AtomicI64", "AtomicPtr",
+  "AtomicUsize", "AtomicI32", "AtomicI64", "AtomicPtr", "MaybeUninit",
 ];
 export const opaqueType = (ty) => OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
 
@@ -1201,6 +1217,85 @@ function checkHiddenText(kind, file, text, findings) {
     }
     pushFinding(findings, "RG024", file, i + 1, 1, line, message);
   });
+}
+
+// The patterns of each `elim .. [ A ↦ .. | B ↦ .. ]`, by the `elim` they are in.
+function elimPatterns(body) {
+  const out = [];
+  const open = []; // Whether each bracket holds cases, where one starts, and those read.
+  let isElim = false;
+  for (let at = 0; at < body.length; at += 1) {
+    const c = body[at];
+    if (c === "e" && body.startsWith("elim", at) && !isIdentChar(body[at + 4]) && !isIdentChar(charBefore(body, at))) isElim = true;
+    if (c === "(" || c === "[") {
+      const hasCases = c === "[" && isElim;
+      if (c === "[") isElim = false;
+      open.push({ hasCases, start: hasCases ? at + 1 : null, cases: [] });
+    } else if (c === ")" || c === "]") {
+      const last = open.pop();
+      if (last?.hasCases) out.push(last.cases);
+    } else if (c === "|" && open.at(-1)?.hasCases) open.at(-1).start = at + 1;
+    else if (c === "↦" && open.at(-1)?.hasCases && open.at(-1).start !== null) {
+      open.at(-1).cases.push(trim(body.slice(open.at(-1).start, at)));
+      open.at(-1).start = null;
+    }
+  }
+  return out;
+}
+const charBefore = (text, at) => (/[\udc00-\udfff]/.test(text[at - 1] ?? "") ? text.slice(at - 2, at) : text[at - 1]);
+
+// A capitalized name in a later case that is no constructor of the type that
+// the other cases are of, as in `[ Some n ↦ .. | Nome ↦ .. ]`.
+function wrongConstructor(body) {
+  for (const cases of elimPatterns(body)) {
+    const heads = cases.map((c) => wordsOf(c)[0]);
+    const known = [["Some", "None"], ["Ok", "Err"]].find((names) => heads.some((h) => names.includes(h)));
+    const wrong = known && cases.slice(1).find((c) => /^[A-Z][\p{Alphabetic}\p{N}_]*$/u.test(c) && !known.includes(c));
+    if (wrong) return wrong;
+  }
+  return null;
+}
+
+const paramNames = (decl) => splitTopLevelCommas(decl.params)
+  .filter((p) => trim(p))
+  .map((p) => (p.includes(":") ? trim(trim(p.slice(0, p.indexOf(":"))).replace(/^(mut )+/, "")) : "self"));
+
+// A parameter's name that "for some" binds again, as in `(x : ℕ) × ..`.
+function quantifiedAgain(decl, body) {
+  const params = paramNames(decl);
+  const open = []; // The binder that each open bracket starts with.
+  const binder = /[\p{Alphabetic}\p{N}_ ]*/uy;
+  for (let at = 0; at < body.length; at += 1) {
+    if (body[at] === "(") {
+      binder.lastIndex = at + 1;
+      const [names] = binder.exec(body);
+      open.push(body[at + 1 + names.length] === ":" ? wordsOf(names).find((n) => params.includes(n)) : undefined);
+    } else if (body[at] === ")") {
+      const name = open.pop();
+      let next = at + 1;
+      while (name !== undefined && isSpace(body[next])) next += 1;
+      if (name !== undefined && body[next] === "×") return name;
+    }
+  }
+  return null;
+}
+
+// `x.new` in a `requires`, for an `x` that the function may change.
+function asksForLater(decl, body) {
+  const words = wordsOf(body.replace(/[()]/g, " "));
+  return mutParams(decl).find((p) => words.some((w, i) => {
+    const isNew = w.startsWith(`${p}.new`) && !isIdentChar(Array.from(w.slice(p.length + 4))[0]);
+    return isNew || (w === p && (words[i + 1] === ".new" || words[i + 1]?.startsWith(".new.")));
+  }));
+}
+
+// Whether the result is described, and never by any of what the function takes.
+function ignoresInput(decl, clauses) {
+  const names = paramNames(decl);
+  return names.length > 0 && !names.every((n) => n.startsWith("_")) && !decl.hasMutParam && !decl.has("spec") &&
+    clauses.every((c) => !c.io && findWord(c.body, "result") !== -1 &&
+      !splitConjuncts(c.body).some((x) => findWord(x, "result") !== -1 && (x.includes("≡") || x.includes("=="))) &&
+      !names.some((n) => n !== "" && findWord(c.body, n) !== -1));
 }
 
 function misleadingPattern(body) {
@@ -1340,7 +1435,13 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns) {
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
     }
-    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null);
+    const later = keyword === "requires" && owner ? asksForLater(owner, body) : undefined;
+    if (later !== undefined) {
+      push("RG030", line, column, `\`requires { ${body} }\` is about \`${later}.new\`, the value after the call. No caller can promise that, and the proof may assume it.`);
+    }
+    const again = keyword === "ensures" && owner ? quantifiedAgain(owner, body) : null;
+    if (again) push("RG021", line, column, `\`(${again} : ..) ×\` means "for some \`${again}\`", so what follows isn't about the parameter \`${again}\`.`);
+    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body);
     if (pattern) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
     }
@@ -1400,7 +1501,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     const opaque = opaqueEquality(decl);
     if (opaque) {
-      push("RG027", line, column, `\`result ≡ ${opaque[1]}\` compares two \`${opaque[0]}\`s, and a clause sees nothing inside one, so \`${decl.name}\` may return any \`${opaque[0]}\`.`);
+      if (opaque[0] === "MaybeUninit") push("RG027", line, column, `\`result ≡ ${opaque[1]}\` compares two \`MaybeUninit\`s. Any two that a clause sees as \`None\` are equal, whatever bytes they hold, so \`${decl.name}\` may return another one.`);
+      else push("RG027", line, column, `\`result ≡ ${opaque[1]}\` compares two \`${opaque[0]}\`s, and a clause sees nothing inside one, so \`${decl.name}\` may return any \`${opaque[0]}\`.`);
     }
     if (decl.returnType === null) continue;
 
@@ -1412,6 +1514,12 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG014", l, c, `Pure public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
     }
     const ret = unsignedTypeMax(decl.returnType);
+    // `ensures*` describes memory, and can say more than its text shows.
+    const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");
+    if (decl.returnType !== "()" && decl.returnType !== "bool" && !ret && isPlain && ignoresInput(decl, solid)) {
+      const [l, c] = locate(solid[0].offset);
+      push("RG031", l, c, `The contract of \`${decl.name}\` describes \`result\` without a word about its input, so an answer that ignores the input can pass.`);
+    }
     if (!ret) continue;
     for (const clause of solid) {
       if (isRedundantUnsignedBound(clause.body, "result", ret.max)) {

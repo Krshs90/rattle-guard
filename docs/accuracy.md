@@ -2,15 +2,15 @@
 
 What `rattle-guard` 0.6.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
-**It caught 34 of 39 cases, and raised no false alarms on the 39 fixed versions.**
+**It caught 39 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 
 | Cases | Caught | Missed |
 | :--- | ---: | ---: |
-| Easy to write by accident | 14 | 4 |
-| Everyday weak contracts | 10 | 1 |
+| Easy to write by accident | 18 | 0 |
+| Everyday weak contracts | 11 | 0 |
 | Proof shortcuts | 10 | 0 |
 
-The first run, in December 2026, caught 28 of these 39. Five new checks came from its misses, and they fire on 8 lines in about 50,000 files of public Rattle code, all in tests that mislead on purpose.
+The first run, in December 2026, caught 28 of these 39. Each miss led to a new check, so a full score here says that the checks do what they were written for. **It isn't a score out of 100 for your code, and doesn't mean that nothing gets past it.** To keep them honest, each check was also tried on about 50,000 files of public Rattle code, and `tests/regressions.rs` has ways of writing the same mistakes that these cases don't use.
 
 A case counts as caught if something fires on the misleading version and not on the fixed one. `passes` means that `rattle-guard passes` shows a wrong answer that the contract allows.
 
@@ -28,7 +28,7 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | :--- | :--- |
 | A constant in a pattern (item 1) | RG021 |
 | A parameter in a pattern (item 1) | RG021 |
-| A misspelled constructor (item 1) | **Missed** |
+| A misspelled constructor (item 1) | RG021 |
 | A variant behind a reference (item 2) | RG021 |
 | A literal with a suffix (item 3) | RG021 |
 | A literal with a sign (item 3) | RG021 |
@@ -38,12 +38,12 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | A subtraction that stops at 0 (item 6) | `passes` |
 | A constant that a change edits (item 10) | RG028, `passes` |
 | A `let` that takes a parameter's name (item 12) | RG021 |
-| A quantifier that takes a parameter's name (item 12) | **Missed** |
-| A precondition on a value from the future (item 20) | **Missed** |
+| A quantifier that takes a parameter's name (item 12) | RG021 |
+| A precondition on a value from the future (item 20) | RG030 |
 | A `spec` that drops the crate's `#![total]` (item 26) | RG010 |
 | Two cells that are always equal (item 31) | RG027 |
 | Two weak pointers that are always equal (item 32) | RG027 |
-| Two buffers that are always equal (item 33) | **Missed** |
+| Two buffers that are always equal (item 33) | RG027 |
 
 ## Everyday weak contracts
 
@@ -56,7 +56,7 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | Only what the type already says | RG016, `passes` |
 | A promise about the input | RG014, `passes` |
 | A precondition that nothing meets | RG002 |
-| Sorted, but maybe not the same items | **Missed** |
+| Sorted, but maybe not the same items | RG031 |
 | An option that may always be empty | `passes` |
 | A buffer that nothing describes | RG025 |
 | A definition that is always true | RG020 |

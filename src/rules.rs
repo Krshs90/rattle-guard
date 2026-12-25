@@ -233,7 +233,7 @@ pub const RULES: &[RuleDef] = &[
         title: "Equality on an Opaque Type",
         severity: Severity::Medium,
         category: Category::SpecSoundness,
-        summary: "An `ensures` says that `result` equals a parameter, and both are a cell, a lock, an atomic or a `Weak`. Clauses can't see inside these types, so any two are equal.",
+        summary: "An `ensures` says that `result` equals a parameter, and both are a cell, a lock, an atomic, a `Weak` or a `MaybeUninit`. Clauses can't see all that is inside these types, so different ones can be equal.",
         threat_model_ref: "THREAT_MODEL_DETAILS.md — 'Equality can say less than it does in code'",
         remediation: "Specify the content through a type that clauses can see, such as `KeyedMutex`, or a ghost.",
     },
@@ -254,6 +254,24 @@ pub const RULES: &[RuleDef] = &[
         summary: "Compared against the `--diff` base ref, `rattle-guard.toml` was added or edited. It can turn rules off, so it can't turn this one off.",
         threat_model_ref: "THREAT_MODEL.md — 'review the contracts and specifications'",
         remediation: "Check which rules and paths it leaves out, and have someone else approve it.",
+    },
+    RuleDef {
+        id: "RG030",
+        title: "Precondition on a Later Value",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "A `requires` is about `x.new`, the value that a `&mut` has after the call. That can make the contract empty.",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'A reference's `.new` in a precondition or an invariant can make a contract empty'",
+        remediation: "Say what the value is before the call with `x.old`, and move claims about `x.new` to an `ensures`.",
+    },
+    RuleDef {
+        id: "RG031",
+        title: "Postcondition Ignores the Input",
+        severity: Severity::Low,
+        category: Category::SpecSoundness,
+        summary: "Every `ensures` describes `result`, and none mentions a parameter, as when a sort promises only that its result is sorted.",
+        threat_model_ref: "THREAT_MODEL.md — 'review the contracts and specifications'",
+        remediation: "Say how `result` follows from the input, such as that it has the same items.",
     },
 ];
 

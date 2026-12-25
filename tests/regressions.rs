@@ -89,7 +89,7 @@ fn fixtures_are_caught() {
         ("specs", "RG020(2)"),
         ("main", "RG009(1)"),
         ("hole", "RG006(2) RG006(3) RG006(6)"),
-        ("somelim", "RG021(4)"),
+        ("somelim", "RG021(4) RG031(4)"),
         ("pat", "RG021(2) RG010(1)"),
         ("bz_ax", "RG005(2)"),
         ("bz_list", "RG019(1)"),
@@ -100,7 +100,7 @@ fn fixtures_are_caught() {
         ("mutation", "RG025(2) RG025(5)"),
         ("free_io", "RG026(2) RG026(6)"),
         ("opaque", "RG027(2)"),
-        ("disguised", "RG021(3) RG021(6) RG021(9)"),
+        ("disguised", "RG021(3) RG021(6) RG021(9) RG031(6)"),
         ("partial", "RG010(3)"),
     ] {
         assert_eq!(rules(&fixture(name), &[]).join(" "), expected, "{name}");
@@ -908,4 +908,84 @@ fn mutate_works_in_a_copy() {
         lib
     );
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "the copy is gone");
+}
+
+/// Traps from Rattle's list of contracts that mislead, in other words than the
+/// accuracy cases use, and next to each the ways of writing it that are fine.
+#[test]
+fn finds_traps_by_what_they_mean() {
+    let hits = |rule: &str, code: &str| {
+        let dir = Dir::new("traps", &[("src/lib.rt", code)]);
+        let found = rules(&dir.0, &[]);
+        found.iter().any(|r| r.starts_with(rule))
+    };
+    // A name in a later case that isn't one of the type's.
+    for bad in [
+        "elim result [ Ok n ↦ n ≡ x | Error ↦ ⊥ ]",
+        "elim result [ None ↦ ⊥ | Any ↦ ⊤ ]",
+        "elim (f x) [ Some n ↦ elim n [ Ok _ ↦ ⊤ | Bad ↦ ⊤ ] | None ↦ ⊥ ]",
+    ] {
+        let code = format!("pub fn f(x: u8) -> Option<u8> ensures {{ {bad} }} {{ g(x) }}\n");
+        assert!(hits("RG021", &code), "{bad}");
+    }
+    for fine in [
+        "elim result [ Some n ↦ n ≡ x | None ↦ ⊥ ]",
+        "elim result [ Some n ↦ n ≡ x | _ ↦ ⊥ ]",
+        "elim result [ Some n ↦ n ≡ x | other ↦ ⊥ ]",
+        "elim result [ Red ↦ x ≡ 1 | Blue ↦ x ≡ 2 ]",
+        "elim result [ Some n ↦ elim n [ Red ↦ x ≡ 1 | Blue ↦ x ≡ 2 ] | None ↦ x ≡ 0 ]",
+    ] {
+        let code = format!("pub fn f(x: u8) -> Option<u8> ensures {{ {fine} }} {{ g(x) }}\n");
+        assert!(!hits("RG021", &code), "{fine}");
+    }
+    // "For some x" hides the parameter. "For every x" only says more.
+    for (clause, bad) in [
+        ("(x : ℕ) × (result ≡ x)", true),
+        ("(n x : ℕ) × (result ≡ x + n)", true),
+        ("x ≤ 9 → ((x : ℕ) × result ≡ x)", true),
+        ("(x : ℕ) → x ≤ result", false),
+        ("(n : ℕ) × (result ≡ x + n)", false),
+        ("(x ≤ 9) × (result ≡ x)", false),
+    ] {
+        let code = format!("pub fn f(x: u8) -> u8 ensures {{ {clause} }} {{ x }}\n");
+        assert_eq!(hits("RG021", &code), bad, "{clause}");
+    }
+    // The value after the call, in a precondition.
+    for (clause, bad) in [
+        ("v.new ≡ 0", true),
+        ("(v).new.len ≡ 0", true),
+        ("length v.new ≤ 3", true),
+        ("v.old ≡ 0", false),
+        ("v.newest ≡ 0", false),
+        ("w.new ≡ 0", false),
+        ("s.v.new ≡ 0", false),
+    ] {
+        let code = format!("pub fn f(v: &mut u8, w: &W, s: &S) requires {{ {clause} }} ensures {{ v.new ≡ 1 }} {{ }}\n");
+        assert_eq!(hits("RG030", &code), bad, "{clause}");
+    }
+    // A result that no input decides.
+    for (head, clause, bad) in [
+        ("f(xs: &[u8]) -> Vec<u8>", "specs.NoRepeats result", true),
+        ("f(&self) -> Report", "specs.IsValid result", true),
+        (
+            "f(xs: &[u8]) -> Vec<u8>",
+            "specs.NoRepeats result × length result ≤ length xs.now",
+            false,
+        ),
+        ("f(xs: &[u8]) -> Vec<u8>", "result ≡ []", false),
+        ("f() -> Vec<u8>", "specs.NoRepeats result", false),
+        ("f(_xs: &[u8]) -> Vec<u8>", "specs.NoRepeats result", false),
+        (
+            "f(xs: &mut Vec<u8>) -> Vec<u8>",
+            "specs.NoRepeats result",
+            false,
+        ),
+    ] {
+        let code = format!("pub fn {head} ensures {{ {clause} }} {{ g() }}\n");
+        assert_eq!(hits("RG031", &code), bad, "{head} {clause}");
+    }
+    for (ty, bad) in [("MaybeUninit<u64>", true), ("Option<u64>", false)] {
+        let code = format!("pub fn f(a: {ty}, b: {ty}) -> {ty} ensures {{ result ≡ a }} {{ b }}\n");
+        assert_eq!(hits("RG027", &code), bad, "{ty}");
+    }
 }

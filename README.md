@@ -206,14 +206,16 @@ Findings show up on the changed lines and in the job's summary. With `comment`, 
 | `RG002` | Critical | A `requires` that nothing can meet, such as `n < 5 × n > 9` |
 | `RG013` | High | A `panics_only_if` that is always true |
 | `RG014` | High | An `ensures` that never mentions `result` |
-| `RG021` | High | `Some LIMIT`, `Some 1u8`, `x∷[]` or a parameter's name in a pattern, which match anything |
+| `RG021` | High | `Some LIMIT`, `Some 1u8`, `x∷[]` a misspelled `None` or a parameter's name in a pattern, which match anything |
+| `RG030` | High | A `requires` about `x.new`, the value after the call, which can make a contract empty |
 | `RG024` | High | Invisible characters, or a name that mixes alphabets to look like another |
 | `RG009` | Medium | A `pub fn` or `main` with no postcondition |
 | `RG016` | Medium | A bound that the type already gives, such as `result ≤ 255` on a `u8` |
 | `RG020` | Medium | A definition in `specs/` that is always `⊤` |
 | `RG026` | Medium | A function that may do any IO, since nothing limits it |
-| `RG027` | Medium | `result ≡ x` on two cells or locks, which are always equal in a clause |
+| `RG027` | Medium | `result ≡ x` on two cells or locks, which are always equal in a clause, or two `MaybeUninit`s |
 | `RG010` | Low | A `pub fn` that isn't `#[total]` |
+| `RG031` | Low | A result that is described without a word about the input, as a sort that promises only sorted |
 | `RG025` | Low | A `&mut` that no `ensures` describes afterwards |
 
 **Things that nothing proves**
@@ -248,9 +250,9 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 
 ## How accurate it is
 
-It catches 34 of 39 small cases that mislead, and raises no false alarm on their fixed versions. The first run caught 28, and the misses led to new checks. [docs/accuracy.md](docs/accuracy.md) lists every case, with the five that it still misses, and says why this doesn't tell you how it does on your code.
+It catches all 39 of our small cases that mislead, and raises no false alarm on their fixed versions. The first run caught 28, and each miss led to a new check, so that is what it was built to do and not proof that nothing gets past it. [docs/accuracy.md](docs/accuracy.md) lists every case, and says why this doesn't tell you how it does on your code.
 
-<img src="assets/versions.png" alt="Of 39 cases, the releases from v0.1.1 to v0.6.0 catch 3, 3, 7, 22, 34 and 34. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1 and 5." width="820" />
+<img src="assets/versions.png" alt="Of 39 cases, the releases from v0.1.1 to v0.6.0 catch 3, 3, 7, 22, 34 and 39. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1 and 5." width="820" />
 
 [From v0.1.1 to v0.6.0](docs/versions.md) runs every release on the same cases and the same public code.
 

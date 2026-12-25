@@ -178,7 +178,7 @@ Each release was built from its tag and run on the same cases and the same code.
 <img src="../assets/versions.png" alt="Cases caught by each release, out of {n}: {', '.join(f"{v} {total(r, 'one')}" for v, r in zip(versions, rows))}. Cases that span files, out of {m}: {', '.join(f"{v} {total(r, 'two')}" for v, r in zip(versions, rows))}." width="820" />
 
 - **On {n} contracts and builds that mislead, it went from {total(old, 'one')} caught to {total(new, 'one')}.** No release raised a false alarm on the fixed versions of these.
-- **v{now} catches no more of those {n} than v{last['version']}.** What it adds is elsewhere: when a contract's meaning is in another file, it catches {total(new, 'two')} of {m}, and v{last['version']} caught {total(last, 'two')}.
+- **When a contract's meaning is in another file, it catches {total(new, 'two')} of {m}.** v{last['version']} caught {total(last, 'two')}.
 - **On public code, it can now try values in {new['tried']:,} contracts, up from {last['tried']:,}** ({grew:.0f}% more).
 - **It got slower:** {old['seconds']:.1f} seconds then and {new['seconds']:.1f} now, for all of the code below.
 
@@ -213,9 +213,9 @@ The contract is in one file, and what it means is in another. "✓" means that s
     out += f"""
 ## How far to trust this
 
-- **The {n} cases favor the newer releases.** Many come from Rattle's own list of contracts that mislead, which shaped the rules of v0.4.0, and v0.5.0 added checks for cases that it had missed.
+- **The {n} cases favor the newer releases.** Many come from Rattle's own list of contracts that mislead, which shaped the rules of v0.4.0, and v0.5.0 and v0.6.0 each added checks for the ones still missed. A full score says that those checks work, and not that nothing gets past them.
 - **The {m} that span files were written for v{now}.** They show what following definitions adds, and not how often it is right on your code. Three of them need definitions that it can't follow yet.
-- **Neither set is large, and Rattle hasn't compiled them.** [Accuracy](accuracy.md) lists what it still misses.
+- **Neither set is large, and Rattle hasn't compiled them.** [Accuracy](accuracy.md) has every case.
 - `prove`, `deps` and `mutate` have no earlier version to compare with, so only the table above mentions them.
 - A false alarm here means any rule but `RG010`, which both versions of a case can break.
 - Times are the best of three runs on one machine.

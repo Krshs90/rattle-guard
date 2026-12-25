@@ -363,7 +363,7 @@ function showBuiltin(kind) {
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (18 of the 27 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (19 of the 29 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }

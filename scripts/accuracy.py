@@ -88,7 +88,7 @@ What `rattle-guard` {version} catches, and what it misses. `scripts/accuracy.py`
         hit = sum(bool(c) for _, c, _ in items)
         out += f"| {group} | {hit} | {len(items) - hit} |\n"
     out += """
-The first run, in December 2026, caught 28 of these 39. Five new checks came from its misses, and they fire on 8 lines in about 50,000 files of public Rattle code, all in tests that mislead on purpose.
+The first run, in December 2026, caught 28 of these 39. Each miss led to a new check, so a full score here says that the checks do what they were written for. **It isn't a score out of 100 for your code, and doesn't mean that nothing gets past it.** To keep them honest, each check was also tried on about 50,000 files of public Rattle code, and `tests/regressions.rs` has ways of writing the same mistakes that these cases don't use.
 
 A case counts as caught if something fires on the misleading version and not on the fixed one. `passes` means that `rattle-guard passes` shows a wrong answer that the contract allows.
 

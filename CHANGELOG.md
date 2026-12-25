@@ -20,9 +20,11 @@ Follows definitions between files, proves contracts with AnTT, traces what your 
 - `brew install`, from a formula in this repository. Each release installs and tests it on a Mac first.
 - `passes` and `scan` follow definitions in `specs/` and constants. AnTT proved 10,661 of its answers to random claims that cite definitions in other files.
 - `RG001` finds a contract that is always true because of a definition in another file.
+- `RG030` finds a `requires` about `x.new`, the value after the call, which can make a contract empty. `RG031` finds a result that no input decides, such as a sort that promises only sorted.
+- `RG021` finds a misspelled constructor in a later case, and a "for some `x`" that hides the parameter `x`. `RG027` covers `MaybeUninit`.
 - `RG015` finds a contract that got weaker because a definition or a constant changed, though its own file didn't.
 - The MCP server has a `deps` tool.
-- A [comparison of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on the same cases and public code: from 3 of 39 cases caught in v0.1.1 to 34 now.
+- A [comparison of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on the same cases and public code: from 3 of 39 cases caught in v0.1.1 to all 39 now.
 
 ### Changed
 - `passes --diff --format json` says in `weaker` whether every old answer still fits.

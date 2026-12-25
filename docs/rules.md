@@ -234,6 +234,9 @@ Flags names that look like a test and only bind a new variable, so they match an
 - `let Hue::Warm = ..`
 - a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter
 - `Some Hue::Warm` where the result holds a reference
+- a capitalized name in a later case that isn't one of the type's, as in `[ Some n ↦ .. | Nome ↦ .. ]`
+
+It also flags `(x : ℕ) × ..` in an `ensures` where `x` is a parameter. That means "for some `x`", so the claim isn't about the one that was given. `(x : ℕ) → ..` means "for every `x`", which only says more, and isn't flagged.
 
 Rattle accepts it without a warning. See "Contracts that mislead" in [THREAT_MODEL_DETAILS.md](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md).
 
@@ -301,7 +304,7 @@ Flags a `pub fn` that is `#[unconfined]`, or has a `requires io` or `ensures io`
 
 ## `RG027` — Equality on an Opaque Type (**MEDIUM**)
 
-Flags `result ≡ x` where both are a `Cell`, `RefCell`, `Mutex`, `RwLock`, atomic, `Weak` or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract.
+Flags `result ≡ x` where both are a `Cell`, `RefCell`, `Mutex`, `RwLock`, atomic, `Weak` or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract. Two `MaybeUninit`s that a clause sees as `None` are equal too, whatever bytes they hold.
 
 ---
 
@@ -318,3 +321,25 @@ In `--diff` mode, flags a definition in `specs/` whose text changed, and a const
 ## `RG029` — Audit Settings Changed (**HIGH**)
 
 In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off.
+
+---
+
+<a id="rg030"></a>
+
+## `RG030` — Precondition on a Later Value (**HIGH**)
+
+Flags a `requires` about `x.new`, where `x` is a `&mut` parameter. That is the value after the call, so no caller can promise it, while the proof may assume it. Rattle refuses the plain form, and says that its check misses others, such as `( x ).new` and `max (x.new)(y)`.
+
+**Good:** `requires { x.old ≡ 0 } ensures { x.new ≡ 1 }`
+
+---
+
+<a id="rg031"></a>
+
+## `RG031` — Postcondition Ignores the Input (**LOW**)
+
+Flags a `pub fn` whose `ensures` clauses all describe `result` and never mention a parameter, as in `ensures { specs.IsSorted result }` on a sort. An empty list is sorted, so code that drops every item still meets that contract.
+
+It can be all that there is to say, as for a function that makes an empty map with some capacity. It skips results that are unsigned numbers or booleans, since `rattle-guard passes` shows which of those fit.
+
+**Good:** `ensures { specs.IsSorted result × specs.SameItems result items.now }`
