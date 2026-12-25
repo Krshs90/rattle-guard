@@ -1,14 +1,64 @@
 // Findings and answers for the Rattle files that are open. It reads files
-// through the editor, runs nothing, and sends nothing anywhere.
+// through the editor and sends nothing anywhere. It runs the `rattle-guard`
+// program only for two commands, and only in a folder that the user trusts.
+const { statSync } = require("node:fs");
+const { delimiter, isAbsolute, join, relative } = require("node:path");
 const vscode = require("vscode");
 
 const RULES = "https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md";
 const DELAY = 250;
 
+// The program from the settings or an absolute folder on the PATH, and never one
+// that came with the code.
+function findProgram(name, setting, folder) {
+  const isFile = (path) => {
+    try {
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const isOutside = (path) => {
+    const rel = relative(folder, path);
+    return rel.startsWith("..") || isAbsolute(rel);
+  };
+  if (setting) return isAbsolute(setting) && isFile(setting) ? setting : null;
+  const file = process.platform === "win32" ? `${name}.exe` : name;
+  return (process.env.PATH ?? "").split(delimiter)
+    .filter((dir) => isAbsolute(dir) && isOutside(dir))
+    .map((dir) => join(dir, file))
+    .find(isFile) ?? null;
+}
+
+// Runs `rattle-guard` in a terminal, with no shell between.
+async function runProgram(title, folder, args) {
+  if (!vscode.workspace.isTrusted) {
+    vscode.window.showInformationMessage("Rattle Guard runs programs only in a folder that you trust.");
+    return;
+  }
+  const options = vscode.workspace.getConfiguration("rattleGuard");
+  const program = findProgram("rattle-guard", options.get("path", ""), folder.uri.fsPath);
+  if (!program) {
+    const how = "How to Install";
+    const picked = await vscode.window.showErrorMessage(
+      "This needs the rattle-guard program. Install it, or set its full path in rattleGuard.path.",
+      how,
+    );
+    if (picked === how) vscode.env.openExternal(vscode.Uri.parse("https://github.com/Krshs90/rattle-guard#install"));
+    return;
+  }
+  const task = new vscode.Task(
+    { type: "rattle-guard" }, folder, title, "rattle-guard", new vscode.ProcessExecution(program, args, { cwd: folder.uri.fsPath }), [],
+  );
+  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true, panel: vscode.TaskPanelKind.Shared };
+  await vscode.tasks.executeTask(task);
+}
+
 async function activate(context) {
   const engine = await import("./check.mjs");
   const diagnostics = vscode.languages.createDiagnosticCollection("rattle-guard");
   const lenses = new Map(); // By the document's address.
+  const details = new Map(); // Its fixes and what its contracts say, with the version they are for.
   const lensesChanged = new vscode.EventEmitter();
   const timers = new Map();
   const texts = new Map(); // Files that aren't open, until they change.
@@ -69,8 +119,22 @@ async function activate(context) {
       return item;
     }));
     lenses.set(document.uri.toString(), options.get("showAnswers", true) ? found.lenses : []);
+    details.set(document.uri.toString(), { version, fixes: found.fixes, hovers: found.hovers });
     lensesChanged.fire();
   }
+  const detailsOf = (document) => {
+    const known = details.get(document.uri.toString());
+    return known?.version === document.version ? known : { fixes: [], hovers: [] };
+  };
+
+  // The file that a command is for, with its folder on this computer.
+  const current = () => {
+    const document = vscode.window.activeTextEditor?.document;
+    const at = document && place(document.uri);
+    if (at?.folder?.uri.scheme === "file" && at.path.endsWith(".rt")) return at;
+    vscode.window.showInformationMessage("Open a .rt file in a folder first.");
+    return null;
+  };
 
   function soon(document) {
     const key = document.uri.toString();
@@ -109,6 +173,7 @@ async function activate(context) {
       timers.delete(key);
       texts.delete(key);
       lenses.delete(key);
+      details.delete(key);
       diagnostics.delete(document.uri);
     }),
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration("rattleGuard") && all()),
@@ -124,6 +189,50 @@ async function activate(context) {
             : { title, command: "" };
           return new vscode.CodeLens(document.lineAt(l.line - 1).range, command);
         }),
+    }),
+    vscode.languages.registerHoverProvider({ pattern: "**/*.rt" }, {
+      provideHover(document, position) {
+        const line = position.line + 1;
+        const found = detailsOf(document).hovers.find((h) => h.line <= line && line <= h.last);
+        if (!found) return null;
+        // As text: names and definitions come from the files.
+        const text = new vscode.MarkdownString();
+        text.appendText(found.lines.join("\n\n"));
+        return new vscode.Hover(text);
+      },
+    }),
+    vscode.languages.registerCodeActionsProvider({ pattern: "**/*.rt" }, {
+      provideCodeActions: (document, range, { diagnostics: here }) => detailsOf(document).fixes
+        .filter((f) => f.lines[0] <= range.end.line + 1 && range.start.line < f.lines[1])
+        .map((f) => {
+          const action = new vscode.CodeAction(f.title, vscode.CodeActionKind.QuickFix);
+          action.diagnostics = here.filter((d) => d.source === "rattle-guard" && f.rules.includes(d.code?.value));
+          action.edit = new vscode.WorkspaceEdit();
+          action.edit.replace(document.uri, new vscode.Range(document.positionAt(f.start), document.positionAt(f.end)), f.text);
+          return action;
+        }),
+    }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+    vscode.commands.registerCommand("rattleGuard.prove", async () => {
+      const at = current();
+      if (!at) return;
+      const antt = vscode.workspace.getConfiguration("rattleGuard").get("anttPath", "");
+      const crate = engine.crateOf(at.path).replace(/\/$/, "") || ".";
+      await runProgram("Prove contracts", at.folder, ["prove", ...(antt ? ["--antt", antt] : []), "--", crate]);
+    }),
+    vscode.commands.registerCommand("rattleGuard.mutate", async () => {
+      const at = current();
+      if (!at) return;
+      const command = await vscode.window.showInputBox({
+        title: "Test This File's Proofs with Mistakes",
+        prompt: "The command that checks your code. It runs on a copy, once for each mistake.",
+        placeHolder: "bazel build //...",
+        value: context.workspaceState.get("mutateCommand", ""),
+        ignoreFocusOut: true,
+      });
+      const words = engine.wordsOf(command ?? "");
+      if (!words.length) return;
+      await context.workspaceState.update("mutateCommand", command);
+      await runProgram("Test proofs with mistakes", at.folder, ["mutate", ".", "--only", at.path, "--", ...words]);
     }),
     vscode.commands.registerCommand("rattleGuard.openLab", (line) => {
       const editor = vscode.window.activeTextEditor;

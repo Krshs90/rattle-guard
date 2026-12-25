@@ -399,6 +399,8 @@ pub struct Says {
     pub name: String,
     pub file: String,
     pub line: usize,
+    /// The last line of its header.
+    pub last: usize,
     pub clauses: Vec<Clause>,
     pub cited: Vec<Cited>,
     pub notes: Vec<&'static str>,
@@ -542,6 +544,7 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Says> {
         out.push(Says {
             file: file.to_string(),
             line: lines.locate(decl.offset).0,
+            last: lines.locate(decl.header_end).0,
             cited: cited(&decl, home, &imports, specs),
             name: decl.name,
             clauses,

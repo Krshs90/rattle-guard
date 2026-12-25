@@ -767,6 +767,9 @@ COMMANDS:
     passes [PATH]    Show answers that a contract lets a function return.
                      With --diff REF, only what a change newly lets through,
                      and --strict exits 1 if there is any
+    says [PATH]      Put each contract in plain words, and look up what it cites
+    suggest [PATH]   Suggest a contract that leaves one answer, from the body,
+                     the contract or --example \"larger(1, 2) = 2\"
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)

@@ -1251,7 +1251,8 @@ export function wrongConstructor(body) {
     const heads = cases.map((c) => wordsOf(c)[0]);
     const known = [["Some", "None"], ["Ok", "Err"]].find((names) => heads.some((h) => names.includes(h)));
     const wrong = known && cases.slice(1).find((c) => /^[A-Z][\p{Alphabetic}\p{N}_]*$/u.test(c) && !known.includes(c));
-    if (wrong) return wrong;
+    // With it come the constructors that have no case yet.
+    if (wrong) return { wrong, missing: known.filter((k) => !heads.includes(k)) };
   }
   return null;
 }
@@ -1441,7 +1442,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     const again = keyword === "ensures" && owner ? quantifiedAgain(owner, body) : null;
     if (again) push("RG021", line, column, `\`(${again} : ..) ×\` means "for some \`${again}\`", so what follows isn't about the parameter \`${again}\`.`);
-    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body);
+    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body)?.wrong;
     if (pattern) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
     }

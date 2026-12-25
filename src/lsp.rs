@@ -14,10 +14,13 @@ use crate::config::Config;
 use crate::json::Json;
 use crate::model::Severity;
 use crate::output::json::escape_json;
+use crate::output::text::visible;
 use crate::passes::{self, Entry};
 use crate::rules::rule_by_id;
+use crate::says::{self, Says};
 use crate::scanner::{check_text, read_text_lossy, source_files, ScanOptions, TOOL_VERSION};
 use crate::specs::{crate_of, read_all, Specs};
+use crate::suggest::{self, Fix};
 
 /// The longest message to read, in bytes.
 const MAX_MESSAGE: u64 = 64 << 20;
@@ -65,6 +68,8 @@ struct Document {
 #[derive(Default)]
 struct Shown {
     entries: Vec<Entry>,
+    says: Vec<Says>,
+    fixes: Vec<Fix>,
 }
 
 struct Server {
@@ -80,7 +85,7 @@ struct Server {
 }
 
 /// The sentence to show for a contract, and whether it leaves only one answer.
-fn says(entry: &Entry) -> Option<(String, bool)> {
+fn says_of(entry: &Entry) -> Option<(String, bool)> {
     let is_exact = entry.verdict.is_exact();
     entry.sentence().map(|s| (s, is_exact))
 }
@@ -164,12 +169,17 @@ impl Server {
         let path = document.path.clone()?;
         let (root, rel) = self.place(&path);
         let opts = Self::settings(&root);
-        let (mut findings, mut entries) = (Vec::new(), Vec::new());
+        let (mut findings, mut shown) = (Vec::new(), Shown::default());
         if !opts.is_ignored(&rel) {
             let specs = self.specs(&root, &rel);
             findings = check_text(&rel, &document.text, specs.as_ref())?;
             if rel.ends_with(".rt") {
-                entries = passes::check_file(&rel, &document.text, &specs.unwrap_or_default());
+                let (text, specs) = (&document.text, specs.unwrap_or_default());
+                shown = Shown {
+                    entries: passes::check_file(&rel, text, &specs),
+                    says: says::check_file(&rel, text, &specs),
+                    fixes: suggest::fixes(&rel, text, &specs),
+                };
             }
         }
         let lines: Vec<&str> = document.text.lines().collect();
@@ -205,7 +215,7 @@ impl Server {
             .as_ref()
             .filter(|_| self.has_versions)
             .map_or(String::new(), |v| format!("\"version\":{v},"));
-        self.shown.insert(uri.to_string(), Shown { entries });
+        self.shown.insert(uri.to_string(), shown);
         Some(note(
             "textDocument/publishDiagnostics",
             &format!(
@@ -220,7 +230,7 @@ impl Server {
         let items: Vec<String> = self
             .entries(uri)
             .filter_map(|e| {
-                let (text, is_exact) = says(e)?;
+                let (text, is_exact) = says_of(e)?;
                 let mark = if is_exact { "✓" } else { "ⓘ" };
                 Some(format!(
                     "{{\"range\":{},\"command\":{{\"title\":{},\"command\":\"\"}}}}",
@@ -242,7 +252,7 @@ impl Server {
             .entries(uri)
             .filter(|e| (from..=to).contains(&(e.line - 1)))
             .filter_map(|e| {
-                let (text, is_exact) = says(e)?;
+                let (text, is_exact) = says_of(e)?;
                 let mark = if is_exact { "✓" } else { "ⓘ" };
                 let line = lines.get(e.line - 1)?;
                 Some(format!(
@@ -256,18 +266,84 @@ impl Server {
         format!("[{}]", items.join(","))
     }
 
+    /// What the contract on this line says, and which answers it lets through.
     fn hover(&self, uri: &str, line: usize) -> Option<String> {
-        let entry = self.entries(uri).find(|e| e.line == line + 1)?;
-        let (text, is_exact) = says(entry)?;
-        let more = if is_exact {
-            "rattle-guard tried small inputs, or the contract says it outright. This is no proof."
-        } else {
-            "Wrong code could meet this contract, unless every one of these answers is right."
+        let shown = self.shown.get(uri)?;
+        let line = line + 1;
+        let says = shown
+            .says
+            .iter()
+            .find(|s| (s.line..=s.last).contains(&line));
+        let line = says.map_or(line, |s| s.line);
+        let mut parts = Vec::new();
+        if let Some(says) = says {
+            parts.push(says.lines().join("\n"));
+        }
+        if let Some((text, is_exact)) = self.entries(uri).find(|e| e.line == line).and_then(says_of)
+        {
+            let more = if is_exact {
+                "rattle-guard tried small inputs, or the contract says it outright. This is no proof."
+            } else {
+                "Wrong code could meet this contract, unless every one of these answers is right."
+            };
+            parts.push(format!("{text}\n{more}"));
+        }
+        (!parts.is_empty()).then(|| {
+            format!(
+                "{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{}}}}}",
+                quoted(&visible_lines(&parts.join("\n\n")))
+            )
+        })
+    }
+
+    /// Where a character of a document is, as a position in it.
+    fn position(&self, chars: &[char], at: usize) -> String {
+        let at = at.min(chars.len());
+        let start = chars[..at].iter().rposition(|c| *c == '\n');
+        let start = start.map_or(0, |i| i + 1);
+        let line = chars[..start].iter().filter(|c| **c == '\n').count();
+        let before: String = chars[start..at].iter().collect();
+        format!("{{\"line\":{line},\"character\":{}}}", self.width(&before))
+    }
+
+    /// The changes to offer for these lines, with the findings that each answers.
+    fn actions(&self, uri: &str, (from, to): (usize, usize), context: Option<&Json>) -> String {
+        let (Some(document), Some(shown)) = (self.documents.get(uri), self.shown.get(uri)) else {
+            return "[]".to_string();
         };
-        Some(format!(
-            "{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{}}}}}",
-            quoted(&format!("{text}\n\n{more}"))
-        ))
+        let wants = |key: &str| match context.and_then(|c| c.get(key)) {
+            Some(Json::Array(all)) => Some(all),
+            _ => None,
+        };
+        let is_quick = |k: &Json| k.as_str().is_some_and(|k| "quickfix".starts_with(k));
+        if wants("only").is_some_and(|only| !only.iter().any(is_quick)) {
+            return "[]".to_string();
+        }
+        let chars: Vec<char> = document.text.chars().collect();
+        let found = wants("diagnostics").map_or(&[][..], Vec::as_slice);
+        let items: Vec<String> = shown
+            .fixes
+            .iter()
+            .filter(|f| f.lines.0 <= to + 1 && from < f.lines.1)
+            .map(|f| {
+                let answers = |d: &&Json| {
+                    d.get("code")
+                        .and_then(Json::as_str)
+                        .is_some_and(|code| f.rules.contains(&code))
+                };
+                let answered: Vec<String> = found.iter().filter(answers).map(Json::render).collect();
+                format!(
+                    "{{\"title\":{},\"kind\":\"quickfix\",\"diagnostics\":[{}],\"edit\":{{\"changes\":{{{}:[{{\"range\":{{\"start\":{},\"end\":{}}},\"newText\":{}}}]}}}}}}",
+                    quoted(&visible(&f.title)),
+                    answered.join(","),
+                    quoted(uri),
+                    self.position(&chars, f.edit.start),
+                    self.position(&chars, f.edit.end),
+                    quoted(&f.edit.text)
+                )
+            })
+            .collect();
+        format!("[{}]", items.join(","))
     }
 
     fn entries(&self, uri: &str) -> impl Iterator<Item = &Entry> {
@@ -307,7 +383,7 @@ impl Server {
             "\"inlayHintProvider\":true"
         };
         format!(
-            "{{\"capabilities\":{{\"positionEncoding\":\"{}\",\"textDocumentSync\":{{\"openClose\":true,\"change\":1,\"save\":true}},\"hoverProvider\":true,{answers}}},\"serverInfo\":{{\"name\":\"rattle-guard\",\"version\":\"{TOOL_VERSION}\"}}}}",
+            "{{\"capabilities\":{{\"positionEncoding\":\"{}\",\"textDocumentSync\":{{\"openClose\":true,\"change\":1,\"save\":true}},\"hoverProvider\":true,\"codeActionProvider\":{{\"codeActionKinds\":[\"quickfix\"]}},{answers}}},\"serverInfo\":{{\"name\":\"rattle-guard\",\"version\":\"{TOOL_VERSION}\"}}}}",
             if self.in_bytes { "utf-8" } else { "utf-16" }
         )
     }
@@ -381,6 +457,11 @@ impl Server {
                 let at = |key: &str| line(range.and_then(|r| r.get(key)));
                 self.hints(uri, at("start"), at("end"))
             }
+            "textDocument/codeAction" => {
+                let range = params.get("range");
+                let at = |key: &str| line(range.and_then(|r| r.get(key)));
+                self.actions(uri, (at("start"), at("end")), params.get("context"))
+            }
             "textDocument/hover" => self
                 .hover(uri, line(params.get("position")))
                 .unwrap_or_else(|| "null".to_string()),
@@ -398,6 +479,11 @@ fn range(line: usize, start: usize, end: usize) -> String {
     format!(
         "{{\"start\":{{\"line\":{line},\"character\":{start}}},\"end\":{{\"line\":{line},\"character\":{end}}}}}"
     )
+}
+
+/// Text from a scanned file, safe to show, with its line breaks.
+fn visible_lines(text: &str) -> String {
+    text.lines().map(visible).collect::<Vec<_>>().join("\n")
 }
 
 fn note(method: &str, params: &str) -> String {

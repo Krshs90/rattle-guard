@@ -420,8 +420,8 @@ export function fixesFor(file, raw, specs) {
     }
   }
   for (const clause of findClauses(chars)) {
-    const wrong = wrongConstructor(clause.body);
-    const right = wrong && ["Some", "None", "Ok", "Err"].find((k) => isSlip(wrong, k));
+    const { wrong, missing } = wrongConstructor(clause.body) ?? {};
+    const right = missing?.find((k) => isSlip(wrong, k));
     if (!right) continue;
     const word = Array.from(wrong);
     let at = clause.offset;

@@ -15,15 +15,25 @@
   "main": "./extension.js",
   "activationEvents": ["onStartupFinished"],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": true },
-    "virtualWorkspaces": true
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Findings, answers and fixes work. Rattle Guard starts no program until you trust the folder.",
+      "restrictedConfigurations": ["rattleGuard.path", "rattleGuard.anttPath"]
+    },
+    "virtualWorkspaces": { "supported": "limited", "description": "The two commands that run a program need the files on this computer." }
   },
   "contributes": {
     "commands": [
-      { "command": "rattleGuard.openLab", "title": "Open This Contract in the Lab", "category": "Rattle Guard" }
+      { "command": "rattleGuard.openLab", "title": "Open This Contract in the Lab", "category": "Rattle Guard" },
+      { "command": "rattleGuard.prove", "title": "Prove This Crate's Contracts with AnTT", "category": "Rattle Guard" },
+      { "command": "rattleGuard.mutate", "title": "Test This File's Proofs with Mistakes", "category": "Rattle Guard" }
     ],
     "menus": {
-      "commandPalette": [{ "command": "rattleGuard.openLab", "when": "resourceExtname == .rt" }]
+      "commandPalette": [
+        { "command": "rattleGuard.openLab", "when": "resourceExtname == .rt" },
+        { "command": "rattleGuard.prove", "when": "resourceExtname == .rt && isWorkspaceTrusted" },
+        { "command": "rattleGuard.mutate", "when": "resourceExtname == .rt && isWorkspaceTrusted" }
+      ]
     },
     "configuration": {
       "title": "Rattle Guard",
@@ -38,6 +48,18 @@
           "type": "boolean",
           "default": true,
           "description": "Show above each public function which answers its contract lets through."
+        },
+        "rattleGuard.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The full path of the rattle-guard program, for the two commands that run it. Empty means the one on your PATH."
+        },
+        "rattleGuard.anttPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The full path of AnTT's program, for proofs. Empty means $ANTT, or the one on your PATH."
         }
       }
     }

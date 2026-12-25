@@ -766,11 +766,10 @@ pub fn fixes(file: &str, raw: &str, specs: &Specs) -> Vec<Fix> {
         }
     }
     for clause in find_clauses(&chars) {
-        let Some(wrong) = wrong_constructor(&clause.body) else {
+        let Some((wrong, missing)) = wrong_constructor(&clause.body) else {
             continue;
         };
-        let known = ["Some", "None", "Ok", "Err"];
-        let Some(right) = known.iter().find(|k| is_slip(&wrong, k)) else {
+        let Some(right) = missing.iter().find(|k| is_slip(&wrong, k)) else {
             continue;
         };
         let word: Vec<char> = wrong.chars().collect();

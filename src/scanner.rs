@@ -1097,7 +1097,8 @@ fn ends_in_name(text: &str) -> bool {
 
 /// A capitalized name in a later case that is no constructor of the type that
 /// the other cases are of, as in `[ Some n ↦ .. | Nome ↦ .. ]`.
-pub fn wrong_constructor(body: &str) -> Option<String> {
+/// With it come the constructors that have no case yet.
+pub fn wrong_constructor(body: &str) -> Option<(String, Vec<&'static str>)> {
     elim_patterns(body).into_iter().find_map(|cases| {
         let heads = || cases.iter().filter_map(|c| c.split_whitespace().next());
         let known = [["Some", "None"], ["Ok", "Err"]]
@@ -1108,7 +1109,8 @@ pub fn wrong_constructor(body: &str) -> Option<String> {
                 && c.chars().all(is_ident_char)
                 && !known.contains(c)
         })?;
-        Some((*wrong).to_string())
+        let missing = known.into_iter().filter(|k| !heads().any(|h| h == *k));
+        Some(((*wrong).to_string(), missing.collect()))
     })
 }
 
@@ -1349,7 +1351,7 @@ fn analyze_rt(
         if let Some(pattern) = misleading_pattern(body)
             .or_else(|| disguised_variable(body))
             .or_else(|| rebound_name(owner?, body))
-            .or_else(|| wrong_constructor(body))
+            .or_else(|| wrong_constructor(body).map(|(name, _)| name))
         {
             push_finding(
                 findings,

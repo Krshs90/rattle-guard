@@ -13,7 +13,7 @@ use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::rules::RULES;
 use crate::scanner::{plain, scan_path_with_options, TOOL_VERSION};
-use crate::{deps, passes, review, ScanArgs};
+use crate::{deps, passes, review, says, suggest, ScanArgs};
 
 /// The versions that this speaks. The messages it uses are the same in each.
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -47,7 +47,7 @@ const DIFF: (&str, &str) = (
     "A git ref, such as origin/main. Reports only what changed since then.",
 );
 
-const TOOLS: [Tool; 6] = [
+const TOOLS: [Tool; 8] = [
     Tool {
         name: "scan",
         title: "Scan Rattle contracts",
@@ -59,6 +59,24 @@ const TOOLS: [Tool; 6] = [
         title: "Show what a contract lets through",
         description: "Shows wrong answers that a contract would still accept, such as `larger(1, 2) may return 0`. With `diff`, shows only answers that the change newly lets through.",
         arguments: &[PATH, DIFF],
+    },
+    Tool {
+        name: "says",
+        title: "Say what a contract promises",
+        description: "Puts each public contract in plain words and looks up the definitions and constants that it cites, with where they are. Use it to check that a contract says what the user asked for.",
+        arguments: &[PATH],
+    },
+    Tool {
+        name: "suggest",
+        title: "Suggest a stronger contract",
+        description: "For functions of whole numbers and booleans whose contract leaves several answers, or that have none, suggests an `ensures` that leaves one. One that comes from the body says what the code does, right or wrong, so check it against what the user asked for before you use it.",
+        arguments: &[
+            PATH,
+            (
+                "examples",
+                "Right answers, separated by semicolons, as in: larger(1, 2) = 2; larger(5, 3) = 5",
+            ),
+        ],
     },
     Tool {
         name: "review",
@@ -189,6 +207,28 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
         "deps" => {
             let found = deps::run(&target, &opts).map_err(failed)?;
             found.text(argument("path").unwrap_or("the project"), false)
+        }
+        "says" => says::text(
+            &says::run(&target, &opts).map_err(failed)?,
+            argument("path").unwrap_or("the project"),
+        ),
+        "suggest" => {
+            let mut examples = Vec::new();
+            for text in argument("examples").unwrap_or("").split(';') {
+                if !text.trim().is_empty() {
+                    let example = suggest::Example::read(text);
+                    examples.push(example.ok_or_else(|| {
+                        format!(
+                            "can't read the example {}; write it as larger(1, 2) = 2",
+                            visible(text)
+                        )
+                    })?);
+                }
+            }
+            suggest::text(
+                &suggest::run(&target, &opts, &examples).map_err(failed)?,
+                argument("path").unwrap_or("the project"),
+            )
         }
         _ => review::render(&target, &opts).map_err(failed)?,
     };

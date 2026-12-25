@@ -1,4 +1,6 @@
-//! Reads JSON, for the messages of the MCP server.
+//! Reads JSON, for the messages of the MCP server and the language server.
+
+use crate::output::json::escape_json;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
@@ -29,6 +31,28 @@ impl Json {
         match self {
             Json::Object(items) => items.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
+        }
+    }
+
+    /// The same value as text again.
+    pub fn render(&self) -> String {
+        let quoted = |s: &str| format!("\"{}\"", escape_json(s));
+        match self {
+            Json::Null => "null".to_string(),
+            Json::Bool(b) => b.to_string(),
+            Json::Number(n) => n.clone(),
+            Json::String(s) => quoted(s),
+            Json::Array(all) => {
+                let all: Vec<String> = all.iter().map(Json::render).collect();
+                format!("[{}]", all.join(","))
+            }
+            Json::Object(all) => {
+                let all: Vec<String> = all
+                    .iter()
+                    .map(|(k, v)| format!("{}:{}", quoted(k), v.render()))
+                    .collect();
+                format!("{{{}}}", all.join(","))
+            }
         }
     }
 

@@ -24,7 +24,11 @@ function difference(what, cliList, webList) {
 }
 
 export const differingPasses = (json, files) => difference("passes", JSON.parse(json).functions, passes(files).functions);
-export const differingSays = (json, files) => difference("says", JSON.parse(json).contracts, says(files).contracts);
+export const differingSays = (json, files) => difference(
+  "says",
+  JSON.parse(json).contracts,
+  says(files).contracts.map(({ last, ...rest }) => rest),
+);
 export const differingSuggestions = (json, files) => difference(
   "suggest",
   JSON.parse(json).suggestions,

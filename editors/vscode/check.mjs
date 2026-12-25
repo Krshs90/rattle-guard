@@ -1,7 +1,9 @@
 // What to show for one file. This knows nothing of the editor.
 import { auditFiles, cleanRt, isScannablePath, lineIndex, parseFns } from "./engine/engine.js";
 import { passes } from "./engine/passes.js";
-import { crateOf } from "./engine/specs.js";
+import { linesOf, says } from "./engine/says.js";
+import { crateOf, readSpecs } from "./engine/specs.js";
+import { fixesFor } from "./engine/suggest.js";
 
 export { crateOf, isScannablePath };
 
@@ -37,17 +39,25 @@ function answers(f) {
 
 // `context` has the other files of the crate that give a contract its meaning.
 export function check(path, text, context, settings, least) {
-  if (settings.ignore.some((p) => isUnder(path, p))) return { findings: [], lenses: [] };
+  if (settings.ignore.some((p) => isUnder(path, p))) return { findings: [], lenses: [], fixes: [], hovers: [] };
   const files = { ...context, [path]: text };
   const wanted = SEVERITIES.indexOf(least);
   const findings = auditFiles(files).findings.filter(
     (f) => f.file === path && SEVERITIES.indexOf(f.severity) >= wanted && !settings.disabled.has(f.ruleId),
   );
-  const lenses = !path.endsWith(".rt") ? [] : passes(files).functions
+  if (!path.endsWith(".rt")) return { findings, lenses: [], fixes: [], hovers: [] };
+  const lenses = passes(files).functions
     .filter((f) => f.file === path)
     .map((f) => ({ line: f.line, isWhole: !/\b(specs|types)\./.test(contractAt(text, f.line) ?? "specs."), ...answers(f) }))
     .filter((l) => l.text);
-  return { findings, lenses };
+  // Offsets that count as the editor does, in UTF-16 units.
+  const starts = [0];
+  for (const ch of text) starts.push(starts.at(-1) + ch.length);
+  const fixes = fixesFor(path, text, readSpecs(files).get(crateOf(path)))
+    .map(({ edit, ...fix }) => ({ ...fix, text: edit.text, start: starts[edit.start], end: starts[edit.end] }));
+  const hovers = says(files).contracts.filter((c) => c.file === path)
+    .map((c) => ({ line: c.line, last: c.last, lines: linesOf(c) }));
+  return { findings, lenses, fixes, hovers };
 }
 
 // The contract of the function that starts on this line, for the lab's link.
@@ -58,6 +68,10 @@ export function contractAt(text, line) {
   if (!found) return null;
   return `pub ${Array.from(text).slice(found.offset, found.headerEnd).join("").trim()}`.slice(0, 4000);
 }
+
+// A command as a person types it, in words. Quotes keep spaces, and nothing else
+// is special, since no shell reads it.
+export const wordsOf = (command) => [...command.matchAll(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)].map(([w]) => w.replace(/"([^"]*)"|'([^']*)'/g, "$1$2"));
 
 export function labLink(contract) {
   const code = Buffer.from(contract, "utf8").toString("base64url");

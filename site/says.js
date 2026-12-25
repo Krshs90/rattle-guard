@@ -323,6 +323,7 @@ export function says(filesMap) {
         name: decl.name,
         file,
         line: locate(decl.offset)[0],
+        last: locate(decl.headerEnd)[0],
         clauses: decl.clauses.map(({ keyword, body }) => ({
           keyword,
           text: body,
