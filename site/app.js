@@ -7,6 +7,7 @@ import {
 } from "./engine.js";
 import { readFirst, shorten } from "./digest.js";
 import { linkedContract, startLab } from "./lab.js";
+import { startTour } from "./tour.js";
 import { AI_CHEATED as BUILTIN_AI_CHEATED, VERIFIED as BUILTIN_CLEAN } from "./examples.js";
 
 const CLEAN_SANDBOX = {
@@ -375,7 +376,7 @@ function showBuiltin(kind) {
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (19 of the 29 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (19 of the 35 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -1000,7 +1001,15 @@ window.addEventListener("hashchange", () => {
   selectTab(tabLab);
 });
 
+const tour = startTour(el, {
+  onDone: () => {
+    selectTab(tabLab, true);
+    document.getElementById("panel-lab").scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+});
+
 const params = new URLSearchParams(window.location.search);
+if (params.has("tour")) tour.open();
 if (params.get("tab") === "lab" || linkedContract() !== null) {
   selectTab(tabLab);
 } else if (params.get("tab") === "reports" || window.location.hash === "#reports") {

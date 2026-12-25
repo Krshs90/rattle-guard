@@ -522,10 +522,11 @@ fn cmd_cheat(args: &[String]) -> ExitCode {
         } else {
             None
         };
-        let found = cheat::run(Path::new(&args.target), &opts, prover.as_ref())?;
+        let (found, tried) = cheat::run(Path::new(&args.target), &opts, prover.as_ref())?;
+        let color = !args.no_color && std::io::stdout().is_terminal();
         emit(&match args.format.as_str() {
             "json" => cheat::json(&found),
-            "pretty" => cheat::text(&found, &args.target),
+            "pretty" => cheat::text(&found, tried, &args.target, color),
             _ => return Err("`cheat` prints pretty or json".into()),
         });
         Ok(ExitCode::from(u8::from(args.strict && !found.is_empty())))

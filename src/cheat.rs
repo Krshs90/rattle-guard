@@ -202,13 +202,21 @@ fn find(contract: &Contract, body: Option<&Expr>) -> Option<(Expr, Vec<Value>, u
 
 /// The cheats for the public contracts of one file.
 pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Cheat> {
+    look(file, raw, specs).0
+}
+
+/// The same, with how many contracts this could try.
+fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
     let chars: Vec<char> = clean_rt(raw).chars().collect();
     let mut out = Vec::new();
+    let mut tried = 0;
     for f in passes::all_functions(raw, specs) {
         let Some(contract) = &f.contract else {
             continue;
         };
-        if !matches!(judge(contract), Verdict::Several { .. }) {
+        let verdict = judge(contract);
+        tried += usize::from(f.decl.has("ensures") && verdict != Verdict::Unknown);
+        if !matches!(verdict, Verdict::Several { .. }) {
             continue;
         }
         let is_plain = contract.result.is_plain()
@@ -245,14 +253,15 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Cheat> {
             claim: crate::prove::meets(contract, &answer),
         });
     }
-    out
+    (out, tried)
 }
 
+/// The cheats, and how many contracts could be tried.
 pub fn run(
     target: &Path,
     opts: &ScanOptions,
     prover: Option<&Prover>,
-) -> Result<Vec<Cheat>, String> {
+) -> Result<(Vec<Cheat>, usize), String> {
     let failed = |e: io::Error| visible(&e.to_string());
     let context = passes::context(target, opts).map_err(failed)?;
     let none = Specs::default();
@@ -261,9 +270,10 @@ pub fn run(
     };
     let files: Vec<_> = context.files.iter().filter(|(r, _)| is_wanted(r)).collect();
     let found = in_parallel(&files, |(rel, raw)| {
-        check_file(rel, raw, specs_of(&context.specs, rel).unwrap_or(&none))
+        look(rel, raw, specs_of(&context.specs, rel).unwrap_or(&none))
     });
-    let mut out: Vec<Cheat> = found.into_iter().flatten().collect();
+    let tried = found.iter().map(|(_, tried)| tried).sum();
+    let mut out: Vec<Cheat> = found.into_iter().flat_map(|(cheats, _)| cheats).collect();
     if let Some(prover) = prover {
         let asked: Vec<usize> = (0..out.len()).filter(|i| out[*i].claim.is_some()).collect();
         let claims: Vec<String> = asked.iter().filter_map(|i| out[*i].claim.clone()).collect();
@@ -271,18 +281,27 @@ pub fn run(
             out[asked[i]].is_proved = true;
         }
     }
-    Ok(out)
+    Ok((out, tried))
 }
 
-pub fn text(all: &[Cheat], target: &str) -> String {
+pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> String {
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let (red, green, reset) = if use_color {
+        ("\x1b[31;1m", "\x1b[32;1m", "\x1b[0m")
+    } else {
+        ("", "", "")
+    };
     let mut out = format!(
-        "Wrong code that these contracts would accept, in {}\n",
+        "Wrong code that the contracts in {} would accept\n",
         visible(target)
     );
     if all.is_empty() {
-        out.push_str(
-            "\nNone found. This tries short answers, for functions of numbers, booleans, options and\n\
-             lists of numbers. A contract can still be weak in a way that needs a longer one.\n",
+        let _ = writeln!(
+            out,
+            "\n{green}None found{reset} for the {} that this could try.\n\n\
+             It tries short answers, for functions of numbers, booleans, options and lists of\n\
+             numbers. A contract can still be weak in a way that needs a longer one.",
+            count(tried, "contract")
         );
         return out;
     }
@@ -297,7 +316,7 @@ pub fn text(all: &[Cheat], target: &str) -> String {
         for clause in &c.ensures {
             let _ = writeln!(out, "    ensures {{ {} }}", visible(clause));
         }
-        let _ = writeln!(out, "\n    {}", visible(&c.code));
+        let _ = writeln!(out, "\n    {red}{}{reset}", visible(&c.code));
         let how = if c.is_proved {
             "AnTT proved that this meets the contract for every input.".to_string()
         } else if c.inputs == 1 {
@@ -324,9 +343,10 @@ pub fn text(all: &[Cheat], target: &str) -> String {
     }
     let _ = writeln!(
         out,
-        "\n{} contract(s) can't tell this code from yours. If that code would be wrong, say more in the\n\
-         contract: `rattle-guard suggest` may have a clause for it.",
-        all.len()
+        "\n{} of {} that this could try can't tell this code from yours. If it would be wrong,\n\
+         say more in the contract. For numbers and booleans, `rattle-guard suggest` may have a clause.",
+        all.len(),
+        count(tried, "contract")
     );
     out
 }

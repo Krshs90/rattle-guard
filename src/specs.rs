@@ -610,6 +610,9 @@ fn mentions(expr: &Expr, pattern: &Pattern) -> bool {
     }
 }
 
+/// An equation's patterns, and what it says.
+type Equation = (Vec<Pattern>, Expr);
+
 /// The most definitions that one claim can need.
 const MAX_RULES: usize = 32;
 
@@ -618,7 +621,7 @@ const MAX_RULES: usize = 32;
 struct Compiler<'a> {
     specs: &'a Specs,
     places: HashMap<(String, String), usize>,
-    all: Vec<Option<Vec<(Vec<Pattern>, Expr)>>>,
+    all: Vec<Option<Vec<Equation>>>,
 }
 
 impl Compiler<'_> {

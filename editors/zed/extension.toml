@@ -1,6 +1,6 @@
 id = "rattle-guard"
 name = "Rattle Guard"
-version = "0.7.0"
+version = "0.8.0"
 schema_version = 1
 authors = ["Krshs90"]
 description = "Shows what your Rattle contracts let through, with fixes. Needs the rattle-guard program."

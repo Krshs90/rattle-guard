@@ -15,6 +15,7 @@ If `rattle-guard` isn't installed, ask before you run `cargo install rattle-guar
 rattle-guard scan .                                  # everything
 rattle-guard scan . --diff origin/main --new-only    # what this change adds or weakens
 rattle-guard passes . --diff origin/main             # wrong answers that this change lets through
+rattle-guard cheat .                                 # wrong code that a contract would accept
 rattle-guard prove . --diff origin/main              # needs AnTT: proves that a rewritten contract isn't weaker
 rattle-guard says src/lib.rt                         # each contract in plain words, with what it cites
 rattle-guard suggest . --example "half(9) = 4"       # a contract that leaves one answer
@@ -28,6 +29,8 @@ Exit code 0 is a pass, 1 is a failed gate and 2 means that it couldn't run. Add 
 If this session has the `rattle-guard` MCP tools, use those in place of the commands. They count edits that aren't committed.
 
 `passes` shows answers that a contract would accept. If it says that `larger(1, 2)` may now return 0, tell the user that, since it shows what the change gave up. More than one answer can be right, so ask when you can't tell.
+
+`cheat` writes the laziest wrong function that still meets a contract. Run it on a contract that you wrote. If it finds one, say so, and make the contract say more. Never put that function in the project.
 
 `suggest` takes a contract from the body where it can, so it says what the code does and not what the user wants. Compare it with what they asked for before you use it, and say where it came from. If it says that the body and the contract disagree, find out which one is wrong.
 

@@ -221,10 +221,15 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
             &says::run(&target, &opts).map_err(failed)?,
             argument("path").unwrap_or("the project"),
         ),
-        "cheat" => cheat::text(
-            &cheat::run(&target, &opts, None)?,
-            argument("path").unwrap_or("the project"),
-        ),
+        "cheat" => {
+            let (found, tried) = cheat::run(&target, &opts, None)?;
+            cheat::text(
+                &found,
+                tried,
+                argument("path").unwrap_or("the project"),
+                false,
+            )
+        }
         "suggest" => {
             let mut examples = Vec::new();
             for text in argument("examples").unwrap_or("").split(';') {

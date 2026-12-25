@@ -972,7 +972,7 @@ fn every_file_has_the_same_version() {
         ),
         ("site/engine.js", format!("TOOL_VERSION = \"{version}\"")),
         ("site/index.html", format!("v{version}")),
-        ("README.md", format!("rattle-guard@v{version}")),
+        ("docs/guide.md", format!("rattle-guard@v{version}")),
         ("CHANGELOG.md", format!("## [{version}]")),
     ] {
         // A published crate has only some of them.

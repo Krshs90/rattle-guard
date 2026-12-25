@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+Shorter reports, wrong code that your contracts would accept, and six new rules.
+
+### Added
+- `rattle-guard cheat` writes the laziest wrong function that still meets a contract, such as a sort that returns an empty list. With `--prove`, AnTT proves that it does. Also as a tool for coding agents, in the contract lab, and when you point at a contract in VS Code or an editor that uses the language server.
+- `passes`, `cheat` and the scan follow contracts over `Option`s, lists of numbers and references to them, `elim`, `>` and `≥`, and definitions that have cases or call themselves. In 14 public projects they now decide 419 contracts, up from 296, besides those that say outright what the result equals.
+- `rattle-guard init` sets up a project in one go: a workflow at the top of the repository, today's findings as known, and with `--badge` a badge under the README's title. `--dry-run` only shows it.
+- Reports end with what to read first, and why.
+- Rules for code that runs out of memory on purpose (RG032), a `requires` on a `const fn` (RG033), IO counts that miss calls (RG034), proofs that a build skips (RG035), foreign functions that say too little (RG036), and code that nothing checks (RG037). RG021 also reads patterns in `specs/`.
+- A four-step tour on the website, and [a guide](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md) with what the README used to hold.
+- [A comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) on random changes to public projects that no test of rattle-guard had used.
+
+### Changed
+- One finding for each file where a public function has no `ensures` or no `#[total]`, where `unsafe` is used, or where foreign functions say too little. It names the functions. On 14 public projects that is 5,067 findings in place of 37,381. `--all` shows each one. The score is as before.
+- **The GitHub Action reports only what a pull request adds or weakens**, if the checkout has `fetch-depth: 0`. For the whole project, set `changes-only: "false"`.
+- A contract that is only written another way is no finding: its parts in another order, `b ≡ a` for `a ≡ b`, more brackets, or two clauses in place of one.
+- A weaker contract on a `pub(crate)` function counts too.
+- JSON findings have a `count`, and the report has `read_first`.
+
 ## [0.7.0] - 2026-12-25
 
 Helps you fix a weak contract, in more editors, and scans in half the time.

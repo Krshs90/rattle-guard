@@ -1,5 +1,6 @@
 // What to show for one file. This knows nothing of the editor.
 import { auditFiles, cleanRt, isScannablePath, lineIndex, parseFns } from "./engine/engine.js";
+import { cheats } from "./engine/cheat.js";
 import { passes } from "./engine/passes.js";
 import { linesOf, says } from "./engine/says.js";
 import { crateOf, readSpecs } from "./engine/specs.js";
@@ -55,8 +56,13 @@ export function check(path, text, context, settings, least) {
   for (const ch of text) starts.push(starts.at(-1) + ch.length);
   const fixes = fixesFor(path, text, readSpecs(files).get(crateOf(path)))
     .map(({ edit, ...fix }) => ({ ...fix, text: edit.text, start: starts[edit.start], end: starts[edit.end] }));
+  const wrong = new Map(cheats(files).filter((c) => c.file === path).map((c) => [c.line, c]));
+  const cheatOf = (line) => {
+    const c = wrong.get(line);
+    return c ? [`Wrong code that it accepts: ${c.code}`, `${c.call} gives ${c.returns}.`] : [];
+  };
   const hovers = says(files).contracts.filter((c) => c.file === path)
-    .map((c) => ({ line: c.line, last: c.last, lines: linesOf(c) }));
+    .map((c) => ({ line: c.line, last: c.last, lines: [...linesOf(c), ...cheatOf(c.line)] }));
   return { findings, lenses, fixes, hovers };
 }
 

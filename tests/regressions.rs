@@ -587,7 +587,7 @@ fn cheat_writes_code_that_a_contract_accepts() {
         "fn same_size(items: &'a [u8]) -> Vec<u8> { items.to_vec() }",
         "fn found(x: u8) -> Option<u8> { Some(x) }",
         "fn is_less(a: u8, b: u8) -> bool { false }",
-        "5 contract(s) can't tell this code from yours.",
+        "5 of 6 contracts that this could try can't tell this code from yours.",
     ] {
         assert!(out.contains(line), "{line}: {out}");
     }
@@ -1415,6 +1415,10 @@ fn lsp_shows_findings_and_answers() {
         }
     };
     assert!(hover.contains("f(1) may return 1, 2, 3 … 255"), "{hover}");
+    assert!(
+        hover.contains("Wrong code that it accepts: fn f("),
+        "{hover}"
+    );
 
     // A change to offer, over the clause, in UTF-16 columns.
     let text = "/* 😀 */ pub fn h(x: u8, y: u8) -> u8 ensures { x ≤ result } { if x < y { y } else { x } }";
