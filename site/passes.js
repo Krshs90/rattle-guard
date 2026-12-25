@@ -3,166 +3,8 @@
 import {
   cleanRt, findWord, lineIndex, normalizeWs, opaqueType, parseFns, splitConjuncts, splitTopLevelCommas, trim,
 } from "./engine.js";
-
-const U128 = 1n << 128n;
-const num = (v) => (v < U128 ? { t: "num", v } : null);
-const bool = (v) => ({ t: "bool", v });
-const prop = (v) => ({ t: "prop", v });
-
-// How tightly each operator binds, and to which side it groups, as AnTT declares.
-const FIXITY = {
-  "→": [0, "right"], "↔": [1, "none"], "⊎": [2, "right"], "∨₁": [2, "right"], "×": [3, "right"],
-  "≡": [4, "none"], "≢": [4, "none"], "||": [30, "left"], "&&": [35, "left"],
-  "≤": [50, "none"], "<": [50, "none"], "+": [65, "left"], "-": [65, "left"],
-  "*": [70, "left"], "/": [70, "left"], "%": [70, "left"], "^": [75, "right"],
-};
-const isOp = (word) => word !== undefined && Object.hasOwn(FIXITY, word);
-
-const minus1 = (v) => (v > 0n ? v - 1n : 0n);
-const plus1 = (v) => (v + 1n < U128 ? v + 1n : v);
-
-// The prelude's functions that this knows, by the types of their arguments.
-const FUNCTIONS = {
-  min: [2, "num num", (a, b) => num(a < b ? a : b)],
-  max: [2, "num num", (a, b) => num(a > b ? a : b)],
-  ltb: [2, "num num", (a, b) => bool(a < b)],
-  leb: [2, "num num", (a, b) => bool(a <= b)],
-  eqb: [2, "num num", (a, b) => bool(a === b)],
-  not: [1, "bool", (a) => bool(!a)],
-  "¬": [1, "prop", (a) => prop(!a)],
-  cond: [3],
-};
-const isFunction = (word) => word !== undefined && Object.hasOwn(FUNCTIONS, word);
-
-function power(a, b) {
-  if (b >= 1n << 32n) return null;
-  if (b === 0n || a === 1n) return num(1n);
-  if (a === 0n) return num(0n);
-  if (b > 128n) return null;
-  return num(a ** b);
-}
-
-const OPERATORS = {
-  "→": ["prop", (a, b) => prop(!a || b)],
-  "↔": ["prop", (a, b) => prop(a === b)],
-  "⊎": ["prop", (a, b) => prop(a || b)],
-  "∨₁": ["prop", (a, b) => prop(a || b)],
-  "×": ["prop", (a, b) => prop(a && b)],
-  "||": ["bool", (a, b) => bool(a || b)],
-  "&&": ["bool", (a, b) => bool(a && b)],
-  "≤": ["num", (a, b) => prop(a <= b)],
-  "<": ["num", (a, b) => prop(a < b)],
-  "+": ["num", (a, b) => num(a + b)],
-  // On ℕ, `-` stops at 0, `a / 0` is 0 and `a % 0` is `a`.
-  "-": ["num", (a, b) => num(a > b ? a - b : 0n)],
-  "*": ["num", (a, b) => num(a * b)],
-  "/": ["num", (a, b) => num(b === 0n ? 0n : a / b)],
-  "%": ["num", (a, b) => num(b === 0n ? a : a % b)],
-  "^": ["num", power],
-};
-
-const MAX_WORDS = 400;
-
-// Splits a clause as AnTT does: only spaces and brackets end a name, so
-// `x+1` is one name and not a sum.
-const words = (text) => normalizeWs(text).match(/[()]|[^ ()]+/g) ?? [];
-
-const isPlainName = (word) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(word) && word !== "_" && !isFunction(word);
-
-class Parser {
-  constructor(list) {
-    this.words = list;
-    this.at = 0;
-  }
-
-  // Each step returns null if it can't read what is there.
-  binary(least) {
-    let left = this.application();
-    let closed = null;
-    while (left && isOp(this.words[this.at])) {
-      const op = this.words[this.at];
-      const [level, side] = FIXITY[op];
-      if (level < least) break;
-      if (closed === level) return null;
-      this.at += 1;
-      const right = this.binary(side === "right" ? level : level + 1);
-      if (!right) return null;
-      closed = side === "none" ? level : null;
-      left = { op, left, right };
-    }
-    return left;
-  }
-
-  startsAtom() {
-    const word = this.words[this.at];
-    return word !== undefined && word !== ")" && !isOp(word);
-  }
-
-  application() {
-    const name = this.words[this.at];
-    let expr;
-    if (isFunction(name)) {
-      this.at += 1;
-      const args = [];
-      for (let i = 0; i < FUNCTIONS[name][0]; i += 1) {
-        const arg = this.atom();
-        if (!arg) return null;
-        args.push(arg);
-      }
-      expr = { call: name, args };
-    } else expr = this.atom();
-    // Any other application, such as `specs.larger x y`, isn't known here.
-    return this.startsAtom() ? null : expr;
-  }
-
-  atom() {
-    const word = this.words[this.at];
-    if (word === undefined) return null;
-    this.at += 1;
-    if (word === "(") {
-      const inner = this.binary(0);
-      if (!inner || this.words[this.at] !== ")") return null;
-      this.at += 1;
-      return inner;
-    }
-    if (word === "true" || word === "false") return { is: bool(word === "true") };
-    if (word === "⊤" || word === "⊥") return { is: prop(word === "⊤") };
-    if (/^[0-9]+$/.test(word)) {
-      const value = num(BigInt(word));
-      return value && { is: value };
-    }
-    return isPlainName(word) ? { name: word } : null;
-  }
-}
-
-function parse(text) {
-  const list = words(text);
-  if (!list.length || list.length > MAX_WORDS) return null;
-  const parser = new Parser(list);
-  const expr = parser.binary(0);
-  return expr && parser.at === list.length ? expr : null;
-}
-
-function evaluate(expr, scope) {
-  if (expr.is) return expr.is;
-  if (expr.name !== undefined) return scope.get(expr.name) ?? null;
-  if (expr.call) {
-    const args = expr.args.map((a) => evaluate(a, scope));
-    if (args.includes(null)) return null;
-    if (expr.call === "cond") {
-      const [c, a, b] = args;
-      return c.t === "bool" && a.t === b.t ? (c.v ? a : b) : null;
-    }
-    const [, types, run] = FUNCTIONS[expr.call];
-    return args.map((a) => a.t).join(" ") === types ? run(...args.map((a) => a.v)) : null;
-  }
-  const a = evaluate(expr.left, scope);
-  const b = evaluate(expr.right, scope);
-  if (!a || !b || a.t !== b.t) return null;
-  if (expr.op === "≡" || expr.op === "≢") return a.t === "prop" ? null : prop((a.v === b.v) === (expr.op === "≡"));
-  const [type, run] = OPERATORS[expr.op];
-  return a.t === type ? run(a.v, b.v) : null;
-}
+import { U128, bool, evaluate, isPlainName, minus1, num, parse, plus1, sizeOf } from "./eval.js";
+import { citesOwn, crateOf, expand, readSpecs } from "./specs.js";
 
 const U32 = (1n << 32n) - 1n;
 // A `usize` has at least 32 bits, and no value here needs more.
@@ -180,7 +22,7 @@ const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures"
 const requiresText = (decl) => decl.clauses.filter((c) => c.keyword === "requires").map((c) => c.body);
 
 // Reads a contract, or returns null if any part of it isn't understood.
-function readContract(decl, line) {
+function readContract(decl, line, specs) {
   const result = decl.returnType === null ? null : readType(decl.returnType);
   if (result === null) return null;
   const params = [];
@@ -197,7 +39,8 @@ function readContract(decl, line) {
   const ensures = [];
   for (const { keyword, io, body } of decl.clauses) {
     if (!io && (keyword === "ensures" || keyword === "requires")) {
-      const expr = parse(body);
+      let expr = parse(body);
+      if (expr && citesOwn(expr)) expr = specs ? expand(specs, expr) : null;
       if (!expr) return null;
       (keyword === "ensures" ? ensures : requires).push(expr);
     } else if (keyword !== "panics_only_if" && keyword !== "total_if") return null;
@@ -238,6 +81,8 @@ const accepts = (contract, inputs) => {
   return contract.requires.every((e) => evaluate(e, scope)?.v === true);
 };
 
+// The most operations to spend on one contract, or nearly.
+const MAX_WORK = 3_000_000;
 const TRIES = [0, 14, 14, 9, 6];
 
 // Inputs that meet its `requires`. The first ones make the best examples.
@@ -252,7 +97,10 @@ function inputsOf(contract, constants) {
   });
   let all = [[]];
   for (const list of lists) all = all.flatMap((head) => list.map((value) => [...head, value]));
-  return all.filter((inputs) => accepts(contract, inputs));
+  all = all.filter((inputs) => accepts(contract, inputs));
+  // A long claim gets fewer inputs, so that none takes long.
+  const size = contract.ensures.reduce((n, e) => n + sizeOf(e), 0);
+  return all.slice(0, Math.max(8, Math.floor(MAX_WORK / (size * 256))));
 }
 
 const BOTH = [bool(false), bool(true)];
@@ -372,7 +220,7 @@ function alwaysFits(decl) {
   return null;
 }
 
-function functionsOf(raw) {
+function functionsOf(raw, specs) {
   const chars = Array.from(cleanRt(raw));
   const clean = chars.join("");
   const locate = lineIndex(chars);
@@ -382,15 +230,16 @@ function functionsOf(raw) {
     .filter((d) => (d.isPub || d.name === "main") && d.has("ensures") && d.returnType !== "!")
     .map((decl) => {
       const line = locate(decl.offset)[0];
-      return { decl, line, contract: odd ? null : readContract(decl, line), pinned: pinnedTo(decl) };
+      return { decl, line, contract: odd ? null : readContract(decl, line, specs), pinned: pinnedTo(decl) };
     });
 }
 
 // What each public contract in these files lets through.
 export function passes(filesMap) {
   const functions = [];
+  const specs = readSpecs(filesMap);
   for (const file of Object.keys(filesMap).filter((f) => f.endsWith(".rt")).sort()) {
-    for (const f of functionsOf(filesMap[file])) {
+    for (const f of functionsOf(filesMap[file], specs.get(crateOf(file)))) {
       let verdict = f.contract ? judge(f.contract) : { verdict: "unknown" };
       if (verdict.verdict === "unknown" && f.pinned !== null) verdict = { verdict: "pinned", to: f.pinned };
       const empty = verdict.verdict === "unknown" ? alwaysFits(f.decl) : null;

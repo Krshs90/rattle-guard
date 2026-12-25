@@ -23,18 +23,34 @@ BIN = ROOT / "target/release/rattle-guard"
 NUMBERS = ["+", "-", "*", "/", "%", "^"]
 HEADER = """from Prim.Native.Nat use max, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
-from std.Bool use cond, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use Empty, ◌↔◌, ◌≢◌, ◌⊎◌
 from std.Path use ◌≡◌
-
-abbrev ⊥ : Type 0
-⊥ = Empty
 """
+BOTTOM = "\nabbrev ⊥ : Type 0\n⊥ = Empty\n"
+
+
+# What a random part may use besides numbers: `(name, kind, how many arguments)`.
+FUNCTIONS: list[tuple[str, str, int]] = []
+NAMES: list[str] = []
+
+
+def own(r: random.Random, depth: int, kind: str) -> str | None:
+    """A call of one of the definitions, where there is one of this kind."""
+    fitting = [(name, count) for name, k, count in FUNCTIONS if k == kind]
+    if not fitting or r.random() < 0.7:
+        return None
+    name, count = r.choice(fitting)
+    return f"({name} {' '.join(atom(number(r, max(depth - 1, 0))) for _ in range(count))})"
 
 
 def number(r: random.Random, depth: int) -> str:
+    if NAMES and r.random() < 0.3:
+        return r.choice(NAMES)
     if depth == 0 or r.random() < 0.3:
         return str(r.choice([0, 0, 1, 1, 2, 3, 4, 7]))
+    if call := own(r, depth, "ℕ"):
+        return call
     pick = r.random()
     if pick < 0.7:
         op = r.choice(NUMBERS)
@@ -47,6 +63,8 @@ def number(r: random.Random, depth: int) -> str:
 def boolean(r: random.Random, depth: int) -> str:
     if depth == 0 or r.random() < 0.3:
         return r.choice(["true", "false"])
+    if call := own(r, depth, "Bool"):
+        return call
     pick = r.random()
     if pick < 0.4:
         return wrap(r, f"{boolean(r, depth - 1)} {r.choice(['&&', '||'])} {boolean(r, depth - 1)}", 0.4)
@@ -56,6 +74,8 @@ def boolean(r: random.Random, depth: int) -> str:
 
 
 def claim(r: random.Random, depth: int) -> str:
+    if call := own(r, depth, "Type 0"):
+        return call
     if depth <= 1 or r.random() < 0.35:
         if r.random() < 0.3:
             return f"{boolean(r, 2)} {r.choice(['≡', '≢'])} {boolean(r, 2)}"
@@ -74,25 +94,64 @@ def atom(text: str) -> str:
     return text if re.fullmatch(r"\w+|\([^()]*\)", text) else f"({text})"
 
 
+def spec_files(r: random.Random) -> dict[str, str]:
+    """Random definitions in two files. Later ones use earlier ones."""
+    files, texts = {}, {"More": HEADER, "Lib": HEADER + "pub mod More\n"}
+    exported = []
+    for module in ("More", "Lib"):
+        if module == "Lib":
+            taken = [f for f in exported if r.random() < 0.5]
+            if taken:
+                texts["Lib"] += f"pub from {r.choice(['More', 'Rattle.claims.specs.More'])} use {', '.join(name for name, _, _ in taken)}\n"
+            FUNCTIONS[:] = taken
+        for i in range(6):
+            kind, count = r.choice(["ℕ", "Bool", "Type 0"]), r.choice([1, 1, 2])
+            NAMES[:] = ["x", "y"][:count]
+            body = {"ℕ": number, "Bool": boolean, "Type 0": claim}[kind](r, 2)
+            name = f"{module.lower()}{i}"
+            arrows = f"({' '.join(NAMES)} : ℕ) → {kind}" if r.random() < 0.5 else " → ".join(["ℕ"] * count + [kind])
+            texts[module] += f"\npub {name} : {arrows}\n{name} {' '.join(NAMES)} =\n    {body}\n"
+            FUNCTIONS.append((name, kind, count))
+        if module == "More":
+            exported = list(FUNCTIONS)
+            FUNCTIONS.clear()
+    NAMES.clear()
+    FUNCTIONS[:] = [(f"specs.{name}", kind, count) for name, kind, count in FUNCTIONS] + [(f"specs.More.{name}", kind, count) for name, kind, count in exported]
+    files["specs/More.antt"], files["specs/Lib.antt"] = texts["More"], texts["Lib"]
+    return files
+
+
 def main() -> None:
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 400
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(1 << 30)
     r = random.Random(seed)
+    specs = spec_files(r)
     claims = [claim(r, 3) for _ in range(count)]
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         source = "".join(f"pub fn f{i}() -> bool ensures {{ {c} }} {{ true }}\n" for i, c in enumerate(claims))
-        (folder / "lib.rt").write_text(source, encoding="utf-8")
-        ran = subprocess.run([BIN, "passes", folder / "lib.rt", "--format", "json"], capture_output=True, text=True, check=True, encoding="utf-8")
+        (folder / "crate/src").mkdir(parents=True)
+        (folder / "crate/src/lib.rt").write_text(source, encoding="utf-8")
+        for name, text in specs.items():
+            for home in ("crate", "claims"):
+                path = folder / home / (name if home == "crate" else name.replace("specs/", "src/"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # AnTT's copy is a library of its own, so its name there differs,
+                # and `abbrev` lets `grind` see through its definitions.
+                if home == "claims":
+                    text = re.sub(r"^pub (?=\w+ :)", "abbrev pub ", text.replace("Rattle.claims.specs", "claimspecs"), flags=re.M)
+                path.write_text(text, encoding="utf-8")
+        ran = subprocess.run([BIN, "passes", folder / "crate", "--format", "json"], capture_output=True, text=True, check=True, encoding="utf-8")
         # Both answers fit a true claim about no result, and none fits a false one.
         verdicts = [f["verdict"] for f in json.loads(ran.stdout)["functions"]]
 
         lib = os.environ["ANTT_LIB"]
-        project = {"name": "claims", "mounts": {"std": lib, "native": f"{lib}/native"}, "native-extensions": ["nat"]}
-        (folder / "antt-project.json").write_text(json.dumps(project))
+        project = {"name": "claimspecs", "mounts": {"Rattle.claims.specs": ".", "std": lib, "native": f"{lib}/native"}, "native-extensions": ["nat"]}
+        (folder / "claims/antt-project.json").write_text(json.dumps(project | {"mounts": {k: v for k, v in project["mounts"].items() if v != "."}}))
+        (folder / "antt-project.json").write_text(json.dumps(project | {"name": "claims", "mounts": project["mounts"] | {"Rattle.claims.specs": "claims"}}))
         (folder / "src").mkdir()
         (folder / "src/Lib.antt").write_text("mod Claims\n")
-        text, wanted = HEADER, []
+        text, wanted = HEADER + "use Rattle.claims.specs as specs\n" + BOTTOM, []
         for i, (c, verdict) in enumerate(zip(claims, verdicts, strict=True)):
             if verdict not in ("several", "nothing"):
                 continue

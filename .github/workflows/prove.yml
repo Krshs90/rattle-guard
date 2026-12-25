@@ -1,6 +1,7 @@
 # Proves the code in proved/ and examples/verified_bytes with Rattle itself,
 # which this tool never does. Run it by hand from the Actions tab. It installs an
 # unofficial prebuilt compiler, pinned by commit, and checks its SHA-256.
+# It also compares this tool's answers with AnTT's, built from source.
 name: Prove
 
 on:
@@ -36,6 +37,37 @@ jobs:
             echo "- Exit status: $status, as its contract says"
             echo "- SHA-256 of the executable: \`$(sha256sum "./$program" | cut -d ' ' -f 1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Make mistakes in it, and see which ones the proofs miss
+        run: |
+          cargo build --release --locked
+          target/release/rattle-guard mutate "$RUNNER_TEMP/score" --max 8 -- \
+            bazel build --override_module=rattle="$RATTLE_WORKSPACE" //:score | tee mutate.txt
+          { echo '```'; cat mutate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  antt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle
+      - name: Build AnTT
+        run: cargo build --release --locked
+        working-directory: rattle/antt
+      - name: Compare this tool's answers with AnTT's
+        run: |
+          cargo build --release --locked
+          export ANTT="$PWD/rattle/antt/target/release/antt" ANTT_LIB="$PWD/rattle/antt/lib"
+          for seed in 1 2 3 4 5; do
+            python3 scripts/check_with_antt.py 400 "$seed" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          cargo test --locked prove_agrees_with_antt
 
   example:
     runs-on: ubuntu-24.04

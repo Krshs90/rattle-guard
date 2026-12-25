@@ -1,4 +1,6 @@
-export const TOOL_VERSION = "0.5.0";
+import { alwaysTrue, crateOf, readSpecs } from "./specs.js";
+
+export const TOOL_VERSION = "0.6.0";
 
 export const RULES = [
   {
@@ -240,7 +242,7 @@ function isIdentChar(ch) {
 const SPACE = "[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
 const SPACE_CHAR = new RegExp(`^${SPACE}`);
 const SPACES = new RegExp(`${SPACE}+`, "g");
-const isSpace = (ch) => ch !== undefined && SPACE_CHAR.test(ch);
+export const isSpace = (ch) => ch !== undefined && SPACE_CHAR.test(ch);
 export function trim(s) {
   let start = 0;
   let end = s.length;
@@ -346,7 +348,7 @@ export function cleanRt(src) {
   return out;
 }
 
-function cleanAntt(src) {
+export function cleanAntt(src) {
   const chars = Array.from(src);
   const out = chars.slice();
   let i = 0;
@@ -607,7 +609,7 @@ export function lineIndex(chars) {
 }
 
 // Like Rust's `str::lines`: no empty last line after a final newline.
-function splitLines(s) {
+export function splitLines(s) {
   const lines = s.split(/\r?\n/);
   if (lines[lines.length - 1] === "") lines.pop();
   return lines;
@@ -1299,7 +1301,7 @@ function pushFinding(findings, ruleId, file, line, column, snippet, message) {
   });
 }
 
-function analyzeRt(file, raw, metrics, findings) {
+function analyzeRt(file, raw, specs, metrics, findings) {
   metrics.rtFiles += 1;
   const rawLines = splitLines(raw);
   metrics.rtLines += rawLines.length;
@@ -1331,6 +1333,8 @@ function analyzeRt(file, raw, metrics, findings) {
     const { keyword, body } = clause;
     if (keyword === "ensures" && truth === "true") {
       push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about behavior.`);
+    } else if (keyword === "ensures" && !clause.io && specs && alwaysTrue(specs, body)) {
+      push("RG001", line, column, `Postcondition \`ensures { ${body} }\` is always true, since \`${alwaysTrue(specs, body)}\` is \`⊤\` whatever it is given.`);
     } else if (keyword === "requires" && truth === "false" && !neverReturns) {
       push("RG002", line, column, `Contradictory precondition \`requires { ${body} }\` makes the function vacuously proved.`);
     } else if (keyword === "panics_only_if" && truth === "true" && !neverReturns) {
@@ -1555,6 +1559,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
   };
   const findings = [];
 
+  const specs = readSpecs(Object.fromEntries(Object.entries(filesMap).map(([path, text]) => [path.replace(/\\/g, "/"), text])));
   const entries = Object.entries(filesMap).sort(([a], [b]) => a.localeCompare(b));
   for (const [rawPath, content] of entries) {
     const file = rawPath.replace(/\\/g, "/");
@@ -1562,7 +1567,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     const text = content.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
     const name = file.split("/").pop() || "";
     if (name.endsWith(".rt")) {
-      analyzeRt(file, text, metrics, findings);
+      analyzeRt(file, text, specs.get(crateOf(file)), metrics, findings);
       checkHiddenText("rt", file, content, findings);
     } else if (name.endsWith(".antt")) {
       analyzeAntt(file, text, metrics, findings);

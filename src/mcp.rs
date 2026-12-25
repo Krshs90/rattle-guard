@@ -12,8 +12,8 @@ use crate::output;
 use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::rules::RULES;
-use crate::scanner::{scan_path_with_options, TOOL_VERSION};
-use crate::{passes, review, ScanArgs};
+use crate::scanner::{plain, scan_path_with_options, TOOL_VERSION};
+use crate::{deps, passes, review, ScanArgs};
 
 /// The versions that this speaks. The messages it uses are the same in each.
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -47,7 +47,7 @@ const DIFF: (&str, &str) = (
     "A git ref, such as origin/main. Reports only what changed since then.",
 );
 
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 6] = [
     Tool {
         name: "scan",
         title: "Scan Rattle contracts",
@@ -64,6 +64,12 @@ const TOOLS: [Tool; 5] = [
         name: "review",
         title: "List what a person must read",
         description: "Prints the public contracts, the definitions that they cite, and what is trusted without proof. A proof covers none of these, so a person has to read them.",
+        arguments: &[PATH],
+    },
+    Tool {
+        name: "deps",
+        title: "Trace trust through dependencies",
+        description: "Shows what the crates here trust without proof through the crates below them: modules left unproved, axioms and foreign code, with how many crates rest on each. Also shows which outside modules aren't fixed to a version.",
         arguments: &[PATH],
     },
     Tool {
@@ -126,14 +132,6 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(plain(full))
 }
 
-/// Windows writes a full path as `\\?\C:\..`, which git can't start in.
-fn plain(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path,
-    }
-}
-
 /// Runs a tool. An error is for the model to read, as the protocol asks.
 fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
     let tool = TOOLS
@@ -186,6 +184,10 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
         }
         "passes" => {
             let found = passes::run(&target, &opts).map_err(failed)?;
+            found.text(argument("path").unwrap_or("the project"), false)
+        }
+        "deps" => {
+            let found = deps::run(&target, &opts).map_err(failed)?;
             found.text(argument("path").unwrap_or("the project"), false)
         }
         _ => review::render(&target, &opts).map_err(failed)?,

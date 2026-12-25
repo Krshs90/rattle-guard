@@ -4,11 +4,14 @@
 
 `rattle-guard` reads `.rt`, `.antt`, Bazel and `*.verdict.axioms` files, and is meant to be safe on code that nobody has vetted:
 
-- It never builds or runs what it scans, and makes no network calls.
+- It makes no network calls, and never builds or runs what it scans, with one exception: `mutate` runs the command that you give it, on a copy of the code. Use that only on code that you trust.
+- `prove` runs `antt` from `--antt`, `$ANTT` or an absolute folder on your PATH, never one from the scanned folder. It writes its claims in a new temporary folder, from what it parsed, and copies no text from the scanned files into them.
 - It doesn't follow symbolic links while it scans, and won't write a report through one.
 - `--diff` and report paths run your own `git`, with the repository's hooks, filters, text conversion, file monitor and lazy fetches turned off.
 - `rattle-guard mcp` reads files only inside the folder it was started for, writes nothing, and opens no port.
 - Text from scanned files is escaped in terminal, Markdown, HTML, SARIF and GitHub output.
+- The action's pull request comment uses the job's own token. It only edits a comment that a bot wrote and that starts with its mark, and works without `pull_request_target`.
+- The VS Code extension reads files through the editor and runs nothing, so it also works in folders that you haven't trusted.
 
 A settings file, `rattle-guard.toml`, is read from the scanned folder. It can turn rules off and leave files out, and each report says so. With `--diff`, a change to it is a finding.
 

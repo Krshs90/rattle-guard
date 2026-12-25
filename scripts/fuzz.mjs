@@ -46,7 +46,12 @@ collect(join(root, "tests/fixtures"));
 // More weight for contracts with arithmetic, which few fixtures have.
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
 
+const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
+  .filter((name) => isScannablePath(name))
+  .map((name) => [name.replaceAll("\\", "/"), Array.from(readFileSync(join(root, "tests/passes", name), "utf8"))]);
+
 const TOKENS = [
+  "specs.", "types.", "specs.larger x y", "specs.IsOk result", "\nfrom Rattle.passes.specs use ", "\nLIMIT = 3\n", " as min", "= ⊤\n",
   '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
   "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≤",
   "≢", "→", "↦", "⊤", "⊥", "∷", "λ", "result", "x.new", "x.old", "fn ", "pub ", "unsafe ", "extern ", "const ",
@@ -170,6 +175,10 @@ for (let round = 0; round < rounds && !failed; round += 1) {
   for (let i = 0; i < FILES; i += 1) {
     const [name, chars] = pick(seeds);
     files[`${i}/${below(4) === 0 ? "specs/" : ""}${name}`] = mutate(chars);
+  }
+  // Whole crates, since a contract's meaning can be in another file.
+  for (let i = 0; i < 20; i += 1) {
+    for (const [name, chars] of crate) files[`crate${i}/${name}`] = below(3) === 0 ? mutate(chars) : chars.join("");
   }
   findings += check(`round ${round}`, files) ?? 0;
 }

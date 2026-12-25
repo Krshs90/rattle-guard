@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+Follows definitions between files, proves contracts with AnTT, traces what your crates trust, and comes to pull requests, VS Code and Homebrew.
+
+### Added
+- `rattle-guard prove` has AnTT prove, for every input, that a contract leaves room for only one answer, says nothing or can't be met. With `--diff`, it proves that a rewritten contract isn't weaker than the old one. It needs the `antt` program.
+- `rattle-guard deps` shows what each crate trusts without proof through the crates below it: modules left out, axioms and foreign code, with the way there. It also says which outside modules aren't fixed to a version.
+- `rattle-guard mutate` makes small mistakes in a copy of the code, and shows the ones that your own build still accepts.
+- `rattle-guard comment`, and `comment: "true"` in the action, which keeps one comment on a pull request that says what the change lets through.
+- A [VS Code extension](https://github.com/Krshs90/rattle-guard/tree/main/editors/vscode) that shows, as you type, which answers each contract lets through. Its `.vsix` is with the release.
+- `brew install`, from a formula in this repository. Each release installs and tests it on a Mac first.
+- `passes` and `scan` follow definitions in `specs/` and constants. AnTT proved 10,661 of its answers to random claims that cite definitions in other files.
+- `RG001` finds a contract that is always true because of a definition in another file.
+- `RG015` finds a contract that got weaker because a definition or a constant changed, though its own file didn't.
+- The MCP server has a `deps` tool.
+
+### Changed
+- `passes --diff --format json` says in `weaker` whether every old answer still fits.
+- The fuzzer also breaks whole crates, so that definitions and contracts in different files meet.
+
 ## [0.5.0] - 2026-12-24
 
 Shows the wrong answers that a contract would accept, serves the checks to coding agents, and publishes how accurate it is.

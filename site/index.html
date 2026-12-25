@@ -39,7 +39,7 @@
     "codeRepository": "https://github.com/Krshs90/rattle-guard",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows, Web",
-    "softwareVersion": "0.5.0",
+    "softwareVersion": "0.6.0",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "offers": {
@@ -100,7 +100,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static contract auditor &middot; v0.5.0 &middot; MIT</p>
+      <p class="eyebrow">Static contract auditor &middot; v0.6.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         A proof covers the code, not the contract. Check any public Rattle repository for
@@ -181,7 +181,7 @@
             <div class="card-footer">
               <div class="tag-row">
                 <span class="tag">18 rules</span>
-                <span class="tag">21 findings</span>
+                <span class="tag">22 findings</span>
               </div>
               <span class="pill-cta">Inspect &rarr;</span>
             </div>
@@ -227,6 +227,25 @@
           </div>
         </div>
         <p class="lab-note">Each square is one of the 256 values of a <code>u8</code>. In your terminal, <code>rattle-guard passes . --diff main</code> shows what a change newly lets through.</p>
+
+        <div class="more-grid">
+          <figure class="more-card">
+            <img src="prove.gif" width="1080" height="470" loading="lazy" alt="Two contracts are rewritten. AnTT proves that one says the same as before. For the other, is_small(1) may now return false." />
+            <figcaption>
+              <h3>prove it for every input.</h3>
+              <p>The lab tries values. <code>rattle-guard prove</code> has AnTT, Rattle's proof assistant, prove that no call has two right answers, or that a rewritten contract isn't weaker.</p>
+              <a class="pill-cta" href="https://github.com/Krshs90/rattle-guard#prove-it-for-every-input" target="_blank" rel="noopener noreferrer">How to run it &rarr;</a>
+            </figcaption>
+          </figure>
+          <figure class="more-card">
+            <img src="vscode.gif" width="1130" height="608" loading="lazy" alt="In VS Code, a line above larger says that larger(1, 2) may return 1, 2, 3 … 255. With the full contract, one answer fits each input tried." />
+            <figcaption>
+              <h3>see it as you type.</h3>
+              <p>The VS Code extension shows above each function which answers its contract lets through, and follows definitions in <code>specs/</code>. It runs nothing and sends nothing.</p>
+              <a class="pill-cta" href="https://github.com/Krshs90/rattle-guard#in-vs-code" target="_blank" rel="noopener noreferrer">Get the extension &rarr;</a>
+            </figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
@@ -299,7 +318,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.5.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.6.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Static analysis only. The checks run in your browser, and a repository audit downloads its files from GitHub.</span>
     </div>
   </footer>

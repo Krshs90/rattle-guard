@@ -1482,3 +1482,50 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   gap: 8px;
 }
 .footer strong { color: var(--text); }
+
+/* What the browser can't do itself */
+.more-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-top: 40px;
+}
+
+@media (min-width: 720px) {
+  .more-grid { grid-template-columns: 1fr 1fr; }
+}
+
+.more-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.more-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  object-position: top left;
+  border-bottom: 1px solid var(--border);
+  background: #0a0a0a;
+}
+
+.more-card figcaption {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 20px 20px;
+}
+
+.more-card h3 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+.more-card p { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.more-card p code { font-size: 12.5px; }
+.more-card .pill-cta { margin-top: auto; text-decoration: none; }

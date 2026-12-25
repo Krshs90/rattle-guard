@@ -11,9 +11,10 @@ use crate::lexer::{
     LineIndex,
 };
 use crate::model::{AuditReport, CrateMetrics, Finding, SeverityCounts};
-use crate::passes::compare_files;
+use crate::passes::{self, specs_of, Opened};
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
+use crate::specs::Specs;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -88,6 +89,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .is_none_or(|only| only.contains(rel))
     };
 
+    let context = passes::context(target, opts)?;
     let mut ignored = 0usize;
     for path in &found.files {
         let rel = display_relative(&base_dir, path);
@@ -104,7 +106,8 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
         let content = read_text_lossy(path)?;
         let start = findings.len();
-        analyze(kind, &rel, &content, &mut metrics, &mut findings);
+        let specs = specs_of(&context.specs, &rel);
+        analyze(kind, &rel, &content, specs, &mut metrics, &mut findings);
 
         let Some(ref base_ref) = merge_base else {
             continue;
@@ -114,19 +117,40 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         };
         if opts.new_only {
             let mut before = Vec::new();
-            analyze(kind, &rel, &old, &mut CrateMetrics::default(), &mut before);
+            let specs = specs_of(&context.old_specs, &rel);
+            let ignored = &mut CrateMetrics::default();
+            analyze(kind, &rel, &old, specs, ignored, &mut before);
             let mut known = Baseline::from_findings(&before);
             let new = findings.split_off(start);
             findings.extend(new.into_iter().filter(|f| !known.take(&fingerprint(f))));
         }
         match kind {
             SourceKind::Rt => {
-                check_contract_regressions(&rel, &old, &content, &mut findings);
+                check_contract_regressions(&rel, &old, &content, &context.opened, &mut findings);
                 check_constant_changes(&rel, &old, &content, &mut findings);
             }
             SourceKind::Antt => check_spec_changes(&rel, &old, &content, &mut findings),
             _ => {}
         }
+    }
+
+    // A contract can mean something else without a change to its own file.
+    // One that says something else, and not less, is left to RG028.
+    let is_weaker = |o: &&passes::Opened| o.before == o.after && o.is_weaker;
+    for o in context.opened.iter().filter(is_weaker) {
+        push_finding(
+            &mut findings,
+            "RG015",
+            &o.file,
+            o.line,
+            1,
+            "",
+            format!(
+                "A definition or constant that `{}` cites changed, and its contract says less now. For example, {}",
+                o.name,
+                o.sentence()
+            ),
+        );
     }
 
     let scanned = fs::canonicalize(&base_dir)?;
@@ -265,6 +289,14 @@ pub fn source_files(target: &Path, opts: &ScanOptions) -> io::Result<Vec<(PathBu
         .collect())
 }
 
+/// Windows writes a full path as `\\?\C:\..`, which many programs can't start in.
+pub fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 pub fn read_text_lossy(path: &Path) -> io::Result<String> {
     let bytes = fs::read(path)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -304,11 +336,12 @@ fn analyze(
     kind: SourceKind,
     file: &str,
     raw: &str,
+    specs: Option<&Specs>,
     metrics: &mut CrateMetrics,
     findings: &mut Vec<Finding>,
 ) {
     match kind {
-        SourceKind::Rt => analyze_rt(file, raw, metrics, findings),
+        SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
         SourceKind::Antt => analyze_antt(file, raw, metrics, findings),
         SourceKind::Bazel => analyze_bazel(file, raw, metrics, findings),
         SourceKind::VerdictAxioms => analyze_verdict_axioms(file, raw, metrics, findings),
@@ -650,12 +683,12 @@ fn check_contract_regressions(
     file: &str,
     old_raw: &str,
     new_raw: &str,
+    all_opened: &[Opened],
     findings: &mut Vec<Finding>,
 ) {
     let old_fns = pub_fn_contracts(old_raw);
     let new_fns = pub_fn_contracts(new_raw);
     let new_lines: Vec<&str> = new_raw.lines().collect();
-    let opened = compare_files(file, old_raw, new_raw);
 
     for (idx, old_fn) in old_fns.iter().enumerate() {
         let name = &old_fn.name;
@@ -676,7 +709,9 @@ fn check_contract_regressions(
             );
         }
 
-        let example = opened.iter().find(|o| o.line == new_fn.line);
+        let example = all_opened
+            .iter()
+            .find(|o| o.file == file && o.line == new_fn.line && o.before != o.after);
         let shown = example.map_or(String::new(), |o| format!(" For example, {}", o.sentence()));
         let removed: Vec<&str> = old_fn
             .ensures
@@ -978,11 +1013,17 @@ fn misleading_pattern(body: &str) -> Option<String> {
     })
 }
 
-fn is_test_path(file: &str) -> bool {
+pub fn is_test_path(file: &str) -> bool {
     file.split('/').any(|seg| seg == "tests" || seg == "test")
 }
 
-fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
+fn analyze_rt(
+    file: &str,
+    raw: &str,
+    specs: Option<&Specs>,
+    metrics: &mut CrateMetrics,
+    findings: &mut Vec<Finding>,
+) {
     metrics.rt_files += 1;
     let raw_lines: Vec<&str> = raw.lines().collect();
     metrics.rt_lines += raw_lines.len();
@@ -1043,6 +1084,14 @@ fn analyze_rt(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut 
                 "RG001",
                 format!("Vacuous postcondition `ensures {{ {body} }}` guarantees nothing about function behavior."),
             )),
+            ("ensures", _) if !clause.io && specs.is_some() => specs
+                .and_then(|s| s.always_true(body))
+                .map(|name| {
+                    (
+                        "RG001",
+                        format!("Postcondition `ensures {{ {body} }}` is always true, since `{name}` is `⊤` whatever it is given."),
+                    )
+                }),
             // `unreachable_unchecked() -> !` is meant to be uncallable, and
             // `abort() -> !` is meant to panic.
             ("requires", Truth::AlwaysFalse) if !never_returns => Some((

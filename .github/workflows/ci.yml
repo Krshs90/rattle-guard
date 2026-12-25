@@ -53,6 +53,10 @@ jobs:
       - name: Check that the accuracy page is up to date
         run: python3 scripts/accuracy.py --check
 
+      - name: Test the VS Code extension
+        working-directory: editors/vscode
+        run: npm test
+
       - name: Generate Job Summary, SARIF & HTML Dashboard
         if: always()
         run: |
@@ -97,6 +101,19 @@ jobs:
         env:
           OUTCOME: ${{ steps.bad.outcome }}
         run: test "$OUTCOME" = failure && test -s rattle-guard.sarif
+
+  homebrew:
+    name: Homebrew formula
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install and test it
+        run: sh scripts/test_formula.sh
 
   test-matrix:
     name: Test (${{ matrix.os }})

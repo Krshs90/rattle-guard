@@ -1,6 +1,6 @@
 # Accuracy
 
-What `rattle-guard` 0.5.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
+What `rattle-guard` 0.6.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
 **It caught 34 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 
@@ -36,7 +36,7 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | An operator with no spaces around it (item 4) | RG021 |
 | A comment that ends a clause early (item 6) | RG016, `passes` |
 | A subtraction that stops at 0 (item 6) | `passes` |
-| A constant that a change edits (item 10) | RG028 |
+| A constant that a change edits (item 10) | RG028, `passes` |
 | A `let` that takes a parameter's name (item 12) | RG021 |
 | A quantifier that takes a parameter's name (item 12) | **Missed** |
 | A precondition on a value from the future (item 20) | **Missed** |

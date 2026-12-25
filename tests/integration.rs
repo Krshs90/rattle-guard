@@ -581,7 +581,7 @@ fn init_scaffolds_workflow_and_respects_force() {
     let wf = dir.join(".github/workflows/rattle-guard.yml");
     assert!(wf.exists());
     let content = fs::read_to_string(&wf).unwrap();
-    assert!(content.contains("Krshs90/rattle-guard@v0.5.0"));
+    assert!(content.contains("Krshs90/rattle-guard@v0.6.0"));
 
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])
@@ -859,6 +859,57 @@ fn rg015_flags_contract_regressions_in_diff_mode() {
         rg015_hits, 3,
         "expected 3 RG015 hits (total removed, conjunct dropped, requires added), json: {json}"
     );
+}
+
+/// A contract can lose its meaning while its own file stays the same.
+#[test]
+fn a_changed_definition_counts_as_a_changed_contract() {
+    let dir = std::env::temp_dir().join("rattle_guard_specs_diff_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("specs")).unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git").arg("-C").arg(&dir).args(args).status();
+        assert!(status.expect("run git").success(), "git {args:?} failed");
+    };
+    let spec = |body: &str| {
+        let text = format!("pub IsDouble : ℕ → ℕ → Type 0\nIsDouble x y = {body}\n");
+        fs::write(dir.join("specs/Lib.antt"), text).unwrap();
+    };
+    let run = |command: &str| {
+        let out = Command::new(bin_path())
+            .args([command, &dir.to_string_lossy(), "--diff", "main"])
+            .args(["--format", "json"])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    fs::write(
+        dir.join("src/lib.rt"),
+        "#[total]\npub fn double(x: u8) -> u16\n    ensures { specs.IsDouble x result }\n{ 2 * x as u16 }\n",
+    )
+    .unwrap();
+    spec("y ≡ 2 * x");
+    git(&["add", "."]);
+    git(&["commit", "-m", "base"]);
+    assert!(!run("scan").contains("RG015"));
+
+    spec("x ≤ y");
+    let scan = run("scan");
+    assert!(scan.contains("\"rule_id\": \"RG015\""), "{scan}");
+    let passes = run("passes");
+    assert!(passes.contains("1, 3 or 65535"), "{passes}");
+
+    // Without a base, the contract itself is at fault.
+    spec("⊤");
+    let all = Command::new(bin_path()).arg("scan").arg(&dir).output();
+    let all = String::from_utf8(all.unwrap().stdout).unwrap();
+    assert!(all.contains("since `specs.IsDouble` is `⊤`"), "{all}");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

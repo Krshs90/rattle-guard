@@ -15,6 +15,8 @@ If `rattle-guard` isn't installed, ask before you run `cargo install rattle-guar
 rattle-guard scan .                                  # everything
 rattle-guard scan . --diff origin/main --new-only    # what this change adds or weakens
 rattle-guard passes . --diff origin/main             # wrong answers that this change lets through
+rattle-guard prove . --diff origin/main              # needs AnTT: proves that a rewritten contract isn't weaker
+rattle-guard deps .                                  # what these crates trust through the crates below them
 rattle-guard explain RG021                           # one rule and its fix
 rattle-guard review .                                # the text that a person must read
 ```
@@ -24,6 +26,8 @@ Exit code 0 is a pass, 1 is a failed gate and 2 means that it couldn't run. Add 
 If this session has the `rattle-guard` MCP tools, use `scan` and `passes` in place of the commands. Both count edits that aren't committed.
 
 `passes` shows answers that a contract would accept. If it says that `larger(1, 2)` may now return 0, tell the user that, since it shows what the change gave up. More than one answer can be right, so ask when you can't tell.
+
+`prove` settles a rewritten contract for every input. If it says "Not proved", that isn't proof of a mistake. `rattle-guard mutate` runs the project's build many times, so ask before you use it.
 
 ## What to do with a finding
 

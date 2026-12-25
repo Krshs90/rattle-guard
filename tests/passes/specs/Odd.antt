@@ -1,0 +1,4 @@
+from std.Bool use Bool
+from native.Rat use ◌%◌
+odd : ℕ → Bool
+odd n = eqb (n % 2) 1

@@ -36,6 +36,12 @@ cargo install rattle-guard        # or: cargo binstall rattle-guard
 ```
 
 ```sh
+# Homebrew
+brew tap Krshs90/rattle-guard https://github.com/Krshs90/rattle-guard
+brew install rattle-guard
+```
+
+```sh
 # Linux and macOS, prebuilt
 curl -fsSL https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.sh | sh
 ```
@@ -45,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/i
 irm https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.ps1 | iex
 ```
 
-For Claude Code and other coding agents, see [below](#for-coding-agents).
+There is also a [VS Code extension](#in-vs-code), a [GitHub Action](#github-action), and [tools for Claude Code and other coding agents](#for-coding-agents).
 
 ## Use
 
@@ -53,9 +59,14 @@ For Claude Code and other coding agents, see [below](#for-coding-agents).
 rattle-guard scan .                                 # find weak contracts and skipped proofs
 rattle-guard scan . --diff origin/main --new-only   # only what this change adds or weakens
 rattle-guard passes . --diff origin/main            # wrong answers that this change lets through
+rattle-guard prove . --diff origin/main             # have AnTT prove that a rewrite isn't weaker
+rattle-guard deps .                                 # what your crates trust through other crates
+rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
 rattle-guard review .                               # print what a person still has to read
 rattle-guard explain RG021                          # one rule and its fix
 ```
+
+`prove` needs AnTT and `mutate` needs your build. The rest need nothing.
 
 To gate a build, add `--min-score 80`, `--fail-on high` or `--strict`. Exit code 1 is a failed gate, and 2 means that it couldn't run. `--format` takes `json`, `sarif`, `markdown` or `github`, and `--html FILE` writes a one-file report.
 
@@ -88,11 +99,59 @@ src/lib.rt:3  larger
   larger(1, 2) had to return 2, and may now return 0, 1, 3 … 255.
 ```
 
+It follows definitions in `specs/` and constants, so a change to one of those counts too, even if the contract's own file stays the same.
+
 It evaluates contracts over whole numbers and booleans, recognizes ones that say outright what `result` equals, and says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add `--strict` to a `--diff` to fail when a change lets in new answers.
 
 The [contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) does the same in your browser:
 
 <img src="assets/lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." width="820" />
+
+### Prove it for every input
+
+`passes` tries small inputs, so it can only show that a contract is loose. `prove` turns contracts into claims about every input and gives them to AnTT, Rattle's own proof assistant:
+
+<img src="assets/prove.gif" alt="Two contracts are rewritten. AnTT proves that the new contract of larger says the same as the old one. For is_small it doesn't, and is_small(1) may now return false." width="820" />
+
+It can prove that:
+
+- no call has two right answers, so the contract leaves no room for a wrong one,
+- a contract says nothing at all, or can't be met, and
+- with `--diff`, a rewritten contract says the same as the old one, or more.
+
+It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.
+
+It needs the `antt` program: run `cargo build --release` in the `antt` folder of a [Rattle](https://github.com/anthropics/rattle) checkout, then pass `--antt PATH` or set `ANTT`.
+
+### What your crates trust
+
+Rattle won't let a proved crate depend on an unproved one. But a crate below yours can still leave a module out of its proof, state an axiom, or take foreign code at its word. `deps` finds those and shows the way there:
+
+```text
+//tls/ffi:cascabel_tls_ffi takes foreign code at its word
+  RG004  tls/ffi/src/lib.rt:23
+  4 crates rest on it, as in //tls/client:cascabel_tls_client → //tls:cascabel_tls → //tls/ffi:cascabel_tls_ffi
+```
+
+It also lists the modules from outside your folder, and says which of them aren't fixed to a version. It doesn't look inside those. With `--strict`, it fails if there is anything to trust.
+
+### Mistakes that your build accepts
+
+`mutate` makes one small mistake at a time, such as `<` for `<=`, and runs your own build on each. If the proofs still pass, either no contract rules that mistake out, or it makes no difference:
+
+```sh
+rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate
+```
+
+It works in a copy next to your project and removes it at the end. This is the one command that runs your code's build, so use it only on code that you trust.
+
+### In VS Code
+
+The extension shows what each contract lets through as you type, and puts findings in the Problems panel:
+
+<img src="assets/vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. After the contract is typed out in full, it says that one answer fits each input tried." width="820" />
+
+Download `rattle-guard-VERSION.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), then run `code --install-extension` with that file. It needs nothing else, and runs nothing.
 
 ### For coding agents
 
@@ -124,16 +183,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.5.0
+      - uses: Krshs90/rattle-guard@v0.6.0
         with:
           min-score: "80"
           fail-on: "high"
           # For pull requests, only what the change adds or weakens:
           # diff-base: "origin/${{ github.base_ref }}"
           # new-only: "true"
+          # And one comment that says what it does (needs pull-requests: write):
+          # comment: "true"
 ```
 
-Findings show up on the changed lines and in the job's summary. `rattle-guard init` writes a version that also uploads them to GitHub code scanning. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`.
+Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. `rattle-guard init` writes a version that also uploads them to GitHub code scanning. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`.
 
 ## What it finds
 
@@ -189,7 +250,7 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 
 It catches 34 of 39 small cases that mislead, and raises no false alarm on their fixed versions. The first run caught 28, and the misses led to new checks. [docs/accuracy.md](docs/accuracy.md) lists every case, with the five that it still misses, and says why this doesn't tell you how it does on your code.
 
-The answers that `passes` gives were checked against AnTT, Rattle's own proof assistant. It proved all 19,632 answers to random claims about numbers and booleans. [`scripts/check_with_antt.py`](scripts/check_with_antt.py) repeats that.
+The answers that `passes` gives were checked against AnTT, Rattle's own proof assistant. It proved all 19,632 answers to random claims about numbers and booleans, and 10,661 more about claims that cite definitions in other files. [`scripts/check_with_antt.py`](scripts/check_with_antt.py) repeats that.
 
 ## Written in Rattle too
 
@@ -203,12 +264,12 @@ A test compares that code with the Rust scoring. The [Prove workflow](.github/wo
 
 ## What it can't tell you
 
-- **It doesn't prove anything.** It reads text and runs neither AnTT nor your code. `NO_FINDINGS` means that no rule matched, not that a crate is verified or its contracts are right.
+- **It doesn't prove your code.** It reads text, and only `prove` runs AnTT, on contracts alone. `NO_FINDINGS` means that no rule matched, not that a crate is verified or its contracts are right.
 - **It can't judge meaning.** A contract can be specific and still wrong.
-- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It doesn't expand macros or follow definitions between files.
+- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows only simple definitions, of numbers, booleans and claims about them, and doesn't expand macros.
 - **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. The rules point at what to read.
 
-Use it next to a verified build and, where it matters, a mutation tester such as [rattle-audit](https://github.com/dhruvildarji/rattle-audit).
+Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
 
 ## The ecosystem
 
@@ -216,7 +277,7 @@ On 2026-12-24, v0.4.0 scanned 100 public Rattle repos (12,823 files). 21 had a t
 
 ## Safe on code you don't trust
 
-It only reads. It never builds or runs what it scans, makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
+It only reads. Apart from `mutate`, which runs the build that you give it, it never builds or runs what it scans. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
 
 ## Contributing
 

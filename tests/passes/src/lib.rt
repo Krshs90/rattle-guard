@@ -1,0 +1,19 @@
+//! Contracts whose meaning is in `specs/`. See `contracts.rt`.
+
+pub const LIMIT: u8 = 1_0;
+const INNER: usize = 7;
+
+mod deep {
+    pub const HIDDEN: u8 = 3;
+}
+
+pub fn larger(x: u8, y: u8) -> u8 ensures { result ≡ specs.larger x y } { x }
+pub fn hidden_bound(x: u8) -> u8 ensures { specs.IsSmall result } { x }
+pub fn says_nothing(x: &[u8]) -> bool ensures { specs.IsOk x.now } { true }
+pub fn says_nothing_twice(x: u8) -> bool ensures { x ≡ 1 → specs.IsFine x } { true }
+pub fn capped(x: u8) -> u8 ensures { result ≡ min x types.LIMIT } { x }
+pub fn unclear(x: u8) -> u8 ensures { result ≤ types.HIDDEN } { x }
+pub fn from_text(x: u8) -> bool ensures { result ≡ specs.Text.Digits.is_digit x } { true }
+pub fn passed_on(x: u8) -> bool ensures { result ≡ specs.digit x || specs.Odd.odd x } { true }
+pub fn loops(x: u8) -> u8 ensures { result ≤ specs.loop x } { x }
+pub fn over(x: u8) -> u8 requires { specs.IsSmall x } ensures { x < result } { x }

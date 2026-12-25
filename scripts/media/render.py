@@ -1,11 +1,14 @@
-"""Remakes the demo GIF and video, the lab GIF, the social card and the dashboard picture.
+"""Remakes the demo GIFs and video, the lab GIF, the social card and the dashboard picture.
 
 Everything on screen is real: it builds a small repository, runs the release
 binary on it and draws what that printed.
 
     cargo build --release
     pip install playwright && playwright install chromium   # and ffmpeg
-    python3 scripts/media/render.py
+    ANTT=.. ANTT_LIB=.. python3 scripts/media/render.py
+
+Without AnTT, it leaves `prove.gif` as it was. `vscode.gif` is a
+recording of VS Code with the extension.
 """
 
 import base64
@@ -42,37 +45,47 @@ BUILD_AFTER = BUILD.replace('"bytes",\n', '"bytes",\n    unproved = ["sort"],\n'
 SCAN = "rattle-guard scan . --diff main --new-only"
 DIFF = "git diff main"
 PASSES = "rattle-guard passes . --diff main"
+PROVE = "rattle-guard prove . --diff main"
+
+OLD = """#[total]
+pub fn larger(x: u64, y: u64) -> u64
+    ensures { result ≡ max x y }
+{ if x < y { y } else { x } }
+
+#[total]
+pub fn is_small(size: u64) -> bool
+    ensures { result ≡ true ↔ size ≤ 4096 }
+{ size <= 4096 }
+"""
+NEW = OLD.replace("result ≡ max x y", "(x ≤ result) × (y ≤ result) × (result ≡ x ⊎ result ≡ y)").replace("↔ size", "→ size")
 
 
-def record(folder: Path) -> tuple[str, str, str]:
-    """The output, with its colors, of the three commands in the demo."""
+def change(folder: Path, before: dict[str, str], after: dict[str, str]) -> None:
+    """A repository with one commit on `main` and one after it."""
 
-    def git(*args: str) -> str:
-        cmd = ["git", "-c", "user.name=demo", "-c", "user.email=demo@example.com", *args]
-        return subprocess.run(cmd, cwd=folder, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=demo", "-c", "user.email=demo@example.com", *args], cwd=folder, check=True, capture_output=True)
 
-    def write(lib: str, build: str) -> None:
-        (folder / "src").mkdir(exist_ok=True)
-        (folder / "src/lib.rt").write_text(lib, encoding="utf-8")
-        (folder / "BUILD.bazel").write_text(build, encoding="utf-8")
-
+    (folder / "src").mkdir(parents=True)
     git("init", "-q", "-b", "main")
-    write(BEFORE, BUILD)
-    git("add", ".")
-    git("commit", "-qm", "larger, proved")
-    git("checkout", "-qb", "fix-build")
-    write(AFTER, BUILD_AFTER)
-    git("commit", "-qam", "Make the build pass")
-    diff = git("diff", "main", "-U1", "--color=always")
-    # `script` gives the program a terminal, so it prints its colors.
+    for files, message in ((before, "Proved"), (after, "Make the build pass")):
+        for path, text in files.items():
+            (folder / path).write_text(text, encoding="utf-8")
+        git("add", ".")
+        git("commit", "-qm", message)
+        if files is before:
+            git("checkout", "-qb", "fix-build")
+
+
+def show(folder: Path, command: str) -> list[str]:
+    """What a command prints on a terminal, as lines of HTML."""
     env = {**os.environ, "PATH": f"{BIN.parent}:{os.environ['PATH']}", "TERM": "xterm-256color"}
     env.pop("NO_COLOR", None)
-
-    def show(command: str) -> str:
-        cmd = ["script", "-qec", command, "/dev/null"]
-        return subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8").stdout.replace("\r", "")
-
-    return diff, show(PASSES), show(SCAN)
+    # `script` gives the program a terminal, so it prints its colors.
+    cmd = ["script", "-qec", command.replace(DIFF, f"{DIFF} -U1 --color=always"), "/dev/null"]
+    text = subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8").stdout.replace("\r", "")
+    # The file headers of a diff say little in a demo.
+    return to_html("\n".join(l for l in text.split("\n") if not re.match(r"(\x1b\[[0-9;]*m)*(index|---|\+\+\+) ", l)))
 
 
 COLORS = {"31": "#f87171", "32": "#4ade80", "33": "#fbbf24", "35": "#d08bff", "36": "#38bdf8"}
@@ -117,7 +130,7 @@ body { background: #0a0a0a; color: #fafafa; font-family: Inter, "Segoe UI", syst
 DEMO = (
     BASE
     + """
-body { width: 1080px; height: 660px; padding: 0 }
+body { width: 1080px; height: __HEIGHT__px; padding: 0 }
 .bar { height: 36px; background: #15171c; border-bottom: 1px solid #262a33; display: flex; align-items: center;
   padding: 0 14px; gap: 8px; font-size: 13px; color: #8b93a1 }
 .dot { width: 11px; height: 11px; border-radius: 50%; background: #3a3f4a }
@@ -153,7 +166,7 @@ draw(0);
 )
 
 LAB_FRAME = """
-.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .lab-detail, #lab-copy { display: none !important }
+.site-header, .hero, .footer, .section-head, .section-lead, .lab-note, .more-grid, .lab-detail, #lab-copy { display: none !important }
 main.container { max-width: none; padding: 20px 26px; margin: 0 }
 .panel-body { padding: 0; margin: 0 } .chip-strip { padding-top: 0 }
 .lab-panel { display: grid; justify-items: center } .lab-says { font-size: 17px }
@@ -205,6 +218,18 @@ def encode(frames: Path, target: Path, colors: int = 0) -> None:
     else:
         how = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart"]
     subprocess.run([*source, *how, str(target)], check=True)
+
+
+def film_terminal(browser, folder: Path, height: int, scenes: list[dict]) -> Path:
+    page = browser.new_page(viewport={"width": 1080, "height": height}, device_scale_factor=1)
+    data = json.dumps({"scenes": scenes}).replace("</", "<\\/")
+    page.set_content(DEMO.replace("__HEIGHT__", str(height)).replace("__DATA__", data))
+    page.evaluate("document.fonts.ready")
+    for size in page.evaluate("scenes.map((s) => (draw(s.end - 0.01), [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))"):
+        if size[0] > 1080 or size[1] > height:
+            raise SystemExit(f"the demo doesn't fit its window: {size}")
+    ticks = [i / FPS for i in range(int(page.evaluate("duration") * FPS))]
+    return film(page, folder, ticks, lambda t: page.evaluate("t => draw(t)", t), lambda: page.inner_html("#t"))
 
 
 def film_lab(browser, folder: Path, target: Path) -> None:
@@ -263,28 +288,28 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         tmp_path = Path(tmp)
         repo = tmp_path / "bytes"
-        repo.mkdir()
-        diff, passes, scan = record(repo)
-        # The file headers of a diff say little in a demo.
-        diff = "\n".join(l for l in diff.split("\n") if not re.match(r"(\x1b\[[0-9;]*m)*(index|---|\+\+\+) ", l))
+        change(repo, {"src/lib.rt": BEFORE, "BUILD.bazel": BUILD}, {"src/lib.rt": AFTER, "BUILD.bazel": BUILD_AFTER})
         scenes = [
-            {"note": "An agent made the build pass. What did it change?", "cmd": DIFF, "out": to_html(diff), "pace": 0.03, "hold": 3.4},
-            {"note": "Which wrong answers does the new contract accept?", "cmd": PASSES, "out": to_html(passes), "pace": 0.09, "hold": 5.0},
-            {"note": "Everything that this change gave up", "cmd": SCAN, "out": to_html(scan), "pace": 0.06, "hold": 7.0, "last": True},
+            {"note": "An agent made the build pass. What did it change?", "cmd": DIFF, "out": show(repo, DIFF), "pace": 0.03, "hold": 3.4},
+            {"note": "Which wrong answers does the new contract accept?", "cmd": PASSES, "out": show(repo, PASSES), "pace": 0.09, "hold": 5.0},
+            {"note": "Everything that this change gave up", "cmd": SCAN, "out": show(repo, SCAN), "pace": 0.06, "hold": 7.0, "last": True},
         ]
         chrome = shutil.which("google-chrome") or shutil.which("chromium")
         browser = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
 
-        page = browser.new_page(viewport={"width": 1080, "height": 660}, device_scale_factor=1)
-        page.set_content(DEMO.replace("__DATA__", json.dumps({"scenes": scenes}).replace("</", "<\\/")))
-        page.evaluate("document.fonts.ready")
-        for size in page.evaluate("scenes.map((s) => (draw(s.end - 0.01), [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))"):
-            if size[0] > 1080 or size[1] > 660:
-                raise SystemExit(f"the demo doesn't fit its window: {size}")
-        ticks = [i / FPS for i in range(int(page.evaluate("duration") * FPS))]
-        frames = film(page, tmp_path / "demo", ticks, lambda t: page.evaluate("t => draw(t)", t), lambda: page.inner_html("#t"))
+        frames = film_terminal(browser, tmp_path / "demo", 660, scenes)
         encode(frames, assets / "demo.gif", 64)
         encode(frames, ROOT / "demo.mp4")
+        if os.environ.get("ANTT"):
+            repo = tmp_path / "rewrite"
+            change(repo, {"src/lib.rt": OLD}, {"src/lib.rt": NEW})
+            scenes = [
+                {"note": "Two contracts in new words. Do they still say the same?", "cmd": DIFF, "out": show(repo, DIFF), "pace": 0.03, "hold": 4.0},
+                {"note": "Ask AnTT, for every input", "cmd": PROVE, "out": show(repo, PROVE), "pace": 0.09, "hold": 7.0, "last": True},
+            ]
+            encode(film_terminal(browser, tmp_path / "prove", 470, scenes), assets / "prove.gif", 64)
+        for name in ("prove.gif", "vscode.gif"):
+            shutil.copy(assets / name, ROOT / "site" / name)
         film_lab(browser, tmp_path / "lab", assets / "lab.gif")
 
         card = browser.new_page(viewport={"width": 1200, "height": 630})

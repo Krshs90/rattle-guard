@@ -20,7 +20,10 @@ cargo build --release
 node scripts/check_parity.mjs
 node scripts/fuzz.mjs 10
 python3 scripts/accuracy.py
+(cd editors/vscode && npm test)
 ```
+
+With [AnTT](https://github.com/anthropics/rattle/tree/main/antt) built, set `ANTT` to the program and `ANTT_LIB` to `antt/lib`. Then `cargo test` also tests `prove`, and `python3 scripts/check_with_antt.py` checks this tool's arithmetic against AnTT's.
 
 `scripts/accuracy.py` rewrites `docs/accuracy.md` from `accuracy/cases.md`. A contract that fooled the tool makes a good new case, even if nothing catches it yet.
 
@@ -28,7 +31,7 @@ python3 scripts/accuracy.py
 
 1. Register the rule metadata in `src/rules.rs` (`RG0XX`).
 2. Add the detection logic in `src/scanner.rs`.
-3. Do the same in `site/engine.js`, which is the browser's copy. `site/passes.js` is the copy of `src/passes.rs`. `check_parity.mjs` compares the two.
+3. Do the same in `site/engine.js`, which is the browser's copy. `site/passes.js`, `site/eval.js` and `site/specs.js` are the copies of `src/passes.rs`, `src/eval.rs` and `src/specs.rs`. The VS Code extension uses the same files. `check_parity.mjs` compares the two.
 4. Add cases that must match and cases that must not to `tests/regressions.rs`, in real Rattle syntax.
 5. Document the rule in `docs/rules.md` and the README.
 

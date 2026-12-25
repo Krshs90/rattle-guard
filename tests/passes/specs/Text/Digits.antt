@@ -1,0 +1,3 @@
+from std.Bool use Bool, ◌&&◌
+is_digit : (byte : ℕ) → Bool
+is_digit byte = leb 48 byte && ltb byte 58

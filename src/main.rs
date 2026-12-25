@@ -1,17 +1,22 @@
 mod baseline;
 mod config;
+mod deps;
+mod eval;
 mod expr;
 mod git;
 mod json;
 mod lexer;
 mod mcp;
 mod model;
+mod mutate;
 mod output;
 mod passes;
+mod prove;
 mod review;
 mod rules;
 mod scanner;
 mod scoring;
+mod specs;
 
 use std::env;
 use std::fs;
@@ -48,7 +53,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v0.5.0
+        uses: Krshs90/rattle-guard@v0.6.0
         with:
           path: "."
           min-score: "80"
@@ -96,6 +101,10 @@ fn run() -> ExitCode {
         "explain" => cmd_explain(&args[1..]),
         "review" => cmd_review(&args[1..]),
         "passes" => cmd_passes(&args[1..]),
+        "comment" => cmd_comment(&args[1..]),
+        "deps" => cmd_deps(&args[1..]),
+        "mutate" => cmd_mutate(&args[1..]),
+        "prove" => cmd_prove(&args[1..]),
         "mcp" => cmd_mcp(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
@@ -168,6 +177,10 @@ struct ScanArgs {
     config: Option<String>,
     diff: Option<String>,
     new_only: bool,
+    links: Option<String>,
+    antt: Option<String>,
+    max: Option<usize>,
+    only: Option<String>,
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
@@ -187,6 +200,10 @@ impl ScanArgs {
             config: None,
             diff: None,
             new_only: false,
+            links: None,
+            antt: None,
+            max: None,
+            only: None,
             baseline: None,
             write_baseline: None,
             min_score: None,
@@ -231,6 +248,15 @@ impl ScanArgs {
                 "--config" | "-c" => out.config = Some(value("a path to rattle-guard.toml")?),
                 "--diff" => out.diff = Some(value("a git base ref (e.g. origin/main)")?),
                 "--new-only" => out.new_only = true,
+                "--antt" => out.antt = Some(value("the path of AnTT's program")?),
+                "--max" => {
+                    let text = value("how many to try")?;
+                    let max = text.parse().ok().filter(|n| *n > 0);
+                    out.max =
+                        Some(max.ok_or_else(|| format!("invalid --max '{}'", visible(&text)))?);
+                }
+                "--only" => out.only = Some(value("a file or folder")?),
+                "--links" => out.links = Some(value("the URL of a commit's files")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
                 "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
                 "--min-score" => {
@@ -444,6 +470,127 @@ fn cmd_passes(args: &[String]) -> ExitCode {
     })
 }
 
+fn cmd_prove(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let prover = prove::Prover::find(args.antt.as_deref())?;
+        let found = prove::run(Path::new(&args.target), &opts, &prover)?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => {
+                let text = found.text(&args.target);
+                if args.no_color || !std::io::stdout().is_terminal() {
+                    text
+                } else {
+                    text.replace("\n    PROVED", "\n    \x1b[1;32mPROVED\x1b[0m")
+                        .replace("\n    Not proved", "\n    \x1b[1;33mNot proved\x1b[0m")
+                }
+            }
+            _ => return Err("`prove` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(args.strict && found.has_bad())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_mutate(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        // The rest belongs to the command, whatever it looks like.
+        let cut = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        let mut own = ScanArgs::parse(&args[..cut])?;
+        if own.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let command = args.get(cut + 1..).unwrap_or_default().to_vec();
+        if command.is_empty() {
+            return Err("give the command that checks your code, as in: rattle-guard mutate . -- bazel build //:my_crate".into());
+        }
+        let opts = own.options()?;
+        let settings = mutate::Settings {
+            most: own.max.unwrap_or(20),
+            only: own.only.clone(),
+            command,
+        };
+        let found = mutate::run(Path::new(&own.target), &opts, &settings, |line| {
+            eprint!("{line}")
+        })?;
+        emit(&match own.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(),
+            _ => return Err("`mutate` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(own.strict && found.has_accepted())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_deps(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let found =
+            deps::run(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(&args.target, args.all),
+            _ => return Err("`deps` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(args.strict && found.has_trust())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_comment(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(());
+        }
+        if args.diff.is_none() {
+            return Err("`comment` needs --diff REF".into());
+        }
+        args.new_only = true;
+        let opts = args.options()?;
+        let target = Path::new(&args.target);
+        let failed = |e: std::io::Error| visible(&e.to_string());
+        let report = scan_path_with_options(target, &opts).map_err(failed)?;
+        let opened = passes::run(target, &opts).map_err(failed)?.opened;
+        emit(&output::comment::render(
+            &report,
+            &opened.unwrap_or_default(),
+            args.links.as_deref(),
+        ));
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn cmd_explain(args: &[String]) -> ExitCode {
     let [id] = args else {
         eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
@@ -559,6 +706,17 @@ COMMANDS:
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
     init [PATH]      Add .github/workflows/rattle-guard.yml (--force to overwrite)
+    prove [PATH]     Have AnTT prove what contracts say of every input. With
+                     --diff REF, that a rewritten contract isn't weaker.
+                     Needs AnTT: --antt PATH, or $ANTT, or antt on the PATH
+    mutate [PATH] -- COMMAND
+                     Make small mistakes in a copy of the code, and show the ones
+                     that COMMAND, such as your build, still accepts.
+                     --max N (default 20), --only FILE
+    deps [PATH]      Show what each crate trusts without proof, through the
+                     crates below it. --strict exits 1 if there is any
+    comment [PATH]   Print what a change does, as Markdown for its pull request.
+                     Needs --diff REF. --links URL makes the places links
     badge [PATH]     Print a Markdown badge (or --svg)
 
 SCAN OPTIONS:

@@ -1,0 +1,50 @@
+{
+  "name": "rattle-guard",
+  "displayName": "Rattle Guard",
+  "description": "Shows what your Rattle contracts let through, as you type",
+  "version": "0.6.0",
+  "publisher": "krshs90",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Krshs90/rattle-guard.git", "directory": "editors/vscode" },
+  "homepage": "https://krshs90.github.io/rattle-guard/",
+  "bugs": { "url": "https://github.com/Krshs90/rattle-guard/issues" },
+  "icon": "icon.png",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Linters"],
+  "keywords": ["rattle", "antt", "contracts", "formal verification", "proof"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      { "command": "rattleGuard.openLab", "title": "Open This Contract in the Lab", "category": "Rattle Guard" }
+    ],
+    "menus": {
+      "commandPalette": [{ "command": "rattleGuard.openLab", "when": "resourceExtname == .rt" }]
+    },
+    "configuration": {
+      "title": "Rattle Guard",
+      "properties": {
+        "rattleGuard.minimumSeverity": {
+          "type": "string",
+          "enum": ["info", "low", "medium", "high", "critical"],
+          "default": "medium",
+          "description": "The least severe finding to show."
+        },
+        "rattleGuard.showAnswers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show above each public function which answers its contract lets through."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test",
+    "package": "node build.mjs && npx --yes @vscode/vsce@3 package --no-dependencies"
+  }
+}

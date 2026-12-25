@@ -3,7 +3,7 @@
 //! A checkout's own `.git/config` can name programs to run. These calls turn
 //! off every such hook, and never fetch.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -200,6 +200,32 @@ pub fn file_at(dir: &Path, commit: &str, rel_path: &str) -> Option<String> {
     let spec = format!("{commit}:./{rel_path}");
     output(git(dir).args(["cat-file", "blob", &spec]))
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The files that were there at `commit`, by path. `paths` are relative to `dir`.
+pub fn files_at(dir: &Path, commit: &str, paths: &[&str]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Some(tree) = output(git(dir).args(["ls-tree", "-r", "-z", commit])) else {
+        return out;
+    };
+    let tree = String::from_utf8_lossy(&tree);
+    let wanted: HashSet<&str> = paths.iter().copied().collect();
+    let found: Vec<(&str, &str)> = tree
+        .split('\0')
+        .filter_map(|entry| {
+            let (head, path) = entry.split_once('\t')?;
+            let id = head.strip_prefix("100")?.split(' ').nth(2)?;
+            wanted.contains(path).then_some((id, path))
+        })
+        .collect();
+    let ids: Vec<&str> = found.iter().map(|(id, _)| *id).collect();
+    let mut at = 0;
+    blobs(dir, &ids, |blob| {
+        let text = String::from_utf8_lossy(blob).into_owned();
+        out.insert(found[at].1.to_string(), text);
+        at += 1;
+    });
+    out
 }
 
 /// Where `dir` is inside its repository, such as `crates/json/`.

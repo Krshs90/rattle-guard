@@ -1,3 +1,4 @@
+pub mod comment;
 pub mod github;
 pub mod html;
 pub mod json;

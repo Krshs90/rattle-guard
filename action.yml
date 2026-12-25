@@ -50,6 +50,10 @@ inputs:
     description: "Show findings on the changed lines of a pull request"
     required: false
     default: "true"
+  comment:
+    description: "On a pull request, keep one comment that says what the change does. Needs `pull-requests: write` and fetch-depth: 0"
+    required: false
+    default: "false"
 
 runs:
   using: "composite"
@@ -76,6 +80,11 @@ runs:
         INPUT_NEW_ONLY: ${{ inputs.new-only }}
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_BASE: ${{ github.base_ref }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         BIN="$ACTION_PATH/target/release/rattle-guard"
         COMMON=()
@@ -111,5 +120,8 @@ runs:
         fi
         if [ -n "$INPUT_HTML_REPORT" ]; then
           GATE+=("--html" "$INPUT_HTML_REPORT")
+        fi
+        if [ "$INPUT_COMMENT" = "true" ] && [ -n "$PR_NUMBER" ]; then
+          BIN="$BIN" bash "$ACTION_PATH/scripts/pr_comment.sh"
         fi
         "$BIN" scan "${COMMON[@]}" "${GATE[@]}" -- "$INPUT_PATH"

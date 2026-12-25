@@ -14,7 +14,7 @@ use crate::scanner::{
 };
 
 /// What makes a build rest on something unproved.
-const TRUST_RULES: &[&str] = &["RG003", "RG004", "RG005", "RG007", "RG011", "RG019"];
+pub const TRUST_RULES: &[&str] = &["RG003", "RG004", "RG005", "RG007", "RG011", "RG019"];
 
 /// The names after `specs.` and `types.` in a clause, without their modules.
 fn cited(body: &str) -> BTreeSet<String> {

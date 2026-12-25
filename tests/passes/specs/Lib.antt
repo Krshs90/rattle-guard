@@ -1,0 +1,26 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.Bool use ltb
+from std.Bool use cond
+pub from Rattle.passes.specs.Text.Digits use is_digit as digit
+pub mod Text
+pub mod Odd
+
+abbrev pub larger : (x y : ℕ) → ℕ
+larger x y =
+    cond (ltb x y) y x
+
+-- Less than it seems.
+IsSmall : ℕ → Type 0
+IsSmall n = n < LIMIT + 1
+
+LIMIT : ℕ
+LIMIT = 9
+
+IsOk : List ℕ → Type 0
+IsOk _ = ⊤
+
+IsFine : ℕ → Type 0
+IsFine n = n ≡ n ⊎ Unit
+
+loop : ℕ → ℕ
+loop n = loop (n + 1)

@@ -6,11 +6,12 @@
 //! contract that it can't read exactly undecided. `site/passes.js` has the same
 //! code, and `scripts/check_parity.mjs` compares them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::io;
 use std::path::Path;
 
+use crate::eval::{eval, is_plain_name, parse, Expr, Scope, Value};
 use crate::expr::split_conjuncts;
 use crate::git;
 use crate::lexer::{clean_rt, find_word, parse_fns, FnDecl, LineIndex};
@@ -19,295 +20,15 @@ use crate::output::text::visible;
 use crate::scanner::{
     opaque_type, read_text_lossy, source_files, split_top_level_commas, ScanOptions,
 };
-
-/// A value, or a claim that holds or not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Value {
-    Num(u128),
-    Bool(bool),
-    Prop(bool),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Op {
-    To,
-    Iff,
-    Or,
-    And,
-    Same,
-    Differs,
-    BoolOr,
-    BoolAnd,
-    Le,
-    Lt,
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-    Pow,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Side {
-    Left,
-    Right,
-    Neither,
-}
-
-impl Op {
-    fn read(word: &str) -> Option<Op> {
-        Some(match word {
-            "→" => Op::To,
-            "↔" => Op::Iff,
-            "⊎" | "∨₁" => Op::Or,
-            "×" => Op::And,
-            "≡" => Op::Same,
-            "≢" => Op::Differs,
-            "||" => Op::BoolOr,
-            "&&" => Op::BoolAnd,
-            "≤" => Op::Le,
-            "<" => Op::Lt,
-            "+" => Op::Add,
-            "-" => Op::Sub,
-            "*" => Op::Mul,
-            "/" => Op::Div,
-            "%" => Op::Rem,
-            "^" => Op::Pow,
-            _ => return None,
-        })
-    }
-
-    /// How tightly it binds, and to which side it groups, as AnTT declares.
-    fn fixity(self) -> (u8, Side) {
-        match self {
-            Op::To => (0, Side::Right),
-            Op::Iff => (1, Side::Neither),
-            Op::Or => (2, Side::Right),
-            Op::And => (3, Side::Right),
-            Op::Same | Op::Differs => (4, Side::Neither),
-            Op::BoolOr => (30, Side::Left),
-            Op::BoolAnd => (35, Side::Left),
-            Op::Le | Op::Lt => (50, Side::Neither),
-            Op::Add | Op::Sub => (65, Side::Left),
-            Op::Mul | Op::Div | Op::Rem => (70, Side::Left),
-            Op::Pow => (75, Side::Right),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Expr {
-    Is(Value),
-    Name(String),
-    Call(&'static str, Vec<Expr>),
-    Bin(Op, Box<Expr>, Box<Expr>),
-}
-
-/// The prelude's functions that this knows, with how many arguments each takes.
-const FUNCTIONS: [(&str, usize); 8] = [
-    ("min", 2),
-    ("max", 2),
-    ("ltb", 2),
-    ("leb", 2),
-    ("eqb", 2),
-    ("not", 1),
-    ("cond", 3),
-    ("¬", 1),
-];
-
-/// A clause with more words than this is left undecided. The parser recurses.
-const MAX_WORDS: usize = 400;
-
-/// Splits a clause as AnTT does: only spaces and brackets end a name, so
-/// `x+1` is one name and not a sum.
-fn words(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut word = String::new();
-    for ch in text.chars() {
-        if ch.is_whitespace() || matches!(ch, '(' | ')') {
-            if !word.is_empty() {
-                out.push(std::mem::take(&mut word));
-            }
-            if !ch.is_whitespace() {
-                out.push(ch.to_string());
-            }
-        } else {
-            word.push(ch);
-        }
-    }
-    if !word.is_empty() {
-        out.push(word);
-    }
-    out
-}
-
-struct Parser {
-    words: Vec<String>,
-    at: usize,
-}
-
-impl Parser {
-    fn peek(&self) -> Option<&str> {
-        self.words.get(self.at).map(String::as_str)
-    }
-
-    fn binary(&mut self, least: u8) -> Option<Expr> {
-        let mut left = self.application()?;
-        // The level of an operator that doesn't group, once one was read.
-        let mut closed = None;
-        while let Some(op) = self.peek().and_then(Op::read) {
-            let (level, side) = op.fixity();
-            if level < least {
-                break;
-            }
-            if closed == Some(level) {
-                return None;
-            }
-            self.at += 1;
-            let right = self.binary(if side == Side::Right {
-                level
-            } else {
-                level + 1
-            })?;
-            // `A ⊎ B` after a tighter left side is fine, but not `a ≡ b ≡ c`.
-            closed = (side == Side::Neither).then_some(level);
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
-        }
-        Some(left)
-    }
-
-    fn application(&mut self) -> Option<Expr> {
-        let function = self
-            .peek()
-            .and_then(|w| FUNCTIONS.iter().find(|(name, _)| *name == w));
-        if let Some(&(name, arity)) = function {
-            self.at += 1;
-            let args = (0..arity)
-                .map(|_| self.atom())
-                .collect::<Option<Vec<_>>>()?;
-            return (!self.starts_atom()).then_some(Expr::Call(name, args));
-        }
-        let atom = self.atom()?;
-        // Any other application, such as `specs.larger x y`, isn't known here.
-        (!self.starts_atom()).then_some(atom)
-    }
-
-    fn starts_atom(&self) -> bool {
-        self.peek()
-            .is_some_and(|w| w != ")" && Op::read(w).is_none())
-    }
-
-    fn atom(&mut self) -> Option<Expr> {
-        let word = self.peek()?.to_string();
-        self.at += 1;
-        match word.as_str() {
-            "(" => {
-                let inner = self.binary(0)?;
-                if self.peek() != Some(")") {
-                    return None;
-                }
-                self.at += 1;
-                Some(inner)
-            }
-            "true" => Some(Expr::Is(Value::Bool(true))),
-            "false" => Some(Expr::Is(Value::Bool(false))),
-            "⊤" => Some(Expr::Is(Value::Prop(true))),
-            "⊥" => Some(Expr::Is(Value::Prop(false))),
-            _ if word.bytes().all(|b| b.is_ascii_digit()) => {
-                word.parse().ok().map(|n| Expr::Is(Value::Num(n)))
-            }
-            _ if is_plain_name(&word) => Some(Expr::Name(word)),
-            _ => None,
-        }
-    }
-}
-
-fn is_plain_name(word: &str) -> bool {
-    let mut bytes = word.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && word != "_"
-        && FUNCTIONS.iter().all(|(name, _)| *name != word)
-}
-
-fn parse(text: &str) -> Option<Expr> {
-    let words = words(text);
-    if words.is_empty() || words.len() > MAX_WORDS {
-        return None;
-    }
-    let mut parser = Parser { words, at: 0 };
-    let expr = parser.binary(0)?;
-    (parser.at == parser.words.len()).then_some(expr)
-}
-
-/// The names in scope, with their values. `result` is one of them.
-type Scope<'a> = [(&'a str, Value)];
-
-fn eval(expr: &Expr, scope: &Scope) -> Option<Value> {
-    use Value::{Bool, Num, Prop};
-    Some(match expr {
-        Expr::Is(value) => *value,
-        Expr::Name(name) => scope.iter().find(|(n, _)| n == name)?.1,
-        Expr::Call(name, args) => {
-            let args = args
-                .iter()
-                .map(|a| eval(a, scope))
-                .collect::<Option<Vec<_>>>()?;
-            match (*name, args.as_slice()) {
-                ("min", [Num(a), Num(b)]) => Num(*a.min(b)),
-                ("max", [Num(a), Num(b)]) => Num(*a.max(b)),
-                ("ltb", [Num(a), Num(b)]) => Bool(a < b),
-                ("leb", [Num(a), Num(b)]) => Bool(a <= b),
-                ("eqb", [Num(a), Num(b)]) => Bool(a == b),
-                ("not", [Bool(a)]) => Bool(!a),
-                ("¬", [Prop(a)]) => Prop(!a),
-                ("cond", [Bool(c), a, b])
-                    if std::mem::discriminant(a) == std::mem::discriminant(b) =>
-                {
-                    if *c {
-                        *a
-                    } else {
-                        *b
-                    }
-                }
-                _ => return None,
-            }
-        }
-        Expr::Bin(op, left, right) => {
-            match (*op, eval(left, scope)?, eval(right, scope)?) {
-                (Op::To, Prop(a), Prop(b)) => Prop(!a || b),
-                (Op::Iff, Prop(a), Prop(b)) => Prop(a == b),
-                (Op::Or, Prop(a), Prop(b)) => Prop(a || b),
-                (Op::And, Prop(a), Prop(b)) => Prop(a && b),
-                (Op::Same, Num(a), Num(b)) => Prop(a == b),
-                (Op::Same, Bool(a), Bool(b)) => Prop(a == b),
-                (Op::Differs, Num(a), Num(b)) => Prop(a != b),
-                (Op::Differs, Bool(a), Bool(b)) => Prop(a != b),
-                (Op::BoolOr, Bool(a), Bool(b)) => Bool(a || b),
-                (Op::BoolAnd, Bool(a), Bool(b)) => Bool(a && b),
-                (Op::Le, Num(a), Num(b)) => Prop(a <= b),
-                (Op::Lt, Num(a), Num(b)) => Prop(a < b),
-                (Op::Add, Num(a), Num(b)) => Num(a.checked_add(b)?),
-                // On ℕ, `-` stops at 0, `a / 0` is 0 and `a % 0` is `a`.
-                (Op::Sub, Num(a), Num(b)) => Num(a.saturating_sub(b)),
-                (Op::Mul, Num(a), Num(b)) => Num(a.checked_mul(b)?),
-                (Op::Div, Num(a), Num(b)) => Num(a.checked_div(b).unwrap_or(0)),
-                (Op::Rem, Num(a), Num(b)) => Num(a.checked_rem(b).unwrap_or(a)),
-                (Op::Pow, Num(a), Num(b)) => Num(a.checked_pow(u32::try_from(b).ok()?)?),
-                _ => return None,
-            }
-        }
-    })
-}
+use crate::specs::{self, cites_own, Specs};
 
 /// A type whose values a clause sees as numbers or booleans, by its largest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Type {
+pub enum Type {
     Bool,
     Unsigned(u128),
+    /// `usize`. It has at least 32 bits, and no value that is tried needs more.
+    Size,
 }
 
 impl Type {
@@ -316,23 +37,40 @@ impl Type {
             "bool" => Type::Bool,
             "u8" => Type::Unsigned(u128::from(u8::MAX)),
             "u16" => Type::Unsigned(u128::from(u16::MAX)),
-            // A `usize` has at least 32 bits, and no value here needs more.
-            "u32" | "usize" => Type::Unsigned(u128::from(u32::MAX)),
+            "usize" => Type::Size,
+            "u32" => Type::Unsigned(u128::from(u32::MAX)),
             "u64" => Type::Unsigned(u128::from(u64::MAX)),
             "u128" => Type::Unsigned(u128::MAX),
             _ => return None,
         })
     }
+
+    /// The largest number of this type. Rattle builds only for 64 bits.
+    pub fn most(self) -> Option<u128> {
+        match self {
+            Type::Bool => None,
+            Type::Unsigned(most) => Some(most),
+            Type::Size => Some(u128::from(u64::MAX)),
+        }
+    }
+
+    /// The largest to try.
+    fn most_tried(self) -> u128 {
+        match self {
+            Type::Size => u128::from(u32::MAX),
+            _ => self.most().unwrap_or(1),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
-struct Contract {
+pub struct Contract {
     name: String,
     line: usize,
-    params: Vec<(String, Type)>,
-    result: Type,
-    requires: Vec<Expr>,
-    ensures: Vec<Expr>,
+    pub params: Vec<(String, Type)>,
+    pub result: Type,
+    pub requires: Vec<Expr>,
+    pub ensures: Vec<Expr>,
     /// The `ensures` clauses as they are written.
     text: Vec<String>,
     requires_text: Vec<String>,
@@ -340,7 +78,15 @@ struct Contract {
 }
 
 /// Reads a contract, or returns `None` if any part of it isn't understood.
-fn contract(decl: &FnDecl, line: usize) -> Option<Contract> {
+fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
+    let read = |text: &str| {
+        let expr = parse(text)?;
+        if cites_own(&expr) {
+            specs.expand(&expr)
+        } else {
+            Some(expr)
+        }
+    };
     let result = Type::read(decl.return_type.as_deref()?)?;
     let mut params = Vec::new();
     for param in split_top_level_commas(&decl.params) {
@@ -359,9 +105,9 @@ fn contract(decl: &FnDecl, line: usize) -> Option<Contract> {
     for clause in &decl.clauses {
         match clause.keyword {
             "ensures" if !clause.io => {
-                ensures.push(parse(&clause.body)?);
+                ensures.push(read(&clause.body)?);
             }
-            "requires" if !clause.io => requires.push(parse(&clause.body)?),
+            "requires" if !clause.io => requires.push(read(&clause.body)?),
             // These say when it may panic, and not what it returns.
             "panics_only_if" | "total_if" => {}
             _ => return None,
@@ -472,14 +218,22 @@ fn always_fits(decl: &FnDecl) -> Option<String> {
 fn least(ty: Type) -> Value {
     match ty {
         Type::Bool => Value::Bool(false),
-        Type::Unsigned(_) => Value::Num(0),
+        _ => Value::Num(0),
     }
 }
+
+/// The most operations to spend on one contract, or nearly.
+const MAX_WORK: usize = 3_000_000;
 
 /// How many values to try for each parameter, by how many there are.
 const TRIES: [usize; 5] = [0, 14, 14, 9, 6];
 
 impl Contract {
+    pub fn has_types_of(&self, other: &Contract) -> bool {
+        let types = |c: &Contract| c.params.iter().map(|(_, t)| *t).collect::<Vec<_>>();
+        self.result == other.result && types(self) == types(other)
+    }
+
     fn scope<'a>(&'a self, inputs: &[Value]) -> Vec<(&'a str, Value)> {
         self.params
             .iter()
@@ -517,14 +271,15 @@ impl Contract {
         for (i, (_, ty)) in self.params.iter().enumerate() {
             lists.push(match ty {
                 Type::Bool => vec![Value::Bool(true), Value::Bool(false)],
-                Type::Unsigned(most) => {
+                _ => {
+                    let most = ty.most_tried();
                     // Parameters start at 1, 2, 3 .. so that they differ.
                     let first = i as u128 + 1;
-                    let small = (0..4).map(|k| (first + k) % 5).chain([0, *most]);
+                    let small = (0..4).map(|k| (first + k) % 5).chain([0, most]);
                     let mut list: Vec<Value> = Vec::new();
                     for n in small.chain(constants.iter().copied()).chain([10]) {
                         let value = Value::Num(n);
-                        if n <= *most && !list.contains(&value) && list.len() < tries {
+                        if n <= most && !list.contains(&value) && list.len() < tries {
                             list.push(value);
                         }
                     }
@@ -546,6 +301,9 @@ impl Contract {
                 .collect();
         }
         all.retain(|inputs| self.accepts(inputs));
+        // A long claim gets fewer inputs, so that none takes long.
+        let size: usize = self.ensures.iter().map(Expr::size).sum();
+        all.truncate((MAX_WORK / (size * 256)).max(8));
         all
     }
 
@@ -561,7 +319,7 @@ impl Contract {
         let most = match self.result {
             Type::Bool => return vec![Value::Bool(false), Value::Bool(true)],
             Type::Unsigned(255) => return (0..=255).map(Value::Num).collect(),
-            Type::Unsigned(most) => most,
+            ty => ty.most_tried(),
         };
         let scope = self.scope(inputs);
         let mut near: BTreeSet<u128> = [0, 1, 2, most].into();
@@ -722,7 +480,7 @@ fn renames_prelude(clean: &str) -> bool {
     })
 }
 
-fn functions(raw: &str) -> Vec<Function> {
+fn functions(raw: &str, specs: &Specs) -> Vec<Function> {
     let clean = clean_rt(raw);
     let odd = renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();
@@ -734,7 +492,11 @@ fn functions(raw: &str) -> Vec<Function> {
             let line = lines.locate(decl.offset).0;
             Function {
                 line,
-                contract: if odd { None } else { contract(&decl, line) },
+                contract: if odd {
+                    None
+                } else {
+                    contract(&decl, line, specs)
+                },
                 pinned: pinned(&decl),
                 decl,
             }
@@ -751,8 +513,8 @@ fn ensures_text(decl: &FnDecl) -> Vec<String> {
 }
 
 /// What each public contract in a file lets through.
-pub fn check_file(file: &str, raw: &str) -> Vec<Entry> {
-    functions(raw)
+pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Entry> {
+    functions(raw, specs)
         .into_iter()
         .map(|f| Entry {
             verdict: match (f.contract.as_ref().map(judge), f.pinned) {
@@ -783,6 +545,9 @@ pub struct Opened {
     pub new: String,
     /// Whether it tried every value of the type, so that `old` is complete.
     pub tried_all: bool,
+    /// Whether every old answer that was tried still fits. If one doesn't, the
+    /// contract says something else, and not only less.
+    pub is_weaker: bool,
 }
 
 impl Opened {
@@ -802,11 +567,11 @@ impl Opened {
 }
 
 fn compare(file: &str, old: &Contract, new: &Contract) -> Option<Opened> {
-    let types = |c: &Contract| c.params.iter().map(|(_, t)| *t).collect::<Vec<_>>();
-    if old.result != new.result || types(old) != types(new) {
+    if !new.has_types_of(old) {
         return None;
     }
     let constants: BTreeSet<u128> = &old.constants() | &new.constants();
+    let mut changed = None;
     for input in new.inputs(&constants) {
         // The old contract said nothing of a call that it didn't accept.
         if !old.accepts(&input) {
@@ -817,16 +582,18 @@ fn compare(file: &str, old: &Contract, new: &Contract) -> Option<Opened> {
         results.sort_unstable();
         results.dedup();
         let (mut before, mut opened) = (Vec::<Value>::new(), Vec::new());
+        let mut is_weaker = true;
         for result in results {
             let (was, is) = (old.allows(&input, result)?, new.allows(&input, result)?);
             if was {
                 before.push(result);
+                is_weaker &= is;
             } else if is {
                 opened.push(result);
             }
         }
         if !opened.is_empty() && !before.is_empty() {
-            return Some(Opened {
+            let found = Opened {
                 name: new.name.clone(),
                 file: file.to_string(),
                 line: new.line,
@@ -836,10 +603,15 @@ fn compare(file: &str, old: &Contract, new: &Contract) -> Option<Opened> {
                 old: list(&before),
                 new: list(&opened),
                 tried_all: new.tries_all(),
-            });
+                is_weaker,
+            };
+            if is_weaker {
+                return Some(found);
+            }
+            changed.get_or_insert(found);
         }
     }
-    None
+    changed
 }
 
 /// A contract that said what `result` equals, and now fits several answers.
@@ -867,14 +639,19 @@ fn unpinned(file: &str, old: &FnDecl, new: &Contract) -> Option<Opened> {
         old: String::new(),
         new: answers,
         tried_all: new.tries_all(),
+        is_weaker: true,
     })
 }
 
 /// What changed contracts in a file now let through.
-pub fn compare_files(file: &str, old_raw: &str, new_raw: &str) -> Vec<Opened> {
-    let old = functions(old_raw);
+pub fn compare_files(
+    file: &str,
+    (old_raw, old_specs): (&str, &Specs),
+    (new_raw, new_specs): (&str, &Specs),
+) -> Vec<Opened> {
+    let old = functions(old_raw, old_specs);
     let mut out = Vec::new();
-    for new in functions(new_raw) {
+    for new in functions(new_raw, new_specs) {
         // Functions that share a name can't be told apart for sure.
         let mut same = old.iter().filter(|f| f.decl.name == new.decl.name);
         let (Some(before), None, Some(after)) = (same.next(), same.next(), &new.contract) else {
@@ -897,8 +674,60 @@ pub struct Passes {
     pub opened: Option<Vec<Opened>>,
 }
 
-pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Passes> {
-    let mut out = Passes::default();
+/// The text of each file of a folder or file, by its path there.
+type Files = BTreeMap<String, String>;
+
+fn is_read(path: &str) -> bool {
+    path.ends_with(".rt") || path.ends_with(".antt")
+}
+
+/// The files of a scan with what their specs define, now and at the base.
+#[derive(Default)]
+pub struct Context {
+    files: Files,
+    old_files: Files,
+    pub specs: BTreeMap<String, Specs>,
+    pub old_specs: BTreeMap<String, Specs>,
+    /// The answers that a change let in. Empty without a base.
+    pub opened: Vec<Opened>,
+}
+
+/// The specs of the crate that a file belongs to.
+pub fn specs_of<'a>(all: &'a BTreeMap<String, Specs>, file: &str) -> Option<&'a Specs> {
+    all.get(specs::crate_of(file))
+}
+
+pub fn context(target: &Path, opts: &ScanOptions) -> io::Result<Context> {
+    let mut out = Context::default();
+    // A definition can be in a file that didn't change.
+    let everything = ScanOptions {
+        only_files: None,
+        ..opts.clone()
+    };
+    for (path, rel) in source_files(target, &everything)? {
+        if is_read(&rel) {
+            out.files.insert(rel, read_text_lossy(&path)?);
+        }
+    }
+    out.specs = read_specs(&out.files);
+    let Some(base) = &opts.diff_base else {
+        return Ok(out);
+    };
+
+    // Every contract of a crate with a change can mean something else now.
+    let is_changed = |rel: &str| opts.only_files.as_ref().is_none_or(|f| f.contains(rel));
+    let changed: BTreeSet<&str> = out
+        .files
+        .keys()
+        .filter(|rel| is_changed(rel))
+        .map(|rel| specs::crate_of(rel))
+        .collect();
+    let paths: Vec<&str> = out
+        .files
+        .keys()
+        .map(String::as_str)
+        .filter(|rel| changed.contains(specs::crate_of(rel)))
+        .collect();
     let dir = if target.is_dir() {
         target
     } else {
@@ -907,22 +736,128 @@ pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Passes> {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."))
     };
-    let base = opts.diff_base.as_deref().map(|b| git::merge_base(dir, b));
-    let mut opened = Vec::new();
-    for (path, rel) in source_files(target, opts)? {
-        if !rel.ends_with(".rt") {
+    let old = git::files_at(dir, &git::merge_base(dir, base), &paths);
+    out.old_specs = read_specs(&old);
+    let none = Specs::default();
+    for rel in paths.iter().filter(|rel| rel.ends_with(".rt")) {
+        let Some(before) = old.get(*rel) else {
             continue;
-        }
-        let raw = read_text_lossy(&path)?;
-        out.entries.extend(check_file(&rel, &raw));
-        if let Some(commit) = &base {
-            if let Some(old) = git::file_at(dir, commit, &rel) {
-                opened.extend(compare_files(&rel, &old, &raw));
+        };
+        out.opened.extend(compare_files(
+            rel,
+            (before, specs_of(&out.old_specs, rel).unwrap_or(&none)),
+            (&out.files[*rel], specs_of(&out.specs, rel).unwrap_or(&none)),
+        ));
+    }
+    out.old_files = old;
+    Ok(out)
+}
+
+/// A public contract, and with a base, the one that it had there.
+pub struct Pair {
+    pub name: String,
+    pub file: String,
+    pub line: usize,
+    pub now: Option<Contract>,
+    pub before: Option<Contract>,
+    pub verdict: Verdict,
+    /// Whether a clause says what `result` equals, whatever its type.
+    pub is_pinned: bool,
+    /// A sentence with an answer that it allows and maybe shouldn't.
+    pub example: Option<String>,
+}
+
+impl Pair {
+    pub fn is_read(&self, is_diff: bool) -> bool {
+        self.now.is_some() && (!is_diff || self.before.is_some())
+    }
+}
+
+/// The public contracts, or with a base, the ones that say something else now.
+pub fn pairs(target: &Path, opts: &ScanOptions) -> io::Result<Vec<Pair>> {
+    let context = context(target, opts)?;
+    let none = Specs::default();
+    let mut out = Vec::new();
+    for (rel, raw) in context.files.iter().filter(|(rel, _)| rel.ends_with(".rt")) {
+        let old = match (&opts.diff_base, context.old_files.get(rel)) {
+            (None, _) => Vec::new(),
+            (Some(_), Some(old)) => {
+                functions(old, specs_of(&context.old_specs, rel).unwrap_or(&none))
             }
+            (Some(_), None) => continue,
+        };
+        let now = functions(raw, specs_of(&context.specs, rel).unwrap_or(&none));
+        let is_only =
+            |of: &[Function], name: &str| of.iter().filter(|f| f.decl.name == name).count() == 1;
+        let named: Vec<bool> = now.iter().map(|f| is_only(&now, &f.decl.name)).collect();
+        for (f, is_named) in now.into_iter().zip(named) {
+            let mut before = None;
+            if opts.diff_base.is_some() {
+                let same = old.iter().find(|o| o.decl.name == f.decl.name);
+                let Some(same) = same.filter(|_| is_named && is_only(&old, &f.decl.name)) else {
+                    continue;
+                };
+                before = same.contract.clone();
+                let says = |c: &Option<Contract>| {
+                    c.as_ref()
+                        .map(|c| (c.params.clone(), c.requires.clone(), c.ensures.clone()))
+                };
+                let text = |f: &Function| {
+                    let clauses = f.decl.clauses.iter();
+                    clauses
+                        .map(|c| (c.keyword, c.body.clone()))
+                        .collect::<Vec<_>>()
+                };
+                // The same words can mean something else, and the other way around.
+                if says(&before) == says(&f.contract) && text(same) == text(&f) {
+                    continue;
+                }
+            }
+            let opened = context
+                .opened
+                .iter()
+                .find(|o| o.file == *rel && o.line == f.line);
+            let verdict = f.contract.as_ref().map_or(Verdict::Unknown, judge);
+            let example = match (&verdict, opened) {
+                (_, Some(opened)) => Some(opened.sentence().trim_end_matches('.').to_string()),
+                (Verdict::Several { call, answers, .. }, None) if opts.diff_base.is_none() => {
+                    Some(format!("`{call}` may return {answers}"))
+                }
+                _ => None,
+            };
+            out.push(Pair {
+                name: f.decl.name,
+                file: rel.clone(),
+                line: f.line,
+                now: f.contract,
+                before,
+                verdict,
+                is_pinned: f.pinned.is_some(),
+                example,
+            });
         }
     }
-    out.opened = base.map(|_| opened);
     Ok(out)
+}
+
+/// What each public contract lets through, and with a base, what is new.
+pub fn run(target: &Path, opts: &ScanOptions) -> io::Result<Passes> {
+    let context = context(target, opts)?;
+    let none = Specs::default();
+    let mut out = Passes::default();
+    for (rel, raw) in &context.files {
+        let is_wanted = opts.only_files.as_ref().is_none_or(|f| f.contains(rel));
+        if rel.ends_with(".rt") && is_wanted {
+            let of_crate = specs_of(&context.specs, rel).unwrap_or(&none);
+            out.entries.extend(check_file(rel, raw, of_crate));
+        }
+    }
+    out.opened = opts.diff_base.as_ref().map(|_| context.opened);
+    Ok(out)
+}
+
+fn read_specs(files: &Files) -> BTreeMap<String, Specs> {
+    specs::read_all(files.iter().map(|(k, v)| (k.as_str(), v.as_str())))
 }
 
 const NOTE: &str = "This tries small inputs in the contract, and doesn't read the function's body.
@@ -942,10 +877,14 @@ impl Passes {
             );
             for o in opened {
                 let _ = writeln!(out, "  {}", at(&o.file, o.line, &o.name));
-                for clause in &o.before {
-                    let _ = writeln!(out, "    - ensures {{ {} }}", visible(clause));
+                if o.before == o.after {
+                    out.push_str("    A definition or constant that it cites changed.\n");
+                } else {
+                    for clause in &o.before {
+                        let _ = writeln!(out, "    - ensures {{ {} }}", visible(clause));
+                    }
                 }
-                for clause in &o.after {
+                for clause in o.after.iter().filter(|_| o.before != o.after) {
                     let _ = writeln!(out, "    + ensures {{ {} }}", visible(clause));
                 }
                 let _ = writeln!(out, "    {}\n", o.sentence().replace('`', ""));
@@ -1068,14 +1007,15 @@ impl Passes {
                 .iter()
                 .map(|o| {
                     format!(
-                        "{{{},\"before\":{},\"after\":{},\"call\":\"{}\",\"old_answers\":\"{}\",\"new_answers\":\"{}\",\"tried_all\":{}}}",
+                        "{{{},\"before\":{},\"after\":{},\"call\":\"{}\",\"old_answers\":\"{}\",\"new_answers\":\"{}\",\"tried_all\":{},\"weaker\":{}}}",
                         head(&o.name, &o.file, o.line),
                         strings(&o.before),
                         strings(&o.after),
                         escape_json(&o.call),
                         escape_json(&o.old),
                         escape_json(&o.new),
-                        o.tried_all
+                        o.tried_all,
+                        o.is_weaker
                     )
                 })
                 .collect();
@@ -1090,7 +1030,11 @@ mod tests {
     use super::*;
 
     fn verdict(header: &str) -> Verdict {
-        let found = check_file("a.rt", &format!("pub fn f{header} {{ x }}"));
+        let found = check_file(
+            "a.rt",
+            &format!("pub fn f{header} {{ x }}"),
+            &Specs::default(),
+        );
         assert_eq!(found.len(), 1, "{header}");
         found[0].verdict.clone()
     }
@@ -1222,10 +1166,14 @@ mod tests {
     fn says_what_a_change_lets_in() {
         let file = |clauses: &str| format!("pub fn larger(x: u8, y: u8) -> u8 {clauses} {{ x }}");
         let sentences = |old: &str, new: &str| -> Vec<String> {
-            compare_files("a.rt", &file(old), &file(new))
-                .iter()
-                .map(Opened::sentence)
-                .collect()
+            compare_files(
+                "a.rt",
+                (&file(old), &Specs::default()),
+                (&file(new), &Specs::default()),
+            )
+            .iter()
+            .map(Opened::sentence)
+            .collect()
         };
         let full = "ensures { result ≡ max x y }";
         assert_eq!(
@@ -1242,7 +1190,11 @@ mod tests {
         );
         // Not every u32 was tried, so this doesn't say "had to".
         let wide = |clause: &str| file(clause).replace("u8", "u32");
-        let found = compare_files("a.rt", &wide(full), &wide("ensures { x ≤ result }"));
+        let found = compare_files(
+            "a.rt",
+            (&wide(full), &Specs::default()),
+            (&wide("ensures { x ≤ result }"), &Specs::default()),
+        );
         assert!(found[0]
             .sentence()
             .starts_with("`larger(1, 2)` could return 2, and may now return 1"));
@@ -1266,7 +1218,11 @@ mod tests {
             "9 ^ ".repeat(150) + "9",
         ] {
             let header = format!("(x: u8) -> u8 ensures {{ {body} }}");
-            let found = check_file("a.rt", &format!("pub fn f{header} {{ x }}"));
+            let found = check_file(
+                "a.rt",
+                &format!("pub fn f{header} {{ x }}"),
+                &Specs::default(),
+            );
             assert!(found.iter().all(|e| e.verdict == Verdict::Unknown));
         }
     }

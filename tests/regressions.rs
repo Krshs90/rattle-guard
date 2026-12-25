@@ -657,3 +657,255 @@ fn the_mcp_tools_stay_in_the_project() {
     let out = mcp(root, call("scan", "{\"path\":\"src\"}").as_bytes());
     assert!(out[0].contains("leaves out: rules RG016") && !out[0].contains("RG016 Redundant"));
 }
+
+/// The Action posts one comment, edits it later, and never fails a build.
+#[cfg(unix)]
+#[test]
+fn a_pull_request_gets_one_comment() {
+    use std::os::unix::fs::PermissionsExt;
+    let contract = |body: &str| {
+        format!("#[total]\npub fn larger(a: u8, b: u8) -> u8\n    ensures {{ {body} }}\n{{ a }}\n")
+    };
+    let gh = "#!/bin/sh\necho \"$*\" >> \"$CALLS\"\ncase \"$*\" in\n*paginate*) echo \"$KNOWN\" ;;\n*) exit \"$POST\" ;;\nesac\n";
+    let dir = Dir::new(
+        "comment",
+        &[
+            ("src/lib.rt", &contract("result ≡ max a b")),
+            ("bin/gh", gh),
+        ],
+    );
+    let gh = dir.0.join("bin/gh");
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+
+    let post = |known: &str, status: &str| {
+        let calls = dir.0.join("calls");
+        let _ = std::fs::remove_file(&calls);
+        let path = format!(
+            "{}:{}",
+            dir.0.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let out = Command::new("bash")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/scripts/pr_comment.sh"
+            ))
+            .current_dir(&dir.0)
+            .envs([
+                ("BIN", env!("CARGO_BIN_EXE_rattle-guard")),
+                ("PATH", &path),
+                ("CALLS", calls.to_str().unwrap()),
+                ("KNOWN", known),
+                ("POST", status),
+                ("INPUT_DIFF_BASE", "main"),
+                ("PR_NUMBER", "7"),
+                ("PR_SHA", "abc"),
+                ("GITHUB_SERVER_URL", "https://github.com"),
+                ("GITHUB_REPOSITORY", "o/r"),
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        let made: Vec<String> = calls
+            .lines()
+            .filter_map(|l| {
+                Some(
+                    l.split_once("--method ")?
+                        .1
+                        .split(" -F")
+                        .next()?
+                        .to_string(),
+                )
+            })
+            .collect();
+        (made.join("\n"), String::from_utf8(out.stdout).unwrap())
+    };
+
+    assert_eq!(post("", "0").0, "", "nothing to say");
+    dir.write("src/lib.rt", &contract("a ≤ result"));
+    assert_eq!(post("", "0").0, "POST repos/o/r/issues/7/comments");
+    assert_eq!(post("5\n6", "0").0, "PATCH repos/o/r/issues/comments/5");
+    let (_, said) = post("", "1");
+    assert!(said.contains("pull-requests: write"), "{said}");
+    dir.write("src/lib.rt", &contract("result ≡ max a b"));
+    assert_eq!(post("5", "0").0, "PATCH repos/o/r/issues/comments/5");
+}
+
+// Windows has no such file names.
+#[cfg(unix)]
+#[test]
+fn a_comment_escapes_what_it_quotes() {
+    let dir = Dir::new(
+        "comment-text",
+        &[(
+            "src/a.rt",
+            "pub fn f(a: u8) -> u8\n    ensures { result ≡ a }\n{ a }\n",
+        )],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    dir.write(
+        "src/a.rt",
+        "pub fn f(a: u8) -> u8\n    ensures { a ≤ result ⊎ \"\n```\n@you <img src=x>\" ≡ \"\" }\n{ a }\n",
+    );
+    dir.write("src/b|<b>.rt", "extern \"C\" { fn x(); }\n");
+    let (_, out, _) = run(&["comment", dir.0.to_str().unwrap(), "--diff", "main"]);
+    assert!(out.starts_with("<!-- rattle-guard -->\n###"), "{out}");
+    assert!(out.contains("b&#124;&#60;b&#62;.rt"), "{out}");
+    let fences = out
+        .lines()
+        .filter(|l| l.trim_start().starts_with("```"))
+        .count();
+    assert!(fences % 2 == 0 && !out.contains("\n@you"), "{out}");
+    assert_eq!(run(&["comment", dir.0.to_str().unwrap()]).0, 2);
+}
+
+#[test]
+fn deps_follows_trust_through_crates() {
+    let rule = |name: &str, more: &str| {
+        format!("load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\nrattle_library(\n    name = \"{name}\",\n{more})\n")
+    };
+    let dir = Dir::new(
+        "deps",
+        &[
+            ("MODULE.bazel", "module(name = \"app\")\nbazel_dep(name = \"rattle\")\ngit_override(module_name = \"rattle\", branch = \"main\")\n"),
+            ("top/BUILD.bazel", &rule("top", "    deps = [\"@app//middle\"],\n")),
+            ("top/src/lib.rt", WEAK),
+            ("middle/BUILD.bazel", &rule("middle", "    deps = BASE + [\":alias\"],\n").replace("load(", "BASE = [\"//low:low\"]\nalias(name = \"alias\", actual = \"//ffi\")\nload(")),
+            ("low/BUILD.bazel", &rule("low", "    unproved = [\"raw\"],  # axioms = [\"no\"]\n")),
+            ("ffi/BUILD.bazel", &rule("ffi", "    deps = [\"//gone\"],\n")),
+            ("ffi/src/lib.rt", "extern \"C\" { fn x(); }\n"),
+            ("ffi/tests/t.rt", "extern \"C\" { fn y(); }\n"),
+            ("lone/BUILD.bazel", &rule("lone", "")),
+            ("raw/BUILD.bazel", &rule("raw", "    proved = False,\n")),
+        ],
+    );
+    let path = dir.0.to_str().unwrap();
+    let (code, out, _) = run(&["deps", path]);
+    assert_eq!(code, 0);
+    for want in [
+        "//low proves all but raw\n    RG019  low/BUILD.bazel:4",
+        "2 crates rest on it, as in //top → //middle → //low",
+        "//ffi takes foreign code at its word\n    RG004  ffi/src/lib.rt:1",
+        "as in //top → //middle → //middle:alias → //ffi",
+        "Nothing found under 1 of 5 proved crates",
+        "guaranteed:\n    //raw\n",
+        "@rattle  git branch main, which changes  (NOT FIXED)  MODULE.bazel:3",
+        "so not followed: //gone",
+    ] {
+        assert!(out.contains(want), "no {want:?} in\n{out}");
+    }
+    assert_eq!(run(&["deps", path, "--strict"]).0, 1);
+    let lone = dir.0.join("lone");
+    assert_eq!(run(&["deps", lone.to_str().unwrap(), "--strict"]).0, 0);
+}
+
+/// Needs AnTT, so it runs only where `ANTT` is set, as in the Prove workflow.
+#[test]
+fn prove_agrees_with_antt() {
+    if std::env::var_os("ANTT").is_none() {
+        return;
+    }
+    let old = "pub fn weaker(a: u8, b: u8) -> u8 ensures { result ≡ max a b } { a }\n\
+               pub fn same(a: u8, b: u8) -> u8 ensures { result ≡ max a b } { a }\n\
+               pub fn stronger(a: u8, b: u8) -> u8 requires { a ≤ b } ensures { a ≤ result } { a }\n\
+               pub fn narrower(a: usize) -> usize ensures { result ≡ a } { a }\n\
+               pub fn empty(a: u64) -> u64 ensures { result ≤ 18446744073709551615 } { a }\n\
+               pub fn never(a: u64) -> u64 requires { a < 0 } ensures { result ≡ a } { a }\n\
+               pub fn stuck(a: u64) -> bool ensures { result ≡ true × result ≡ false } { true }\n\
+               pub fn nearly(a: u64) -> bool ensures { a ≤ 4294967296 → result ≡ true } { true }\n";
+    let new = "pub fn weaker(a: u8, b: u8) -> u8 ensures { a ≤ result × b ≤ result } { a }\n\
+               pub fn same(x: u8, y: u8) -> u8 ensures { x ≤ result × y ≤ result × (result ≡ x ⊎ result ≡ y) } { x }\n\
+               pub fn stronger(a: u8, b: u8) -> u8 ensures { result ≡ max a b } { a }\n\
+               pub fn narrower(a: usize) -> usize requires { a ≤ 4294967295 } ensures { result ≡ a } { a }\n";
+    let dir = Dir::new("prove", &[("src/lib.rt", old)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let path = dir.0.to_str().unwrap();
+    let proved = |args: &[&str]| {
+        let (code, out, err) = run(&[&["prove", path, "--format", "json"], args].concat());
+        assert_eq!(code, 0, "{err}");
+        let parts: Vec<String> = out
+            .split("\"proved\":\"")
+            .skip(1)
+            .map(|p| p.split('"').next().unwrap().to_string())
+            .collect();
+        parts.join(" ")
+    };
+    assert_eq!(
+        proved(&[]),
+        // The last isn't: past 2^32 it allows both, which no small input shows.
+        "one_answer one_answer not_proved one_answer any_answer no_call no_answer not_proved"
+    );
+    dir.write("src/lib.rt", new);
+    assert_eq!(
+        proved(&["--diff", "main"]),
+        "not_proved same stronger not_proved"
+    );
+}
+
+#[test]
+fn prove_says_what_it_needs() {
+    let dir = Dir::new("no-antt", &[("antt", "x"), ("a.rt", WEAK)]);
+    let path = dir.0.to_str().unwrap();
+    let missing = dir.0.join("none");
+    let (code, _, err) = run(&["prove", path, "--antt", missing.to_str().unwrap()]);
+    assert!(code == 2 && err.contains("no AnTT at"), "{err}");
+    // It is there, but with no library next to it.
+    let there = dir.0.join("antt");
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+        .args(["prove", path, "--antt", there.to_str().unwrap()])
+        .env_remove("ANTT_LIB")
+        .output()
+        .unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("Set ANTT_LIB"), "{err}");
+}
+
+#[test]
+fn mutate_works_in_a_copy() {
+    let lib = "pub fn larger(x: u8, y: u8) -> u8 ensures { result ≡ max x y }\n{ if x < y { y } else { x } }\n\
+               pub fn next(x: u8) -> u8 { x + 1 }\n";
+    let dir = Dir::new("mutate", &[("app/src/lib.rt", lib), ("app/target/big", "")]);
+    let app = dir.0.join("app");
+    let app = app.to_str().unwrap();
+    let bin = env!("CARGO_BIN_EXE_rattle-guard");
+
+    // A scan doesn't read bodies, so it accepts every mistake.
+    let scan = [bin, "scan", ".", "--fail-on", "critical"];
+    let (code, out, err) = run(&[&["mutate", app, "--strict", "--"], &scan[..]].concat());
+    assert_eq!(code, 1, "{err}");
+    assert!(out.contains("refused 0 of 3 mistakes"), "{out}");
+    assert!(
+        out.contains("    - { if x < y { y } else { x } }\n    + { if x <= y { y }"),
+        "{out}"
+    );
+
+    let (code, _, err) = run(&["mutate", app, "--", bin, "scan", "gone"]);
+    assert!(
+        code == 2 && err.contains("fails on the code as it is"),
+        "{err}"
+    );
+    let (code, _, err) = run(&["mutate", app, "--", "no-such-program-here"]);
+    assert!(code == 2 && err.contains("can't run"), "{err}");
+    assert_eq!(run(&["mutate", app]).0, 2);
+
+    #[cfg(unix)]
+    {
+        let grep = ["grep", "-q", "x < y", "src/lib.rt"];
+        let args = ["mutate", app, "--only", "src/lib.rt", "--max", "2", "--"];
+        let (_, out, _) = run(&[&args[..], &grep].concat());
+        assert!(out.contains("refused 1 of 2 mistakes"), "{out}");
+    }
+    assert_eq!(
+        fs::read_to_string(dir.0.join("app/src/lib.rt")).unwrap(),
+        lib
+    );
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "the copy is gone");
+}
