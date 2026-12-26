@@ -1,6 +1,7 @@
 mod allows;
 mod baseline;
 mod bazel;
+mod cdecl;
 mod changes;
 mod cheat;
 mod ci;

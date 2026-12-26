@@ -112,7 +112,7 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)
 
 It takes numbers, `true`, `false`, `None`, `Some 1` and short lists such as `[1, 2]`. `--answer -` reads one a line from stdin, and it exits with 1 if the contract refuses one.
 
-**Want to get a feel for it?** [Fool the proof](https://krshs90.github.io/rattle-guard/play/) is a game of eleven short levels. In each, a function is proved, and you look for the wrong answer that it could still give.
+**Want to get a feel for it?** [Fool the proof](https://krshs90.github.io/rattle-guard/play/) is a game of thirteen short levels. In each, a function is proved, and you look for the wrong answer that it could still give.
 
 <img src="../assets/play.gif" alt="The game. For a function that returns the larger of two numbers, the contract refuses 1 and accepts 200, which is wrong." width="620" />
 

@@ -3,12 +3,12 @@
 import {
   cleanRt, findWord, lineIndex, normalizeWs, opaqueType, parseFns, splitConjuncts, splitTopLevelCommas, trim,
 } from "./engine.js";
-import { NOTHING, U128, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
+import { NOTHING, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
 import { citesOwn, crateOf, expand, readSpecs } from "./specs.js";
 
 const U32 = (1n << 32n) - 1n;
 // A `usize` has at least 32 bits, and no value here needs more.
-const LARGEST = { u8: 255n, u16: 65535n, u32: U32, usize: U32, u64: (1n << 64n) - 1n, u128: U128 - 1n };
+const LARGEST = { u8: 255n, u16: 65535n, u32: U32, usize: U32, u64: (1n << 64n) - 1n, u128: (1n << 128n) - 1n };
 
 // `true` for a boolean, or the largest number. `{ maybe }` and `{ list }` have
 // the type that they hold.
@@ -164,8 +164,10 @@ export function inputsOf(contract, constants) {
   return all.slice(0, Math.max(8, Math.floor(MAX_WORK / (size * 256))));
 }
 
-const BOTH = [bool(false), bool(true)];
-const BYTES = Array.from({ length: 256 }, (_, i) => num(BigInt(i)));
+// Made when first asked for: this file can load before the ones that it uses, since
+// `engine.js` needs it and it needs `engine.js`.
+let bytes = null;
+const bytesOf = () => (bytes ??= Array.from({ length: 256 }, (_, i) => num(BigInt(i))));
 const triesAll = ({ result }) => [true, 255n].includes(result.maybe ?? result);
 
 export const mostTried = (contract) => contract.result;
@@ -212,8 +214,8 @@ function resultsOf(contract, inputs, constants) {
 }
 
 function numbersOf(contract, most, inputs, constants) {
-  if (most === true) return BOTH;
-  if (most === 255n) return BYTES;
+  if (most === true) return [bool(false), bool(true)];
+  if (most === 255n) return bytesOf();
   const scope = scopeOf(contract, inputs);
   const near = new Set([0n, 1n, 2n, most, ...constants]);
   // The number that a value is or holds.

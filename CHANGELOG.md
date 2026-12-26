@@ -18,9 +18,17 @@ It runs the proofs, and asks whether they are about what you meant.
 - **RG052, a foreign contract that changed.** Rattle takes these on trust, so each new or changed one needs a person. `review --approve` keeps a list of those that somebody has read.
 - **RG053, code that can run out of stack.** A proof lets a program stop there.
 - **RG054, known compiler traps**, from Rattle's own list of front-end bugs, and macros that take the place of `assert!`.
+- **RG056, C declares it another way.** It compares each `extern "C"` function with the project's own C files, and finds a length of 4 bytes on one side and 8 on the other.
+- [A security checklist for Rattle projects](https://krshs90.github.io/rattle-guard/checklist/), [what rattle-guard can and can't do](https://krshs90.github.io/rattle-guard/limits/), and [our own threat model](https://krshs90.github.io/rattle-guard/threats/).
+- The Action can run `verify`, `label --receipt` puts its result on the card of proof facts, and VS Code has a command for it.
+- Two more levels in [the game](https://krshs90.github.io/rattle-guard/play/): a sort that loses an item, and change that is too little.
 - RG015 for a change that takes `#![total]` or `#![never_panics]` from a crate's root. That one line takes a promise from every file of the crate.
 - RG036 for a foreign function whose contract names its buffer and not the length.
 - RG021 for the file's own constants in a contract's pattern, whatever their case. There they bind a new variable.
+- RG001 and RG002 also go by trying values: a contract that lets every answer through, one that only asks that some number exists, and a `requires` that no argument meets.
+- RG003 for `proved = not True`, `**{"proved": False}` and other ways to write `False`, and for an option that is split over two lines of a `.bazelrc`.
+- RG023 for a `.bazelrc` that takes options from a file that the scan doesn't read.
+- [A check against Rattle's own compiler](https://github.com/Krshs90/rattle-guard/blob/main/scripts/check_with_rattle.py): of 1,919 public crates that it accepts, rattle-guard reads each of the 53,387 functions that it does.
 - `passes` tries lists with an item twice, which shows a sort that keeps each item, but not as often.
 
 ### Changed

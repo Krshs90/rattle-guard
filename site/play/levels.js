@@ -7,6 +7,15 @@ Sorted [] = ⊤
 Sorted (x ∷ []) = ⊤
 Sorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)
 `;
+const ITEMS = `pub In : ℕ → List ℕ → Type 0
+In n [] = ⊥
+In n (x ∷ rest) = (n ≡ x) ⊎ In n rest
+
+pub AllIn : List ℕ → List ℕ → Type 0
+AllIn [] all = ⊤
+AllIn (x ∷ rest) all = In x all × AllIn rest all
+
+${SORTED}`;
 const BELOW = `pub AllBelow : ℕ → List ℕ → Type 0
 AllBelow n [] = ⊤
 AllBelow n (x ∷ rest) = (x ≤ n) × AllBelow n rest
@@ -97,6 +106,30 @@ export const LEVELS = [
     hint: "Three numbers in order. Any three.",
     lesson: "Same length isn't same items. A contract for a sort needs a definition of sorting to compare with.",
     rule: "rg031",
+  },
+  {
+    kind: "fool",
+    title: "Sort it, last try",
+    goal: "Now each item of the result has to be one of the input's, too.",
+    contract: "pub fn sort(items: &[u8]) -> Vec<u8>\n    ensures { specs.Sorted result × (length result ≡ length items.now) }\n    ensures { specs.AllIn result items.now }",
+    specs: ITEMS,
+    call: ["[2, 1, 1]"],
+    right: "[1, 1, 2]",
+    solution: "[1, 2, 2]",
+    hint: "How often is each number in the input? Does the contract count?",
+    lesson: "One 1 is gone, and a 2 came twice. A sort has to keep each item as often as it was there.",
+    rule: "rg055",
+  },
+  {
+    kind: "fool",
+    title: "The change",
+    goal: "This function returns the change: what was paid, less the price.",
+    contract: "pub fn change(paid: u8, price: u8) -> u8\n    requires { price ≤ paid }\n    ensures { price + result - paid ≡ 0 }",
+    call: ["20", "15"],
+    right: "5",
+    solution: "0",
+    hint: "In a contract, numbers never go below 0. What is 15 - 20 there?",
+    lesson: "In ℕ, 15 - 20 is 0. So the clause only says that you don't get too much. Write result ≡ paid - price.",
   },
   {
     kind: "fool",

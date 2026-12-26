@@ -8,6 +8,7 @@ use std::thread;
 
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
+use crate::cdecl;
 use crate::changes;
 use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
@@ -281,6 +282,26 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .collect();
         left_out::check_gone(&builds, &read, &mut findings);
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
+    }
+    let changed: Vec<(String, usize)> = findings
+        .iter()
+        .filter(|f| f.rule_id == "RG052")
+        .map(|f| (f.file.clone(), f.line))
+        .collect();
+    let rattle = context
+        .files
+        .iter()
+        .filter(|(rel, _)| rel.ends_with(".rt") && !is_test_path(rel));
+    for m in cdecl::check(
+        rattle.map(|(rel, raw)| (rel.as_str(), raw.as_str())),
+        &c_files(target, &context.files, opts),
+    ) {
+        // What the base had too is no news.
+        let is_new = !opts.new_only || changed.contains(&(m.file.clone(), m.line));
+        if is_new && is_wanted(&m.file) {
+            let shown = context.files[&m.file].lines().nth(m.line - 1).unwrap_or("");
+            push_finding(&mut findings, "RG056", &m.file, m.line, 1, shown, m.message);
+        }
     }
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
@@ -2095,6 +2116,58 @@ const WRONG_ON_PURPOSE: [&str; 19] = [
 /// Whether a file is only for tests or wrong on purpose, going by the folders
 /// that it is in, or for an example by its own name too. What a change does to
 /// one still counts.
+/// The most C files to read, and the most of each.
+const MAX_C_FILES: usize = 2_000;
+const MAX_C_BYTES: u64 = 1 << 20;
+
+/// The C files of a project that calls C, by their path there.
+fn c_files(
+    target: &Path,
+    files: &BTreeMap<String, String>,
+    opts: &ScanOptions,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if !target.is_dir()
+        || !files
+            .iter()
+            .any(|(f, t)| f.ends_with(".rt") && t.contains("extern \"C\""))
+    {
+        return out;
+    }
+    let mut folders = vec![(target.to_path_buf(), String::new(), 0)];
+    let mut found = Vec::new();
+    while let Some((folder, rel, depth)) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else {
+                continue;
+            };
+            let path = format!("{rel}{name}");
+            if kind.is_dir()
+                && !SKIP_DIRS.contains(&name.as_str())
+                && name != "target"
+                && depth < MAX_DEPTH
+            {
+                folders.push((entry.path(), format!("{path}/"), depth + 1));
+            } else if kind.is_file()
+                && (name.ends_with(".h") || name.ends_with(".c"))
+                && !opts.is_ignored(&path)
+                && !is_test_path(&path)
+            {
+                found.push((path, entry.path()));
+            }
+        }
+    }
+    found.sort();
+    for (rel, path) in found.into_iter().take(MAX_C_FILES) {
+        if fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_C_BYTES) {
+            if let Ok(text) = read_text_lossy(&path) {
+                out.insert(rel, text);
+            }
+        }
+    }
+    out
+}
+
 pub fn is_test_path(file: &str) -> bool {
     let mut folders = file.split('/').collect::<Vec<_>>();
     let name = folders.pop().unwrap_or_default();

@@ -13,7 +13,7 @@
 
 [Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Security checklist](docs/checklist.md) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
-<img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
+<img src="assets/verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." width="820" />
 
 </div>
 
@@ -62,6 +62,8 @@ rattle-guard verify .        # have Rattle check the proofs, and see what each o
 rattle-guard init --badge    # check every pull request on GitHub, with a badge
 ```
 
+<img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
+
 `init` keeps a list of what is there today, so only new problems fail a build.
 
 | To | Run |
@@ -104,11 +106,11 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Kind | Such as |
 | :--- | :--- |
 | **Contracts that say too little** | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
-| **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
+| **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract or another one than its C file, code under a `cfg` that is never true |
 | **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache |
 | **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
-[Each of the 53 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 54 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 <img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 

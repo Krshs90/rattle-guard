@@ -871,3 +871,22 @@ pub fn max(a: u64, b: u64) -> u64
 ```
 
 It says nothing of a name that isn't on the list, or of a contract that it can't work out. `add` modulo something is no finding.
+
+---
+
+<a id="rg056"></a>
+
+## `RG056` — C Declares It Another Way (**HIGH**)
+
+Neither compiler sees both sides of an `extern "C"` block. If they disagree, the program links without a word, and the proof assumes what Rattle was told. This compares each such function with its declaration in the project's own `.h` and `.c` files, as x86-64 Linux passes values: how many there are, their size, and whether each is a number, a float or a pointer.
+
+**Bad:**
+```rattle
+unsafe extern "C" {
+    safe fn send(data: &[u8]) -> i32;   // C: int send(const uint8_t *data, uint32_t count);
+}
+```
+
+**Good:** `size_t count` in C. A slice is passed as a pointer and a length of 8 bytes.
+
+It says nothing about types that it doesn't know, `static` functions, declarations with callbacks or `...`, and C files for tests. If one of several declarations fits, that is enough. It doesn't compare signs or the fields of a struct. [rattle-ffi-check](https://github.com/LiyangWan/rattle-ffi-check) looks at those too.

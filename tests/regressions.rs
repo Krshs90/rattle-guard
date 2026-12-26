@@ -3190,3 +3190,29 @@ fn tricks_that_once_got_through() {
         assert!(!has(&[("src/lib.rt", &text)], "RG002"), "{met}");
     }
 }
+
+/// C and Rattle each see one side of a call. This sees both.
+#[test]
+fn compares_foreign_functions_with_the_c_files() {
+    let rt = "unsafe extern \"C\" {\n    safe fn send(data: &[u8]) -> i32;\n}\n";
+    let c = "#include <stdint.h>\nint send(const uint8_t *data, uint32_t count);\n";
+    let dir = Dir::new("c-side", &[("src/lib.rt", rt), ("include/api.h", c)]);
+    let of = |args: &[&str]| -> Vec<String> {
+        let found = rules(&dir.0, args);
+        found
+            .into_iter()
+            .filter(|r| r.starts_with("RG056"))
+            .collect()
+    };
+    assert_eq!(of(&[]), ["RG056(2)"]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "one"]);
+    // It was there before, and nothing about it changed.
+    dir.write("src/lib.rt", &format!("{rt}fn f() {{}}\n"));
+    assert!(of(&["--diff", "HEAD", "--new-only"]).is_empty());
+    dir.write("include/api.h", &c.replace("uint32_t", "size_t"));
+    assert!(of(&[]).is_empty());
+    dir.write("tests/stub.c", c);
+    assert!(of(&[]).is_empty());
+}

@@ -1,3 +1,4 @@
+import { checkC } from "./cdecl.js";
 import { checkIntent } from "./intent.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
@@ -428,6 +429,14 @@ export const RULES = [
     category: "Spec Soundness",
     summary: "The contract refuses the answer that the function's name or the example in its comment gives, or also accepts another, or the comment promises more than it. A proof shows that the code meets the contract, and not that the contract is what you meant.",
     remediation: "Decide which of the two is right. If the name is, say it in the contract, such as `result ≡ max a b`, or for a sort, that the items are the same ones.",
+  },
+  {
+    id: "RG056",
+    title: "C Declares It Another Way",
+    severity: "high",
+    category: "Axiom Boundary",
+    summary: "A foreign function takes or gives something else here than in the project's own C files: another number of values, another size, or a number in place of a pointer. The two link without a word, and the proof assumes what Rattle was told.",
+    remediation: "Make the two the same. For a slice, C has to take a pointer and a `size_t`. `int` is `i32`, and `long` is `i64`.",
   },
 ];
 
@@ -2171,7 +2180,7 @@ function uncheckedBy(file, clean, raw) {
 }
 
 // The text inside each foreign block, as [start, end] offsets.
-function foreignBlocks(chars, raw) {
+export function foreignBlocks(chars, raw) {
   const out = [];
   const text = [...raw];
   for (let i = 0; i < chars.length; i += 1) {
@@ -2889,6 +2898,9 @@ function analyzeVerdictAxioms(file, raw, metrics, findings) {
   }
 }
 
+// A project's own C files are read only for how they declare what its Rattle code calls.
+export const isC = (path) => path.endsWith(".h") || path.endsWith(".c");
+
 export function isScannablePath(path) {
   const norm = path.replace(/\\/g, "/");
   const name = norm.split("/").pop() || "";
@@ -2903,6 +2915,7 @@ export function isScannablePath(path) {
     name.endsWith(".bzl") ||
     name.endsWith(".bazelrc") ||
     name.endsWith(".verdict.axioms") ||
+    isC(name) ||
     setupKind(norm) !== ""
   );
 }
@@ -3044,6 +3057,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
       }
       for (const key of PROMISES) metrics[key] = before[key];
     }
+  }
+
+  const rattle = entries.map(([path, text]) => [path.replace(/\\/g, "/"), text]);
+  for (const m of checkC(rattle.filter(([path]) => path.endsWith(".rt") && !isTestPath(path)), rattle.filter(([path]) => isC(path) && !isTestPath(path) && !path.split("/").includes("target")))) {
+    pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
   }
 
   findings = findings.filter((f) => !settings.disableRules.includes(f.ruleId));

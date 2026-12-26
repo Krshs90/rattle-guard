@@ -1,5 +1,5 @@
 {
- "what": "The third held-out set: 98 public projects that no test of rattle-guard had used, from the 729 candidates in held-out-3-candidates.txt, which was locked before v0.13.0 was started. The changes were drawn when its rules were final, and before anything ran on them. python3 scripts/rivals/changes.py FOLDER --seed held-out-3 --each 40 --more makes them again. `left_out` are cases that weaken nothing after all, found before anything ran on them.",
+ "what": "The third held-out set: 98 public projects that no test of rattle-guard had used, from the 729 candidates in held-out-3-candidates.txt, which was locked before v0.13.0 was started. The changes were drawn before anything ran on them. One rule came after that, RG056 about C files, which none of these changes touch. python3 scripts/rivals/changes.py FOLDER --seed held-out-3 --each 40 --more makes them again. `left_out` are cases that weaken nothing after all, found before anything ran on them.",
  "seed": "held-out-3",
  "each": 40,
  "count": 1449,

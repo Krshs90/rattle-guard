@@ -421,7 +421,7 @@ p { font-size: 29px; color: #9aa1ad; margin-top: 14px }
 <div class="top"><img src="__LOGO__" width="50" height="50">rattle-guard</div>
 <div><h1>Fool the proof</h1><p>This function is proved. Which wrong answer could it still give?</p></div>
 <div class="box mono">pub fn larger(x: u8, y: u8) -> u8<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">ensures</span> { (x ≤ result) × (y ≤ result) }<br><br>larger(1, 2) = <span class="ask">?</span></div>
-<div class="foot mono"><span>11 levels, in your browser</span><span>krshs90.github.io/rattle-guard/play</span></div>"""
+<div class="foot mono"><span>13 levels, in your browser</span><span>krshs90.github.io/rattle-guard/play</span></div>"""
 )
 PLAY_FRAME = """
 .rule-crumbs, .play h1, .play-lead, .footer { display: none !important }
@@ -506,6 +506,23 @@ def extras(browser, tmp: Path) -> None:
         shutil.copy(assets / name, ROOT / "site" / name)
 
 
+def verify(browser, tmp: Path) -> None:
+    """A wrong `max` with a proof. The answer is what a real run printed, since a proof needs Rattle and minutes."""
+    assets, repo = ROOT / "assets", ROOT / "examples/proved_and_wrong"
+    said = (repo / "verify.txt").read_text(encoding="utf-8")
+    said = re.sub(r"(RG055: .{60}\S*) ", r"\1\n             ", said)
+    paint = [("^What Rattle.*$", "1"), ("^Proved, but.*$", "33;1"), ("^Proved, and.*$", "32;1"), (r"(?<=library, )proved", "32"), ("^Compiler: .*$", "2"), ("^1 proved with.*$", "1")]
+    for pattern, code in paint:
+        said = re.sub(pattern, lambda m, code=code: f"\x1b[{code}m{m[0]}\x1b[0m", said, flags=re.M)
+    show_code = "head -8 src/lib.rt"
+    scenes = [
+        {"note": "This max always returns 255. Would Rattle prove it?", "cmd": show_code, "out": show(repo, show_code), "pace": 0.05, "hold": 3.6},
+        {"note": "It does. The contract never said which number", "cmd": "rattle-guard verify . --run", "out": to_html(said), "pace": 0.11, "hold": 7.0, "last": True},
+    ]
+    encode(film_terminal(browser, tmp / "verify-film", 420, scenes, "proved_and_wrong"), assets / "verify.gif", 64)
+    shutil.copy(assets / "verify.gif", ROOT / "site/verify.gif")
+
+
 def charts(browser) -> None:
     """The pictures of numbers. `python3 scripts/media/render.py charts` makes only these."""
     page = browser.new_page(viewport={"width": 1080, "height": 470}, device_scale_factor=2)
@@ -519,11 +536,13 @@ def charts(browser) -> None:
 
 
 def main() -> None:
-    if sys.argv[1:] in (["charts"], ["extras"]):
+    if sys.argv[1:] in (["charts"], ["extras"], ["verify"]):
         with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             browser = p.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"), args=["--no-sandbox"])
             if sys.argv[1] == "charts":
                 charts(browser)
+            elif sys.argv[1] == "verify":
+                verify(browser, Path(tmp))
             else:
                 extras(browser, Path(tmp))
             browser.close()

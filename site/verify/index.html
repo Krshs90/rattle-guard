@@ -47,6 +47,7 @@ rattle-guard verify . --run -- --jobs=2        # what comes after -- goes to Baz
     255
 }</code></pre>
       <p>The proof is right, and the contract isn't what anyone meant. <code>verify</code> puts both in one answer:</p>
+      <img src="../verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." loading="lazy" />
       <pre class="rule-code" tabindex="0"><code>What Rattle and AnTT proved
 
   //:numbers  library, proved

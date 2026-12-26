@@ -489,6 +489,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
         remediation: "Decide which of the two is right. If the name is, say it in the contract, such as `result ≡ max a b`, or for a sort, that the items are the same ones.",
     },
+    RuleDef {
+        id: "RG056",
+        title: "C Declares It Another Way",
+        severity: Severity::High,
+        category: Category::AxiomBoundary,
+        summary: "A foreign function takes or gives something else here than in the project's own C files: another number of values, another size, or a number in place of a pointer. The two link without a word, and the proof assumes what Rattle was told.",
+        threat_model_ref: "THREAT_MODEL.md — 'With foreign code: one false axiom voids every guarantee, including memory safety'",
+        remediation: "Make the two the same. For a slice, C has to take a pointer and a `size_t`. `int` is `i32`, and `long` is `i64`.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

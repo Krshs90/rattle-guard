@@ -22,6 +22,8 @@ pub fn max(a: u8, b: u8) -> u8
 
 The proof is right, and the contract isn't what anyone meant. `verify` puts both in one answer:
 
+<img src="../assets/verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." width="820" />
+
 ```text
 What Rattle and AnTT proved
 
