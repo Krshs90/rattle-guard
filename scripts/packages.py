@@ -1,4 +1,5 @@
-"""Puts a release's programs into an npm package and into Python wheels.
+"""Puts a release's programs into an npm package and into Python wheels, and
+writes the manifest for Scoop.
 
     python3 scripts/packages.py RELEASE_FOLDER OUTPUT_FOLDER
 
@@ -112,13 +113,33 @@ Description-Content-Type: text/markdown
     return path
 
 
+def scoop(folder: Path, out: Path) -> Path:
+    """For Scoop on Windows, which takes a manifest from any address."""
+    name = "rattle-guard-v{}-x86_64-pc-windows-msvc.zip"
+    base = "https://github.com/Krshs90/rattle-guard/releases/download"
+    checksum = (folder / f"{name.format(VERSION)}.sha256").read_text(encoding="utf-8").split()[0].lower()
+    manifest = {
+        "version": VERSION,
+        "description": "Finds Rattle contracts that say less than they seem to, and builds that skip proofs",
+        "homepage": "https://krshs90.github.io/rattle-guard/",
+        "license": "MIT",
+        "architecture": {"64bit": {"url": f"{base}/v{VERSION}/{name.format(VERSION)}", "hash": checksum}},
+        "bin": "rattle-guard.exe",
+        "checkver": {"github": "https://github.com/Krshs90/rattle-guard"},
+        "autoupdate": {"architecture": {"64bit": {"url": f"{base}/v$version/{name.format('$version')}", "hash": {"url": "$url.sha256"}}}},
+    }
+    path = out / "rattle-guard.json"
+    path.write_text(json.dumps(manifest, indent=4) + "\n", encoding="utf-8")
+    return path
+
+
 def main() -> None:
     folder, out = map(Path, sys.argv[1:3])
     out.mkdir(parents=True, exist_ok=True)
     programs = {target: program(folder, target) for target in TARGETS}
-    made = [npm(programs, out), *(wheel(target, *found, out) for target, found in programs.items())]
+    made = [npm(programs, out), *(wheel(target, *found, out) for target, found in programs.items()), scoop(folder, out)]
     for path in made:
-        print(f"{path.name}  {path.stat().st_size / 1e6:.1f} MB")
+        print(f"{path.name}  {path.stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+%YAML 1.2
+---
+# Rattle is close to Rust, so this is Rust with contracts.
+name: Rattle
+file_extensions: [rt]
+scope: source.rattle
+version: 2
+extends: Packages/Rust/Rust.sublime-syntax
+contexts:
+  prototype:
+    - meta_append: true
+    - match: \b(requires|ensures|panics_only_if|total_if|always|canceled|spec|ghost)\b(?=[\s*\w]*\{)
+      scope: keyword.other.contract.rattle

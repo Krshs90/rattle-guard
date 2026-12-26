@@ -1,0 +1,15 @@
+{
+  "id": "rattle-guard",
+  "name": "Rattle Guard",
+  "language": "Rattle, AnTT",
+  "description": "Finds Rattle contracts that say less than they seem to",
+  "url": "https://krshs90.github.io/rattle-guard/guide/",
+  "programArgs": {
+    "default": "rattle-guard lsp",
+    "windows": "rattle-guard.exe lsp"
+  },
+  "fileTypeMappings": [
+    { "fileType": { "name": "Rattle", "patterns": ["*.rt"] }, "languageId": "rattle" },
+    { "fileType": { "name": "AnTT", "patterns": ["*.antt"] }, "languageId": "antt" }
+  ]
+}

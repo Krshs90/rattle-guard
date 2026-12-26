@@ -1,0 +1,10 @@
+{
+  "clients": {
+    "rattle-guard": {
+      "enabled": true,
+      "command": ["rattle-guard", "lsp"],
+      "selector": "source.rattle",
+      "initializationOptions": { "minimumSeverity": "medium" }
+    }
+  }
+}
