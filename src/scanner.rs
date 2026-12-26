@@ -16,8 +16,8 @@ use crate::lexer::{
 };
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::passes::{self, specs_of, Opened};
-use crate::rules::rule_by_id;
 use crate::prove::{Fact, Said};
+use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::specs::Specs;
 
@@ -626,7 +626,7 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
 }
 
 /// Characters that change how text looks without changing what a reader sees.
-fn hidden_char(ch: char) -> Option<&'static str> {
+pub fn hidden_char(ch: char) -> Option<&'static str> {
     match ch {
         '\u{202A}'..='\u{202E}'
         | '\u{2066}'..='\u{2069}'
@@ -756,15 +756,24 @@ fn add_facts(
         let (rule, message) = match fact.said {
             Said::AnyAnswer { .. } => (
                 "RG001",
-                format!("The contract of `{}` lets it return any answer, whatever the input.", fact.name),
+                format!(
+                    "The contract of `{}` lets it return any answer, whatever the input.",
+                    fact.name
+                ),
             ),
             Said::NoCall => (
                 "RG002",
-                format!("No call meets `requires` of `{}`, so its proof says nothing.", fact.name),
+                format!(
+                    "No call meets `requires` of `{}`, so its proof says nothing.",
+                    fact.name
+                ),
             ),
             Said::NoAnswer => (
                 "RG040",
-                format!("No answer ever meets the contract of `{}`, so it can only loop or panic.", fact.name),
+                format!(
+                    "No answer ever meets the contract of `{}`, so it can only loop or panic.",
+                    fact.name
+                ),
             ),
         };
         let line = *fact.lines.start();

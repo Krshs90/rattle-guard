@@ -14,10 +14,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::eval::{Expr, Op, Value};
+use crate::lexer::{clean_rt, LineIndex};
 use crate::output::json::escape_json;
 use crate::output::text::{visible, wrap};
 use crate::passes::{self, Contract, Pair, Type, Verdict};
-use crate::lexer::{clean_rt, LineIndex};
 use crate::scanner::{plain, ScanOptions};
 use crate::specs::Specs;
 
@@ -309,10 +309,7 @@ pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<F
         for f in of(&context.specs, raw) {
             let Some(c) = &f.contract else { continue };
             let is_old = old.iter().filter_map(|o| o.contract.as_ref());
-            if is_old
-                .filter(|o| o.name == c.name)
-                .any(|o| o.says_as(c))
-            {
+            if is_old.filter(|o| o.name == c.name).any(|o| o.says_as(c)) {
                 continue;
             }
             let Some(start) = claims(c) else { continue };
@@ -340,10 +337,13 @@ pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<F
                 let claim = format!("{params}{bounds}{requires}⊥");
                 ask(Said::NoCall, None, Some(claim));
             }
-            let head = format!("{params}(r : {}) → {bounds}{}{requires}", kind(c.result), bound("r", c.result));
-            let holds = |of: &Contract| {
-                all(&of.ensures, &names(of, "r")).map(|e| format!("{head}{e}"))
-            };
+            let head = format!(
+                "{params}(r : {}) → {bounds}{}{requires}",
+                kind(c.result),
+                bound("r", c.result)
+            );
+            let holds =
+                |of: &Contract| all(&of.ensures, &names(of, "r")).map(|e| format!("{head}{e}"));
             let verdict = passes::judge(c);
             if matches!(verdict, Verdict::Nothing { .. } | Verdict::Unknown) {
                 ask(Said::NoAnswer, None, holds(c).map(|e| format!("{e} → ⊥")));

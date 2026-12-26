@@ -1967,3 +1967,102 @@ fn a_variable_named_like_a_clause_is_no_clause() {
         "{found:?}"
     );
 }
+
+fn git_in(dir: &std::path::Path, args: &[&str]) {
+    let done = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b",
+            "-c",
+            "core.autocrlf=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{args:?}: {done:?}");
+}
+
+/// A patch from `fix` applies, `--write` makes the same change, and a clause
+/// that says something stays.
+#[test]
+fn fix_adds_and_never_takes_away() {
+    let code = "pub fn larger(x: u8, y: u8) -> u8\r\n    ensures at_least { x \u{2264} result }\r\n{ if x > y { x } else { y } }\r\n\
+                pub fn small(x: u8) -> bool\r\n    ensures { \u{22a4} }\r\n{ x < 10 }\r\n\
+                pub fn get(x: Option<u8>) -> Option<u8>\r\n    ensures { elim x [ Some n \u{21a6} result \u{2261} Some n | Nome \u{21a6} result \u{2261} None ] }\r\n{ x }\r\n// a\u{202e}b";
+    let dir = Dir::new("fix", &[("in/src/lib.rt", code)]);
+    let fix = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .current_dir(&dir.0)
+            .args(["fix", "in"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let file = dir.0.join("in/src/lib.rt");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    git_in(&dir.0, &["init", "-q"]);
+
+    // Git has no copy yet, so nothing is written.
+    assert_eq!(fix(&["--write"]).status.code(), Some(2));
+    assert_eq!(read(), code);
+    git_in(&dir.0, &["add", "."]);
+    git_in(&dir.0, &["commit", "-qm", "a"]);
+
+    assert_eq!(fix(&["--strict"]).status.code(), Some(1));
+    let patch = fix(&["--contracts"]);
+    assert_eq!(read(), code);
+    std::fs::write(dir.0.join("p.patch"), &patch.stdout).unwrap();
+    git_in(&dir.0, &["apply", "p.patch"]);
+    let patched = read();
+    git_in(&dir.0, &["checkout", "-q", "."]);
+    assert!(fix(&["--contracts", "--write"]).status.success());
+    assert_eq!(read(), patched);
+
+    assert!(patched.contains("    ensures exact { result \u{2261} max y x }\r\n    ensures at_least { x \u{2264} result }\r\n"), "{patched}");
+    assert!(
+        patched.contains("| None \u{21a6}") && !patched.contains('\u{22a4}'),
+        "{patched}"
+    );
+    assert!(patched.ends_with("// ab"), "{patched}");
+    // There is nothing left to do, and it doesn't do it twice.
+    assert_eq!(
+        fix(&["--contracts", "--strict", "--allow-dirty"])
+            .status
+            .code(),
+        Some(0)
+    );
+}
+
+#[test]
+fn a_gate_on_strength_fails_for_a_weak_contract() {
+    let dir = Dir::new(
+        "strength",
+        &[("src/lib.rt", "pub fn f(x: u8) -> u8\n    ensures { result \u{2264} 255 }\n{ x }\npub fn g(x: u8) -> u8\n    ensures { result \u{2261} x }\n{ x }\n")],
+    );
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .args(args)
+            .arg(&dir.0)
+            .output()
+            .unwrap()
+    };
+    let json = String::from_utf8(run(&["strength", "--format", "json"]).stdout).unwrap();
+    assert!(json.contains("\"level\":\"none\",\"strength\":0"), "{json}");
+    assert!(
+        json.contains("\"level\":\"exact\",\"strength\":100"),
+        "{json}"
+    );
+    assert_eq!(run(&["strength"]).status.code(), Some(0));
+    assert_eq!(
+        run(&["strength", "--min-strength", "50"]).status.code(),
+        Some(1)
+    );
+    // A gate that a command doesn't have must not pass in silence.
+    assert_eq!(
+        run(&["scan", "--min-strength", "50"]).status.code(),
+        Some(2)
+    );
+}
