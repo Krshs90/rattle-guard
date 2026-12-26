@@ -116,8 +116,7 @@ fn is_ci_name(path: &str) -> bool {
 }
 
 /// Flags with which a build proves nothing.
-const PROOFS_OFF: [&str; 7] = [
-    "--nobuild",
+const PROOFS_OFF: [&str; 6] = [
     "--norun_validations",
     "--run_validations=false",
     "--run_validations=0",

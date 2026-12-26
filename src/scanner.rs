@@ -3107,7 +3107,8 @@ pub fn is_nonempty_list(value: &str) -> bool {
 fn is_off(value: &str) -> bool {
     let plain = value.trim_matches(['(', ')', ' ']);
     find_word(value, "False").is_some()
-        || find_word(value, "not").is_some()
+        || find_word(value, "not")
+            .is_some_and(|at| !value[at + 3..].trim_start().starts_with("in "))
         || ["0", "None", "[]", "{}", "\"\"", "''", "bool(0", "bool("].contains(&plain)
         || (value.contains("==") || value.contains("!=")) && find_word(value, "True").is_none()
 }

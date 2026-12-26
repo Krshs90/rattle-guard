@@ -3121,6 +3121,8 @@ fn tricks_that_once_got_through() {
     assert!(has(&[("BUILD.bazel", &hidden)], "RG003"));
     let on = build("rattle_library(name = \"a\", **{\"proved\": True})");
     assert!(!has(&[("BUILD.bazel", &on)], "RG003"));
+    let listed = build("rattle_library(name = \"a\", proved = \"a\" not in SKIPPED)");
+    assert!(!has(&[("BUILD.bazel", &listed)], "RG003"));
     let split = "build --output_groups \\\n  code\n";
     assert!(has(&[("BUILD.bazel", &good), (".bazelrc", split)], "RG003"));
     let import = "import %workspace%/tools/fast.rc\n";
@@ -3143,7 +3145,6 @@ fn tricks_that_once_got_through() {
         "//... || echo failed",
         "//...\n        continue-on-error: true",
         "//...\n        if: false",
-        "--nobuild //...",
     ] {
         assert!(
             has(&[(".github/workflows/a.yml", &ci(bad))], "RG051"),

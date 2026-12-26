@@ -432,7 +432,9 @@ pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
             let is_inside = path.starts_with("%workspace%");
             if !is_inside || !path.ends_with(".bazelrc") {
                 let message = format!("Bazel takes more options from `{path}`, which this scan doesn't read. One line there can skip the proofs.");
-                let level = (!is_inside).then_some(Severity::Low);
+                // What may be missing is a person's own, and not in the repository.
+                let level =
+                    (!is_inside || line.trim_start().starts_with("try-")).then_some(Severity::Low);
                 push(findings, "RG023", file, &lines, (i + 1, level, message));
             }
         }

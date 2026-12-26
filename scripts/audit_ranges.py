@@ -48,13 +48,21 @@ def by_owner(calls: list[tuple[str, bool]]) -> tuple[float, float]:
     return shares[int(DRAWS * 0.025)], shares[int(DRAWS * 0.975) - 1]
 
 
-for name in sys.argv[1:]:
-    part = PAGE.split(f"\n## {name} audit\n", 1)[1].split("\n## ")[0]
-    rows = re.findall(r"^\| *\d+ \|(?: (?:Yes|No) \|)? RG\d+ \| ([\w.-]+)/[^|]*\| (True|False|Undecidable)", part, flags=re.M)
-    if not rows:
-        sys.exit(f"no findings in a table under '## {name} audit'")
-    calls = [(owner.lower(), call == "True") for owner, call in rows if call != "Undecidable"]
+def tell(name: str, rows: list[tuple[str, str, str, str]]) -> None:
+    calls = [(owner.lower(), call == "True") for _, _, owner, call in rows if call != "Undecidable"]
     k, n = sum(c for _, c in calls), len(calls)
     show = lambda r: f"{r[0]:.1%} to {r[1]:.1%}"
     print(f"{name}: {k} of {n}, {k / n:.0%}, {len({o for o, _ in calls})} owners")
     print(f"  Wilson {show(wilson(k, n))}, Clopper-Pearson {show(exact(k, n))}, by owner {show(by_owner(calls))} (seed {SEED!r}, {DRAWS:,} draws)")
+
+
+for name in sys.argv[1:]:
+    part = PAGE.split(f"\n## {name} audit\n", 1)[1].split("\n## ")[0]
+    rows = re.findall(r"^\| *\d+ \|(?: (First|Second) \|)?(?: (Yes|No) \|)? RG\d+ \| ([\w.-]+)/[^|]*\| (True|False|Undecidable)", part, flags=re.M)
+    if not rows:
+        sys.exit(f"no findings in a table under '## {name} audit'")
+    if name == "Seventh":
+        for what, some in (("first draw", [r for r in rows if r[0] == "First"]), ("second draw", [r for r in rows if r[0] == "Second"]), ("still reported", [r for r in rows if r[1] == "Yes"])):
+            tell(f"{name}, {what}", some)
+        continue
+    tell(name, rows)

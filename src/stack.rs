@@ -91,7 +91,12 @@ pub fn large_array(line: &str) -> Option<(usize, u64)> {
         let open = from + open;
         from = open + 1;
         // `vec![..]` is on the heap.
-        if line[..open].ends_with('!') {
+        // A pointer to an array is small.
+        let before = line[..open].trim_end();
+        let is_far = ["*const", "*mut", "&", "&mut"]
+            .iter()
+            .any(|p| before.ends_with(p));
+        if is_far || line[..open].ends_with('!') {
             continue;
         }
         let rest = &line[from..];
@@ -182,6 +187,7 @@ mod tests {
         );
         assert_eq!(of("let b = [0u64; 1048576usize];"), Some(8 << 20));
         assert_eq!(of("let b = vec![0u8; 64_000_000];"), None);
+        assert_eq!(of("let p = start as *const [u64; 8_388_608];"), None);
         assert_eq!(of("let b = [0u8; 4096];"), None);
         assert_eq!(of("const B: [u8; 100000000] = X;"), None);
         assert_eq!(of("let b = [0u8; SIZE];"), None);

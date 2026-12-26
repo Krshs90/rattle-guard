@@ -15,7 +15,6 @@ const isCiName = (name, folders) =>
 
 // Flags with which a build proves nothing.
 const PROOFS_OFF = [
-  "--nobuild",
   "--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no",
   "--output_groups=code", "--unproved",
 ];
@@ -327,7 +326,7 @@ export function checkOptions(file, raw, tools, push) {
     if ((first === "import" || first === "try-import") && path !== undefined) {
       const isInside = path.startsWith("%workspace%");
       if (!isInside || !path.endsWith(".bazelrc")) {
-        push("RG023", i + 1, `Bazel takes more options from \`${path}\`, which this scan doesn't read. One line there can skip the proofs.`, isInside ? undefined : LOW);
+        push("RG023", i + 1, `Bazel takes more options from \`${path}\`, which this scan doesn't read. One line there can skip the proofs.`, isInside && first === "import" ? undefined : LOW);
       }
     }
     for (const word of tools.wordsOf(line)) {

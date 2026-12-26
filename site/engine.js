@@ -2011,6 +2011,8 @@ function largeArray(line) {
     from = open + 1;
     // `vec![..]` is on the heap.
     if (line[open - 1] === "!") continue;
+    // A pointer to an array is small.
+    if (/(\*const|\*mut|&|&mut)\s*$/.test(line.slice(0, open))) continue;
     const semi = line.indexOf(";", from);
     if (semi === -1) continue;
     const close = line.indexOf("]", semi + 1);
@@ -2350,7 +2352,7 @@ function bazelNames(code) {
 // Whether a value for `proved` is `False`, or something that comes out as it.
 function isOff(value) {
   const plain = value.replace(/^[() ]+|[() ]+$/g, "");
-  return findWord(value, "False") !== -1 || findWord(value, "not") !== -1
+  return findWord(value, "False") !== -1 || (findWord(value, "not") !== -1 && !/^\s*in /.test(value.slice(findWord(value, "not") + 3)))
     || ["0", "None", "[]", "{}", '""', "''", "bool(0", "bool("].includes(plain)
     || ((value.includes("==") || value.includes("!=")) && findWord(value, "True") === -1);
 }

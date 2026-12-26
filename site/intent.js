@@ -192,7 +192,8 @@ const PLAIN = ["result", "specs", "now", "new", "old", "self", "length", "len", 
 function againstSort(decl) {
   const { name } = decl;
   const isSort = name === "sort" || name === "sorted" || name.endsWith("_sort") || name.startsWith("sort_");
-  if (!isSort || decl.clauses.some((c) => c.keyword === "spec")) return null;
+  // `sorted(..) -> bool` asks whether it is.
+  if (!isSort || decl.returnType === "bool" || decl.clauses.some((c) => c.keyword === "spec")) return null;
   const text = decl.clauses.filter((c) => c.keyword === "ensures").map((c) => `${c.body.toLowerCase()} `).join("");
   const words = [];
   let word = "";

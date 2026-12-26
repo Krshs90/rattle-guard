@@ -309,7 +309,11 @@ fn against_sort(decl: &FnDecl) -> Option<String> {
     let name = decl.name.as_str();
     let is_sort =
         name == "sort" || name == "sorted" || name.ends_with("_sort") || name.starts_with("sort_");
-    if !is_sort || decl.clauses.iter().any(|c| c.keyword == "spec") {
+    // `sorted(..) -> bool` asks whether it is.
+    if !is_sort
+        || decl.return_type.as_deref() == Some("bool")
+        || decl.clauses.iter().any(|c| c.keyword == "spec")
+    {
         return None;
     }
     let text: String = decl
