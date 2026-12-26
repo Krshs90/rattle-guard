@@ -234,7 +234,7 @@ def look(before: dict, after: dict) -> dict[str, list | str]:
         git("checkout", "-qb", "change")
         lay_out(after)
         git("add", "-A")
-        git("commit", "-qm", "after")
+        git("commit", "-qm", "after", "--allow-empty")
     else:
         lay_out(after)
     out = {}
@@ -291,7 +291,7 @@ def change(root: Path, cases: list[dict]) -> list[dict]:
             if "to" in case:
                 path.rename(WORK / case["to"])
             git("add", "-A")
-            git("commit", "-qm", "after")
+            git("commit", "-qm", "after", "--allow-empty")
             for tool, (ways, compares) in RUNS.items():
                 after, diff = counted(ways, None), counted(ways, "main") if compares else {}
                 bad = next((x for x in (before[tool], after, diff) if isinstance(x, str)), None)

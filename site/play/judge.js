@@ -61,6 +61,14 @@ export function tryAnswer(level, text) {
     : { state: "no", says: `The contract refuses ${call}. The proof would fail, so it did its job here.` };
 }
 
+// Whether a contract lets an answer through, and whether it should. For the wave in a "fix" room.
+export function atTheGate(level, text, call, answer) {
+  const inputs = call.map(readValue);
+  const value = readValue(answer);
+  const right = contractOf(level.solution);
+  return { text: `${callOf(right, inputs)} = ${show(value)}`, passes: allowsFor(contractOf(text), inputs, value) === true, isRight: allowsFor(right, inputs, value) === true };
+}
+
 // What a contract does in a "fix" level.
 export function tryContract(level, text) {
   const right = contractOf(level.solution);

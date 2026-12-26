@@ -257,13 +257,13 @@ def page(title: str, description: str, path: str, content: str, crumb: str = "",
 """
 
 
-GAME = "Rattle proves that code meets its contract. In each level, find a wrong answer that the contract still accepts. A free game in the browser."
+GAME = "Rattle proves that code meets its contract. Play a fox that brings wrong answers past a golem that takes every contract at its word. A free pixel art game in the browser."
 
 
 def game() -> str:
     content = f"""<article class="play">
       <h1>Fool the proof</h1>
-      <p class="play-lead">A proof shows that code does what its contract says. If the contract says too little, wrong code passes too. Each function below would be proved, so find an answer that is wrong and still fits. Then fix the contracts yourself.</p>
+      <p class="play-lead">A proof shows that code does what its contract says. If the contract says too little, wrong code passes too. At each door here is a contract that looks fine. Find the wrong answer that it lets in, and in the end, write better ones.</p>
       <div id="play"><noscript><p>The game needs JavaScript. It runs in your browser and sends nothing.</p></noscript></div>
     </article>
     <script type="module" src="play.js"></script>"""

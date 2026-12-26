@@ -14,12 +14,16 @@ Fifteen tools on the whole set would take days, so this has {count} of the 1,441
 
 {score}
 
-The range is where the true share would be with 95% confidence, if each change were a separate draw. The projects have only {owners} owners, so the real range is wider.
+The range is where the true share would be with 95% confidence, if each change were a separate draw. The projects have only {owners} owners, so the real range is wider. {most} of the {count} are in the code of one of them, and [the same table without that code](#without-the-account-that-has-the-most-code) is below.
 
 {failed}
 
 <details>
-<summary>Each kind of change</summary>
+<summary>Without the largest account, and each kind of change</summary>
+
+### Without the account that has the most code
+
+{without}
 
 ### The changes that weaken
 
