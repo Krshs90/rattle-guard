@@ -1,3 +1,4 @@
+mod allows;
 mod baseline;
 mod bazel;
 mod changes;
@@ -96,6 +97,7 @@ fn run() -> ExitCode {
         // Editors add options of their own, such as `--stdio`.
         "lsp" => ExitCode::from(u8::from(!lsp::serve())),
         "init" => cmd_init(&args[1..]),
+        "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
         other => {
@@ -163,6 +165,7 @@ struct ScanArgs {
     max: Option<usize>,
     only: Option<String>,
     since: Option<String>,
+    answers: Vec<String>,
     function: Option<String>,
     examples: Vec<suggest::Example>,
     outside: Option<deps::Follow>,
@@ -199,6 +202,7 @@ impl ScanArgs {
             max: None,
             only: None,
             since: None,
+            answers: Vec::new(),
             function: None,
             examples: Vec::new(),
             outside: None,
@@ -264,6 +268,9 @@ impl ScanArgs {
                 }
                 "--only" => out.only = Some(value("a file or folder")?),
                 "--since" => out.since = Some(value("a git ref (e.g. v1.0)")?),
+                "--answer" => out
+                    .answers
+                    .push(value("a call and its answer, as in \"larger(1, 2) = 2\"")?),
                 "--function" => out.function = Some(value("the name of a function")?),
                 "--example" => {
                     let text = value("a call and its answer, as in \"larger(1, 2) = 2\"")?;
@@ -712,6 +719,44 @@ fn cmd_strength(args: &[String]) -> ExitCode {
     })
 }
 
+fn cmd_allows(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        // `-` reads one a line, for a script that has many.
+        let mut texts = Vec::new();
+        for answer in &args.answers {
+            if answer == "-" {
+                let text = std::io::read_to_string(std::io::stdin())
+                    .map_err(|e| format!("can't read stdin: {e}"))?;
+                let lines = text.lines().filter(|l| !l.trim().is_empty());
+                texts.extend(lines.map(str::to_string));
+            } else {
+                texts.push(answer.clone());
+            }
+        }
+        if texts.is_empty() {
+            return Err("give a call and its answer, as in: rattle-guard allows . --answer \"larger(1, 2) = 2\"".into());
+        }
+        let asked: Result<Vec<_>, _> = texts.iter().map(|t| allows::Asked::read(t)).collect();
+        let opts = args.options()?;
+        let found = allows::run(Path::new(&args.target), &opts, &asked?)?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(),
+            _ => return Err("`allows` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(found.has_refused())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn cmd_history(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
         let mut args = ScanArgs::parse(args)?;
@@ -1065,6 +1110,8 @@ COMMANDS:
     passes [PATH]    Show answers that a contract lets a function return.
                      With --diff REF, only what a change newly lets through,
                      and --strict exits 1 if there is any
+    allows [PATH]    Say if a contract allows an answer: --answer \"larger(1, 2) = 2\",
+                     or --answer - for one a line on stdin. Exits 1 if it refuses one
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
