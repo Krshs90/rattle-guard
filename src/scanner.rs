@@ -213,6 +213,9 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 check_target_changes(&old, content, &mut findings);
                 supply::compare(rel, &old, content, &mut findings);
                 left_out::compare(rel, &old, content, &mut findings);
+                if old != *content && !rel.ends_with(".bazelrc") {
+                    strays.build = Some((old, content.to_string()));
+                }
             }
             SourceKind::Setup => supply::compare(rel, &old, content, &mut findings),
             SourceKind::VerdictAxioms => {}
@@ -248,6 +251,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         findings.extend(ci::check(&base_dir, base, opts));
         let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
         left_out::check(&base_dir, base, &read, &mut findings);
+        let builds: Vec<(&str, &str, &str)> = strays
+            .iter()
+            .filter_map(|(rel, s)| s.build.as_ref().map(|(old, new)| (*rel, &**old, &**new)))
+            .collect();
+        left_out::check_gone(&builds, &read, &mut findings);
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
     }
     if let Some(reviewed) = &opts.reviewed {
@@ -445,6 +453,8 @@ fn check_strengths(
 struct Strays {
     /// What its file was called, if that is another one now.
     renamed: Option<String>,
+    /// A build file before and after the change.
+    build: Option<(String, String)>,
     gone: Vec<changes::Shared>,
     came: Vec<changes::Shared>,
 }
@@ -474,6 +484,7 @@ impl Strays {
             gone: at(old, gone),
             came: at(new, came),
             renamed: None,
+            build: None,
         }
     }
 }

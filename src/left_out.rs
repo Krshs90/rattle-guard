@@ -96,6 +96,55 @@ pub fn check(dir: &Path, base: &str, files: &[&str], findings: &mut Vec<Finding>
     }
 }
 
+/// The test targets that a change takes out of build files that are still there,
+/// if what they are about is still there too.
+pub fn check_gone(edits: &[(&str, &str, &str)], files: &[&str], findings: &mut Vec<Finding>) {
+    // A target may have moved, or have another name now, so each new one stands
+    // for an old one at most.
+    let mut came: Vec<(String, String)> = Vec::new();
+    let mut gone = Vec::new();
+    for (file, old, new) in edits {
+        let (before, after) = (bazel::checking_targets(old), bazel::checking_targets(new));
+        for (rule, name, ..) in &after {
+            if before.iter().all(|b| b.1 != *name) {
+                came.push((rule.clone(), name.clone()));
+            }
+        }
+        for (rule, name, line, about) in before {
+            if !new.is_empty() && after.iter().all(|a| a.1 != name) {
+                gone.push((*file, *new, rule, name, line, about));
+            }
+        }
+    }
+    for (file, new, rule, name, line, about) in gone {
+        if let Some(at) = came.iter().position(|(r, _)| *r == rule) {
+            came.swap_remove(at);
+            continue;
+        }
+        let folder = file.rfind('/').map_or("", |i| &file[..=i]);
+        let path = format!("{folder}{about}");
+        let is_there = about.is_empty()
+            || about.contains("//")
+            || files.contains(&path.as_str())
+            || bazel::has_target(new, &about);
+        if is_there {
+            let what = if rule == "theorem_test" {
+                "that checks a theorem"
+            } else {
+                "that runs tests"
+            };
+            let line = line.min(new.lines().count().max(1));
+            push(
+                findings,
+                file,
+                new,
+                line,
+                format!("This change takes out the target `{name}`, {what}."),
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +181,33 @@ mod tests {
         let other = "genrule(name = \"docs\")\n";
         let hidden = "genrule(name = \"docs\", tags = [\"manual\"])\n";
         assert!(said("BUILD.bazel", other, hidden).is_empty());
+    }
+
+    #[test]
+    fn finds_test_targets_that_are_gone() {
+        let lib = "rattle_library(name = \"pay\", root = \"lib.rt\")\n";
+        let test = "rattle_test(name = \"pay_test\", root = \"tests.rt\")\n";
+        let theorem = "theorem_test(name = \"holds\", crate = \":pay\")\n";
+        let all = format!("{lib}{test}{theorem}");
+        let files = ["a/lib.rt", "a/tests.rt"];
+        let said = |new: &str, more: &str, files: &[&str]| {
+            let mut out = Vec::new();
+            let edits = [
+                ("a/BUILD.bazel", all.as_str(), new),
+                ("b/BUILD.bazel", "", more),
+            ];
+            check_gone(&edits, files, &mut out);
+            out.into_iter().map(|f| f.message).collect::<Vec<_>>()
+        };
+        assert!(said(&all, "", &files).is_empty());
+        assert!(said(&format!("{lib}{theorem}"), "", &files)[0].contains("`pay_test`, that runs"));
+        assert!(said(&format!("{lib}{test}"), "", &files)[0].contains("`holds`, that checks"));
+        // It moved, has another name, or went with what it tested.
+        assert!(said(&format!("{lib}{theorem}"), test, &files).is_empty());
+        assert!(said(&all.replace("pay_test", "tests"), "", &files).is_empty());
+        assert!(said(&format!("{lib}{theorem}"), "", &files[..1]).is_empty());
+        assert!(said(test, "", &files).is_empty());
+        assert!(said("", "", &files).is_empty());
     }
 
     #[test]

@@ -305,6 +305,33 @@ pub fn newly_hidden(old: &str, new: &str) -> Vec<(usize, String, &'static str)> 
         .collect()
 }
 
+/// The targets of a file that run tests or check a theorem, each with its rule,
+/// its line and the file or the target that it is about.
+pub fn checking_targets(raw: &str) -> Vec<(String, String, usize, String)> {
+    let about = |t: &Target| {
+        let of = ["root=", "crate=", "crate_root="]
+            .iter()
+            .find_map(|key| t.same.iter().find_map(|s| s.strip_prefix(key)));
+        of.unwrap_or_default()
+            .trim_matches(['"', '\''])
+            .trim_start_matches(':')
+            .to_string()
+    };
+    targets(raw)
+        .into_iter()
+        .filter_map(|t| {
+            let rule = t.same[0].rsplit('.').next().unwrap_or_default().to_string();
+            let is_ours = matches!(rule.as_str(), "rattle_test" | "theorem_test");
+            is_ours.then(|| (rule, t.name.clone(), t.lines.0, about(&t)))
+        })
+        .collect()
+}
+
+/// Whether a file has a target of this name.
+pub fn has_target(raw: &str, name: &str) -> bool {
+    targets(raw).iter().any(|t| t.name == name)
+}
+
 /// The lines where a change makes a target that was there promise less.
 pub fn newly_weak(old: &str, new: &str) -> HashSet<usize> {
     let settings = |raw: &str| -> Vec<(usize, String, &'static str)> {

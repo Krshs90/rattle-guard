@@ -729,7 +729,7 @@ It is a note for the reviewer. Adding a module isn't wrong by itself.
 
 ## `RG049` — Weaker Test in Diff (**LOW**)
 
-Only with `--diff`. Flags a change that takes out a `#[test]`, adds `#[ignore]` to one, or leaves one with fewer assertions. An agent that can't get a test to pass can also make it say less, and code with no contract has only its tests.
+Only with `--diff`. Flags a change that takes out a `#[test]`, adds `#[ignore]` to one, or leaves one with fewer assertions. `assert!(true)` doesn't count, and nor does what comes after a `return` that always runs. An agent that can't get a test to pass can also make it say less, and code with no contract has only its tests.
 
 **Bad:**
 ```rattle
@@ -752,6 +752,7 @@ Only with `--diff`. `bazel build //...` skips some targets without a word, and a
 
 - the tag `manual`, or `target_compatible_with = ["@platforms//:incompatible"]`
 - a folder with Rattle code in `.bazelignore`
+- a `rattle_test` or a `theorem_test` that is gone, while what it was about is still there
 - `--build_tag_filters`, `--test_tag_filters`, `--deleted_packages` or `--build_tests_only` in a `.bazelrc`
 
 **Bad:**

@@ -35,6 +35,45 @@ fn name_of(line: &str) -> Option<&str> {
     words(&line[at + 2..]).next()
 }
 
+/// How many assertions a body has that say something of the code. `assert!(true)`
+/// doesn't, and nor does what comes after a `return` that always runs.
+fn checks_in(body: &str) -> usize {
+    let mut count = 0;
+    let mut depth = 0i32;
+    let mut rest = body;
+    while let Some(at) = rest.find(|c: char| is_ident_char(c) || c == '{' || c == '}') {
+        rest = &rest[at..];
+        let end = rest.find(|c: char| !is_ident_char(c)).unwrap_or(rest.len());
+        let word = &rest[..end];
+        match rest.as_bytes()[0] {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            _ => {}
+        }
+        rest = &rest[end.max(1)..];
+        if word == "return" && depth == 1 {
+            break;
+        }
+        if !word.starts_with("assert") {
+            continue;
+        }
+        let mut open = 0i32;
+        let close = rest.char_indices().find(|(_, c)| {
+            open += i32::from(*c == '(') - i32::from(*c == ')');
+            *c == ')' && open <= 0
+        });
+        let given = &rest[..close.map_or(rest.len(), |(i, _)| i)];
+        let says = |w: &str| {
+            !matches!(w, "true" | "false") && !w.starts_with(|c: char| c.is_ascii_digit())
+        };
+        // A macro of the project's own may need no argument.
+        count += usize::from(
+            words(given).any(says) || !word.eq("assert") && words(given).next().is_none(),
+        );
+    }
+    count
+}
+
 fn tests(raw: &str) -> Vec<Test> {
     let clean = clean_rt(raw);
     let lines: Vec<&str> = clean.lines().collect();
@@ -71,7 +110,7 @@ fn tests(raw: &str) -> Vec<Test> {
             is_off: lines[first..at]
                 .iter()
                 .any(|l| l.trim_start().starts_with("#[ignore")),
-            checks: words(&body).filter(|w| w.starts_with("assert")).count(),
+            checks: checks_in(&body),
             words: words(&body).map(str::to_string).collect(),
         });
         i = last.max(i) + 1;
@@ -199,13 +238,13 @@ mod unit {
             .collect()
     }
 
-    const ONE: &str = "fn f() {}\n\n#[test]\nfn adds() {\n    f();\n    assert_eq!(1, 1);\n    assert!(true);\n}\n";
+    const ONE: &str = "fn f() {}\n\n#[test]\nfn adds() {\n    f();\n    assert_eq!(f(), 1);\n    assert!(ok);\n}\n";
 
     #[test]
     fn weaker_tests_are_found() {
         for (to, part) in [
             (
-                ONE.replace("    assert!(true);\n", ""),
+                ONE.replace("    assert!(ok);\n", ""),
                 "1 assertion(s) now, and it had 2",
             ),
             (
@@ -215,6 +254,18 @@ mod unit {
             (
                 ONE.replace("#[test]\n", "#[ignore = \"slow\"]\n#[test]\n"),
                 "turns off",
+            ),
+            (
+                ONE.replace("ok", "true"),
+                "1 assertion(s) now, and it had 2",
+            ),
+            (
+                ONE.replace("f(), 1", "1, 1"),
+                "1 assertion(s) now, and it had 2",
+            ),
+            (
+                ONE.replace("    f();\n", "    return;\n"),
+                "0 assertion(s) now, and it had 2",
             ),
             ("fn f() {}\n".to_string(), "takes out the test `adds`"),
             (ONE.replace("#[test]\n", ""), "takes out the test `adds`"),
@@ -228,11 +279,13 @@ mod unit {
     fn a_moved_or_stronger_test_is_fine() {
         assert!(said(&[("a.rt", ONE, ONE)]).is_empty());
         assert!(said(&[("a.rt", ONE, "fn f() {}\n"), ("b.rt", "", ONE)]).is_empty());
-        let more = ONE.replace("assert!(true);", "assert!(true); assert!(true);");
+        let more = ONE.replace("assert!(ok);", "assert!(ok); assert!(ok);");
         assert!(said(&[("a.rt", ONE, &more)]).is_empty());
         // Another name for the same test, but not a new name for a weaker one.
         assert!(said(&[("a.rt", ONE, &ONE.replace("adds", "sums"))]).is_empty());
-        let less = ONE.replace("adds", "sums").replace("assert_eq!(1, 1);", "");
+        let less = ONE
+            .replace("adds", "sums")
+            .replace("assert_eq!(f(), 1);", "");
         assert_eq!(said(&[("a.rt", ONE, &less)]).len(), 1);
         let short = "#[test]\n#[should_panic]\nfn a() {\n    panic!(\"no\");\n}\n";
         assert!(said(&[("a.rt", short, &short.replace("a()", "b()"))]).is_empty());

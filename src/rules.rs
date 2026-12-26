@@ -440,7 +440,7 @@ pub const RULES: &[RuleDef] = &[
         title: "Target Hidden From the Build",
         severity: Severity::Medium,
         category: Category::ProofHygiene,
-        summary: "Compared against the `--diff` base ref, `bazel build //...` skips a target that it used to build: by the tag `manual`, a platform that nothing fits, `.bazelignore`, or an option in `.bazelrc`.",
+        summary: "Compared against the `--diff` base ref, `bazel build //...` no longer builds or tests a target that it used to: it is gone, or skipped by the tag `manual`, a platform that nothing fits, `.bazelignore` or an option in `.bazelrc`.",
         threat_model_ref: "THREAT_MODEL.md — 'A library may have unproved modules'",
         remediation: "Let the build see the target again, or give it a CI step of its own that names it. Nothing says that a proof fails if no build asks for it.",
     },

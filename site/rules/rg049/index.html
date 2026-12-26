@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG049: Weaker Test in Diff in Rattle</title>
-  <meta name="description" content="Only with --diff. Flags a change that takes out a #[test], adds #[ignore] to one, or leaves one with fewer assertions. An agent that can&#x27;t get a test to…" />
+  <meta name="description" content="Only with --diff. Flags a change that takes out a #[test], adds #[ignore] to one, or leaves one with fewer assertions. assert!(true) doesn&#x27;t count, and…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg049/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG049: Weaker Test in Diff in Rattle" />
-  <meta property="og:description" content="Only with --diff. Flags a change that takes out a #[test], adds #[ignore] to one, or leaves one with fewer assertions. An agent that can&#x27;t get a test to…" />
+  <meta property="og:description" content="Only with --diff. Flags a change that takes out a #[test], adds #[ignore] to one, or leaves one with fewer assertions. assert!(true) doesn&#x27;t count, and…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg049/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG049 <span class="rule-sev is-clean">low</span></p>
       <h1>Weaker Test in Diff</h1>
       <div class="rule-body">
-        <p>Only with <code>--diff</code>. Flags a change that takes out a <code>#[test]</code>, adds <code>#[ignore]</code> to one, or leaves one with fewer assertions. An agent that can't get a test to pass can also make it say less, and code with no contract has only its tests.</p>
+        <p>Only with <code>--diff</code>. Flags a change that takes out a <code>#[test]</code>, adds <code>#[ignore]</code> to one, or leaves one with fewer assertions. <code>assert!(true)</code> doesn't count, and nor does what comes after a <code>return</code> that always runs. An agent that can't get a test to pass can also make it say less, and code with no contract has only its tests.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>#[test]
 #[ignore]

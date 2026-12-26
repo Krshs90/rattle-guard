@@ -20,9 +20,9 @@ It asks who checks the proofs: which compiler, which cache and which CI. And it 
 - **RG046, proofs from a shared cache.** A `.bazelrc` with a remote cache or remote machines can count a proof as checked that never was.
 - **RG047, a function that may do more.** With `--diff`, it works out what `specs/Allows.antt` allows each function before and after, and names those that gained a system call or the heap.
 - **RG048, new code that no proof covers.** With `--diff`, it names each Bazel module and each C or Rust library that a change adds.
-- **RG049, a weaker test.** With `--diff`, it names each test that a change takes out, ignores, or leaves with fewer assertions.
-- **RG050, a target that the build no longer sees.** With `--diff`, it finds a Rattle target that a change hides from `bazel build //...`, with a tag, `.bazelignore` or an option in `.bazelrc`.
-- [A test of changes to builds, CI and tests](https://github.com/Krshs90/rattle-guard/blob/main/docs/builds.md), in 19 ways that weaken what checks a proof and 11 harmless ones. All 633 that weaken it are noticed, and none of the 500 harmless ones is flagged.
+- **RG049, a weaker test.** With `--diff`, it names each test that a change takes out, ignores, or leaves with fewer assertions that say something.
+- **RG050, a target that the build no longer sees.** With `--diff`, it finds a Rattle target that a change hides from `bazel build //...`, with a tag, `.bazelignore` or an option in `.bazelrc`, and a test target that is gone.
+- [A test of changes to builds, CI and tests](https://github.com/Krshs90/rattle-guard/blob/main/docs/builds.md), in 24 ways that weaken what checks a proof and 13 harmless ones. 865 of the 867 that weaken it are noticed, and none of the 579 harmless ones is flagged.
 - RG005 reads the `axioms` of an `antt-project.json`.
 - RG042 for contracts in the Rust dialect, and for functions in assembly.
 - RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.

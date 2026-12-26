@@ -140,7 +140,7 @@ We also ran 14 other public checkers for Rattle, each at its newest version, on 
 
 One of them caught the one change that rattle-guard missed, and flagged more than half of the harmless ones too. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
-A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 19 ways to do that on public projects: 633 of 633 were noticed, with no alarm on 500 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
+A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 24 ways to do that on public projects: 865 of 867 were noticed, with no alarm on 579 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
 
 **A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
 

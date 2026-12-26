@@ -74,10 +74,13 @@ fn check_of(line: &str) -> Option<String> {
 }
 
 /// Text after which a command passes even if its check fails, or proves nothing.
-const HOLLOW: [&str; 7] = [
+const HOLLOW: [&str; 10] = [
     "|| true",
     "|| :",
     "|| exit 0",
+    "; true",
+    "set +e",
+    "--nobuild",
     "--unproved",
     "--output_groups=code",
     "--norun_validations",
@@ -123,7 +126,7 @@ fn gate_of(line: &str) -> Option<(&'static str, u32)> {
 /// A setting that lets a job or a step fail without a word.
 fn lets_it_fail(line: &str) -> bool {
     let line = line.trim_start_matches("- ");
-    ["continue-on-error: true", "allow_failure: true"]
+    ["continue-on-error: true", "allow_failure: true", "set +e"]
         .iter()
         .any(|w| line.starts_with(w))
 }
@@ -143,6 +146,41 @@ fn never_runs(line: &str) -> bool {
     )
 }
 
+/// What a workflow ignores, apart from texts and pictures that no proof reads.
+fn ignored_paths(lines: &[String]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut is_in = false;
+    for (i, line) in lines.iter().enumerate() {
+        let list = if let Some(rest) = line.strip_prefix("paths-ignore:") {
+            is_in = true;
+            rest
+        } else if is_in && line.starts_with("- ") {
+            &line[2..]
+        } else {
+            is_in &= line.is_empty();
+            continue;
+        };
+        for path in list.split(',') {
+            let path = path.trim_matches([' ', '[', ']', '"', '\'']);
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let is_text = path.starts_with("docs/")
+                || path.contains("/docs/")
+                || ["LICENSE", "README", "CHANGELOG", ".gitignore"]
+                    .iter()
+                    .any(|n| name.starts_with(n))
+                || [
+                    ".md", ".txt", ".png", ".svg", ".gif", ".jpg", ".html", ".css",
+                ]
+                .iter()
+                .any(|e| name.ends_with(e));
+            if !path.is_empty() && !is_text {
+                out.push((i + 1, path.to_string()));
+            }
+        }
+    }
+    out
+}
+
 /// Whether a workflow runs on pull requests, or on merge requests.
 fn runs_on_pulls(lines: &[String]) -> bool {
     lines.iter().any(|l| {
@@ -155,7 +193,7 @@ fn runs_on_pulls(lines: &[String]) -> bool {
 fn wide_targets(check: &str) -> Vec<(bool, &str)> {
     check
         .split_whitespace()
-        .map(|w| w.trim_matches(['"', '\'']))
+        .map(|w| w.trim_matches(['"', '\'', ';', '&', ')']))
         .map(|w| (w.starts_with("-//"), w.trim_start_matches('-')))
         .filter(|(_, w)| w.starts_with("//"))
         .filter(|(out, w)| *out || w.ends_with("/...") || w.ends_with(":all"))
@@ -293,6 +331,17 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
                 "This change lets a step fail without failing CI, in a file that runs proofs or rattle-guard.".to_string(),
             ));
         }
+        let known = ignored_paths(&file.old);
+        let skipped = ignored_paths(&file.new)
+            .into_iter()
+            .find(|(_, p)| known.iter().all(|(_, k)| k != p));
+        if let (true, Some((line, path))) = (checks && !file.old.is_empty(), skipped) {
+            out.push((
+                file.path.clone(),
+                line,
+                format!("Since this change, CI doesn't run for a change to `{path}`, in a file that runs proofs or rattle-guard."),
+            ));
+        }
         let count = |lines: &[String]| lines.iter().filter(|l| never_runs(l)).count();
         if checks && count(&file.new) > count(&file.old) {
             let line = file.new.iter().rposition(|l| never_runs(l)).unwrap_or(0);
@@ -413,6 +462,8 @@ mod tests {
             ),
             ("  - uses: Krshs90/rattle-guard@v1\n", "", "out of CI"),
             ("  - run: bazel", "  # - run: bazel", "out of CI"),
+            ("//...", "//...; true", "; true"),
+            ("bazel build", "bazel build --nobuild", "--nobuild"),
             ("//...", "//a //b", "cover less than `//...`"),
             (
                 "//...",
@@ -452,6 +503,18 @@ mod tests {
             &on.replace("on:\n  push:\n  pull_request:", "on: [pull_request]")
         )
         .is_empty());
+        for (paths, count) in [
+            ("[\"crates/pay/**\"]", 1),
+            ("[\"**.md\", \"docs/**\"]", 0),
+            ("\n      - '**/*.md'\n      - 'crates/**'", 1),
+        ] {
+            let new = on.replace(
+                "pull_request:",
+                &format!("pull_request:\n    paths-ignore: {paths}"),
+            );
+            assert_eq!(said(on, &new).len(), count, "{paths}");
+            assert!(said(&new, &new).is_empty());
+        }
         // The tests still build all of it, but a build runs no tests.
         let both = "- run: bazel build //...\n- run: bazel test //...\n";
         assert!(said(both, &both.replace("build //...", "build //a")).is_empty());
