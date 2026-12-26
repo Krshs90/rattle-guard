@@ -103,7 +103,12 @@ pub fn run(target: &Path, opts: &ScanOptions, asked: &Asked) -> Result<History, 
                 };
                 let mut before = None;
                 for finding in compare_versions(&edit.path, old, new) {
-                    let is_sure = !matches!(finding.rule_id, "RG022" | "RG028");
+                    // A new module or another version of the compiler promises no less.
+                    let is_sure = match finding.rule_id {
+                        "RG022" | "RG028" | "RG046" | "RG048" => false,
+                        "RG045" => finding.severity > Severity::Low,
+                        _ => true,
+                    };
                     let name = function_of(&finding);
                     let is_asked = asked.function.is_none_or(|f| name.as_deref() == Some(f));
                     if finding.severity == Severity::Info || !(is_sure || asked.all) || !is_asked {

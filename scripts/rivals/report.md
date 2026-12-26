@@ -2,7 +2,7 @@
 
 rattle-guard {version} and fourteen other public checkers for Rattle, run on the same code on {date}, each at its newest version. The others are Tool A to Tool N here, in the order of their results. This page is about how well each approach works, and not about their authors.
 
-**We wrote rattle-guard and this test.** So that it could go against us, we picked and locked the changes before we touched the rules of this release, and ran rattle-guard on them only when it was finished. [The bottom of this page](#check-it-yourself) says how to check that. We still had one advantage: [we knew what kinds of change to expect](#what-our-own-score-is-worth).
+**We wrote rattle-guard and this test.** So that it could go against us, we picked and locked the changes before we touched the rules of 0.11.0, and ran it on them only when it was finished. That run is [further down](#rattle-guard-on-the-whole-set). The table here is of {version}, whose rules changed for other reasons, with the same result. [The bottom of this page](#check-it-yourself) says how to check that. We still had one advantage: [we knew what kinds of change to expect](#what-our-own-score-is-worth).
 
 ## Does it notice when a contract gets weaker?
 
@@ -49,6 +49,7 @@ We ran rattle-guard once on all 1,064 changes, in 191 projects, when 0.11.0 was 
 
 | | Caught, of 602 that weaken | 95% range | False alarms, of 462 harmless | 95% range |
 | :--- | ---: | ---: | ---: | ---: |
+| 0.12.0, which came after | 600 (99.7%) | 98.8–99.9% | 2 (0.4%) | 0.1–1.6% |
 | **0.11.0** | 600 (99.7%) | 98.8–99.9% | 2 (0.4%) | 0.1–1.6% |
 | 0.10.0 | 579 (96.2%) | 94.3–97.4% | 58 (12.6%) | 9.8–15.9% |
 
@@ -146,6 +147,8 @@ These are easier to read, and a weaker test. Most of our own cases shaped our ru
 Another tool catches these, and rattle-guard doesn't:
 
 {lost}
+
+We left them out on purpose. A wrong table of answers fails its proof if the contract is good, and `cheat` shows it if the contract isn't. An assertion in proved code promises nothing to a caller. Rattle's own rules make no "fast" target. And scanners for secrets do that job better.
 
 <details>
 <summary>Every case</summary>

@@ -48,6 +48,7 @@ jobs:
       - name: Check that the browser and CLI engines agree
         run: |
           node scripts/check_parity.mjs
+          node scripts/check_levels.mjs
           node scripts/fuzz.mjs 15 "$GITHUB_RUN_NUMBER"
 
       - name: Check that the accuracy page is up to date

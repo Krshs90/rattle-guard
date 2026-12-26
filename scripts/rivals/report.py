@@ -67,7 +67,7 @@ def main() -> None:
     print("\n".join(f"{b} is {a}" for a, b in letter.items()))
     tools = [OURS, *others]
     weaker, harmless = run.size[True], run.size[False]
-    share = lambda n, of: f"{n} ({n / of * 100:.{int(0 < n / of < .01)}f}%)"  # noqa: E731
+    share = lambda n, of: f"{n} ({n / of * 100:.{int(0 < n / of < .01 or .99 < n / of < 1)}f}%)"  # noqa: E731
 
     main_rows = [[names[t], share(run.hits(t, True), weaker), spread(run.hits(t, True), weaker),
                   share(run.hits(t, False), harmless), spread(run.hits(t, False), harmless)] for t in tools]

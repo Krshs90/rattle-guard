@@ -2085,6 +2085,11 @@ function bazelNames(code) {
 
 const isNonemptyList = (value) => value.includes("[") && /["']/.test(value);
 
+// As much of a line as a finding holds. A file can be one line of many megabytes, with
+// thousands of findings.
+const MAX_SNIPPET = 2000;
+const shorten = (text) => (text.length <= MAX_SNIPPET ? text : Array.from(text.slice(0, 2 * MAX_SNIPPET)).slice(0, MAX_SNIPPET).join(""));
+
 function pushFinding(findings, ruleId, file, line, column, snippet, message) {
   const def = RULE_MAP.get(ruleId);
   findings.push({
@@ -2095,7 +2100,7 @@ function pushFinding(findings, ruleId, file, line, column, snippet, message) {
     file,
     line,
     column,
-    snippet: trim(snippet),
+    snippet: shorten(trim(snippet)),
     message,
     remediation: def.remediation,
   });
@@ -2462,6 +2467,9 @@ function linesOf(code) {
 export const TOOLS = { bazelNames, bazelSettings, cleanBazel, findWord, linesOf, splitLines, wordsOf };
 
 const setupFinding = (findings, file, rawLines) => (rule, line, message, severity) => {
+  // The same thing said twice of one line helps nobody.
+  const last = findings.at(-1);
+  if (last?.ruleId === rule && last.file === file && last.line === line && last.message === message) return;
   pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
   if (severity) findings.at(-1).severity = severity;
 };

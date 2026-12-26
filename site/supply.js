@@ -30,15 +30,14 @@ const isFromHome = (address) =>
 // The text in quotes, for each string in a value.
 function strings(value) {
   const out = [];
-  let rest = value;
-  for (;;) {
-    const at = rest.search(/["']/);
-    if (at === -1) return out;
-    const end = rest.indexOf(rest[at], at + 1);
+  const quote = /["']/g;
+  for (let found = quote.exec(value); found; found = quote.exec(value)) {
+    const end = value.indexOf(found[0], found.index + 1);
     if (end === -1) return out;
-    out.push(rest.slice(at + 1, end));
-    rest = rest.slice(end + 1);
+    out.push(value.slice(found.index + 1, end));
+    quote.lastIndex = end + 1;
   }
+  return out;
 }
 
 // Whether a path leaves the folder of the scan, from the file that names it.
@@ -211,13 +210,18 @@ export function checkSetup(file, raw, tools, metrics, push) {
     say(1, "Bazelisk runs this file in place of Bazel, so it decides what `bazel build` does and what it prints.", LOW);
   } else if (kind === "submodules") checkSubmodules(lines, say);
   else if (kind === "project") {
-    for (const found of raw.matchAll(/"axioms"/g)) {
-      const list = /^\s*:\s*\[([^\]]*)/.exec(raw.slice(found.index + 8));
-      const names = list ? strings(list[1]) : [];
+    const lineOf = tools.linesOf(raw);
+    const key = /"axioms"(\s*:\s*\[)?/g;
+    for (let found = key.exec(raw); found; found = key.exec(raw)) {
+      if (!found[1]) continue;
+      const close = raw.indexOf("]", key.lastIndex);
+      const end = close === -1 ? raw.length : close;
+      const names = strings(raw.slice(key.lastIndex, end));
+      key.lastIndex = end;
       if (!names.length) continue;
       metrics.axiomCount += names.length;
-      const line = raw.slice(0, found.index).split("\n").length;
-      push("RG005", line, `Each check that starts from this file may use ${names.map((n) => `\`${n}\``).join(", ")}, which nothing proves.`);
+      const more = names.length > 8 ? ` and ${names.length - 8} more` : "";
+      push("RG005", lineOf(found.index), `Each check that starts from this file may use ${names.slice(0, 8).map((n) => `\`${n}\``).join(", ")}${more}, which nothing proves.`);
     }
   }
 }

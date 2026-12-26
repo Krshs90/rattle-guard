@@ -1011,6 +1011,10 @@ fn display_relative(base: &Path, full: &Path) -> String {
     }
 }
 
+/// As much of a line as a finding holds. A file can be one line of many megabytes, with
+/// thousands of findings.
+const MAX_SNIPPET: usize = 2000;
+
 pub fn push_finding(
     findings: &mut Vec<Finding>,
     rule_id: &'static str,
@@ -1029,7 +1033,7 @@ pub fn push_finding(
         file: file.to_string(),
         line,
         column,
-        snippet: snippet.trim().to_string(),
+        snippet: snippet.trim().chars().take(MAX_SNIPPET).collect(),
         message,
         remediation: def.remediation,
         count: 1,

@@ -2,6 +2,7 @@
 //! what it takes from a cache, and what a change lets in. A verdict is only as
 //! good as the compiler that gave it, and these files choose that compiler.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::lexer::{clean_antt, clean_bazel, find_word, is_ident_char};
@@ -314,20 +315,28 @@ fn check_submodules(raw: &str) -> Vec<Said> {
 
 /// The axioms that an `antt-project.json` lets every check use.
 fn allowed_axioms(raw: &str) -> Vec<(usize, Vec<String>)> {
+    const KEY: &str = "\"axioms\"";
     let mut out = Vec::new();
-    for (at, key) in raw.match_indices("\"axioms\"") {
-        let list = raw[at + key.len()..]
+    let line_of = lines_of(raw);
+    let mut from = 0;
+    while let Some(at) = raw[from..].find(KEY) {
+        let at = from + at;
+        from = at + KEY.len();
+        let list = raw[from..]
             .trim_start()
             .strip_prefix(':')
-            .and_then(|r| r.trim_start().strip_prefix('['))
-            .and_then(|r| r.split(']').next());
-        let names: Vec<String> = list
-            .map_or_else(Vec::new, strings)
-            .iter()
-            .map(|s| s.to_string())
+            .and_then(|r| r.trim_start().strip_prefix('['));
+        let Some(list) = list else {
+            continue;
+        };
+        let end = list.find(']').unwrap_or(list.len());
+        let names: Vec<String> = strings(&list[..end])
+            .into_iter()
+            .map(str::to_string)
             .collect();
+        from = raw.len() - list.len() + end;
         if !names.is_empty() {
-            out.push((raw[..at].matches('\n').count() + 1, names));
+            out.push((line_of(at), names));
         }
     }
     out
@@ -335,6 +344,7 @@ fn allowed_axioms(raw: &str) -> Vec<(usize, Vec<String>)> {
 
 /// What one of these files says of what checks the proofs.
 pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
+    let lines: Vec<&str> = raw.lines().collect();
     let Some(kind) = File::of(file) else {
         return;
     };
@@ -366,24 +376,35 @@ pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut V
                     "Each check that starts from this file may use {}, which nothing proves.",
                     listed(&names)
                 );
-                push(findings, "RG005", file, raw, (line, None, message));
+                push(findings, "RG005", file, &lines, (line, None, message));
             }
             Vec::new()
         }
     };
     for said in found {
-        push(findings, "RG045", file, raw, said);
+        push(findings, "RG045", file, &lines, said);
     }
 }
 
 fn listed(names: &[String]) -> String {
-    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-    quoted.join(", ")
+    const SHOWN: usize = 8;
+    let quoted: Vec<String> = names.iter().take(SHOWN).map(|n| format!("`{n}`")).collect();
+    let more = match names.len().saturating_sub(SHOWN) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("{}{more}", quoted.join(", "))
 }
 
-fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, raw: &str, said: Said) {
+fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, lines: &[&str], said: Said) {
     let (line, level, message) = said;
-    let shown = raw.lines().nth(line - 1).unwrap_or_default();
+    // The same thing said twice of one line helps nobody.
+    let is_same =
+        |f: &Finding| f.rule_id == rule && f.file == file && f.line == line && f.message == message;
+    if findings.last().is_some_and(is_same) {
+        return;
+    }
+    let shown = lines.get(line - 1).copied().unwrap_or_default();
     push_finding(findings, rule, file, line, 1, shown, message);
     if let (Some(level), Some(last)) = (level, findings.last_mut()) {
         last.severity = level;
@@ -392,6 +413,7 @@ fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, raw: &str, 
 
 /// What a `.bazelrc` says of where the compiler and the checked proofs come from.
 pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
+    let lines: Vec<&str> = raw.lines().collect();
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
         for word in line.split_whitespace() {
             let Some((flag, value)) = word.split_once('=') else {
@@ -409,7 +431,7 @@ pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
                             findings,
                             "RG045",
                             file,
-                            raw,
+                            &lines,
                             (i + 1, Some(Severity::Low), message),
                         );
                     }
@@ -439,7 +461,7 @@ pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
                         )
                     };
                     let message = format!("{what} `{value}`, {more}");
-                    push(findings, "RG046", file, raw, (i + 1, level, message));
+                    push(findings, "RG046", file, &lines, (i + 1, level, message));
                 }
                 _ => {}
             }
@@ -517,38 +539,48 @@ fn allowances(raw: &str) -> Vec<(String, usize, Allowance)> {
 }
 
 /// What the table allows a path: the entry of the longest path that it is in.
-fn allowed(table: &[(String, usize, Allowance)], path: &str) -> Allowance {
-    table
-        .iter()
-        .filter(|(p, _, _)| {
-            p.is_empty()
-                || path
-                    .strip_prefix(p.as_str())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
-        })
-        .max_by_key(|(p, _, _)| p.len())
-        .map_or_else(Allowance::all, |(_, _, a)| a.clone())
+fn allowed(table: &HashMap<String, Allowance>, path: &str) -> Allowance {
+    let mut at = Some(path);
+    while let Some(here) = at {
+        if let Some(found) = table.get(here) {
+            return found.clone();
+        }
+        at = match here.rsplit_once("::") {
+            Some((above, _)) => Some(above),
+            None if here.is_empty() => None,
+            None => Some(""),
+        };
+    }
+    Allowance::all()
 }
 
 pub fn is_table(file: &str) -> bool {
-    file == "specs/Allows.antt" || file.ends_with("/specs/Allows.antt")
+    matches!(file, "specs/Allows.antt" | "Allows.antt") || file.ends_with("/specs/Allows.antt")
 }
 
 /// Which functions a change to a table lets do more.
 fn check_table(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
+    let lines: Vec<&str> = new.lines().collect();
     let (before, after) = (allowances(old), allowances(new));
     if before.is_empty() {
         return;
     }
+    let by_path = |all: &'_ [(String, usize, Allowance)]| -> HashMap<String, Allowance> {
+        all.iter().map(|(p, _, a)| (p.clone(), a.clone())).collect()
+    };
+    let (old_table, new_table) = (by_path(&before), by_path(&after));
+    let places: HashMap<&str, usize> = after
+        .iter()
+        .map(|(p, line, _)| (p.as_str(), *line))
+        .collect();
     let mut paths: Vec<&String> = after.iter().chain(&before).map(|(p, _, _)| p).collect();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     paths.retain(|p| seen.insert(p.as_str()));
     for path in paths {
-        let (was, is) = (allowed(&before, path), allowed(&after, path));
+        let (was, is) = (allowed(&old_table, path), allowed(&new_table, path));
         if was.covers(&is) {
             continue;
         }
-        let own = after.iter().find(|(p, _, _)| p == path);
         let who = if path.is_empty() {
             "Every function with no entry of its own".to_string()
         } else {
@@ -558,8 +590,8 @@ fn check_table(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
             "{who} may do more after this change: `{}`, and it was `{}`.",
             is.shown, was.shown
         );
-        let line = own.map_or(1, |(_, line, _)| *line);
-        push(findings, "RG047", file, new, (line, None, message));
+        let line = places.get(path.as_str()).copied().unwrap_or(1);
+        push(findings, "RG047", file, &lines, (line, None, message));
     }
 }
 
@@ -581,16 +613,20 @@ fn outside_code(raw: &str) -> Vec<(usize, &'static str, String)> {
 
 /// What a change to one of these files, or to a build file, lets in.
 pub fn compare(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
+    let lines: Vec<&str> = new.lines().collect();
     if is_table(file) {
         check_table(file, old, new, findings);
         return;
     }
     if File::of(file) != Some(File::Module) {
-        let known = outside_code(old);
+        let known: HashSet<(&str, String)> = outside_code(old)
+            .into_iter()
+            .map(|(_, what, label)| (what, label))
+            .collect();
         for (line, what, label) in outside_code(new) {
-            if !known.iter().any(|k| k.1 == what && k.2 == label) {
+            if !known.contains(&(what, label.clone())) {
                 let message = format!("This change adds `{label}` to what a target is linked with. It is {what}, which no proof covers.");
-                push(findings, "RG048", file, new, (line, None, message));
+                push(findings, "RG048", file, &lines, (line, None, message));
             }
         }
         return;
@@ -598,15 +634,21 @@ pub fn compare(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
     let (before, after) = (clean_bazel(old, false), clean_bazel(new, false));
     let (names, next) = (Names::of(&before), Names::of(&after));
     let line_of = lines_of(&after);
-    let known: Vec<&str> = calls(&before, "bazel_dep")
+    let known: HashSet<&str> = calls(&before, "bazel_dep")
         .iter()
         .flat_map(|(_, call)| given(&names, call, "name"))
         .collect();
     for (at, call) in calls(&after, "bazel_dep") {
         for name in given(&next, call, "name") {
-            if !known.contains(&name) {
+            if !known.contains(name) {
                 let message = format!("This change adds the Bazel module `{name}`. A module can run code that changes how proofs are checked, even if no target uses it.");
-                push(findings, "RG048", file, new, (line_of(at), None, message));
+                push(
+                    findings,
+                    "RG048",
+                    file,
+                    &lines,
+                    (line_of(at), None, message),
+                );
             }
         }
     }
@@ -633,7 +675,7 @@ pub fn compare(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
                 findings,
                 "RG045",
                 file,
-                new,
+                &lines,
                 (line_of(at), Some(Severity::Low), message),
             );
         }
