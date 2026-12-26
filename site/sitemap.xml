@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://krshs90.github.io/rattle-guard/</loc></url>
-  <url><loc>https://krshs90.github.io/rattle-guard/?tab=lab</loc></url>
-  <url><loc>https://krshs90.github.io/rattle-guard/?tab=reports</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/guide/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/comparison/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/audit/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/versions/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg001/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg002/</loc></url>
@@ -40,4 +42,5 @@
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg036/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg037/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg038/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg039/</loc></url>
 </urlset>

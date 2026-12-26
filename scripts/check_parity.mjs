@@ -12,7 +12,7 @@ import { COMPARED } from "./compare_passes.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { readFirst, shorten } = await import("../site/digest.js");
-const { RULES, auditFiles, isScannablePath } = await import("../site/engine.js");
+const { RULES, auditFiles, isLeftOut, isScannablePath, readSettings } = await import("../site/engine.js");
 const exe = process.platform === "win32" ? ".exe" : "";
 const binary = ["release", "debug"]
   .map((p) => join(root, "target", p, `rattle-guard${exe}`))
@@ -79,7 +79,10 @@ for (const dir of dirs) {
   // A browser has no links to skip, so only the CLI reports RG023.
   const isPartial = cli.findings.some((f) => f.rule_id === "RG023");
   cli.findings = cli.findings.filter((f) => f.rule_id !== "RG023");
-  const web = auditFiles(readTree(path));
+  const own = join(path, "rattle-guard.toml");
+  const settings = readSettings(existsSync(own) ? readFileSync(own, "utf8") : "");
+  const files = Object.entries(readTree(path)).filter(([name]) => !isLeftOut(settings, name));
+  const web = auditFiles(Object.fromEntries(files), path, settings);
   const a = new Set(cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line}`));
   const b = new Set(web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line}`));
   const onlyCli = [...a].filter((x) => !b.has(x));
@@ -89,7 +92,7 @@ for (const dir of dirs) {
   } else if (!isPartial && (cli.trust_score !== web.trustScore || cli.tcb_status !== web.tcbStatus || cli.findings.length !== web.findings.length)) {
     fail(`${dir}: CLI ${cli.trust_score} ${cli.tcb_status} ${cli.findings.length}, web ${web.trustScore} ${web.tcbStatus} ${web.findings.length}`);
   } else {
-    const tree = readTree(path);
+    const tree = Object.fromEntries(files);
     const differs = Object.entries(COMPARED)
       .map(([command, compare]) => compare(run(command, path, "--format", "json"), tree))
       .find(Boolean);

@@ -564,6 +564,21 @@ impl FnDecl {
         self.prefix.contains("#[partial")
     }
 
+    /// Whether there is nothing for a contract to say: it returns nothing, and has
+    /// nothing in hand that it could change. `main` still does IO.
+    pub fn has_no_effect(&self) -> bool {
+        const CHANGES: [&str; 11] = [
+            "&mut", "&pin", "*mut", "*const", "Cell", "Lock", "Mutex", "Atomic", "dyn", "Fn",
+            "File",
+        ];
+        matches!(self.return_type.as_deref(), None | Some("()"))
+            && self.name != "main"
+            && !self.prefix.contains("unconfined")
+            && find_word(&self.prefix, "unsafe").is_none()
+            && !self.clauses.iter().any(|c| c.io)
+            && !CHANGES.iter().any(|word| self.params.contains(word))
+    }
+
     pub fn has_mut_param(&self) -> bool {
         self.params.contains("&mut") || self.params.contains("&pin mut")
     }

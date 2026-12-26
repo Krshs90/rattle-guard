@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG014 <span class="rule-sev is-high">high</span></p>
       <h1>Result-Disconnected Postcondition</h1>
       <div class="rule-body">
-        <p>Flags a pure <code>pub fn</code> (no <code>&amp;mut</code> parameters) with an explicit non-unit return type (<code>-&gt; T</code>, <code>T != ()</code>) whose non-vacuous <code>ensures</code> contract never references <code>result</code>. <code>ensures*</code> describes memory, so it is fine.</p>
+        <p>Flags a pure <code>pub fn</code> (no <code>&amp;mut</code> parameters) with an explicit non-unit return type (<code>-&gt; T</code>, <code>T != ()</code>) whose non-vacuous <code>ensures</code> contract never references <code>result</code>. <code>ensures*</code> describes memory, so it is fine, and so is a clause that names its result in another way, such as <code>ensures { |r| .. }</code>.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

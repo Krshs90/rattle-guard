@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.8.2";
+export const TOOL_VERSION = "0.8.3";
 
 export const RULES = [
   {
@@ -290,6 +290,14 @@ export const RULES = [
     category: "Proof Hygiene",
     summary: "A comment, string or bracket never closes, so what comes after it was skipped or may be read wrong. The scan gives no score, and fails if it has a gate.",
     remediation: "Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.",
+  },
+  {
+    id: "RG039",
+    title: "Limit That Doesn't Bind",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "An entry of `specs/Allows.antt` names `main`. Such an entry limits nothing, so the program may do more than the table says.",
+    remediation: "Say it in `main`'s own contract, with a `spec` that has `limited_to`, or `always io`.",
   },
 ];
 
@@ -716,6 +724,7 @@ function parseFn(chars, at) {
   const has = (kw) => clauses.some((c) => c.keyword === kw);
   return {
     name: name.text,
+    prefix,
     offset: at,
     headerEnd: i,
     isPub: isPubPrefix(prefix),
@@ -964,6 +973,15 @@ function parseExprStr(body) {
     if (peek()?.t === "plus") { next(); return parseUnary(); }
     return parsePrimary();
   }
+  // One argument of a function: a name, a number, or something in brackets.
+  function parseArgument() {
+    const t = next();
+    if (t?.t === "int") return { k: "int", v: t.v };
+    if (t?.t === "id" && !BINDERS.has(t.v)) return { k: "atom", v: t.v };
+    if (t?.t !== "lp") return null;
+    const inner = parseImp();
+    return inner && next()?.t === "rp" ? inner : null;
+  }
   function parsePrimary() {
     const t = next();
     if (!t) return null;
@@ -971,6 +989,13 @@ function parseExprStr(body) {
     if (t.t === "int") return { k: "int", v: t.v };
     if (t.t === "id") {
       if (BINDERS.has(t.v)) return null;
+      if (t.v === "min" || t.v === "max") {
+        const start = pos;
+        const a = parseArgument();
+        const b = a && parseArgument();
+        if (b && !["id", "int", "bool", "lp"].includes(peek()?.t)) return { k: "bin", op: t.v, l: a, r: b };
+        pos = start;
+      }
       let atom = t.v;
       for (;;) {
         const p = peek();
@@ -1023,8 +1048,11 @@ function evalConstBig(e) {
     return v !== null && v < 0n ? 0n : v;
   }
   if (e.op === "star") return checked(l * r);
-  if (e.op === "slash" && r !== 0n) return checked(l / r);
-  if (e.op === "pct" && r !== 0n) return checked(l % r);
+  // On ℕ, dividing by 0 gives 0, and the rest is all of it.
+  if (e.op === "slash") return r === 0n ? 0n : checked(l / r);
+  if (e.op === "pct") return r === 0n ? l : checked(l % r);
+  if (e.op === "min") return l < r ? l : r;
+  if (e.op === "max") return l > r ? l : r;
   if (e.op === "pow" && r >= 0n && r < 128n) return checked(l ** r);
   return null;
 }
@@ -1050,6 +1078,11 @@ function simplifyArith(e) {
     if (e.op === "star" && l.k === "int" && l.v === 1n) return r;
     if ((e.op === "slash" || e.op === "pow") && r.k === "int" && r.v === 1n) return l;
     if (e.op === "pow" && r.k === "int" && r.v === 0n) return { k: "int", v: 1n };
+    const [byZero, ofZero] = [r, l].map((x) => x.k === "int" && x.v === 0n);
+    if ((e.op === "slash" && byZero) || ((e.op === "slash" || e.op === "pct") && ofZero)) return { k: "int", v: 0n };
+    if (e.op === "pct" && byZero) return l;
+    if (e.op === "pct" && ((r.k === "int" && r.v === 1n) || exprEq(l, r))) return { k: "int", v: 0n };
+    if ((e.op === "min" || e.op === "max") && exprEq(l, r)) return l;
     return { k: "bin", op: e.op, l, r };
   }
   return e;
@@ -1117,12 +1150,61 @@ function rangeOf(e, unsignedSet) {
   const [by, byMost] = right;
   const capped = (v) => (isI128(v) ? v : (1n << 127n) - 1n);
   const most = (f) => (high === null || byMost === null || !isI128(f(high, byMost)) ? null : f(high, byMost));
+  const least = (a, b) => (a === null ? b : b === null || a < b ? a : b);
+  const floor = (v) => (v < 0n ? 0n : v);
   if (e.op === "plus") return [capped(low + by), most((a, b) => a + b)];
   if (e.op === "star") return [capped(low * by), most((a, b) => a * b)];
   if (e.op === "pow") return [low > 0n ? 1n : 0n, null];
   // Subtraction on ℕ stops at 0.
-  if (e.op !== "pct" || by === 0n || byMost === null) return [0n, high];
-  return [0n, high === null || byMost - 1n < high ? byMost - 1n : high];
+  if (e.op === "minus") return [byMost === null ? 0n : floor(low - byMost), high === null ? null : floor(high - by)];
+  // Dividing by 0 gives 0, and the rest is all of it.
+  if (e.op === "slash") return [by > 0n && byMost !== null ? low / byMost : 0n, high === null ? null : high / (by > 0n ? by : 1n)];
+  if (e.op === "min") return [low < by ? low : by, least(high, byMost)];
+  if (e.op === "max") return [low > by ? low : by, most((a, b) => (a > b ? a : b))];
+  return [0n, by === 0n ? high : least(high, byMost === null ? null : byMost - 1n)];
+}
+
+// How deep to look for a reason that one number is no larger than another.
+const MAX_REASONS = 4;
+
+// Whether `l` is never above `r`, by how the two are built. Both are natural.
+function neverAbove(l, r, depth) {
+  if (exprEq(l, r)) return true;
+  if (depth === 0) return false;
+  const isBelow = (a, b) => neverAbove(a, b, depth - 1);
+  if (l.k === "bin") {
+    if (["minus", "slash", "pct"].includes(l.op) && isBelow(l.l, r)) return true;
+    if (l.op === "min" && (isBelow(l.l, r) || isBelow(l.r, r))) return true;
+    if (l.op === "max" && isBelow(l.l, r) && isBelow(l.r, r)) return true;
+  }
+  if (r.k !== "bin") return false;
+  if (r.op === "max") return isBelow(l, r.l) || isBelow(l, r.r);
+  if (r.op === "min") return isBelow(l, r.l) && isBelow(l, r.r);
+  if (r.op !== "plus") return false;
+  return isBelow(l, r.l) || isBelow(l, r.r) ||
+    (l.k === "bin" && l.op === "plus" &&
+      ((isBelow(l.l, r.l) && isBelow(l.r, r.r)) || (isBelow(l.l, r.r) && isBelow(l.r, r.l))));
+}
+
+// Whether `l` is always below `r`, by how the two are built.
+function alwaysBelow(l, r, unsignedSet) {
+  const adds = (e) => (rangeOf(e, unsignedSet)?.[0] ?? 0n) > 0n;
+  return r.k === "bin" && r.op === "plus" &&
+    ((adds(r.r) && neverAbove(l, r.l, MAX_REASONS)) || (adds(r.l) && neverAbove(l, r.r, MAX_REASONS)));
+}
+
+// What two natural numbers compare to, by how they are built.
+function compareBuilt(op, l, r, unsignedSet) {
+  if (op === "gt") return compareBuilt("lt", r, l, unsignedSet);
+  if (op === "ge") return compareBuilt("le", r, l, unsignedSet);
+  const below = alwaysBelow(l, r, unsignedSet);
+  const above = alwaysBelow(r, l, unsignedSet);
+  const [yes, no] =
+    op === "eq" ? [false, below || above]
+    : op === "ne" ? [below || above, false]
+    : op === "lt" ? [below, neverAbove(r, l, MAX_REASONS)]
+    : [neverAbove(l, r, MAX_REASONS), above];
+  return yes ? "true" : no ? "false" : "unknown";
 }
 
 // What two numbers compare to, if every one that they can be agrees.
@@ -1154,7 +1236,10 @@ function evalTruthNode(e, unsignedSet) {
     }
     if (exprEq(l, r)) return e.op === "eq" || e.op === "le" || e.op === "ge" ? "true" : "false";
     const [left, right] = [rangeOf(l, unsignedSet), rangeOf(r, unsignedSet)];
-    if (left && right) return compareRanges(e.op, left, right);
+    if (left && right) {
+      const truth = compareRanges(e.op, left, right);
+      return truth === "unknown" ? compareBuilt(e.op, l, r, unsignedSet) : truth;
+    }
     if (e.op === "lt" && l.k === "atom" && r.k === "int" && r.v <= 0n && unsignedSet.has(l.v)) return "false";
     if (e.op === "gt" && l.k === "int" && r.k === "atom" && l.v <= 0n && unsignedSet.has(r.v)) return "false";
     if ((e.op === "le" || e.op === "eq") && l.k === "atom" && r.k === "int" && r.v < 0n && unsignedSet.has(l.v)) return "false";
@@ -1189,6 +1274,22 @@ function evalTruthNode(e, unsignedSet) {
   }
   return "unknown";
 }
+
+// Whether the clause at `offset` belongs to a closure: a `|` comes after the last
+// `fn`. What a closure doesn't say, the proof around it can't use.
+function isClosureClause(chars, offset) {
+  const before = chars.slice(Math.max(0, offset - 2000), offset).join("");
+  let from = 0;
+  for (let at; (at = findWord(before.slice(from), "fn")) !== -1;) from += at + 2;
+  return from > 0 && before.slice(from).includes("|");
+}
+
+// Whether there is nothing for a contract to say: it returns nothing, and has
+// nothing in hand that it could change. `main` still does IO.
+const CHANGES = ["&mut", "&pin", "*mut", "*const", "Cell", "Lock", "Mutex", "Atomic", "dyn", "Fn", "File"];
+const hasNoEffect = (decl) =>
+  (!decl.returnType || decl.returnType === "()") && decl.name !== "main" && !decl.prefix.includes("unconfined") &&
+  findWord(decl.prefix, "unsafe") === -1 && !decl.clauses.some((c) => c.io) && !CHANGES.some((word) => decl.params.includes(word));
 
 function evalTruth(body, unsignedSet = new Set()) {
   const norm = normalizeWs(body);
@@ -1314,7 +1415,13 @@ const OPAQUE_TYPES = [
   "TakeOnce", "Weak", "Waker", "AtomicBool", "AtomicU8", "AtomicU16", "AtomicU32", "AtomicU64",
   "AtomicUsize", "AtomicI32", "AtomicI64", "AtomicPtr", "MaybeUninit",
 ];
-export const opaqueType = (ty) => OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
+export const opaqueType = (ty) => {
+  const cell = OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
+  if (cell) return cell;
+  // Any two C function pointers are equal in a clause.
+  const at = findWord(ty, "extern");
+  return at !== -1 && findWord(ty.slice(at), "fn") !== -1 ? "extern fn" : undefined;
+};
 
 function opaqueEquality(decl) {
   const cell = decl.returnType && opaqueType(decl.returnType);
@@ -1385,10 +1492,13 @@ function reboundName(decl, body) {
     .filter((p) => p.includes(":"))
     .map((p) => trim(trim(p.slice(0, p.indexOf(":"))).replace(/^(mut )+/, "")));
   const byReference = decl.returnType?.includes("&");
+  // `elim x [ Some x ↦ .. ]` takes `x` apart, and names its content after it.
+  const shown = normalizeWs(body);
+  const takesApart = (w) => ["", ".now", ".old"].some((end) => shown.includes(`elim ${w}${end} [`));
   for (const [isLet, pattern] of clausePatterns(body)) {
     const words = wordsOf(pattern.replace(/[(),]/g, " "));
     const colon = words.indexOf(":");
-    const again = words.slice(0, colon === -1 ? words.length : colon).find((w) => params.includes(w) || (isLet && w === "result"));
+    const again = words.slice(0, colon === -1 ? words.length : colon).find((w) => (params.includes(w) && (isLet || !takesApart(w))) || (isLet && w === "result"));
     if (again !== undefined) return again;
     const at = words.findIndex((w, i) => byReference && ["Some", "Ok", "Err"].includes(w) && words[i + 1]?.includes("::"));
     if (at !== -1) return words[at + 1];
@@ -1410,7 +1520,7 @@ const isCyrillic = (ch) => ch >= "\u0400" && ch <= "\u052f";
 
 function checkHiddenText(kind, file, text, findings) {
   const raw = text.startsWith("\ufeff") ? text.slice(1) : text;
-  if (!/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u0400-\u052f]|[\u{e0000}-\u{e007f}]/u.test(raw)) return;
+  if (!/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u0400-\u052f]|[\u{e0000}-\u{e007f}]|[\t\u00a0]-- /u.test(raw)) return;
   const clean = kind === "rt" ? cleanRt(raw).join("") : kind === "antt" ? cleanAntt(raw).join("") : cleanBazel(raw, true);
   const lines = splitLines(raw);
   splitLines(clean).forEach((code, i) => {
@@ -1422,8 +1532,9 @@ function checkHiddenText(kind, file, text, findings) {
     else {
       const words = code.match(/[\p{Alphabetic}\p{N}_]+/gu) ?? [];
       const word = words.find((w) => Array.from(w).some(isCyrillic) && /[A-Za-z]/.test(w));
-      if (!word) return;
-      message = `The name \`${word}\` mixes Latin and Cyrillic letters, so it can pass for another name.`;
+      if (word) message = `The name \`${word}\` mixes Latin and Cyrillic letters, so it can pass for another name.`;
+      else if (/[\t\u00a0]-- /.test(code)) message = "This `--` comes after a tab or a no-break space, so it starts no comment, and what follows it is code.";
+      else return;
     }
     pushFinding(findings, "RG024", file, i + 1, 1, line, message);
   });
@@ -1519,6 +1630,16 @@ function ignoresInput(decl, clauses) {
     clauses.every((c) => !c.io && findWord(c.body, "result") !== -1 &&
       !splitConjuncts(c.body).some((x) => findWord(x, "result") !== -1 && (x.includes("≡") || x.includes("=="))) &&
       !names.some((n) => n !== "" && findWord(c.body, n) !== -1));
+}
+
+// `Some Color::Red`, of an `Option<&Color>`. A variant's name only tests the enum
+// itself, and binds a variable where the value is a reference to one.
+function variantOfReference(decl, body) {
+  const at = decl.returnType?.includes("<&") ? body.indexOf("result ≡ ") : -1;
+  if (at === -1) return null;
+  const [ctor, arg] = wordsOf(body.slice(at + "result ≡ ".length));
+  if (!["Some", "Ok", "Err"].includes(ctor) || !arg?.includes("::") || !/^[A-Z]/.test(arg)) return null;
+  return `${ctor} ${arg.replace(/^[(),]+|[(),]+$/g, "")}`;
 }
 
 function misleadingPattern(body) {
@@ -1730,6 +1851,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const neverReturns = owner?.returnType === "!";
     const [line, column] = locate(clause.offset);
     const { keyword, body } = clause;
+    const from = findings.length;
     if (keyword === "ensures" && truth === "true") {
       push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about behavior.`);
     } else if (keyword === "ensures" && !clause.io && specs && alwaysTrue(specs, body)) {
@@ -1741,6 +1863,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       // test has to be able to fail. A private function promises nothing.
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
     }
+    if (findings[from]?.ruleId === "RG001" && (owner ? hasNoEffect(owner) : isClosureClause(chars, clause.offset))) findings[from].severity = "info";
     const counts = clause.io && ["bytes_in", "bytes_out"].find((w) => findWord(body, w) !== -1);
     if (counts) push("RG034", line, column, `\`${counts}\` misses calls such as \`pwrite64\` and a file that is opened again, so this clause may allow more than it seems to.`);
     const later = keyword === "requires" && owner ? asksForLater(owner, body) : undefined;
@@ -1749,7 +1872,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     const again = keyword === "ensures" && owner ? quantifiedAgain(owner, body) : null;
     if (again) push("RG021", line, column, `\`(${again} : ..) ×\` means "for some \`${again}\`", so what follows isn't about the parameter \`${again}\`.`);
-    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body)?.wrong;
+    const pattern = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body)?.wrong;
     if (pattern) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
     }
@@ -1781,7 +1904,12 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   cleanLines.forEach((line, i) => {
     const endless = endlessMemory(line);
+    const guard = line.split("out_of_memory", 1)[0];
     if (endless !== -1) push("RG032", i + 1, endless + 1, "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.");
+    // A guard on a counter that can't get that far is no trick.
+    if (endless !== -1 && guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line)) {
+      findings.at(-1).severity = "low";
+    }
     const unchecked = uncheckedBy(line, rawLines[i] ?? "");
     if (unchecked === "off") push("RG037", i + 1, 1, "This `cfg` is never true, so nothing checks or proves the item under it.");
     if (unchecked === "elsewhere") push("RG037", i + 1, 1, "This module is a file outside of the crate's folder, which this scan doesn't read.");
@@ -1799,6 +1927,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       if (!isStarred && (decl.isSafe || decl.clauses.length > 0)) push("RG036", line, column, `Foreign function \`${decl.name}\` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there.`);
     } else if (decl.isSafe && decl.clauses.length === 0) {
       push("RG036", line, column, `Foreign function \`${decl.name}\` is \`safe\` with no contract, so Rattle assumes that any call to it is safe.`);
+      // With numbers and references alone, that is mostly true.
+      findings.at(-1).severity = "low";
     }
   }
 
@@ -1843,7 +1973,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (solid.length === 0) continue;
     // `ensures*` describes memory, and can say more than its text shows.
     const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");
-    if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1)) {
+    if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1 || trim(c.body).startsWith("|"))) {
       const [l, c] = locate(solid[0].offset);
       push("RG014", l, c, `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
     }
@@ -1869,7 +1999,13 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
   metrics[isSpec ? "anttSpecLines" : "anttProofLines"] += rawLines.length;
 
   const cleanLines = splitLines(cleanAntt(raw).join(""));
+  const limits = (isSpec && file.endsWith("/Allows.antt")) || file === "Allows.antt";
   cleanLines.forEach((line, i) => {
+    const entry = limits && trim(line).startsWith("(") ? trim(rawLines[i] ?? "") : "";
+    if (entry.startsWith('("main",') && !trim(entry.slice(8)).startsWith("unrestricted")) {
+      const indent = Array.from(rawLines[i]).findIndex((c) => !isSpace(c));
+      pushFinding(findings, "RG039", file, i + 1, indent + 1, rawLines[i], "This entry doesn't limit `main`, so the program may make other calls too.");
+    }
     const first = wordsOf(line).find((w) => w !== "pub");
     if (first === "axiom" || first === "postulate") {
       metrics.axiomCount += 1;
@@ -2109,7 +2245,48 @@ export function isScannablePath(path) {
 // As the command line sorts them, whatever the language of the browser.
 const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function auditFiles(filesMap, targetLabel = "sandbox") {
+// The parts of `rattle-guard.toml` that change a scan. Throws where the command
+// line would stop.
+export function readSettings(text) {
+  const settings = { ignore: [], disableRules: [] };
+  text.split("\n").forEach((raw, i) => {
+    let quote = "";
+    let line = "";
+    for (const c of raw) {
+      if (quote ? c === quote : c === '"' || c === "'") quote = quote ? "" : c;
+      if (c === "#" && !quote) break;
+      line += c;
+    }
+    line = line.trim();
+    if (!line || (line.startsWith("[") && line.endsWith("]"))) return;
+    const fail = (why) => { throw new Error(`line ${i + 1}: ${why}`); };
+    const at = line.indexOf("=");
+    if (at < 0) fail("expected `key = value`");
+    const key = line.slice(0, at).trim();
+    const value = line.slice(at + 1).trim();
+    if (key === "min_score" || key === "fail_on") return;
+    if (key !== "ignore" && key !== "disable_rules") fail(`unknown config key '${key}'`);
+    if (!value.startsWith("[") || !value.endsWith("]")) fail(`expected array [...], got '${value}'`);
+    const items = value.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean).map((s) =>
+      /^("[^]*"|'[^]*')$/.test(s) ? s.slice(1, -1) : fail(`expected quoted string, got '${s}'`));
+    if (key === "ignore") settings.ignore = items;
+    else settings.disableRules = items.map((s) => s.toUpperCase());
+  });
+  return settings;
+}
+
+export const isLeftOut = (settings, path) =>
+  settings.ignore.some((prefix) => {
+    const at = prefix.replace(/\/+$/, "").replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+    return at !== "" && (path === at || path.startsWith(`${at}/`));
+  });
+
+// Whether a file that ends in `.rt` is Lean or a web template, going by how it starts. No Rattle
+// file can start like this, since it wouldn't compile, so none can hide here.
+const isForeign = (raw) =>
+  /^[ \t\r\n]*(\/-|--|@\[|<[A-Za-z!?]|(abbrev|axiom|def|import|inductive|instance|lemma|namespace|noncomputable|open|private|section|set_option|structure|theorem|universe|variable)[ \r\n])/.test(raw);
+
+export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSettings("")) {
   const metrics = {
     rtFiles: 0,
     rtLines: 0,
@@ -2119,6 +2296,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     anttProofLines: 0,
     bazelFiles: 0,
     verdictAxiomFiles: 0,
+    foreignFiles: 0,
     fnCount: 0,
     pubFnCount: 0,
     ensuresCount: 0,
@@ -2129,7 +2307,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     holeCount: 0,
     unprovedTargets: 0,
   };
-  const findings = [];
+  let findings = [];
 
   const specs = readSpecs(Object.fromEntries(Object.entries(filesMap).map(([path, text]) => [path.replace(/\\/g, "/"), text])));
   const entries = Object.entries(filesMap).sort(([a], [b]) => inOrder(a, b));
@@ -2138,6 +2316,10 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     // JavaScript and Rust differ on whether these two are white space.
     const text = content.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
     const name = file.split("/").pop() || "";
+    if (name.endsWith(".rt") && isForeign(text)) {
+      metrics.foreignFiles += 1;
+      continue;
+    }
     const begin = findings.length;
     const before = { ...metrics };
     if (name.endsWith(".rt")) {
@@ -2171,6 +2353,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
       for (const key of PROMISES) metrics[key] = before[key];
     }
   }
+
+  findings = findings.filter((f) => !settings.disableRules.includes(f.ruleId));
 
   // What wasn't read comes before anything that was.
   const isUnread = (f) => f.ruleId === UNREAD && f.severity !== "info";

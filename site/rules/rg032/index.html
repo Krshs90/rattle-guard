@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -47,6 +47,7 @@ pub fn answer() -&gt; u64
     scratch.push(0);
     0
 }</code></pre>
+        <p>It is LOW where the call only guards a counter, as in <code>let Some(n) = count.checked_add(1) else { out_of_memory() }</code>.</p>
         <p><strong>Fix:</strong> Ask for the size that the function needs, and run the verified program on real input.</p>
       </div>
       <aside class="rule-try">

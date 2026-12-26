@@ -28,6 +28,13 @@ jobs:
           curl -fsS https://index.crates.io/ra/tt/rattle-guard | grep -qF "\"vers\":\"$version\"" ||
             { echo "::error::Run cargo publish for $version first"; exit 1; }
 
+      - name: Check that crates.io shows the name that the registry looks for
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          curl -fsSL "https://static.crates.io/readmes/rattle-guard/rattle-guard-$version.html" |
+            grep -qF "mcp-name: io.github.Krshs90/rattle-guard" ||
+            { echo "::error::The README of $version on crates.io has no visible mcp-name line"; exit 1; }
+
       - name: Get mcp-publisher
         env:
           URL: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.5/mcp-publisher_linux_amd64.tar.gz

@@ -753,7 +753,8 @@ fn cmd_badge(args: &[String]) -> ExitCode {
         println!("{}", output::markdown::render_svg_badge(&report));
     } else {
         let url = output::markdown::badge_url(&report);
-        println!("![rattle-guard]({url})");
+        let link = setup::audit_link(Path::new(&target));
+        println!("[![rattle-guard]({url})]({link})");
     }
     ExitCode::SUCCESS
 }
@@ -813,7 +814,8 @@ COMMANDS:
                      local paths and what Bazel fetched (--external DIR)
     comment [PATH]   Print what a change does, as Markdown for its pull request.
                      Needs --diff REF. --links URL makes the places links
-    badge [PATH]     Print a Markdown badge (or --svg)
+    badge [PATH]     Print a Markdown badge that links to a check of the
+                     repository in the browser (or --svg)
 
 SCAN OPTIONS:
     -f, --format <FMT>           {FORMATS} (default: pretty)

@@ -1,5 +1,8 @@
 import {
   RULES,
+  isLeftOut,
+  readSettings,
+  TOOL_VERSION,
   auditFiles,
   badgeMarkdown,
   isScannablePath,
@@ -144,8 +147,10 @@ function selectTab(targetTab, moveFocus = false) {
       u.searchParams.delete("demo");
       u.searchParams.set("tab", "reports");
       window.history.replaceState(null, "", u.pathname + u.search);
-    } else if (u.searchParams.get("tab") === "reports") {
-      u.searchParams.delete("tab");
+    } else if (["home", "auditor", "sandbox", "rules"].includes(targetTab.id.slice(4)) && !u.searchParams.has("repo") && !u.searchParams.has("demo")) {
+      const name = targetTab.id.slice(4);
+      if (name === "home") u.searchParams.delete("tab");
+      else u.searchParams.set("tab", name);
       window.history.replaceState(null, "", u.pathname + u.search);
     }
   } catch (_) {}
@@ -312,6 +317,12 @@ function renderReport(mount, fullReport, state) {
       ? report.findings
       : report.findings.filter((f) => f.severity === state.filter);
 
+  if (report.metrics.foreignFiles > 0) {
+    card.append(el("p", {
+      className: "status-line",
+      textContent: `${report.metrics.foreignFiles} file(s) that end in .rt are Lean or a web template, not Rattle, and weren't read.`,
+    }));
+  }
   if (report.inTests > 0) {
     card.append(el("p", {
       className: "status-line",
@@ -373,6 +384,7 @@ function setStatus(text, isError = false) {
 }
 
 function showBuiltin(kind) {
+  selectTab(tabAuditor);
   auditorState.filter = "all";
   showcaseGrid.hidden = true;
   auditResults.hidden = false;
@@ -382,7 +394,7 @@ function showBuiltin(kind) {
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (19 of the 36 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (19 of the 37 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -406,10 +418,101 @@ function pickFiles(sources) {
     .map(({ item }) => item);
 }
 
+// Other projects have Bazel files too, and some have their own kind of `.rt`.
+const hasRattle = (files) =>
+  Object.entries(files).some(([path, text]) =>
+    path.endsWith(".rt") ? /\bfn\s+\w/.test(text)
+      : /\.(antt|verdict\.axioms)$/.test(path) || /rattle/i.test(text)
+  );
+
+const NO_SLUG = "Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo.";
+
+// Downloads a public repository's files and checks them. `say` gets each step.
+async function auditGithub(slug, say) {
+  say(`Fetching repository tree for ${slug}...`);
+  const metaResp = await fetch(`https://api.github.com/repos/${slug}`);
+  if (metaResp.status === 404) throw new Error(`Repository '${slug}' not found. It may be private, renamed or deleted.`);
+  if (metaResp.status === 403 || metaResp.status === 429) {
+    throw new Error("GitHub allows 60 lookups an hour without a login, and they're used up. Try again later, or use the sandbox.");
+  }
+  if (!metaResp.ok) throw new Error(`GitHub API error (${metaResp.status}).`);
+  const meta = await metaResp.json();
+  const branch = meta.default_branch || "main";
+
+  const treeResp = await fetch(`https://api.github.com/repos/${slug}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+  if (!treeResp.ok) throw new Error(`Could not list files on branch '${branch}'.`);
+  const treeData = await treeResp.json();
+
+  const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+  const download = async (path) => {
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${slug}/${encodePath(branch)}/${encodePath(path)}`);
+      return r.ok ? await r.text() : null;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  // Mode 120000 is a symbolic link, whose content is only a path.
+  const files = (treeData.tree || []).filter((item) => item.type === "blob" && item.mode !== "120000");
+  const readable = files.filter((item) => isScannablePath(item.path));
+  if (readable.length === 0) {
+    throw new Error(`${slug} has no Rattle code. This only checks Rattle (.rt), AnTT (.antt) and their Bazel files, so there is nothing to score.`);
+  }
+
+  // The project's own settings, as the command line reads them.
+  let settings = readSettings("");
+  let settingsNote = "";
+  if (files.some((item) => item.path === "rattle-guard.toml")) {
+    const text = await download("rattle-guard.toml");
+    try {
+      if (text === null) throw new Error("it didn't download");
+      settings = readSettings(text);
+    } catch (err) {
+      settingsNote = ` Its rattle-guard.toml wasn't used: ${err.message}.`;
+    }
+  }
+  const sources = readable.filter((item) => !isLeftOut(settings, item.path));
+  const skipped = readable.length - sources.length;
+  if (skipped > 0) settingsNote += ` Its settings leave out ${skipped} file(s): ${settings.ignore.join(", ")}.`;
+  if (settings.disableRules.length > 0) settingsNote += ` They turn off ${settings.disableRules.join(", ")}.`;
+  const wanted = pickFiles(sources);
+  if (wanted.length === 0) throw new Error(`There is nothing to check in ${slug}.${settingsNote}`);
+
+  const filesMap = {};
+  for (let i = 0; i < wanted.length; i += 16) {
+    say(`Reading ${slug}: ${i} of ${wanted.length} files...`);
+    await Promise.all(
+      wanted.slice(i, i + 16).map(async (item) => {
+        const text = await download(item.path);
+        if (text !== null) filesMap[item.path] = text;
+      })
+    );
+  }
+  const read = Object.keys(filesMap).length;
+  if (read === 0) throw new Error(`Could not download any files from ${slug}. Try again in a minute.`);
+
+  if (read === wanted.length && !hasRattle(filesMap)) {
+    throw new Error(`${slug} has no Rattle code that this can read. Its ${read} file(s) with such names belong to something else, so there is no score.`);
+  }
+
+  const report = auditFiles(filesMap, slug, settings);
+  // A score for some of the files must not pass for the repository's.
+  const isPartial = read < sources.length || treeData.truncated;
+  report.isPartial = isPartial;
+  const total = treeData.truncated ? `more than ${sources.length}` : sources.length;
+  say((
+    isPartial
+      ? `Partial audit: ${read} of ${total} files, so this isn't the whole repository's score. For that, run: rattle-guard scan .`
+      : read === 1 ? "Audited the only file." : `Audited all ${read} files.`
+  ) + settingsNote);
+  return report;
+}
+
 async function runGithubAudit(rawInput) {
   const slug = parseRepoSlug(rawInput);
   if (!slug) {
-    setStatus("Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo.", true);
+    setStatus(NO_SLUG, true);
     return;
   }
 
@@ -417,57 +520,9 @@ async function runGithubAudit(rawInput) {
   showcaseGrid.hidden = true;
   auditResults.hidden = true;
   auditorState.filter = "all";
-  setStatus(`Fetching repository tree for ${slug}...`);
 
   try {
-    const metaResp = await fetch(`https://api.github.com/repos/${slug}`);
-    if (metaResp.status === 404) throw new Error(`Repository '${slug}' not found. It may be private, renamed or deleted.`);
-    if (metaResp.status === 403 || metaResp.status === 429) {
-      throw new Error("GitHub allows 60 lookups an hour without a login, and they're used up. Try again later, or use the sandbox.");
-    }
-    if (!metaResp.ok) throw new Error(`GitHub API error (${metaResp.status}).`);
-    const meta = await metaResp.json();
-    const branch = meta.default_branch || "main";
-
-    const treeResp = await fetch(`https://api.github.com/repos/${slug}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
-    if (!treeResp.ok) throw new Error(`Could not list files on branch '${branch}'.`);
-    const treeData = await treeResp.json();
-
-    // Mode 120000 is a symbolic link, whose content is only a path.
-    const sources = (treeData.tree || []).filter(
-      (item) => item.type === "blob" && item.mode !== "120000" && isScannablePath(item.path)
-    );
-    const wanted = pickFiles(sources);
-    if (wanted.length === 0) {
-      throw new Error(`No Rattle, AnTT or Bazel files found in ${slug}.`);
-    }
-
-    const filesMap = {};
-    const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-    for (let i = 0; i < wanted.length; i += 16) {
-      setStatus(`Reading ${slug}: ${i} of ${wanted.length} files...`);
-      await Promise.all(
-        wanted.slice(i, i + 16).map(async (item) => {
-          try {
-            const r = await fetch(`https://raw.githubusercontent.com/${slug}/${encodePath(branch)}/${encodePath(item.path)}`);
-            if (r.ok) filesMap[item.path] = await r.text();
-          } catch (_) {}
-        })
-      );
-    }
-    const read = Object.keys(filesMap).length;
-    if (read === 0) throw new Error(`Could not download any files from ${slug}. Try again in a minute.`);
-
-    const report = auditFiles(filesMap, slug);
-    // A score for some of the files must not pass for the repository's.
-    const isPartial = read < sources.length || treeData.truncated;
-    report.isPartial = isPartial;
-    const total = treeData.truncated ? `more than ${sources.length}` : sources.length;
-    setStatus(
-      isPartial
-        ? `Partial audit: ${read} of ${total} files, so this isn't the whole repository's score. For that, run: rattle-guard scan .`
-        : `Audited all ${read} files.`
-    );
+    const report = await auditGithub(slug, setStatus);
     try {
       const u = new URL(window.location.href);
       u.searchParams.delete("tab");
@@ -499,6 +554,97 @@ document.querySelectorAll(".preset-chip").forEach((btn) => {
 
 document.querySelectorAll("[data-demo]").forEach((btn) => {
   btn.addEventListener("click", () => showBuiltin(btn.dataset.demo));
+});
+
+const badgeForm = document.getElementById("badge-form");
+const badgeRepo = document.getElementById("badge-repo");
+const badgeSubmit = document.getElementById("badge-submit");
+const badgeStatus = document.getElementById("badge-status");
+const badgeOut = document.getElementById("badge-out");
+const BADGE_COLORS = {
+  NO_FINDINGS: "#4c1", MINOR_FINDINGS: "#97ca00", REVIEW_REQUIRED: "#dfb317", NOT_ENOUGH_DATA: "#9f9f9f",
+};
+
+function copyBlock(title, note, text) {
+  const button = el("button", {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Copy",
+    onClick: async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = "Copied!";
+        setTimeout(() => { button.textContent = "Copy"; }, 1400);
+      } catch (_) {}
+    },
+  });
+  return el("article", {}, [
+    el("div", { className: "badge-head" }, [el("h3", { textContent: title }), button]),
+    el("p", { textContent: note }),
+    el("pre", { className: "rule-code", tabIndex: 0 }, [el("code", { textContent: text })]),
+  ]);
+}
+
+// What the badge will look like. The real one is an image from shields.io.
+function badgePreview(report) {
+  const message = report.trustScore === null ? "not scored" : `${report.trustScore}/100 (${report.grade})`;
+  const value = el("span", { textContent: message });
+  value.style.background = BADGE_COLORS[report.tcbStatus] ?? "#e05d44";
+  return el("p", { className: "badge-preview", role: "img", "aria-label": `rattle-guard: ${message}` }, [
+    el("span", { textContent: "rattle-guard" }), value,
+  ]);
+}
+
+function renderBadge(report) {
+  const slug = report.target;
+  const link = `https://krshs90.github.io/rattle-guard/?repo=${slug}`;
+  const data = encodeURIComponent(`https://raw.githubusercontent.com/${slug}/rattle-guard-badge/badge.json`);
+  badgeOut.replaceChildren(
+    badgePreview(report),
+    copyBlock("One that stays up to date", "Paste this under the title of your README. It needs the workflow below.",
+      `[![rattle-guard](https://img.shields.io/endpoint?url=${data})](${link})`),
+    copyBlock("The workflow for it", "Save it as .github/workflows/rattle-guard-badge.yml. Each push to your default branch then saves the score on a branch of its own.",
+      `name: rattle-guard badge
+on:
+  push:
+permissions:
+  contents: write
+jobs:
+  badge:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Krshs90/rattle-guard@v${TOOL_VERSION}
+        with:
+          badge: "true"
+          min-score: "0"
+          fail-on: "none"`),
+    copyBlock("Only today’s score", "This needs no workflow, and it doesn’t change when your code does.", badgeMarkdown(report)),
+  );
+  badgeOut.hidden = false;
+}
+
+badgeForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const say = (text, isError = false) => {
+    badgeStatus.textContent = text;
+    badgeStatus.classList.toggle("is-error", isError);
+  };
+  badgeOut.hidden = true;
+  const slug = parseRepoSlug(badgeRepo.value);
+  if (!slug) return say(NO_SLUG, true);
+  badgeSubmit.disabled = true;
+  try {
+    const report = await auditGithub(slug, say);
+    // A score for some of the files must not pass for the repository's.
+    if (report.isPartial) throw new Error("This repository is too large to check here. Run: rattle-guard badge .");
+    renderBadge(report);
+  } catch (err) {
+    say(err.message || "The check failed.", true);
+  } finally {
+    badgeSubmit.disabled = false;
+  }
 });
 
 let sandboxFiles = { ...CLEAN_SANDBOX };
@@ -1017,6 +1163,17 @@ const tour = startTour(el, {
   },
 });
 
+document.querySelectorAll('a[href="?tab=auditor"]').forEach((link) => {
+  link.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    try { siteMenu?.hidePopover?.(); } catch (_) {}
+    selectTab(tabAuditor);
+    document.getElementById("panel-auditor").scrollIntoView({ behavior: "smooth", block: "start" });
+    repoInput.focus({ preventScroll: true });
+  });
+});
+
 const params = new URLSearchParams(window.location.search);
 if (params.has("tour")) tour.open();
 if (params.get("tab") === "lab" || linkedContract() !== null) {
@@ -1024,11 +1181,14 @@ if (params.get("tab") === "lab" || linkedContract() !== null) {
 } else if (params.get("tab") === "reports" || window.location.hash === "#reports") {
   selectTab(tabReports);
   ensureReportsLoaded();
+} else if (["auditor", "sandbox", "rules"].includes(params.get("tab")) && !params.has("repo") && !params.has("demo")) {
+  selectTab(document.getElementById(`tab-${params.get("tab")}`));
 } else if (params.get("demo") === "cheated") {
   showBuiltin("cheated");
 } else if (params.get("demo") === "clean") {
   showBuiltin("clean");
 } else if (params.get("repo")) {
   repoInput.value = params.get("repo");
+  selectTab(tabAuditor);
   runGithubAudit(params.get("repo"));
 }

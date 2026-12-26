@@ -13,42 +13,119 @@
     } catch (_) {}
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
-  <title>rattle-guard — Find Rattle contracts that say too little</title>
-  <meta name="description" content="Free, open-source browser tool to audit any public GitHub Rattle repository for weak contracts, unproved targets, axioms, proof holes, and FFI boundaries." />
+  <title>rattle-guard: find weak contracts in Rattle code</title>
+  <meta name="description" content="Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents." />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="rattle-guard" />
-  <meta property="og:title" content="rattle-guard — Find Rattle contracts that say too little" />
-  <meta property="og:description" content="Check any public Rattle repo for vacuous contracts, proved = False targets, extern FFI axioms, and proof holes. Includes a 100-repo ecosystem report." />
+  <meta property="og:title" content="rattle-guard: find weak contracts in Rattle code" />
+  <meta property="og:description" content="Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents." />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="rattle-guard — Find Rattle contracts that say too little " />
+  <meta property="og:image:alt" content="rattle-guard: find weak contracts in Rattle code" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="rattle-guard — Find Rattle contracts that say too little" />
-  <meta name="twitter:description" content="Free browser TCB auditor, live sandbox, 36 rules, and a 100-repo ecosystem report for Anthropic's Rattle." />
+  <meta name="twitter:title" content="rattle-guard: find weak contracts in Rattle code" />
+  <meta name="twitter:description" content="Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents." />
   <meta name="twitter:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "rattle-guard",
-    "description": "Free, zero-dependency static TCB, specification loophole, and formal-verification auditor for Anthropic's Rattle programming language.",
-    "url": "https://krshs90.github.io/rattle-guard/",
-    "codeRepository": "https://github.com/Krshs90/rattle-guard",
-    "applicationCategory": "DeveloperApplication",
-    "operatingSystem": "Linux, macOS, Windows, Web",
-    "softwareVersion": "0.8.2",
-    "license": "https://opensource.org/licenses/MIT",
-    "isAccessibleForFree": true,
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://krshs90.github.io/rattle-guard/#site",
+      "name": "rattle-guard",
+      "url": "https://krshs90.github.io/rattle-guard/",
+      "description": "Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents."
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "rattle-guard",
+      "description": "Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents.",
+      "url": "https://krshs90.github.io/rattle-guard/",
+      "image": "https://krshs90.github.io/rattle-guard/og-image.png",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, Windows, Web",
+      "softwareVersion": "0.8.3",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "downloadUrl": "https://github.com/Krshs90/rattle-guard/releases/latest",
+      "releaseNotes": "https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md",
+      "sameAs": [
+        "https://github.com/Krshs90/rattle-guard",
+        "https://crates.io/crates/rattle-guard",
+        "https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard"
+      ],
+      "author": {
+        "@type": "Person",
+        "name": "Krshs90",
+        "url": "https://github.com/Krshs90"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is rattle-guard?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A free, open-source checker for Rattle, Anthropic’s verified programming language. It reads your contracts, specs, proofs and Bazel files, and reports contracts that say too little and builds that skip their proofs. It is not made by Anthropic."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Rattle already proves my code. Why check it?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A proof shows that code does what its contract says. It doesn’t show that the contract says enough. A sort that returns an empty list meets “the result is sorted”, and the proof passes. Rattle’s own threat model says that someone still has to review the contracts."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it prove anything itself?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. It reads text, so a scan with no findings is no proof. With AnTT, Rattle’s proof assistant, installed, rattle-guard prove can have AnTT check that a rewritten contract isn’t weaker."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How often is it right?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "We publish that. In our last audit by hand, on projects it had never seen, 14 of 18 findings were right. On 452 changes to public projects, it caught 227 of the 232 that weaken a contract, with 1 false alarm in 220."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does my code leave my computer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The command line, the VS Code extension and the GitHub Action run where your code is. On this site the check runs in your browser, which downloads a public repository’s files from GitHub."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can an AI coding agent use it?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. rattle-guard mcp is a server for the Model Context Protocol, so Claude Code and other agents can check a contract while they write it. rattle-guard cheat shows an agent, or you, the laziest wrong code that a contract would accept."
+          }
+        }
+      ]
     }
-  }
+  ]
+}
   </script>
+  <link rel="alternate" type="text/plain" title="For AI assistants" href="llms.txt" />
   <link rel="icon" type="image/png" href="logo.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -87,7 +164,9 @@
         </div>
 
         <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="?tab=auditor">Auditor</a></li>
           <li><a href="?tab=lab">Lab</a></li>
+          <li><a href="guide/">Guide</a></li>
           <li><a href="#reports" id="nav-reports-link">Reports</a></li>
           <li><a href="rules/">Rules</a></li>
           <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Action</a></li>
@@ -100,35 +179,178 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static contract auditor &middot; v0.8.2 &middot; MIT</p>
+      <p class="eyebrow">Static contract auditor &middot; v0.8.3 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
-        A proof covers the code, not the contract. Check any public Rattle repository for
-        <code>ensures&nbsp;{&nbsp;⊤&nbsp;}</code>, <code>proved&nbsp;=&nbsp;False</code>,
-        <code>extern</code> FFI axioms, and proof holes &mdash; free, in your browser.
+        Rattle proves that code meets its contract. rattle-guard finds the contracts that say
+        too little, the builds that skip their proofs, and the wrong code that would still pass.
       </p>
 
       <p class="hero-actions">
-        <button type="button" id="tour-open" class="btn-primary" aria-expanded="false" aria-controls="tour">Watch a proof miss a bug</button>
-        <span>Four steps, half a minute</span>
+        <a href="?tab=auditor" class="btn-primary" data-open="auditor">Check a repository</a>
+        <button type="button" id="tour-open" class="btn-secondary" aria-expanded="false" aria-controls="tour">Watch a proof miss a bug</button>
       </p>
       <section id="tour" class="tour" aria-label="Guided tour" hidden></section>
 
       <div class="tabs-wrap">
         <div class="underline-tabs" role="tablist" aria-label="Workspace views">
-          <button type="button" role="tab" id="tab-auditor" aria-selected="true"><span class="tab-num">01</span> Auditor</button>
-          <button type="button" role="tab" id="tab-lab" aria-selected="false"><span class="tab-num">02</span> Lab</button>
-          <button type="button" role="tab" id="tab-sandbox" aria-selected="false"><span class="tab-num">03</span> Sandbox</button>
-          <button type="button" role="tab" id="tab-rules" aria-selected="false"><span class="tab-num">04</span> Rules</button>
-          <button type="button" role="tab" id="tab-reports" aria-selected="false"><span class="tab-num">05</span> Reports</button>
+          <button type="button" role="tab" id="tab-home" aria-selected="true"><span class="tab-num">01</span> Home</button>
+          <button type="button" role="tab" id="tab-auditor" aria-selected="false"><span class="tab-num">02</span> Auditor</button>
+          <button type="button" role="tab" id="tab-lab" aria-selected="false"><span class="tab-num">03</span> Lab</button>
+          <button type="button" role="tab" id="tab-sandbox" aria-selected="false"><span class="tab-num">04</span> Sandbox</button>
+          <button type="button" role="tab" id="tab-rules" aria-selected="false"><span class="tab-num">05</span> Rules</button>
+          <button type="button" role="tab" id="tab-reports" aria-selected="false"><span class="tab-num">06</span> Reports</button>
         </div>
       </div>
     </section>
 
-    <section role="tabpanel" id="panel-auditor" aria-labelledby="tab-auditor" tabindex="0">
+    <section role="tabpanel" id="panel-home" aria-labelledby="tab-home" tabindex="0">
+      <div class="panel-body home">
+        <ul class="facts" aria-label="How good it is">
+          <li><strong>227 of 232</strong><span>weaker contracts caught, in <a href="comparison/">a test next to six other checkers</a></span></li>
+          <li><strong>1 of 220</strong><span>harmless changes flagged by mistake</span></li>
+          <li><strong>14 of 18</strong><span>findings right, in <a href="audit/">an audit by hand</a> on new projects</span></li>
+        </ul>
+
+        <div class="section-head" id="what-it-finds">
+          <h2 class="section-title">what it finds.</h2>
+        </div>
+
+        <div class="find-grid">
+          <article><h3>Contracts that say too little</h3><pre class="rule-code" tabindex="0"><code>fn sort(a: Vec&lt;u32&gt;)
+  -&gt; Vec&lt;u32&gt;
+  ensures { Sorted result }</code></pre><p>An empty list is sorted too, so code that loses every item passes.</p></article>
+          <article><h3>Proofs that never ran</h3><pre class="rule-code" tabindex="0"><code>rattle_binary(
+    name = &quot;server&quot;,
+    proved = False,
+)</code></pre><p>The build passes, and nothing in it was proved.</p></article>
+          <article><h3>Claims taken on trust</h3><pre class="rule-code" tabindex="0"><code>unsafe extern &quot;C&quot; {
+  safe fn aes(k: *const u8);
+}</code></pre><p>Rattle assumes that this is true. One false claim undoes every proof.</p></article>
+        </div>
+        <p class="home-more"><a href="rules/">See all 37 rules</a>, each with an example and its fix.</p>
+
+        <div class="section-head" id="news">
+          <h2 class="section-title">what’s new.</h2>
+        </div>
+
+        <ol class="news">
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.8.3">v0.8.3</a> <time datetime="2026-12-25">25 December 2026</time></p>
+            <div><h3>Far fewer false alarms.</h3><p>In an audit by hand on projects it had never seen, 14 of 18 findings were right, up from 6 of 19 for 0.8.2. There is a new rule for limits on <code>main</code> that limit nothing, a badge that keeps itself up to date, and this page.</p></div>
+          </li>
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.8.2">v0.8.2</a> <time datetime="2026-12-25">25 December 2026</time></p>
+            <div><h3>A file that can’t be read is no pass.</h3><p>It says <code>NOT_PARSED</code>, gets no score and fails any gate. Findings that are only about tests count for nothing. AnTT now checks what two of the rules say.</p></div>
+          </li>
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.8.0">v0.8.0</a> <time datetime="2026-12-25">25 December 2026</time></p>
+            <div><h3>The laziest wrong code.</h3><p><code>rattle-guard cheat</code> writes the simplest wrong function that still meets a contract. <code>init</code> sets up a project in one go.</p></div>
+          </li>
+        </ol>
+        <p class="home-more"><a href="https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md">Every change</a></p>
+
+        <div class="section-head" id="run-it">
+          <h2 class="section-title">run it.</h2>
+        </div>
+
+        <div class="run-grid">
+          <article>
+            <h3>Command line</h3>
+            <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .</code></pre>
+            <p>Weak contracts and skipped proofs, with what to read first. Also on Homebrew, and as a program for Linux, macOS and Windows. <a href="guide/">How to</a></p>
+          </article>
+          <article>
+            <h3>GitHub</h3>
+            <pre class="rule-code" tabindex="0"><code>rattle-guard init --badge</code></pre>
+            <p>Checks each pull request, and comments with the wrong answers that it would let through. <a href="guide/#github-action">How to</a></p>
+          </article>
+          <article>
+            <h3>VS Code and other editors</h3>
+            <pre class="rule-code" tabindex="0"><code>code --install-extension krshs90.rattle-guard</code></pre>
+            <p>Shows above each function which answers its contract lets through. Neovim, Helix, Emacs and others can use its language server, <code>rattle-guard lsp</code>. <a href="guide/#in-your-editor">How to</a></p>
+          </article>
+          <article>
+            <h3>AI coding agents</h3>
+            <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace Krshs90/rattle-guard</code></pre>
+            <p>Gives Claude Code the checks as tools, so that it sees a weak contract while it writes one. Other agents use rattle-guard mcp. <a href="guide/#for-coding-agents">How to</a></p>
+          </article>
+        </div>
+
+        <div class="more-grid home-grid">
+          <figure class="more-card">
+            <img src="prove.gif" width="1080" height="470" loading="lazy" alt="Two contracts are rewritten. AnTT proves that one says the same as before. For the other, is_small(1) may now return false." />
+            <figcaption>
+              <h3>prove it for every input.</h3>
+              <p>The lab tries values. <code>rattle-guard prove</code> has AnTT, Rattle's proof assistant, prove that no call has two right answers, or that a rewritten contract isn't weaker.</p>
+              <a class="pill-cta" href="guide/#prove-it-for-every-input">How to run it &rarr;</a>
+            </figcaption>
+          </figure>
+          <figure class="more-card">
+            <img src="vscode.gif" width="1130" height="608" loading="lazy" alt="In VS Code, a line above larger says that larger(1, 2) may return 1, 2, 3 … 255. With the full contract, one answer fits each input tried." />
+            <figcaption>
+              <h3>see it as you type.</h3>
+              <p>See above each function which answers its contract lets through. There is an extension for VS Code, and <code>rattle-guard lsp</code> for Neovim, Helix, Emacs and more. It only reads your files.</p>
+              <a class="pill-cta" href="guide/#in-your-editor">Set up your editor &rarr;</a>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div class="section-head" id="how-good">
+          <h2 class="section-title">how good it is.</h2>
+        </div>
+
+        <figure class="more-card versions-card">
+          <img src="comparison.png" width="2160" height="1020" loading="lazy" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms." />
+          <figcaption>
+            <h3>next to six other checkers.</h3>
+            <p>452 small changes to 51 public projects, picked at random and locked before v0.8.0 was written. We made the test, so the page says where that helps us and what others catch that we don't.</p>
+            <a class="pill-cta" href="comparison/">Read the comparison &rarr;</a>
+          </figcaption>
+        </figure>
+
+        <figure class="more-card versions-card">
+          <img src="versions.png" width="2160" height="940" loading="lazy" alt="Of 39 cases, the releases from v0.1.1 to v0.8.0 catch 3, 3, 7, 22, 34, 39, 39 and 39. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1, 5, 5 and 8." />
+          <figcaption>
+            <h3>from v0.1.1 to v0.8.0.</h3>
+            <p>Every release, run on the same cases and the same public code, with what got better and what got slower.</p>
+            <a class="pill-cta" href="versions/">See every release &rarr;</a>
+          </figcaption>
+        </figure>
+
+        <div class="section-head" id="badge">
+          <h2 class="section-title">add a badge.</h2>
+        </div>
+
+        <p class="section-lead">Show that your contracts are checked. The badge links to this site, where anyone can run the check again.</p>
+        <form id="badge-form" class="search-bar" novalidate>
+          <label for="badge-repo" class="visually-hidden">Your repository, as owner/repo or a GitHub URL</label>
+          <input id="badge-repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/your-repo" />
+          <button id="badge-submit" type="submit" class="btn-primary">Make my badge</button>
+        </form>
+        <p id="badge-status" class="status-line" role="status" aria-live="polite"></p>
+        <div id="badge-out" class="badge-out" hidden></div>
+
+        <div class="section-head" id="questions">
+          <h2 class="section-title">questions.</h2>
+        </div>
+
+        <div class="faq">
+          <details><summary>What is rattle-guard?</summary><p>A free, open-source checker for Rattle, Anthropic’s verified programming language. It reads your contracts, specs, proofs and Bazel files, and reports contracts that say too little and builds that skip their proofs. It is not made by Anthropic.</p></details>
+          <details><summary>Rattle already proves my code. Why check it?</summary><p>A proof shows that code does what its contract says. It doesn’t show that the contract says enough. A sort that returns an empty list meets “the result is sorted”, and the proof passes. Rattle’s own threat model says that someone still has to review the contracts.</p></details>
+          <details><summary>Does it prove anything itself?</summary><p>No. It reads text, so a scan with no findings is no proof. With AnTT, Rattle’s proof assistant, installed, rattle-guard prove can have AnTT check that a rewritten contract isn’t weaker.</p></details>
+          <details><summary>How often is it right?</summary><p>We publish that. In our last audit by hand, on projects it had never seen, 14 of 18 findings were right. On 452 changes to public projects, it caught 227 of the 232 that weaken a contract, with 1 false alarm in 220.</p></details>
+          <details><summary>Does my code leave my computer?</summary><p>No. The command line, the VS Code extension and the GitHub Action run where your code is. On this site the check runs in your browser, which downloads a public repository’s files from GitHub.</p></details>
+          <details><summary>Can an AI coding agent use it?</summary><p>Yes. rattle-guard mcp is a server for the Model Context Protocol, so Claude Code and other agents can check a contract while they write it. rattle-guard cheat shows an agent, or you, the laziest wrong code that a contract would accept.</p></details>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-auditor" aria-labelledby="tab-auditor" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">01</span>
+          <span class="section-index">02</span>
           <h2 class="section-title">repo auditor.</h2>
         </div>
 
@@ -201,7 +423,7 @@
     <section role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">02</span>
+          <span class="section-index">03</span>
           <h2 class="section-title">contract lab.</h2>
         </div>
 
@@ -243,32 +465,13 @@
           </div>
         </div>
         <p class="lab-note">Each square is one of the 256 values of a <code>u8</code>. In your terminal, <code>rattle-guard passes . --diff main</code> shows what a change newly lets through.</p>
-
-        <div class="more-grid">
-          <figure class="more-card">
-            <img src="prove.gif" width="1080" height="470" loading="lazy" alt="Two contracts are rewritten. AnTT proves that one says the same as before. For the other, is_small(1) may now return false." />
-            <figcaption>
-              <h3>prove it for every input.</h3>
-              <p>The lab tries values. <code>rattle-guard prove</code> has AnTT, Rattle's proof assistant, prove that no call has two right answers, or that a rewritten contract isn't weaker.</p>
-              <a class="pill-cta" href="https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#prove-it-for-every-input" target="_blank" rel="noopener noreferrer">How to run it &rarr;</a>
-            </figcaption>
-          </figure>
-          <figure class="more-card">
-            <img src="vscode.gif" width="1130" height="608" loading="lazy" alt="In VS Code, a line above larger says that larger(1, 2) may return 1, 2, 3 … 255. With the full contract, one answer fits each input tried." />
-            <figcaption>
-              <h3>see it as you type.</h3>
-              <p>See above each function which answers its contract lets through. There is an extension for VS Code, and <code>rattle-guard lsp</code> for Neovim, Helix, Emacs and more. It only reads your files.</p>
-              <a class="pill-cta" href="https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#in-your-editor" target="_blank" rel="noopener noreferrer">Set up your editor &rarr;</a>
-            </figcaption>
-          </figure>
-        </div>
       </div>
     </section>
 
     <section role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">03</span>
+          <span class="section-index">04</span>
           <h2 class="section-title">live sandbox.</h2>
         </div>
 
@@ -307,12 +510,12 @@
     <section role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">04</span>
+          <span class="section-index">05</span>
           <h2 class="section-title">rule catalog.</h2>
         </div>
 
         <p class="section-lead">
-          All 36 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
+          All 37 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
         <div id="rules-mount" class="rules-grid"></div>
       </div>
@@ -321,39 +524,21 @@
     <section role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" hidden="until-found">
       <div class="panel-body">
         <div class="section-head">
-          <span class="section-index">05</span>
+          <span class="section-index">06</span>
           <h2 class="section-title">ecosystem report.</h2>
         </div>
 
         <div id="reports-mount">
           <p class="status-line">Loading ecosystem report data...</p>
         </div>
-
-        <figure class="more-card versions-card">
-          <img src="comparison.png" width="2160" height="1020" loading="lazy" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms." />
-          <figcaption>
-            <h3>next to six other checkers.</h3>
-            <p>452 small changes to 51 public projects, picked at random and locked before v0.8.0 was written. We made the test, so the page says where that helps us and what others catch that we don't.</p>
-            <a class="pill-cta" href="https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md" target="_blank" rel="noopener noreferrer">Read the comparison &rarr;</a>
-          </figcaption>
-        </figure>
-
-        <figure class="more-card versions-card">
-          <img src="versions.png" width="2160" height="940" loading="lazy" alt="Of 39 cases, the releases from v0.1.1 to v0.8.0 catch 3, 3, 7, 22, 34, 39, 39 and 39. Of 8 cases whose meaning is in another file, they catch 0, 0, 0, 1, 1, 5, 5 and 8." />
-          <figcaption>
-            <h3>from v0.1.1 to v0.8.0.</h3>
-            <p>Every release, run on the same cases and the same public code, with what got better and what got slower.</p>
-            <a class="pill-cta" href="https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md" target="_blank" rel="noopener noreferrer">See every release &rarr;</a>
-          </figcaption>
-        </figure>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.8.2</strong> &middot; MIT &middot; zero runtime dependencies.</span>
-      <span>Static analysis only. The checks run in your browser, and a repository audit downloads its files from GitHub.</span>
+      <span><strong>rattle-guard v0.8.3</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span>It reads text and proves nothing. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>
 

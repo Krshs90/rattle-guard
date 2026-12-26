@@ -92,6 +92,8 @@ enum ArithOp {
     Div,
     Rem,
     Pow,
+    Min,
+    Max,
 }
 
 fn tokenize(input: &str) -> Vec<Tok> {
@@ -462,12 +464,45 @@ impl Parser {
         self.parse_primary()
     }
 
+    fn is_at_argument(&self) -> bool {
+        matches!(
+            self.peek(),
+            Some(Tok::Ident(_) | Tok::Int(_) | Tok::Bool(_) | Tok::LParen)
+        )
+    }
+
+    /// One argument of a function: a name, a number, or something in brackets.
+    fn parse_argument(&mut self) -> Option<Expr> {
+        match self.next()? {
+            Tok::Int(v) => Some(Expr::Int(v)),
+            Tok::Ident(name) if !is_binder(&name) => Some(Expr::Atom(name)),
+            Tok::LParen => {
+                let inner = self.parse_imp()?;
+                matches!(self.next(), Some(Tok::RParen)).then_some(inner)
+            }
+            _ => None,
+        }
+    }
+
     fn parse_primary(&mut self) -> Option<Expr> {
         match self.next()? {
             Tok::Bool(b) => Some(Expr::Bool(b)),
             Tok::Int(v) => Some(Expr::Int(v)),
             Tok::Ident(name) if is_binder(&name) => None,
             Tok::Ident(name) => {
+                if let Some(op) = match name.as_str() {
+                    "min" => Some(ArithOp::Min),
+                    "max" => Some(ArithOp::Max),
+                    _ => None,
+                } {
+                    let start = self.pos;
+                    if let (Some(a), Some(b)) = (self.parse_argument(), self.parse_argument()) {
+                        if !self.is_at_argument() {
+                            return Some(Expr::Bin(op, Box::new(a), Box::new(b)));
+                        }
+                    }
+                    self.pos = start;
+                }
                 // Application, `f x (g y)` or `f(x)`, is one opaque atom.
                 let mut atom = name;
                 loop {
@@ -527,8 +562,13 @@ fn eval_const_int(expr: &Expr) -> Option<i128> {
                 // Subtraction on ℕ stops at 0.
                 ArithOp::Sub => lv.checked_sub(rv).map(|v| v.max(0)),
                 ArithOp::Mul => lv.checked_mul(rv),
-                ArithOp::Div if rv != 0 => lv.checked_div(rv),
-                ArithOp::Rem if rv != 0 => lv.checked_rem(rv),
+                // On ℕ, dividing by 0 gives 0, and the rest is all of it.
+                ArithOp::Div if rv == 0 => Some(0),
+                ArithOp::Rem if rv == 0 => Some(lv),
+                ArithOp::Div => lv.checked_div(rv),
+                ArithOp::Rem => lv.checked_rem(rv),
+                ArithOp::Min => Some(lv.min(rv)),
+                ArithOp::Max => Some(lv.max(rv)),
                 ArithOp::Pow if (0..128).contains(&rv) => lv.checked_pow(rv as u32),
                 _ => None,
             }
@@ -554,6 +594,12 @@ fn simplify_arith(expr: &Expr) -> Expr {
                 (ArithOp::Mul, x, Expr::Int(1)) | (ArithOp::Mul, Expr::Int(1), x) => x.clone(),
                 (ArithOp::Div | ArithOp::Pow, x, Expr::Int(1)) => x.clone(),
                 (ArithOp::Pow, _, Expr::Int(0)) => Expr::Int(1),
+                (ArithOp::Div, _, Expr::Int(0))
+                | (ArithOp::Div | ArithOp::Rem, Expr::Int(0), _) => Expr::Int(0),
+                (ArithOp::Rem, _, Expr::Int(1)) => Expr::Int(0),
+                (ArithOp::Rem, x, Expr::Int(0)) => x.clone(),
+                (ArithOp::Rem, x, y) if x == y => Expr::Int(0),
+                (ArithOp::Min | ArithOp::Max, x, y) if x == y => x.clone(),
                 _ => Expr::Bin(*op, Box::new(sl), Box::new(sr)),
             }
         }
@@ -600,7 +646,10 @@ fn expr_truth_unsigned(expr: &Expr, unsigned_vars: &[(String, Option<u128>)]) ->
             }
             if let (Some(left), Some(right)) = (range(&sl, &is_unsigned), range(&sr, &is_unsigned))
             {
-                return compare(*op, left, right);
+                return match compare(*op, left, right) {
+                    Truth::Unknown => compare_built(*op, &sl, &sr, &is_unsigned),
+                    truth => truth,
+                };
             }
             match (op, &sl, &sr) {
                 (CmpOp::Lt, Expr::Atom(name), Expr::Int(0)) if is_unsigned(name) => {
@@ -704,18 +753,21 @@ fn range(expr: &Expr, is_unsigned: &dyn Fn(&str) -> bool) -> Option<Range> {
         Expr::Bin(op, l, r) => {
             let (low, high) = range(l, is_unsigned)?;
             let (by, by_most) = range(r, is_unsigned)?;
+            let most =
+                |f: fn(i128, i128) -> Option<i128>| high.zip(by_most).and_then(|(a, b)| f(a, b));
             Some(match op {
-                ArithOp::Add => (
-                    low.saturating_add(by),
-                    high.zip(by_most).and_then(|(a, b)| a.checked_add(b)),
-                ),
-                ArithOp::Mul => (
-                    low.saturating_mul(by),
-                    high.zip(by_most).and_then(|(a, b)| a.checked_mul(b)),
-                ),
+                ArithOp::Add => (low.saturating_add(by), most(i128::checked_add)),
+                ArithOp::Mul => (low.saturating_mul(by), most(i128::checked_mul)),
                 // Subtraction on ℕ stops at 0.
-                ArithOp::Sub => (0, high),
-                ArithOp::Div => (0, high),
+                ArithOp::Sub => (
+                    by_most.map_or(0, |b| (low - b).max(0)),
+                    high.map(|h| (h - by).max(0)),
+                ),
+                // Dividing by 0 gives 0, and the rest is all of it.
+                ArithOp::Div => (
+                    by_most.filter(|_| by > 0).map_or(0, |b| low / b),
+                    high.map(|h| h / by.max(1)),
+                ),
                 ArithOp::Rem if by > 0 => (
                     0,
                     match (high, by_most.map(|b| b - 1)) {
@@ -724,10 +776,85 @@ fn range(expr: &Expr, is_unsigned: &dyn Fn(&str) -> bool) -> Option<Range> {
                     },
                 ),
                 ArithOp::Rem => (0, high),
+                ArithOp::Min => (
+                    low.min(by),
+                    match (high, by_most) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    },
+                ),
+                ArithOp::Max => (low.max(by), high.zip(by_most).map(|(a, b)| a.max(b))),
                 ArithOp::Pow => (i128::from(low > 0), None),
             })
         }
         _ => None,
+    }
+}
+
+/// How deep to look for a reason that one number is no larger than another.
+const MAX_REASONS: usize = 4;
+
+/// Whether `l` is never above `r`, by how the two are built. Both are natural.
+fn never_above(l: &Expr, r: &Expr, depth: usize) -> bool {
+    if l == r {
+        return true;
+    }
+    let Some(depth) = depth.checked_sub(1) else {
+        return false;
+    };
+    let is_below = |a: &Expr, b: &Expr| never_above(a, b, depth);
+    if let Expr::Bin(op, a, b) = l {
+        let holds = match op {
+            ArithOp::Sub | ArithOp::Div | ArithOp::Rem => is_below(a, r),
+            ArithOp::Min => is_below(a, r) || is_below(b, r),
+            ArithOp::Max => is_below(a, r) && is_below(b, r),
+            _ => false,
+        };
+        if holds {
+            return true;
+        }
+    }
+    let Expr::Bin(op, c, d) = r else {
+        return false;
+    };
+    match op {
+        ArithOp::Max => is_below(l, c) || is_below(l, d),
+        ArithOp::Min => is_below(l, c) && is_below(l, d),
+        ArithOp::Add => {
+            is_below(l, c)
+                || is_below(l, d)
+                || matches!(l, Expr::Bin(ArithOp::Add, a, b)
+                    if is_below(a, c) && is_below(b, d) || is_below(a, d) && is_below(b, c))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `l` is always below `r`, by how the two are built.
+fn always_below(l: &Expr, r: &Expr, is_unsigned: &dyn Fn(&str) -> bool) -> bool {
+    let adds = |e: &Expr| range(e, is_unsigned).is_some_and(|(low, _)| low > 0);
+    matches!(r, Expr::Bin(ArithOp::Add, a, b)
+        if adds(b) && never_above(l, a, MAX_REASONS) || adds(a) && never_above(l, b, MAX_REASONS))
+}
+
+/// What two natural numbers compare to, by how they are built.
+fn compare_built(op: CmpOp, l: &Expr, r: &Expr, is_unsigned: &dyn Fn(&str) -> bool) -> Truth {
+    let (below, above) = (
+        always_below(l, r, is_unsigned),
+        always_below(r, l, is_unsigned),
+    );
+    let (yes, no) = match op {
+        CmpOp::Eq => (false, below || above),
+        CmpOp::Ne => (below || above, false),
+        CmpOp::Lt => (below, never_above(r, l, MAX_REASONS)),
+        CmpOp::Le => (never_above(l, r, MAX_REASONS), above),
+        CmpOp::Gt => return compare_built(CmpOp::Lt, r, l, is_unsigned),
+        CmpOp::Ge => return compare_built(CmpOp::Le, r, l, is_unsigned),
+    };
+    match (yes, no) {
+        (true, _) => Truth::AlwaysTrue,
+        (_, true) => Truth::AlwaysFalse,
+        _ => Truth::Unknown,
     }
 }
 
@@ -1130,6 +1257,15 @@ mod tests {
             "2 ^ 2 ^ 3 ≡ 256",
             "n ≤ 3 ↔ n ≤ 3",
             "⊤ ↔ 1 ≤ 2",
+            "min n 3 ≤ 3",
+            "min n (n * 2) ≤ n",
+            "max 2 (1 + 0) ≡ 2",
+            "2 ≤ max n 2",
+            "n - 4 ≤ n",
+            "n / 0 ≡ 0",
+            "n % 0 ≡ n",
+            "n < n + 1",
+            "n ≤ m ⊎ n ≤ max n 4",
         ] {
             assert_eq!(truth(body), Truth::AlwaysTrue, "{body}");
         }
@@ -1141,6 +1277,9 @@ mod tests {
             "n + 2 ≤ 1",
             "n % 8 ≡ 9",
             "n ≡ 1 ↔ n ≢ 1",
+            "3 < min n 3",
+            "n + 1 ≤ n",
+            "n + 2 ≡ n",
         ] {
             assert_eq!(truth(body), Truth::AlwaysFalse, "{body}");
         }
@@ -1153,6 +1292,13 @@ mod tests {
             "n - 1 < n",
             "1 ≤ n ^ 2",
             "n ≢ 1",
+            "min n 3 < 3",
+            "n ≤ max m 3",
+            "min m 3 ≤ m + 1",
+            "m < m + 1",
+            "max n ≤ n",
+            "min n 3 4 ≤ 3",
+            "n * 2 ≤ n",
         ] {
             assert_eq!(truth(body), Truth::Unknown, "{body}");
         }

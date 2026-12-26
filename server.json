@@ -3,7 +3,7 @@
   "name": "io.github.Krshs90/rattle-guard",
   "title": "Rattle Guard",
   "description": "Finds Rattle contracts that say too little, and shows wrong answers they would accept.",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "websiteUrl": "https://krshs90.github.io/rattle-guard/",
   "repository": {
     "url": "https://github.com/Krshs90/rattle-guard",
@@ -13,7 +13,7 @@
     {
       "registryType": "cargo",
       "identifier": "rattle-guard",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }

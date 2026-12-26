@@ -789,7 +789,6 @@ unsafe extern "Rattle" {
         "RG021(2)",
         "RG032(3)",
         "RG032(4)",
-        "RG036(17)",
         "RG036(18)",
         "RG035(3)",
         "RG035(4)",
@@ -797,6 +796,7 @@ unsafe extern "Rattle" {
         "RG037(9)",
         "RG037(12)",
         "RG034(8)",
+        "RG036(17)",
         "RG033(6)",
     ];
     assert_eq!(found, expected);
@@ -1819,4 +1819,133 @@ fn what_was_not_read_comes_first() {
         let (list, score) = (text.find("could not be read"), text.find("not scored"));
         assert!(list.unwrap() < score.unwrap(), "{text}");
     }
+}
+
+/// The MCP Registry reads the README as crates.io shows it, without comments.
+#[test]
+fn the_readme_shows_the_name_in_the_mcp_registry() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let server = fs::read_to_string(root.join("server.json")).unwrap();
+    let name = server.split("\"name\": \"").nth(1).unwrap();
+    let name = name.split('"').next().unwrap();
+    let mut shown = String::new();
+    for part in fs::read_to_string(root.join("README.md"))
+        .unwrap()
+        .split("<!--")
+    {
+        shown.push_str(part.split_once("-->").map_or(part, |(_, rest)| rest));
+    }
+    assert!(shown.contains(&format!("`mcp-name: {name}`")), "{name}");
+}
+
+/// What the second audit of 20 findings by hand found wrong.
+#[test]
+fn what_the_second_audit_found_wrong_counts_no_more() {
+    let code = "pub fn hint<T>(target: &T)\n    ensures { ⊤ }\n{ }\n\
+                pub fn sort(items: &mut [u8])\n    ensures { ⊤ }\n{ }\n\
+                pub fn main()\n    ensures { ⊤ }\n{ }\n\
+                pub fn add(&mut self) {\n    let Some(n) = self.count.checked_add(1) else { out_of_memory() };\n}\n\
+                pub fn trick() {\n    let Some(n) = usize::MAX.checked_add(1) else { out_of_memory() };\n}\n";
+    let lean = "/-! # Notes (never closed -/\nnamespace A\ndef f := 1\n";
+    let dir = Dir::new(
+        "second_audit",
+        &[
+            ("src/lib.rt", code),
+            ("lib/Net.rt", lean),
+            (
+                "web/list.rt",
+                "<ul rt-if=\"open\">\n  {it's (open}\n</ul>\n",
+            ),
+            // This starts as Rattle does, so it hides nothing.
+            (
+                "src/b.rt",
+                "// import A\npub fn weak() -> u8\n    ensures { ⊤ }\n{ 1 }\n",
+            ),
+        ],
+    );
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<String> {
+        json.split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let get = |key: &str| {
+                    let rest = f.split_once(&format!("\"{key}\": ")).unwrap().1;
+                    let value = rest.lines().next().unwrap();
+                    value.trim_matches([',', '"']).to_string()
+                };
+                format!("{} {}:{}", get("severity"), get("file"), get("line"))
+            })
+            .collect()
+    };
+    assert_eq!(
+        of("RG001"),
+        [
+            "critical src/b.rt:3",
+            "critical src/lib.rt:5",
+            "critical src/lib.rt:8",
+            "info src/lib.rt:2"
+        ]
+    );
+    assert_eq!(of("RG032"), ["high src/lib.rt:14", "low src/lib.rt:11"]);
+    assert!(json.contains("\"not_parsed\": []"), "{json}");
+    assert!(json.contains(
+        "2 file(s) that end in `.rt` are Lean or a web template, not Rattle, and weren't read."
+    ));
+}
+
+/// Four of the traps that Rattle's threat model lists under "Contracts that mislead".
+#[test]
+fn traps_from_the_threat_model_are_found() {
+    let code = "pub fn first(x: &u8) -> Option<&Color>\n    ensures { result ≡ Some Color::Red }\n{ x }\n\
+                pub fn own(x: u8) -> Option<Color>\n    ensures { result ≡ Some Color::Red }\n{ x }\n\
+                pub fn pick(x: extern \"C\" fn(), y: extern \"C\" fn()) -> extern \"C\" fn()\n    ensures { result ≡ x }\n{ y }\n";
+    let dir = Dir::new(
+        "traps",
+        &[
+            ("src/lib.rt", code),
+            ("specs/Lib.antt", "pub k : ℕ\nk = 1\t-- code\npub l : ℕ\nl = 1 -- a comment\n"),
+            (
+                "specs/Allows.antt",
+                "allowances = [\n  (\"main\", calls_named [ \"read\" ]),\n  -- (\"main\", no_more),\n  (\"mainly\", no_more),\n  (\"main\", unrestricted) ]\n",
+            ),
+        ],
+    );
+    let found = rules(&dir.0, &[]);
+    let of = |rule: &str| found.iter().filter(|f| f.starts_with(rule)).count();
+    assert_eq!(
+        (of("RG021"), of("RG024"), of("RG027"), of("RG039")),
+        (1, 1, 1, 1),
+        "{found:?}"
+    );
+}
+
+/// What the third audit by hand found wrong.
+#[test]
+fn what_the_third_audit_found_wrong_counts_no_more() {
+    let code = "fn seed_of(value: Option<&Json>) -> u8\n    ensures { result ≡ seed (elim value [ Some value ↦ Some value.now | None ↦ None ]) }\n{ 0 }\n\
+                fn trap(limit: u8, x: Option<u8>) -> u8\n    ensures { elim x [ Some limit ↦ result ≡ 1 | None ↦ result ≡ 0 ] }\n{ 0 }\n\
+                pub fn area(w: f64) -> f64\n    ensures { |a: f64| a == w }\n{ w }\n\
+                pub fn go(x: u8) -> u8\n    ensures { result ≡ x }\n{\n    join(move ||\n        ensures { ⊤ }\n    { work() });\n    x\n}\n\
+                unsafe extern \"C\" {\n    safe fn beep(tone: u32) -> i32;\n    safe fn copy(to: *mut u8);\n}\n";
+    let dir = Dir::new("third_audit", &[("src/lib.rt", code)]);
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<String> {
+        json.split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let get = |key: &str| {
+                    let rest = f.split_once(&format!("\"{key}\": ")).unwrap().1;
+                    let value = rest.lines().next().unwrap();
+                    value.trim_matches([',', '"']).to_string()
+                };
+                format!("{} {}", get("severity"), get("line"))
+            })
+            .collect()
+    };
+    assert_eq!(of("RG021"), ["high 5"]);
+    assert_eq!(of("RG014"), Vec::<String>::new());
+    assert_eq!(of("RG001"), ["info 14"]);
+    assert_eq!(of("RG036"), ["high 20", "low 19"]);
 }

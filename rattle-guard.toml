@@ -1,0 +1,2 @@
+# Wrong on purpose: one shows what the rules find, the others test them.
+ignore = ["examples/ai_cheated_crate/", "tests/"]

@@ -70,10 +70,8 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension. Neovim, Helix, Emacs and Zed use `rattle-guard lsp`. [Set it up](docs/guide.md#in-your-editor).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools. [Set it up](docs/guide.md#for-coding-agents).
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
-
-<!-- The MCP Registry looks for this line. mcp-name: io.github.Krshs90/rattle-guard -->
 
 ## What it finds
 
@@ -83,7 +81,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
 | **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
 
-[Each of the 36 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
+[Each of the 37 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
 
 ### The score
 
@@ -91,13 +89,13 @@ It starts at 100. Each critical finding takes 25 and caps the score at 49, each 
 
 ## How accurate it is
 
-A script made 452 small changes to contracts and builds in 51 public projects that no test of rattle-guard had used. 232 weaken a promise and 220 are harmless. We locked them before we started on this release, and ran rattle-guard and six other public checkers on them.
+A script made 452 small changes to contracts and builds in 51 public projects that no test of rattle-guard had used. 232 weaken a promise and 220 are harmless. We locked them before we started on v0.8.0, and ran rattle-guard and six other public checkers on them.
 
 <img src="assets/comparison.png" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
 
 We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
-That is about changes. Of what it reports on whole projects, about half is right and worth telling: 10 of 19 findings in [an audit by hand](docs/audit.md), which lists each one and what is still wrong.
+That is about changes. Of what it reports on whole projects, most is right and worth telling: 14 of 18 findings in [an audit by hand](docs/audit.md) of projects it had never seen. That is a small sample, so the true share may be anywhere from 55% to 91%. The page lists each finding and what is still wrong.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 

@@ -16,7 +16,7 @@ If you use one that isn't tested, please [say how it went](https://github.com/Kr
 
 ## VS Code and editors built on it
 
-Download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest). Open the Extensions panel, choose **Install from VSIX** in its `…` menu, and pick the file. It needs nothing else for findings, answers and fixes.
+In VS Code, install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace. In the others, download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest). Open the Extensions panel, choose **Install from VSIX** in its `…` menu, and pick the file. It needs nothing else for findings, answers and fixes.
 
 Two commands need the `rattle-guard` program, and a folder that you trust. **Prove This Crate's Contracts with AnTT** runs `prove`. **Test This File's Proofs with Mistakes** asks for your build command and runs `mutate`.
 

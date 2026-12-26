@@ -19,6 +19,8 @@ Flags `ensures { true }`, `ensures { ⊤ }`, `ensures { () ≡ () }`, `ensures {
 
 It also flags one that holds whatever the function does, such as `0 ≤ result * 2`, `result % 8 < 8` or `result ≡ x ⊎ ⊤`. For random contracts, [a script](../scripts/check_rules_with_antt.py) has AnTT prove what this rule and `RG002` say.
 
+It is INFO for a function that returns nothing and can change nothing, since a contract has nothing to say there. `main` always counts.
+
 It also follows simple definitions, so `ensures { specs.IsSafe result }` is flagged if `IsSafe` in `specs/` is always `⊤`.
 
 **Bad:**
@@ -183,7 +185,7 @@ pub fn each_chunk<T, F>(items: &mut [T], size: usize, work: &F)
 
 ## `RG014` — Result-Disconnected Postcondition (**HIGH**)
 
-Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`. `ensures*` describes memory, so it is fine.
+Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`. `ensures*` describes memory, so it is fine, and so is a clause that names its result in another way, such as `ensures { |r| .. }`.
 
 ---
 
@@ -245,6 +247,7 @@ Flags names that look like a test and only bind a new variable, so they match an
 - `let Hue::Warm = ..`
 - a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter
 - `Some Hue::Warm` where the result holds a reference
+- `Some Color::Red` where the result is an `Option<&Color>`
 - a capitalized name in a later case that isn't one of the type's, as in `[ Some n ↦ .. | Nome ↦ .. ]`
 
 It also flags `(x : ℕ) × ..` in an `ensures` where `x` is a parameter. That means "for some `x`", so the claim isn't about the one that was given. `(x : ℕ) → ..` means "for every `x`", which only says more, and isn't flagged.
@@ -267,7 +270,7 @@ In `--diff` mode, flags a `pub fn` whose `ensures` changed in a way that `RG015`
 
 ## `RG023` — Unscanned Source (**MEDIUM**)
 
-Flags a source that a build could use and this scan didn't read: a symbolic link that leads out of the scan, a file over 16 MB, or a folder nested more than 64 deep. A link to something else in the same scan is fine, and so are Bazel's own `bazel-*` links.
+Flags a source that a build could use and this scan didn't read: a symbolic link that leads out of the scan, a file over 16 MB, or a folder nested more than 64 deep. A link to something else in the same scan is fine, and so are Bazel's own `bazel-*` links and links to folders that hold no source of yours, such as `.cargo`.
 
 ---
 
@@ -280,6 +283,7 @@ Flags text that may not mean what it shows:
 - text-direction marks anywhere, even in comments, since they can reorder what a reader sees
 - zero-width and other invisible characters in code
 - a name that mixes Latin and Cyrillic letters, such as `specs.dоuble` with a Cyrillic `о`
+- `--` after a tab or a no-break space in AnTT, where AnTT starts no comment, though it looks like one
 
 Greek letters are normal in AnTT and are fine.
 
@@ -315,7 +319,7 @@ Flags a `pub fn` that is `#[unconfined]`, or has a `requires io` or `ensures io`
 
 ## `RG027` — Equality on an Opaque Type (**MEDIUM**)
 
-Flags `result ≡ x` where both are a `Cell`, `RefCell`, `Mutex`, `RwLock`, atomic, `Weak` or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract. Two `MaybeUninit`s that a clause sees as `None` are equal too, whatever bytes they hold.
+Flags `result ≡ x` where both are a `Cell`, `RefCell`, `Mutex`, `RwLock`, atomic, `Weak`, a C function pointer (`extern "C" fn`) or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract. Two `MaybeUninit`s that a clause sees as `None` are equal too, whatever bytes they hold.
 
 ---
 
@@ -374,6 +378,8 @@ pub fn answer() -> u64
     0
 }
 ```
+
+It is LOW where the call only guards a counter, as in `let Some(n) = count.checked_add(1) else { out_of_memory() }`.
 
 **Fix:** Ask for the size that the function needs, and run the verified program on real input.
 
@@ -439,6 +445,8 @@ rattle_library(
 
 Flags a foreign function that is `safe` with no contract, so Rattle assumes that any call to it is safe, and one that takes a raw pointer with no starred clause, so Rattle assumes that it touches nothing there. A caller can then prove that memory still holds its old value after foreign code has overwritten it.
 
+Without a raw pointer, a `safe` function with no contract is LOW: a caller learns nothing about it, but can't prove anything wrong with it either.
+
 **Bad:**
 ```rust
 unsafe extern "C" {
@@ -494,6 +502,26 @@ pub fn larger(x: u8, y: u8) -> u8
 { x }
 ```
 
-In [a test's path](rules.md#tests) it is INFO, and the rest of the project still gets a score.
+In [a test's path](rules.md#tests) it is INFO, and the rest of the project still gets a score. Lean files and web templates, which may end in `.rt` too, are left out.
 
 **Fix:** Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.
+
+---
+
+<a id="rg039"></a>
+
+## `RG039` — Limit That Doesn't Bind (**MEDIUM**)
+
+Flags an entry of `specs/Allows.antt` that names `main`. The table limits what other functions may do, and Rattle doesn't apply it to `main`. The entry looks like a limit on the program, and the program may still do more than it says.
+
+**Bad:**
+```text
+-- specs/Allows.antt
+allowances = [ ("main", calls_named [ "read" ]) ]
+```
+
+**Good:** Say it in the contract of `main` itself:
+```rust
+fn main()
+    spec { λ run. limited_to (λ _. calls_named [ "read" ]) this-clauses run }
+```

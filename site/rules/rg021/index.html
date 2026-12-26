@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -38,7 +38,7 @@
       <h1>Misleading Constructor Pattern</h1>
       <div class="rule-body">
         <p>Flags names that look like a test and only bind a new variable, so they match anything:</p>
-        <ul><li><code>Some LIMIT</code>, <code>Some 1u8</code>, <code>Some -1</code> and <code>Some &#x27;a&#x27;</code>, and the same after <code>Ok</code> and <code>Err</code></li><li><code>x∷[]</code> or <code>n+1</code> in a pattern, since an operator without spaces is part of a name</li><li><code>let Hue::Warm = ..</code></li><li>a parameter's own name in a pattern or a <code>let</code>, as in <code>Some x</code>, which no longer means the parameter</li><li><code>Some Hue::Warm</code> where the result holds a reference</li><li>a capitalized name in a later case that isn't one of the type's, as in <code>[ Some n ↦ .. | Nome ↦ .. ]</code></li></ul>
+        <ul><li><code>Some LIMIT</code>, <code>Some 1u8</code>, <code>Some -1</code> and <code>Some &#x27;a&#x27;</code>, and the same after <code>Ok</code> and <code>Err</code></li><li><code>x∷[]</code> or <code>n+1</code> in a pattern, since an operator without spaces is part of a name</li><li><code>let Hue::Warm = ..</code></li><li>a parameter's own name in a pattern or a <code>let</code>, as in <code>Some x</code>, which no longer means the parameter</li><li><code>Some Hue::Warm</code> where the result holds a reference</li><li><code>Some Color::Red</code> where the result is an <code>Option&lt;&amp;Color&gt;</code></li><li>a capitalized name in a later case that isn't one of the type's, as in <code>[ Some n ↦ .. | Nome ↦ .. ]</code></li></ul>
         <p>It also flags <code>(x : ℕ) × ..</code> in an <code>ensures</code> where <code>x</code> is a parameter. That means "for some <code>x</code>", so the claim isn't about the one that was given. <code>(x : ℕ) → ..</code> means "for every <code>x</code>", which only says more, and isn't flagged.</p>
         <p>Rattle accepts it without a warning. See "Contracts that mislead" in <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md">THREAT_MODEL_DETAILS.md</a>.</p>
         <p><strong>Good:</strong> <code>ensures { result ≡ Some types.LIMIT }</code></p>

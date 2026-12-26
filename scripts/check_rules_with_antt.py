@@ -51,12 +51,23 @@ def claim(r: random.Random, names: list[str], depth: int) -> str:
     return f" {r.choice(['→', '⊎', '⊎', '×', '×', '↔'])} ".join(f"({p})" for p in parts)
 
 
+# Claims that this script made once, that a rule missed then, and that it may
+# never miss again. There is one or more for each fix.
+FIXED = [
+    ("RG002", "0 + ((1 % 3) % (1 * 0)) ≢ 1", "divides by zero"),
+    ("RG001", "0 + 2 ≤ (max 2 (1 + 0))", "`max` of two numbers"),
+    ("RG002", "0 + 2 ≤ (min 3 (x - x))", "`min` of something unknown"),
+    ("RG001", "0 + ((x % x) + (min 1 result)) ≤ 2", "`min` of something unknown"),
+    ("RG001", "0 + 0 ≡ ((0 + 0) % (3 * result))", "`0 % x`"),
+    ("RG002", "0 + ((x + 3) ^ 1) ≡ ((x + 0) ^ 1)", "`x + 3` against `x`"),
+]
+
 # Why a rule stays silent, whether it was meant to see this, and what to do.
 WHY = {
-    "zero": ("Divides by zero", "Yes", "Fix the rule. Dividing by 0 gives 0 in AnTT, and the rule gives up there"),
-    "numbers": ("`min` or `max` of two numbers", "Yes", "Fix the rule. It never works these out"),
-    "min": ("Has a `min` or `max` of something unknown", "Yes", "Extend the rule, then look again. Some of these need the next row too"),
-    "algebra": ("Needs algebra with `x` or `result`, such as `x - y ≤ x`", "Not in general", "Known limitation, since AnTT is the prover. A few are easy to add, such as `0 % x ≡ 0`"),
+    "zero": ("Divides by zero", "Yes", "Fix the rule"),
+    "numbers": ("`min` or `max` of two numbers", "Yes", "Fix the rule"),
+    "min": ("Has a `min` or `max` of something unknown", "In part", "Look at each. Most need the next row too"),
+    "algebra": ("Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x`", "No", "Known limitation. This needs a prover, and AnTT is one"),
 }
 WORK_OUT = {
     "+": lambda a, b: a + b, "-": lambda a, b: max(a - b, 0), "*": lambda a, b: a * b,
@@ -135,6 +146,8 @@ def main() -> None:
         else:
             c = claim(r, ["x"], 2)
             cases.append(("RG002", c, f"(x : ℕ) → ({c}) → ⊥"))
+    for rule, c, _ in FIXED:
+        cases.append((rule, c, f"(x result : ℕ) → ({c})" if rule == "RG001" else f"(x : ℕ) → ({c}) → ⊥"))
     found = fired([(rule, c) for rule, c, _ in cases])
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -153,9 +166,15 @@ def main() -> None:
     # AnTT can't read or type would say nothing about the rule.
     unproved = {int(n) for n in re.findall(r"NoProofFound: .*?\bin `c(\d+)`", output)}
     refuted = {int(n) for n in re.findall(r"NoProofFound: in `c(\d+)`.*the goal does not follow", output)}
-    if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != count + 1:
+    if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != len(cases) + 1:
         raise SystemExit(f"seed {seed}: couldn't read what AnTT says:\n{output[-2000:]}")
 
+    again = [c for i, (_, c, _) in enumerate(FIXED, count) if i in unproved or (FIXED[i - count][0], i) not in found]
+    if again:
+        raise SystemExit("a rule misses what it was fixed to find:\n" + "\n".join(again))
+    cases = cases[:count]
+    unproved = {i for i in unproved if i < count}
+    refuted &= unproved
     fires = [(rule, i) in found for i, (rule, _, _) in enumerate(cases)]
     wrong = [i for i in range(count) if fires[i] and i in unproved]
     silent = [i for i in range(count) if not fires[i] and i not in unproved]
@@ -177,6 +196,8 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
     kinds = [k for k in WHY if k in why]
     per = Counter((k, cases[i][0]) for i, k in zip(silent, why))
     rules = sorted({cases[i][0] for i in silent})
+    proved = Counter(rule for i, (rule, _, _) in enumerate(cases) if i not in unproved)
+    silent_in, wrong_in = (Counter(cases[i][0] for i in which) for which in (silent, wrong))
     rows = [f"| {cases[i][0]} | {clause(i)} | {'false' if i in refuted else 'not decided'} | {says[cases[i][0]]} | wrong, or not known |" for i in wrong]
     rows += [f"| {cases[i][0]} | {clause(i)} | {says[cases[i][0]]} | no finding | {WHY[k][0]} |" for i, k in sorted(zip(silent, why), key=lambda t: (kinds.index(t[1]), t[0]))]
     out = [
@@ -185,17 +206,26 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         "| | Contracts |", "| :--- | ---: |",
         f"| **The rule fires, and AnTT has no proof** | **{len(wrong)} of {fires}** |",
         f"| The rule is silent, and AnTT has a proof | {len(silent)} of {count - len(unproved)} |", "",
-        "The first row is the one that must stay at zero, and the script fails if it doesn't. The second row is what the rules miss:", "",
+        f"The first row is the one that must stay at zero, and the script fails if it doesn't. The second is what the rules miss. It is out of the {count - len(unproved)} contracts that say nothing, going by AnTT. The other {len(unproved)} aren't for these rules to find, so {len(silent)} of {count} is no error rate.", "",
+        "For each rule, to compare between releases:", "",
+        "| Rule | Fires | AnTT has a proof | Found |", "| :--- | ---: | ---: | ---: |",
+        *(f"| {rule} | {p - silent_in[rule] + wrong_in[rule]} | {p} | {round(100 * (p - silent_in[rule]) / p)}% |" for rule, p in sorted(proved.items())), "",
+        "Why the rules miss the rest:", "",
         f"| Why the rule is silent | {' | '.join(rules)} | Meant to see it? | What to do |",
         f"| :--- |{' ---: |' * len(rules)} :--- | :--- |",
         *(f"| {WHY[k][0]} | {' | '.join(str(per[k, rule]) for rule in rules)} | {WHY[k][1]} | {WHY[k][2]} |" for k in kinds), "",
         "The script finds the reason by making the contract simpler until the rule fires. Whether the rule was meant to see it is our own call.", "",
+        "## What was fixed", "",
+        "The script made each of these once, and a rule missed it. Now it fails if that happens again.", "",
+        "| Rule | Contract | What the rule didn't know |", "| :--- | :--- | :--- |",
+        *(f"| {rule} | `{'ensures' if rule == 'RG001' else 'requires'} {{ {c} }}` | {what[0].upper() + what[1:]} |" for rule, c, what in FIXED), "",
         "## Run it again", "", "```sh", f"python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE", "```", "",
         f"- **Seed:** {seed}. The same seed gives the same contracts.",
         f"- **AnTT:** `{version}`", "",
         "## What the contracts are", "",
         "- **None is malformed.** A grammar builds them, AnTT reads and types every one, and the script fails if it can't.",
-        "- **None is realistic.** Each compares sums of `x`, `result` and the numbers 0 to 3, with `+ - * / % ^ min max`, up to two deep. Half join two or more of those with `×`, `⊎`, `→` or `↔`. People don't write contracts like that, and far fewer of theirs are useless, so these shares say nothing about real projects. [The audit](../docs/audit.md) does.",
+        f"- **{round(100 * (count - len(unproved)) / count)}% are well-formed and say nothing**, going by AnTT. That is far more than in code that people write.",
+        "- **None is realistic.** Each compares sums of `x`, `result` and the numbers 0 to 3, with `+ - * / % ^ min max`, up to two deep. Half join two or more of those with `×`, `⊎`, `→` or `↔`. People don't write contracts like that, so these shares say nothing about real projects. [The audit](../docs/audit.md) does.",
         f"- **AnTT gives up on some.** It shows that {len(refuted)} of the {len(unproved)} without a proof don't follow, and leaves {len(unproved - refuted)} undecided.",
         "- **Not covered:** definitions, lists, options, `elim`, quantifiers, and signs that the rules also read and AnTT may not, such as `==` and `&&`.", "",
         "## Every disagreement", "",

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -46,7 +46,7 @@
 pub fn larger(x: u8, y: u8) -&gt; u8
     ensures { ⊤ }
 { x }</code></pre>
-        <p>In <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a> it is INFO, and the rest of the project still gets a score.</p>
+        <p>In <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a> it is INFO, and the rest of the project still gets a score. Lean files and web templates, which may end in <code>.rt</code> too, are left out.</p>
         <p><strong>Fix:</strong> Close it. If it's meant to be broken or is a piece of another file, leave it out with <code>ignore</code> in <code>rattle-guard.toml</code>. If it builds as it is, rattle-guard misreads it, so please report that.</p>
       </div>
       <aside class="rule-try">
@@ -56,7 +56,7 @@ rattle-guard scan .
 rattle-guard explain RG038</code></pre>
         <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
       </aside>
-      <nav class="rule-near" aria-label="Other rules"><a href="../rg037/"><span>Before</span>RG037 Code That Isn't Checked</a></nav>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg037/"><span>Before</span>RG037 Code That Isn't Checked</a><a href="../rg039/"><span>Next</span>RG039 Limit That Doesn't Bind</a></nav>
     </article>
   </main>
   <footer class="footer">

@@ -195,6 +195,13 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     let scanned = fs::canonicalize(&base_dir)?;
     for (path, why) in &found.skipped {
+        // A folder of tools or settings isn't read when it's no link either.
+        if path
+            .file_name()
+            .is_some_and(|n| SKIP_DIRS.iter().any(|d| n == *d))
+        {
+            continue;
+        }
         // A link to something else in this scan hides nothing.
         let is_covered = fs::canonicalize(path).is_ok_and(|real| {
             let is_link = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
@@ -288,6 +295,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .then_with(|| a.rule_id.cmp(b.rule_id))
     });
 
+    if metrics.foreign_files > 0 {
+        notes.push(format!(
+            "{} file(s) that end in `.rt` are Lean or a web template, not Rattle, and weren't read.",
+            metrics.foreign_files
+        ));
+    }
     let counts = SeverityCounts::from_findings(&findings);
     let score = compute_score(&findings, &counts, metrics.fn_count);
 
@@ -413,6 +426,39 @@ pub fn is_scanned(path: &Path) -> bool {
 /// the scan itself can't see.
 const SAME_IN_TESTS: [&str; 6] = ["RG015", "RG022", "RG023", "RG024", "RG028", "RG029"];
 
+/// Whether a file that ends in `.rt` is Lean or a web template, going by how it starts. No Rattle
+/// file can start like this, since it wouldn't compile, so none can hide here.
+fn is_foreign(raw: &str) -> bool {
+    const FIRST: [&str; 17] = [
+        "abbrev",
+        "axiom",
+        "def",
+        "import",
+        "inductive",
+        "instance",
+        "lemma",
+        "namespace",
+        "noncomputable",
+        "open",
+        "private",
+        "section",
+        "set_option",
+        "structure",
+        "theorem",
+        "universe",
+        "variable",
+    ];
+    let text = raw.trim_start_matches([' ', '\t', '\r', '\n']);
+    if ["/-", "--", "@["].iter().any(|s| text.starts_with(s)) {
+        return true;
+    }
+    if let Some(tag) = text.strip_prefix('<') {
+        return tag.starts_with(|c: char| c.is_ascii_alphabetic() || c == '!' || c == '?');
+    }
+    let end = text.find([' ', '\n', '\r']).unwrap_or(0);
+    FIRST.contains(&&text[..end])
+}
+
 /// The findings of one file, or `None` if it is none that this reads.
 pub fn check_text(file: &str, raw: &str, specs: Option<&Specs>) -> Option<Vec<Finding>> {
     let mut findings = Vec::new();
@@ -436,6 +482,10 @@ fn analyze(
     metrics: &mut CrateMetrics,
     findings: &mut Vec<Finding>,
 ) {
+    if matches!(kind, SourceKind::Rt) && is_foreign(raw) {
+        metrics.foreign_files += 1;
+        return;
+    }
     let from = findings.len();
     match kind {
         SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
@@ -588,11 +638,15 @@ fn is_cyrillic(ch: char) -> bool {
     matches!(ch, '\u{0400}'..='\u{052F}')
 }
 
+/// What looks like the start of an AnTT comment, and starts none.
+const DASHES: [&str; 2] = ["\t-- ", "\u{a0}-- "];
+
 fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     if !raw
         .chars()
         .any(|c| hidden_char(c).is_some() || is_cyrillic(c))
+        && !DASHES.iter().any(|d| raw.contains(d))
     {
         return;
     }
@@ -615,6 +669,8 @@ fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec
             .find(|w| w.chars().any(is_cyrillic) && w.chars().any(|c| c.is_ascii_alphabetic()))
         {
             format!("The name `{word}` mixes Latin and Cyrillic letters, so it can pass for another name.")
+        } else if DASHES.iter().any(|d| code.contains(d)) {
+            "This `--` comes after a tab or a no-break space, so it starts no comment, and what follows it is code.".to_string()
         } else {
             continue;
         };
@@ -811,6 +867,11 @@ pub fn opaque_type(ty: &str) -> Option<&'static str> {
     ]
     .into_iter()
     .find(|t| find_word(ty, t).is_some())
+    // Any two C function pointers are equal in a clause.
+    .or_else(|| {
+        let at = find_word(ty, "extern")?;
+        find_word(&ty[at..], "fn").map(|_| "extern fn")
+    })
 }
 
 fn file_is_total(clean: &str) -> bool {
@@ -1171,14 +1232,22 @@ fn rebound_name(decl: &FnDecl, body: &str) -> Option<String> {
         .map(|(name, _)| name.trim().trim_start_matches("mut ").trim())
         .collect();
     let by_reference = decl.return_type.as_deref().is_some_and(|t| t.contains('&'));
+    let shown = body.split_whitespace().collect::<Vec<_>>().join(" ");
     patterns(body).into_iter().find_map(|(is_let, pattern)| {
         let spaced = pattern.replace(['(', ')', ','], " ");
         let words: Vec<&str> = spaced.split_whitespace().collect();
         // After a colon there is a type, as in `let n : ℕ = ..`.
         let names = words.split(|w| *w == ":").next().unwrap_or(&[]);
+        // `elim x [ Some x ↦ .. ]` takes `x` apart, and names its content after it.
+        let takes_apart = |w: &str| {
+            !is_let
+                && ["", ".now", ".old"]
+                    .iter()
+                    .any(|end| shown.contains(&format!("elim {w}{end} [")))
+        };
         let again = names
             .iter()
-            .find(|w| params.contains(w) || (is_let && **w == "result"));
+            .find(|w| (params.contains(w) && !takes_apart(w)) || (is_let && **w == "result"));
         let variant = words.windows(2).find(|pair| {
             by_reference && matches!(pair[0], "Some" | "Ok" | "Err") && pair[1].contains("::")
         });
@@ -1331,6 +1400,20 @@ fn ignores_input(decl: &FnDecl, clauses: &[&crate::lexer::Clause]) -> bool {
         })
 }
 
+/// `Some Color::Red`, of an `Option<&Color>`. A variant's name only tests the
+/// enum itself, and binds a variable where the value is a reference to one.
+fn variant_of_reference(decl: &FnDecl, body: &str) -> Option<String> {
+    if !decl.return_type.as_deref()?.contains("<&") {
+        return None;
+    }
+    let at = body.find("result ≡ ")? + "result ≡ ".len();
+    let mut words = body[at..].split_whitespace();
+    let (ctor, arg) = (words.next()?, words.next()?);
+    let is_variant = arg.contains("::") && arg.starts_with(|c: char| c.is_ascii_uppercase());
+    (matches!(ctor, "Some" | "Ok" | "Err") && is_variant)
+        .then(|| format!("{ctor} {}", arg.trim_matches(['(', ')', ','])))
+}
+
 /// A pattern that binds a variable where it looks like a constant. See
 /// "Contracts that mislead" in Rattle's THREAT_MODEL_DETAILS.md.
 fn misleading_pattern(body: &str) -> Option<String> {
@@ -1400,6 +1483,30 @@ fn endless_memory(line: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether the clause at `offset` belongs to a closure: a `|` comes after the last
+/// `fn`. What a closure doesn't say, the proof around it can't use.
+fn is_closure_clause(chars: &[char], offset: usize) -> bool {
+    let before: String = chars[offset.saturating_sub(2000)..offset].iter().collect();
+    let mut from = 0;
+    while let Some(at) = find_word(&before[from..], "fn") {
+        from += at + 2;
+    }
+    from > 0 && before[from..].contains('|')
+}
+
+/// `let Some(n) = count.checked_add(1) else { out_of_memory() };`
+fn is_overflow_guard(line: &str) -> bool {
+    let Some((before, _)) = line.split_once("out_of_memory") else {
+        return false;
+    };
+    ["checked_add(", "checked_mul("]
+        .iter()
+        .any(|c| before.contains(c))
+        && find_word(before, "else").is_some()
+        && !line.contains("MAX")
+        && !line.contains("!0")
 }
 
 /// What an attribute does so that nothing checks its item, if it does.
@@ -1559,6 +1666,15 @@ fn analyze_rt(
         };
         if let Some((rule, message)) = found {
             push_finding(findings, rule, file, line, column, raw_line(line), message);
+            let is_harmless = owner.map_or_else(
+                || is_closure_clause(&chars, clause.offset),
+                FnDecl::has_no_effect,
+            );
+            if rule == "RG001" && is_harmless {
+                if let Some(last) = findings.last_mut() {
+                    last.severity = Severity::Info;
+                }
+            }
         }
 
         let counts = ["bytes_in", "bytes_out"]
@@ -1605,6 +1721,7 @@ fn analyze_rt(
         }
 
         if let Some(pattern) = misleading_pattern(body)
+            .or_else(|| owner.and_then(|d| variant_of_reference(d, body)))
             .or_else(|| disguised_variable(body))
             .or_else(|| rebound_name(owner?, body))
             .or_else(|| wrong_constructor(body).map(|(name, _)| name))
@@ -1690,6 +1807,12 @@ fn analyze_rt(
                 raw_line(i + 1),
                 "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.".to_string(),
             );
+            // A guard on a counter that can't get that far is no trick.
+            if is_overflow_guard(line) {
+                if let Some(last) = findings.last_mut() {
+                    last.severity = Severity::Low;
+                }
+            }
         }
         if line.trim_start().starts_with('#') {
             if let Some(why) = unchecked_by(line, raw_line(i + 1)) {
@@ -1733,6 +1856,10 @@ fn analyze_rt(
             }
         } else if has_word("safe") && decl.clauses.is_empty() {
             push("RG036", format!("Foreign function `{name}` is `safe` with no contract, so Rattle assumes that any call to it is safe."));
+            // With numbers and references alone, that is mostly true.
+            if let Some(last) = findings.last_mut() {
+                last.severity = Severity::Low;
+            }
         }
     }
 
@@ -1851,7 +1978,10 @@ fn analyze_rt(
         let (Some(first), Some(ret)) = (solid.first(), decl.return_type.as_deref()) else {
             continue;
         };
-        let mentions_result = solid.iter().any(|c| find_word(&c.body, "result").is_some());
+        // `{ |r| .. }` names the result itself.
+        let mentions_result = solid
+            .iter()
+            .any(|c| find_word(&c.body, "result").is_some() || c.body.trim().starts_with('|'));
         // `ensures*` describes memory, and can say more than its text shows.
         let is_plain = !solid
             .iter()
@@ -1923,9 +2053,25 @@ fn analyze_antt(
     }
 
     let clean = clean_antt(raw);
+    let limits = is_spec && file.ends_with("/Allows.antt") || file == "Allows.antt";
     for (i, line) in clean.lines().enumerate() {
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
+        if limits && line.trim_start().starts_with('(') {
+            let entry = raw_line.trim_start().strip_prefix("(\"main\",");
+            if entry.is_some_and(|rest| !rest.trim_start().starts_with("unrestricted")) {
+                push_finding(
+                    findings,
+                    "RG039",
+                    file,
+                    line_no,
+                    raw_line.chars().take_while(|c| c.is_whitespace()).count() + 1,
+                    raw_line,
+                    "This entry doesn't limit `main`, so the program may make other calls too."
+                        .to_string(),
+                );
+            }
+        }
 
         let first = line
             .split_whitespace()

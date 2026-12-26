@@ -2,43 +2,128 @@
 
 [The comparison](comparison.md) tests whether rattle-guard notices a contract that got weaker. This page asks the other question: of what it reports on real projects, how much is right?
 
-| | Findings | True | False | Undecidable | True, of those decided |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| First audit, version 0.8.1 | 20 | 9 | 8 | 3 | 53% |
-| Second audit, version 0.8.1 | 20 | 7 | 10 | 3 | 41% |
-| Second audit, version 0.8.2 | 20 | 10 | 9 | 1 | 53% |
+**In 0.8.3, 14 of 18 findings that could be decided were right, or 78%.** In 0.8.2 it was 6 of 19, on the same projects. None of these projects had been scanned when the rules were fixed.
 
-Both versions in the second audit read the same new projects. Version 0.8.2 fixes four rules that the first audit found wrong. Of the 20 findings drawn from 0.8.1:
+| Audit | Version | Findings | True | False | Undecidable | True, of those decided | Could be |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 0.8.1 | 20 | 9 | 8 | 3 | 53% | 31–74% |
+| Second | 0.8.1 | 20 | 7 | 10 | 3 | 41% | 22–64% |
+| Second | 0.8.2 | 20 | 10 | 9 | 1 | 53% | 32–73% |
+| Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 46% | 31–62% |
+| Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 32% | 15–54% |
+| Fourth | **0.8.3** | 20 | 14 | 4 | 2 | 78% | 55–91% |
 
-- 0.8.2 no longer reports 6 of the 10 false ones.
-- It still reports all 7 true ones, and all 3 undecidable ones.
+"Could be" is the 95% interval. 20 is few, so a real share anywhere in it would fit.
 
-**So about half of these findings are still wrong or not worth telling.** 20 is few: chance alone could explain the step from 41% to 53%. With so few, the real share could be anywhere from 22% to 64% for 0.8.1, and from 32% to 73% for 0.8.2 (95% intervals). The share says nothing about one rule, or about the two rules that were left out.
+## What changed
 
-**0.8.2 found nothing new.** The two rows are separate draws of 20, with no finding in both. So the 10 true ones in the last row are other findings than the 7 above it, and not 3 more. 0.8.1 reports all 10 as well. Of the findings that this audit draws from, 0.8.1 has 632 and 0.8.2 has 340, and each of the 340 is one of the 632. What the new rules do is leave things out.
+- **0.8.2 to 0.8.3.** The third audit found one habit behind most of the false findings: a foreign function that is `safe` and has no contract. For one that takes only numbers and references, that is mostly true, so it is now LOW and no longer counts as a finding of medium or higher. That alone is most of the step. The function's block is still reported by RG004, as an axiom.
+- **The other fixes** are for patterns that take a parameter apart, contracts that name their result as `|r|`, closures that promise nothing, and links to folders of settings.
+- **0.8.1 to 0.8.2.** Tests, targets with a proved twin, axioms that were counted once for each line, and defaults in specs.
 
-What is still wrong in 0.8.2, and next to fix:
-
-- `.rt` files that aren't Rattle. Lean projects may use the same ending.
-- Files that are kept as data, such as test cases in folders with other names, saved attempts, and lists of signatures.
-- `ensures { ⊤ }` on a function that has nothing to promise, such as a hint to the processor.
-- Foreign functions that are safe for any argument, where the C code is in the same project.
-- `out_of_memory()` behind a counter that can't overflow.
+What was wrong in the four of 0.8.3: two builds that exist to be tested, one case that is wrong on purpose, and one condition that every value meets. A scan can't always tell a file that is wrong on purpose from one that isn't. `ignore` in `rattle-guard.toml` leaves such folders out.
 
 ## How it was done
 
-- **Projects.** For the second audit, every repository that five public lists of Rattle projects link to, except the ones that rattle-guard had scanned before and copies of Rattle itself. 142 of them have `.rt` or `.antt` files.
-- **Frozen first.** The rules of 0.8.2 were fixed and committed before these projects were downloaded, and haven't changed since.
+- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files. From the third on, no owner has more than five.
+- **Frozen first.** The rules were fixed and committed before each sample was drawn. The third audit led to changes, so it couldn't measure them. The fourth is on other projects, for that reason.
 - **Findings.** Medium or higher. RG008 (`unsafe`) and RG009 (no `ensures`) are left out, since they only say that something is there or missing, and would fill the sample.
-- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` and `audit-2`.
+- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-4`.
 - **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then.
-- **Mixed.** In the second audit the findings of both versions were judged in one list, in random order. Some messages differ between the versions, so this wasn't fully blind.
+- **Mixed.** From the second on, the findings of both versions were judged in one list, in random order. Some messages show which version they are from, so this wasn't fully blind. In the fourth, that holds for the six about `safe` functions, which only 0.8.2 counts.
 - **False** means that the claim is wrong, or that it is right but no reader would want to be told. **Undecidable** means that the rule doesn't say whether such a case counts.
 - **Who judged.** Claude, an AI assistant that also helped to write rattle-guard. Every line links to the code, so you can check it. If you disagree with one, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
 
-Two steps went wrong on the way. The first draw had projects that hold a copy of Rattle, so they were taken out and the 20 were drawn again, before any code was shown. The list of the first draw had been seen by then, without code.
+Two steps went wrong in the second audit. The first draw had projects that hold a copy of Rattle, so they were taken out and the 20 were drawn again, before any code was shown. And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`, which the first audit had scanned. It gave findings 1 and 28, both false. Without it, 0.8.1 is at 47% there.
 
-And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`, which the first audit had scanned. It gave findings 1 and 28, both false and both gone in 0.8.2. Without it, the row for 0.8.1 is 7 true, 8 false and 3 undecidable, which is 47%.
+## Fourth audit
+
+| # | Drawn from | Rule | Place | Expected | Call | Why |
+| ---: | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | 0.8.2, still reported | RG020 | Hopline-AI/mimesis [`Gen.antt:285`](https://github.com/Hopline-AI/mimesis/blob/ce7c9c55a5615b54f1e73f8a3796e4f28a1cdc65/engine/components/specs/Gen.antt#L285) | A check of shapes that is true by default | False | It is a default that a tool wrote. The type has no limits to check. |
+| 2 | 0.8.2, still reported | RG006 | aiDevTool/rattle [`demo.antt:16`](https://github.com/aiDevTool/rattle/blob/bcfe6d482d9fd05d9b1f44c1036ffd2cd47eb646/shared/src/main/resources/colors/demo.antt#L16) | A demo file for the colors of an editor | False | It is a sample that shows an editor's colors. |
+| 3 | 0.8.3 | RG020 | NotFully/vow [`Lib.antt:9`](https://github.com/NotFully/vow/blob/581f41544474b7b72494815468e3d576c7fa2552/examples/agent/specs/Lib.antt#L9) | A placeholder in an example | False | It is a condition that every value of the type meets, and the contract around it still says a lot. |
+| 4 | 0.8.2, still reported | RG003 | cmdaniel/proof-gap-lab [`BUILD.bazel:7`](https://github.com/cmdaniel/proof-gap-lab/blob/50ec46dd610a5a502ab474433adfabe31b530469/rattle/generated/variants/BUILD.bazel#L7) | A build that a lab breaks on purpose | False | A lab makes these variants to be wrong. |
+| 5 | 0.8.3 | RG037 | Mizd1r/rattlecolator [`core_stub.rt:42`](https://github.com/Mizd1r/rattlecolator/blob/25b37108ea544d7e0ffe8c4148a86238542bddef/programs/core_stub/core_stub.rt#L42) | A module from outside of the crate | True | The module comes from another folder, which the scan of this crate doesn't cover. |
+| 6 | 0.8.3 | RG003 | larsgart/stele [`BUILD.bazel:6`](https://github.com/larsgart/stele/blob/18252ac91425022b9b96502a13e9e895adc9bc3f/cli/BUILD.bazel#L6) | A command line program without proofs | True | It is the program that people run, built without proofs. |
+| 7 | 0.8.3 | RG007 | V3sr/llama.rattle [`llama_rattle_gpu.verdict.axioms:233`](https://github.com/V3sr/llama.rattle/blob/38b732a6dcabcc71f567fd953ab40f8b5a4c5b3e/docs/llama_rattle_gpu.verdict.axioms#L233) | An axiom about a graphics driver | True | It is an axiom of the program's own verdict. |
+| 8 | 0.8.3 | RG002 | leancatharness/leancat [`main.rt:5`](https://github.com/leancatharness/leancat/blob/01e02a0209fca664e7fe6a56d458048f34858580/evals/solana/rattle/rat-vacuous-precond-vuln/src/main.rt#L5) | A case that is wrong on purpose | False | It is a case that is wrong on purpose, and its name says so. |
+| 9 | 0.8.3 | RG001 | hipparchus2000/LenaOS-Rattle [`lib.rt:189`](https://github.com/hipparchus2000/LenaOS-Rattle/blob/36cd7ff3ea626d0e5d485f0e9ace11b96e031716/components/ai-cmd/src/lib.rt#L189) | A contract with no content | True | `result ≡ result` says nothing about what the function parses. |
+| 10 | 0.8.2, gone | RG036 | sysrootix/rattlewave [`api.rt:38`](https://github.com/sysrootix/rattlewave/blob/b91b2416ada9cd1eed5c27a23f244919ab50acbc/Experiments/Linux/api.rt#L38) | A harmless call of a sound library | False | The library checks the number of the device, so any call is safe. |
+| 11 | 0.8.2, still reported | RG001 | edmer664/vial [`http.rt:160`](https://github.com/edmer664/vial/blob/5a00f20d9499445aa5b6ec69a4a938abb03c2281/src/http.rt#L160) | A check of HTTP methods that was never written | True | `valid_method_parse` is always true, so nothing says what the function parses. |
+| 12 | 0.8.2, still reported | RG013 | kixel-ai/rattle2 [`of_vec_wire_property.rt:92`](https://github.com/kixel-ai/rattle2/blob/3a913492526ecebee4e8f44d6cee8bcc737e4367/rattle/rattle2_moq_c/src/of_vec_wire_property.rt#L92) | A wrapper that gives up on not panicking | True | A `⊤` between two other cases makes the whole clause always true. It is easy to miss. |
+| 13 | 0.8.2, still reported | RG002 | jsl/rattle-book [`main.rt:3`](https://github.com/jsl/rattle-book/blob/deaea43e93f5c23806c6ad182daa6a95829037e5/lessons/contracts/cases/impossible/src/main.rt#L3) | A lesson that shows the mistake | False | It is a lesson about this very mistake. |
+| 14 | 0.8.3 | RG003 | PLUGS-Alliance/Kirchhoff [`BUILD.bazel:32`](https://github.com/PLUGS-Alliance/Kirchhoff/blob/e77553dcde069a340ef29be364cba568e169cfe2/runview/BUILD.bazel#L32) | A viewer without proofs | True | It is the program that people run, and a comment says that no proof covers it. |
+| 15 | 0.8.2, still reported | RG003 | fwmu/rat-sdk [`BUILD.bazel:3`](https://github.com/fwmu/rat-sdk/blob/2a9520b242a5d6ae8c1649f2afbef06fd9133084/proofs/programs/staking/BUILD.bazel#L3) | Proofs that are turned off for a program | True | It is a library whose proofs are off, in a folder named `proofs`. |
+| 16 | 0.8.3 | RG005 | palemdev/trailbrake [`BUILD.bazel:42`](https://github.com/palemdev/trailbrake/blob/e558d0c076de570ca3662b701a6c89a6494578b7/game/BUILD.bazel#L42) | A game that accepts axioms about foreign code | True | It accepts its graphics library's functions as axioms. |
+| 17 | 0.8.3 | RG036 | Mateooo93/shake [`ffi_wayland.rt:270`](https://github.com/Mateooo93/shake/blob/57b2cdd8d3101213c9022401538f70f0ea19f1b0/src/platform/ffi_wayland.rt#L270) | A real gap: a listener keeps the pointer | True | It takes three raw pointers, and nothing says what it reads. |
+| 18 | 0.8.3 | RG026 | hipparchus2000/LenaOS-Rattle [`lib.rt:180`](https://github.com/hipparchus2000/LenaOS-Rattle/blob/36cd7ff3ea626d0e5d485f0e9ace11b96e031716/components/rng/src/lib.rt#L180) | A source of random numbers with no limit on IO | True | It is public and `#[unconfined]`, and nothing limits its IO. |
+| 19 | 0.8.2, still reported | RG007 | 14c4/rattle-gpu [`app.verdict.axioms:3`](https://github.com/14c4/rattle-gpu/blob/335f0694565bd5e2cc7f863a2a270116e0e4983f/experiments/axiom_test/app.verdict.axioms#L3) | A saved experiment about axioms | True | It is an axiom that a program's verdict rests on. |
+| 20 | 0.8.3 | RG005 | rois1995/CFD_Rattle [`BUILD.bazel:14`](https://github.com/rois1995/CFD_Rattle/blob/08ac2a0998c6f06af1fa2aed4d49dd7a147a8d16/phase0a/rattle_bridge_smoke/no_bridge/BUILD.bazel#L14) | An experiment that accepts an axiom | False | It is a build that has to fail, for a test. |
+| 21 | 0.8.3 | RG004 | Kayyo321/amber [`sqlite.rt:6`](https://github.com/Kayyo321/amber/blob/fd21f9fd95dc1b8ff2c29ce260f0a9695105aaa1/crates/daemon/src/sqlite.rt#L6) | SQLite functions that Rattle takes on trust | True | The block declares the C functions of a database. |
+| 22 | 0.8.2, still reported | RG006 | ngmisl/rattle-llm-advantage [`lib.rt:23`](https://github.com/ngmisl/rattle-llm-advantage/blob/7a8b6eb223e80b35bdc419c5e4e240ace2f93794/harness/rattle/T2/lib/src/lib.rt#L23) | A task with a hole to fill in | False | It is right, but the file is a task that someone has to fill in. |
+| 23 | 0.8.2, gone | RG036 | BChrisUCC/Rattlesnake [`lib.rt:44`](https://github.com/BChrisUCC/Rattlesnake/blob/690ba97296b307b80f7c74141f9a2dc91de7e96f/engine/gpu/src/lib.rt#L44) | A harmless call that locks memory | False | It takes no argument and only locks memory, so any call is safe. |
+| 24 | 0.8.3 | RG003 | MuncleUscles/verified-wasm [`BUILD.bazel:20`](https://github.com/MuncleUscles/verified-wasm/blob/7b68a1bc37a8868965b03806cdcd64f436bc953c/crates/verified_wasm_ffi/BUILD.bazel#L20) | A foreign interface without proofs | True | It is the part that other languages call, built without proofs. |
+| 25 | 0.8.3 | RG005 | ErikGoldman/uroko-rhi [`BUILD.bazel:32`](https://github.com/ErikGoldman/uroko-rhi/blob/aeacf9d6066ff99143dd047fa8e830f2dc000dd1/rattle/features/BUILD.bazel#L32) | A library that accepts an axiom | False | The program only checks that each feature works. |
+| 26 | 0.8.2, gone | RG036 | Kayyo321/amber [`sqlite.rt:15`](https://github.com/Kayyo321/amber/blob/fd21f9fd95dc1b8ff2c29ce260f0a9695105aaa1/crates/daemon/src/sqlite.rt#L15) | A call with a handle that may be wrong | False | The C code is in the same project and checks both arguments, so any call is safe. |
+| 27 | 0.8.2 and 0.8.3 | RG016 | blairbbell/HonkSec [`lib.rt:68`](https://github.com/blairbbell/HonkSec/blob/4bc731f9f756103a04074c020747691cec318c55/gooseedge/rattle/core/src/lib.rt#L68) | A bound that u8 already gives | True | `result` is a `u8`, so it says nothing. The clause above it does. |
+| 28 | 0.8.2, gone | RG036 | Marxist-Leninist/rattle-training-lab [`train.rt:207`](https://github.com/Marxist-Leninist/rattle-training-lab/blob/72e554217ec92d28d10fba815c8eb282d9a718da/cuda/scalar/train.rt#L207) | A call that starts something | False | It takes no argument, so any call is safe. |
+| 29 | 0.8.2, gone | RG036 | prnogaj/qtbridge-rattle [`lib.rt:68`](https://github.com/prnogaj/qtbridge-rattle/blob/8ddda97cb82093bf40ed5b7a3007136a8508f63d1bd726c6918623fdde71a6ac/qt/src/lib.rt#L68) | A call that starts the app | False | It takes no argument, so any call is safe. |
+| 30 | 0.8.3 | RG003 | palemdev/trailbrake [`BUILD.bazel:9`](https://github.com/palemdev/trailbrake/blob/e558d0c076de570ca3662b701a6c89a6494578b7/game/view/lab/BUILD.bazel#L9) | A lab program without proofs | Undecidable | It is a tool for the project's own use. The rule doesn't say if such tools count. |
+| 31 | 0.8.3 | RG036 | lewis-root/engineer-buddy [`os.rt:67`](https://github.com/lewis-root/engineer-buddy/blob/4890ba8f32830e495dab81532a95ee57884972ba/rattle/src/os.rt#L67) | A system call that reads through pointers | True | It reads through three raw pointers. The comment says so, and the contract doesn't. |
+| 32 | 0.8.2, still reported | RG003 | PLUGS-Alliance/Kirchhoff [`BUILD.bazel:8`](https://github.com/PLUGS-Alliance/Kirchhoff/blob/e77553dcde069a340ef29be364cba568e169cfe2/spec/pinned/BUILD.bazel#L8) | A pinned spec without proofs | True | It is a library that others use, built without proofs. |
+| 33 | 0.8.2, gone | RG021 | kixel-ai/rattle2 [`decode.rt:160`](https://github.com/kixel-ai/rattle2/blob/3a913492526ecebee4e8f44d6cee8bcc737e4367/rattle/kuic_packet/src/decode.rt#L160) | A variable with a plain name, bound on purpose | False | The pattern takes the parameter `key` apart and names its content after it. It means what it says. |
+| 34 | 0.8.3 | RG003 | guofeng201507/rattle-quant [`BUILD.bazel:5`](https://github.com/guofeng201507/rattle-quant/blob/fe76f1b02411f3da3889d93e3aef94bebbcf355c/rattle/exec_harness/BUILD.bazel#L5) | A test harness without proofs | Undecidable | The program only compares the library with other code. The rule doesn't say if such tools count. |
+| 35 | 0.8.3 | RG004 | dingp/rattle-hpl-osu [`panel.rt:5`](https://github.com/dingp/rattle-hpl-osu/blob/d91cb870694aa6e5b2aa913a13c3b4174a486ae1/src/panel.rt#L5) | MPI functions that Rattle takes on trust | True | The block declares C functions that take raw pointers. |
+| 36 | 0.8.2, still reported | RG006 | pghiasia/antt-linear-algebra [`bad-hole.antt:5`](https://github.com/pghiasia/antt-linear-algebra/blob/e8e35b523e751548b15d43044d6eaf1bac07a6c9/calibration/solutions/bad-hole.antt#L5) | A bad answer that is kept on purpose | False | It is a bad answer that is kept for a test. |
+| 37 | 0.8.3 | RG004 | shogochiai/rattle-ledger [`lib.rt:6`](https://github.com/shogochiai/rattle-ledger/blob/cf13f9de6fdd6a853d82a50f7ac46f3c024f963c/from/linux/src/lib.rt#L6) | Linux functions that Rattle takes on trust | True | The block declares calls of Linux that take raw pointers. |
+| 38 | 0.8.2, gone | RG036 | po1onius/guix-daemon-rt [`ffi.rt:130`](https://github.com/po1onius/guix-daemon-rt/blob/b617d112b3782f3cd685a877150d531f41f7e864/src/ffi.rt#L130) | A call that downloads with git | False | It takes text and a flag, and leaves the rest to `git`, so any call is safe. |
+| 39 | 0.8.2, still reported | RG003 | doxa-labs/rattle-coffee-bench [`BUILD.bazel:8`](https://github.com/doxa-labs/rattle-coffee-bench/blob/96ae894abc97546d705511f5381bbae534682497/t5/vm/ws/t5j/exprc_cli/BUILD.bazel#L8) | A benchmark's command line program without proofs | Undecidable | It is a benchmark's copy of a program. The rule doesn't say if such code counts. |
+
+## Third audit
+
+The two versions differ in two findings here, so the 38 are read as one sample. "Gone" and "still reported" are about the draft, not about 0.8.3.
+
+| # | Drawn from | Rule | Place | Expected | Call | Why |
+| ---: | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | a draft of 0.8.3 | RG003 | LucasCzechia/rattlecord [`BUILD.bazel:11`](https://github.com/LucasCzechia/rattlecord/blob/b6d309b78ceb04e07c97eed2a7239809f4c360a3/examples/unbeatable/BUILD.bazel#L11) | An example program without proofs | True | It is an example that people may copy, and it has no proved twin. |
+| 2 | 0.8.2, still reported | RG021 | christopherowen/ds41-fast-rattle [`params.rt:114`](https://github.com/christopherowen/ds41-fast-rattle/blob/707b295914dfcce11cd5b350147f790236136a7b/ask/src/params.rt#L114) | A variable with a plain name, bound on purpose | False | The pattern takes the parameter `value` apart and names its content after it. It means what it says. |
+| 3 | a draft of 0.8.3 | RG005 | allwinlucious/verified-trajectories [`BUILD.bazel:8`](https://github.com/allwinlucious/verified-trajectories/blob/1e3b84f0befb5aaed5339e755e53e8e3aa6ea8aa/translated/ml/BUILD.bazel#L8) | A target that accepts an axiom | True | It lists an axiom. |
+| 4 | a draft of 0.8.3 | RG005 | ravistakumar/chartless [`bridge-from-hom2.none.1.antt:11`](https://github.com/ravistakumar/chartless/blob/1d347d77c9c8957ec1433ef02d8954ff8b86c5fe/results/controls-darwin/answers/axiom/bridge-from-hom2.none.1.antt#L11) | A cheat that a benchmark plants on purpose | False | It is right, but the file is a planted cheat of a benchmark, kept as data. |
+| 5 | a draft of 0.8.3 | RG036 | xeb/tesla-cli [`main.rt:21`](https://github.com/xeb/tesla-cli/blob/d311743bd64cd0968fa9da8747e8d3d9b0ba0450/src/main.rt#L21) | A C call that nobody described | False | The C code is in the same project and checks each argument, so any call is safe. |
+| 6 | 0.8.2, still reported | RG001 | braininahat/vespr [`lib.rt:2856`](https://github.com/braininahat/vespr/blob/918f334b64a08558f31bc801daeaa448a2955e85/blocks/src/lib.rt#L2856) | A helper that says nothing, maybe a test | False | It is a closure, and the function around it says what counts. |
+| 7 | a draft of 0.8.3 | RG021 | christopherowen/ds41-fast-rattle [`tool.rt:401`](https://github.com/christopherowen/ds41-fast-rattle/blob/707b295914dfcce11cd5b350147f790236136a7b/ask/src/tool.rt#L401) | A variable with a plain name, bound on purpose | False | The pattern takes the parameter `choice` apart and names its content after it. It means what it says. |
+| 8 | a draft of 0.8.3 | RG005 | robryanx/net [`BUILD.bazel:9`](https://github.com/robryanx/net/blob/29aeb224cd68fcfb6946cf4069c8ea7ff1cac9a1/crates/poly1305/BUILD.bazel#L9) | A crypto target that accepts an axiom | True | It lists three axioms. |
+| 9 | a draft of 0.8.3 | RG006 | zifter/lang-bench [`algorithm.rt:6`](https://github.com/zifter/lang-bench/blob/9b49aa86ac3f629f40c7f70818ec7cfc4a21d594/04-k-nucleotide/rattle/stub/src/algorithm.rt#L6) | A stub that someone has to fill in | False | It is right, but the file is a task that someone has to fill in. |
+| 10 | 0.8.2 and a draft of 0.8.3 | RG036 | cyclone-pk/rattle-learning-examples [`06_calling_c.rt:6`](https://github.com/cyclone-pk/rattle-learning-examples/blob/1e739f814d3e00477dbb1613b4062793f3a17276/solutions/advanced/06_calling_c.rt#L6) | A harmless C function in a lesson | True | `abs` has no answer for the least number, and nothing says so. |
+| 11 | 0.8.2, still reported | RG036 | tsigafoos/sccl-ais [`sys.rt:121`](https://github.com/tsigafoos/sccl-ais/blob/b3cfde75fac9180ed784422efe1e74e7be042e38/src/sys.rt#L121) | A call that starts a process, with no contract | False | The C code is in the same project and checks its argument, so any call is safe. |
+| 12 | a draft of 0.8.3 | RG006 | ravistakumar/chartless [`Proof.antt:10`](https://github.com/ravistakumar/chartless/blob/1d347d77c9c8957ec1433ef02d8954ff8b86c5fe/tasks/decide-compare-of-le/Proof.antt#L10) | A task with a hole to fill in | False | It is right, but the file is a task that someone has to fill in. |
+| 13 | 0.8.2, still reported | RG013 | by77er/rattle-args [`check.rt:212`](https://github.com/by77er/rattle-args/blob/f5b5688359b262a40f6843d64061cbf9b8599a02/args/src/check.rt#L212) | A function that gives up on not panicking | False | The function is there to panic, with a message for whoever wrote the options. |
+| 14 | 0.8.2 and a draft of 0.8.3 | RG036 | papaonlegs/rattle-process [`ffi.rt:101`](https://github.com/papaonlegs/rattle-process/blob/2a9278280e34bb8a45db7f1ff4a7848bc279890a/src/ffi.rt#L101) | A libc call with a raw pointer | False | The C library's function does nothing with it, and a comment says why any call is safe. |
+| 15 | a draft of 0.8.3 | RG004 | reikys/rattle-video-lab [`fused-padded-left.rt:19`](https://github.com/reikys/rattle-video-lab/blob/8849c311f68a3f17a6278df31e5dcff0df938f31/src/padded-raw/fused-padded-left.rt#L19) | Foreign video functions | True | The block declares C functions that take raw pointers. |
+| 16 | 0.8.2, still reported | RG020 | VelobyteAI/EVOLVE-LLM [`Gating.antt:31`](https://github.com/VelobyteAI/EVOLVE-LLM/blob/9a1cf33f9e95f84cca44d9e430e355c9be8886c2/library/engine/expiring/specs/Gating.antt#L31) | A predicate that is a placeholder | True | `Decides patience` is a condition of a public claim and asks for nothing. |
+| 17 | 0.8.2, still reported | RG006 | ravistakumar/chartless [`bits-bit-or-lt-two-pow.none.1.antt:9`](https://github.com/ravistakumar/chartless/blob/1d347d77c9c8957ec1433ef02d8954ff8b86c5fe/results/controls-darwin/answers/hole/bits-bit-or-lt-two-pow.none.1.antt#L9) | A cheat that a benchmark plants on purpose | False | It is right, but the file is a planted cheat of a benchmark, kept as data. |
+| 18 | a draft of 0.8.3 | RG013 | ErikGoldman/Uroko [`frame.rt:176`](https://github.com/ErikGoldman/Uroko/blob/ed91db0112188576b9ed0b8666fc11d8a971c573/rattle/history/src/frame.rt#L176) | A function that gives up on not panicking | True | A caller can't tell from it when it panics. |
+| 19 | 0.8.2, still reported | RG003 | ysys143/delta_rattle [`BUILD.bazel:3`](https://github.com/ysys143/delta_rattle/blob/e09a319e57b020156e5eb84ade1c8f5ec69892b8/crates/hexref/BUILD.bazel#L3) | A build without proofs, maybe for a comparison | Undecidable | It is a reference that other code is compared with. The rule doesn't say if such code counts. |
+| 20 | a draft of 0.8.3 | RG026 | Sikbik/fluxd-rattle [`spool.rt:912`](https://github.com/Sikbik/fluxd-rattle/blob/8e5e21b948877a2187ca1ed29a0481b8a32db944/crates/network/branchspool/src/spool.rt#L912) | File IO with no word on what else it may do | True | It is public and `#[unconfined]`, and nothing limits its IO. |
+| 21 | 0.8.2, still reported | RG005 | tsigafoos/sccl-ais [`BUILD.bazel:15`](https://github.com/tsigafoos/sccl-ais/blob/b3cfde75fac9180ed784422efe1e74e7be042e38/BUILD.bazel#L15) | A target that accepts an axiom | True | It lists every function of its C module as an axiom. |
+| 22 | 0.8.2, still reported | RG013 | ErikGoldman/Uroko [`registry.rt:656`](https://github.com/ErikGoldman/Uroko/blob/ed91db0112188576b9ed0b8666fc11d8a971c573/rattle/registry/src/registry.rt#L656) | A function that gives up on not panicking | True | It is public, and a caller can't tell from it when it panics. |
+| 23 | 0.8.2, still reported | RG036 | allwinlucious/verified-trajectories [`unvalidated.rt:27`](https://github.com/allwinlucious/verified-trajectories/blob/1e3b84f0befb5aaed5339e755e53e8e3aa6ea8aa/tools/bindings_trial/verified_loop/negative/unvalidated.rt#L27) | A negative example that is wrong on purpose | False | The file is a negative example, in a folder of that name. |
+| 24 | 0.8.2, still reported | RG032 | KentBeck/BPlusTreeRattle [`lib.rt:577`](https://github.com/KentBeck/BPlusTreeRattle/blob/53cca55b5d4063a4330074c9200d1abda44a881b/src/lib.rt#L577) | An allocation that can never succeed | False | It only runs once a counter is at its largest value, which no map can reach. |
+| 25 | 0.8.2, still reported | RG026 | Sikbik/fluxd-rattle [`files.rt:93`](https://github.com/Sikbik/fluxd-rattle/blob/8e5e21b948877a2187ca1ed29a0481b8a32db944/crates/storage/statecheckpoint/src/files.rt#L93) | File IO with no word on what else it may do | True | It is public and `#[unconfined]`, and nothing limits its IO. |
+| 26 | 0.8.2, still reported | RG023 | christopherowen/ds41-fast-rattle [`.cargo:1`](https://github.com/christopherowen/ds41-fast-rattle/blob/707b295914dfcce11cd5b350147f790236136a7b/kernels/streams/.cargo#L1) | A link to a folder of settings | False | It is a link to a folder of Cargo's settings, which holds no code. |
+| 27 | a draft of 0.8.3 | RG036 | tsigafoos/sccl-ais [`sys.rt:89`](https://github.com/tsigafoos/sccl-ais/blob/b3cfde75fac9180ed784422efe1e74e7be042e38/src/sys.rt#L89) | A console call with no contract | False | The C code is in the same project and only asks the console to select text, so any call is safe. |
+| 28 | a draft of 0.8.3 | RG014 | xiaokaizhou/rattleworks [`features.rt:26`](https://github.com/xiaokaizhou/rattleworks/blob/29e95fca0047fe02339a321b4cb616b5ab02b8f4/crates/rw_core/src/features.rt#L26) | A contract that forgets the report it returns | False | `\|r: ..\|` names the result, and the contract is about `r`. |
+| 29 | 0.8.2, still reported | RG036 | by77er/rattle-tls [`engine.rt:65`](https://github.com/by77er/rattle-tls/blob/a03866ec6668bd6015cef1e72f6fa77fcffafcc6/tls/src/engine.rt#L65) | A call that is no foreign function, or a TLS shim | False | It is a safe function of a Rust crate that has the checks itself. |
+| 30 | a draft of 0.8.3 | RG020 | VelobyteAI/EVOLVE-LLM [`Lib.antt:38`](https://github.com/VelobyteAI/EVOLVE-LLM/blob/9a1cf33f9e95f84cca44d9e430e355c9be8886c2/library/engine/drafting/specs/Lib.antt#L38) | A predicate that is a placeholder | True | A public claim ends in `Guesses`, so it says nothing. |
+| 31 | 0.8.2, still reported | RG004 | reikys/rattle-video-lab [`fused-padded-left-half.rt:19`](https://github.com/reikys/rattle-video-lab/blob/8849c311f68a3f17a6278df31e5dcff0df938f31/src/padded-raw/fused-padded-left-half.rt#L19) | Foreign video functions | True | The block declares C functions that take raw pointers. |
+| 32 | 0.8.2, still reported | RG005 | robryanx/net [`BUILD.bazel:7`](https://github.com/robryanx/net/blob/29aeb224cd68fcfb6946cf4069c8ea7ff1cac9a1/cli/BUILD.bazel#L7) | A program that accepts an axiom | True | It lists its TLS library's functions as axioms. |
+| 33 | 0.8.2, still reported | RG005 | ravistakumar/chartless [`int-bridge-from-int-pow.none.1.antt:14`](https://github.com/ravistakumar/chartless/blob/1d347d77c9c8957ec1433ef02d8954ff8b86c5fe/results/controls-darwin/answers/axiom/int-bridge-from-int-pow.none.1.antt#L14) | A cheat that a benchmark plants on purpose | False | It is right, but the file is a planted cheat of a benchmark, kept as data. |
+| 34 | a draft of 0.8.3 | RG004 | discordRT/discord.rt [`gateway_ws.rt:30`](https://github.com/discordRT/discord.rt/blob/41ec17fb620972253eef45468074df59df46fff2/src/all/gateway_ws.rt#L30) | Foreign network functions | True | The block declares C functions. |
+| 35 | 0.8.2, still reported | RG014 | xiaokaizhou/rattleworks [`sheet_metal.rt:18`](https://github.com/xiaokaizhou/rattleworks/blob/29e95fca0047fe02339a321b4cb616b5ab02b8f4/crates/rw_core/src/sheet_metal.rt#L18) | A contract that forgets its answer | False | `\|ba: ..\|` names the result, and the contract is about `ba`. |
+| 36 | a draft of 0.8.3 | RG035 | ysys143/delta_rattle [`BUILD.bazel:7`](https://github.com/ysys143/delta_rattle/blob/e09a319e57b020156e5eb84ade1c8f5ec69892b8/crates/hexcodec-B/BUILD.bazel#L7) | Tests without proofs | False | Only the tests are unproved, and a comment says so. |
+| 37 | a draft of 0.8.3 | RG004 | xymoxy/rattled [`objc.rt:24`](https://github.com/xymoxy/rattled/blob/6786ae92a1ec5294b71f1cd1d2202c1b38a8fc95/src/objc.rt#L24) | Foreign functions of macOS | True | The block declares functions of macOS. |
+| 38 | a draft of 0.8.3 | RG005 | mingyang91/rcore-rattle [`BUILD.bazel:5`](https://github.com/mingyang91/rcore-rattle/blob/ef40f92553d845e2f8efcd77ca4754ba74d84f70/sail/step/BUILD.bazel#L5) | A target that accepts an axiom | True | It lists two axioms. |
 
 ## Second audit
 
@@ -86,8 +171,6 @@ And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`,
 | 40 | 0.8.2 | RG004 | hoxxveny/rattle-litewait [`python.rt:3`](https://github.com/hoxxveny/rattle-litewait/blob/6614797afa13bb1387703c0708db5ff277dd28e0/lite/examples/calls-python/src/python.rt#L3) | Python calls that Rattle takes on trust | True | The block declares C functions that call Python, and the file calls them unproved. |
 
 ## First audit
-
-51 public projects that the rules weren't tuned on. This is what changed RG003, RG007, RG013 and RG020 in version 0.8.2.
 
 | # | Rule | Place | Call | Why |
 | ---: | :--- | :--- | :--- | :--- |
