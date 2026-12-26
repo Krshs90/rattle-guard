@@ -250,7 +250,8 @@ fn patch(file: &File, prefix: &str, is_safe: bool, use_color: bool) -> String {
         let (from, to) = (index.locate(*start).0 - 1, index.locate(*end).0);
         let grown = text.matches('\n').count() as isize - (to - from - 1) as isize;
         let new_from = (from as isize + shift) as usize;
-        let new_to = (to as isize + shift + grown) as usize;
+        // A last line that is all gone is no line there.
+        let new_to = new.len().min((to as isize + shift + grown) as usize);
         shift += grown;
         match spans.last_mut() {
             Some(last) if from < last.1 => {
@@ -472,6 +473,23 @@ mod tests {
         if new != raw {
             assert!(new.contains("ensures at_least { x ≤ result }"), "{new}");
         }
+    }
+
+    #[test]
+    fn a_last_line_can_go() {
+        let raw = "fn f() { }\n\u{200B}";
+        let changes = hidden("a.rt", raw);
+        let file = File {
+            name: "a.rt".into(),
+            old: raw.into(),
+            new: apply(raw, &changes).unwrap(),
+            changes,
+        };
+        let shown = patch(&file, "", false, false);
+        assert!(
+            shown.contains("@@ -1,2 +1,1 @@\n fn f() { }\n-\u{200B}\n"),
+            "{shown}"
+        );
     }
 
     #[test]

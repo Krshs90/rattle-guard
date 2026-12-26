@@ -24,7 +24,7 @@ badge="$(scan | jq -c '
    [.notes[] | select(startswith("The settings turn off ")) | "rules turned off"]) as $less | {
   schemaVersion: 1,
   label: "rattle-guard",
-  message: (if .trust_score == null then "not scored" else "\(.trust_score)/100 (\(.grade))" end) + ($less | map(", " + .) | join("")),
+  message: ((if .trust_score == null then "not scored" else "\(.trust_score)/100 (\(.grade))" end) + ($less | map(", " + .) | join(""))),
   color: ({
     NO_FINDINGS: "brightgreen", MINOR_FINDINGS: "green", REVIEW_REQUIRED: "yellow", NOT_ENOUGH_DATA: "lightgrey"
   }[.tcb_status] // "red")
