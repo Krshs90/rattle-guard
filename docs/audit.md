@@ -4,7 +4,7 @@
 
 **In the latest check, 10 of the 11 findings were right.** They are all that could be drawn from 47 projects that rattle-guard had never seen, by version 0.12.0. The check before went much worse: 14 of 38. Between the two, half of the new projects and 430 old ones were read for false alarms, and the rules that made them were changed.
 
-**Eleven is few.** A real share anywhere from 62% to 98% would fit. And nine of them say what a project leaves unproved, such as foreign code or a target without proofs. That is easier to get right than whether a contract says enough.
+**Eleven is few, so take the sixth as a pilot.** A real share anywhere from 59% to 100% would fit (Clopper and Pearson's exact interval, or 62–98% by Wilson's). And nine of them say what a project leaves unproved, such as foreign code or a target without proofs. That is easier to get right than whether a contract says enough.
 
 | Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project or owner |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
@@ -14,7 +14,7 @@
 | Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 37, in 23 projects | 46% | 31–62% | 27–66% |
 | Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% | 15–54% |
 | Fourth | 0.8.3 | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 55–91% | 54–91% |
-| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 23–53% | 15–66% |
+| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 23–53% | 15–67% |
 | Fifth, not held out | 0.11.0 | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 51–88% | 46–91% |
 | **Sixth** | **0.12.0**, with its rules final | 11 | 10 | 1 | 0 | 11, by 7 owners | 91% | 62–98% | 84–100% |
 
@@ -22,7 +22,7 @@ Both ranges are 95% intervals. These are held-out checks, and not rates: they ar
 
 - **By finding** (n = the decided findings) takes each finding as a draw of its own (Wilson's interval).
 - **By project** (n = the projects in the same row) counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were.
-- **The fifth and the sixth go by owner.** The fifth's interval is computed over owner clusters (n = 13, and n = 10 for 0.11.0) by bootstrap: 20,000 draws of whole owners, each with all of its findings. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
+- **The fifth and the sixth go by owner.** The fifth's interval is computed over owner clusters (n = 13, and n = 10 for 0.11.0) by bootstrap: 20,000 draws of whole owners, each with all of its findings, with the seed `audit-ranges-1`. `python3 scripts/audit_ranges.py Fifth Sixth` makes it again from the tables below. We hadn't written down the seed of the first run, which gave 15–66%. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
 
   For the sixth it is computed the same way (n = 7), and comes out too narrow, since only one owner had a wrong one.
 

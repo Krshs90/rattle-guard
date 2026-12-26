@@ -156,7 +156,8 @@ rattle-guard verify . --run                         # run it</code></pre>
       <h2 id="proof-facts-on-one-card">Proof facts on one card</h2>
       <pre class="rule-code" tabindex="0"><code>rattle-guard label .                              # as text
 rattle-guard label . --svg &gt; proof-facts.svg      # as a picture for a README or a release
-rattle-guard label . --svg --name &quot;My library&quot;    # with a name of your own</code></pre>
+rattle-guard label . --svg --name &quot;My library&quot;    # with a name of your own
+rattle-guard label . --receipt proof.json         # with what `verify` proved</code></pre>
       <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. With <code>--receipt FILE</code> it also shows what <a href="../verify/"><code>verify</code></a> proved. Otherwise it proves nothing, and says so on the card.</p>
       <img src="../proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." loading="lazy" />
       <p><a href="https://krshs90.github.io/rattle-guard/?tab=auditor">The website</a> makes one too: check a repository, then press <strong>Proof Facts</strong>.</p>

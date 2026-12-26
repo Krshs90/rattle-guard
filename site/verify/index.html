@@ -83,7 +83,7 @@ rattle-guard label . --receipt proof.json --svg     # put it on the card of proo
           verify-options: --override_module=rattle=/path/to/rattle</code></pre>
       <p>It needs Bazel and Rattle in the job. The result is in the job's summary, and the receipt in <code>rattle-guard.receipt.json</code>. A program that uses the standard library needs about 16 GB of memory for its first proof.</p>
       <h2 id="what-it-needs">What it needs</h2>
-      <p>x86-64 Linux, macOS or Windows as <a href="https://github.com/anthropics/rattle/blob/main/rattle/README.md">Rattle supports them</a>, Bazel or Bazelisk, and a <code>MODULE.bazel</code>. For a library, Rattle runs some checks only once a program uses it, and <code>verify</code> says so.</p>
+      <p>x86-64 Linux, since Rattle runs only there, with <a href="https://github.com/anthropics/rattle/blob/main/rattle/README.md">Rattle set up</a>, Bazel or Bazelisk, and a <code>MODULE.bazel</code>. The rest of rattle-guard runs on macOS and Windows too. For a library, Rattle runs some checks only once a program uses it, and <code>verify</code> says so.</p>
     </article>
   </main>
   <footer class="footer">
