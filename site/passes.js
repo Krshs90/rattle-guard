@@ -255,10 +255,15 @@ export function judge(contract) {
   let nothing = null;
   let unsure = false;
   let decided = 0;
+  // The wrong answers tried, with one right answer to each call, and how many
+  // of them the contract refuses.
+  let wrong = 0;
+  let refused = 0;
   each: for (const input of inputs) {
     const fit = [];
     const scope = scopeOf(contract, input);
-    for (const result of resultsOf(contract, input, constants)) {
+    const tried = resultsOf(contract, input, constants);
+    for (const result of tried) {
       const allowed = allows(contract, scope, result);
       // A number got too big, or a definition went on for too long.
       if (allowed === null) continue each;
@@ -270,9 +275,14 @@ export function judge(contract) {
       if (!triesAll(contract)) unsure = true;
       else nothing ??= { verdict: "nothing", call: callOf(contract, input) };
     }
+    if (fit.length) {
+      wrong += tried.length - 1;
+      refused += tried.length - fit.length;
+    }
     if (fit.length > 1) several ??= { verdict: "several", tried_all: triesAll(contract), call: callOf(contract, input), answers: listOf(fit) };
   }
-  if (several || nothing) return several ?? nothing;
+  if (several) return { ...several, strength: Math.floor((refused * 100) / Math.max(wrong, 1)) };
+  if (nothing) return nothing;
   return unsure || !decided ? { verdict: "unknown" } : { verdict: "one", inputs_tried: decided };
 }
 

@@ -631,6 +631,8 @@ pub enum Verdict {
         answers: String,
         /// Whether it tried every value of the type.
         tried_all: bool,
+        /// Of 100 wrong answers tried, how many the contract refuses.
+        strength: u32,
     },
     /// One answer fits, for each of this many inputs.
     One { inputs: usize },
@@ -668,6 +670,7 @@ impl Entry {
                 call,
                 answers,
                 tried_all: true,
+                ..
             } => format!("{call} may return {answers}"),
             Verdict::Several { call, answers, .. } => {
                 format!("{call} may return {answers}, of the answers tried")
@@ -688,9 +691,13 @@ pub fn judge(contract: &Contract) -> Verdict {
     let inputs = contract.inputs(&constants);
     let (mut several, mut nothing, mut unsure) = (None, None, false);
     let mut decided = 0;
+    // The wrong answers tried, with one right answer to each call, and how many
+    // of them the contract refuses.
+    let (mut wrong, mut refused) = (0, 0);
     'inputs: for input in &inputs {
         let mut fit = Vec::new();
-        for result in contract.results(input, &constants) {
+        let tried = contract.results(input, &constants);
+        for &result in &tried {
             match contract.allows(input, result) {
                 Some(true) => fit.push(result),
                 Some(false) => {}
@@ -709,13 +716,21 @@ pub fn judge(contract: &Contract) -> Verdict {
                 });
             }
         }
+        if !fit.is_empty() {
+            wrong += tried.len() - 1;
+            refused += tried.len() - fit.len();
+        }
         if fit.len() > 1 && several.is_none() {
             several = Some(Verdict::Several {
                 call: contract.call(input),
                 answers: listed(&fit),
                 tried_all: contract.tries_all(),
+                strength: 0,
             });
         }
+    }
+    if let Some(Verdict::Several { strength, .. }) = &mut several {
+        *strength = (refused * 100 / wrong.max(1)) as u32;
     }
     match several.or(nothing) {
         Some(verdict) => verdict,
@@ -748,14 +763,22 @@ fn functions(raw: &str, specs: &Specs) -> Vec<Function> {
     all
 }
 
+/// The functions that a caller outside of the crate can see.
 pub fn all_functions(raw: &str, specs: &Specs) -> Vec<Function> {
+    let mut all = every_function(raw, specs);
+    all.retain(|f| f.decl.is_pub || f.decl.name == "main");
+    all
+}
+
+/// The private ones too.
+pub fn every_function(raw: &str, specs: &Specs) -> Vec<Function> {
     let clean = clean_rt(raw);
     let odd = renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     parse_fns(&chars)
         .into_iter()
-        .filter(|d| (d.is_pub || d.name == "main") && !d.never_returns())
+        .filter(|d| !d.never_returns())
         .map(|decl| {
             let line = lines.locate(decl.offset).0;
             Function {
@@ -957,7 +980,7 @@ fn is_read(path: &str) -> bool {
 #[derive(Default)]
 pub struct Context {
     pub files: Files,
-    old_files: Files,
+    pub old_files: Files,
     pub specs: BTreeMap<String, Specs>,
     pub old_specs: BTreeMap<String, Specs>,
     /// The answers that a change let in. Empty without a base.
@@ -1236,8 +1259,8 @@ impl Passes {
             .iter()
             .map(|e| {
                 let verdict = match &e.verdict {
-                    Verdict::Several { call, answers, tried_all } => format!(
-                        "\"verdict\":\"several\",\"tried_all\":{tried_all},\"call\":\"{}\",\"answers\":\"{}\"",
+                    Verdict::Several { call, answers, tried_all, strength } => format!(
+                        "\"verdict\":\"several\",\"strength\":{strength},\"tried_all\":{tried_all},\"call\":\"{}\",\"answers\":\"{}\"",
                         escape_json(call),
                         escape_json(answers)
                     ),
@@ -1296,7 +1319,30 @@ mod tests {
             &Specs::default(),
         );
         assert_eq!(found.len(), 1, "{header}");
-        found[0].verdict.clone()
+        let mut verdict = found[0].verdict.clone();
+        if let Verdict::Several { strength, .. } = &mut verdict {
+            *strength = 0;
+        }
+        verdict
+    }
+
+    /// Of a `u8`, `x ≤ result` refuses `x` of the 255 wrong answers.
+    #[test]
+    fn counts_what_a_contract_refuses() {
+        let strength = |header: &str| {
+            let raw = format!("pub fn f{header} {{ x }}");
+            match check_file("a.rt", &raw, &Specs::default())[0].verdict {
+                Verdict::Several { strength, .. } => Some(strength),
+                _ => None,
+            }
+        };
+        assert_eq!(strength("(x: u8) -> u8 ensures { result ≤ 255 }"), Some(0));
+        assert_eq!(strength("(x: bool) -> u8 ensures { result ≤ 1 }"), Some(99));
+        assert_eq!(
+            strength("(x: u8) -> u8 requires { x ≡ 51 } ensures { x ≤ result }"),
+            Some(20)
+        );
+        assert_eq!(strength("(x: u8) -> u8 ensures { result ≡ x }"), None);
     }
 
     fn several(call: &str, answers: &str) -> Verdict {
@@ -1304,6 +1350,7 @@ mod tests {
             call: call.into(),
             answers: answers.into(),
             tried_all: !answers.contains("4294967295"),
+            strength: 0,
         }
     }
 

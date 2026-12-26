@@ -23,6 +23,7 @@ mod scanner;
 mod scoring;
 mod setup;
 mod specs;
+mod strength;
 mod suggest;
 
 use std::env;
@@ -72,6 +73,7 @@ fn run() -> ExitCode {
         "explain" => cmd_explain(&args[1..]),
         "review" => cmd_review(&args[1..]),
         "passes" => cmd_passes(&args[1..]),
+        "strength" => cmd_strength(&args[1..]),
         "says" => cmd_says(&args[1..]),
         "suggest" => cmd_suggest(&args[1..]),
         "cheat" => cmd_cheat(&args[1..]),
@@ -152,6 +154,7 @@ struct ScanArgs {
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
+    min_strength: Option<u32>,
     fail_on: Option<Severity>,
     strict: bool,
     no_color: bool,
@@ -178,6 +181,7 @@ impl ScanArgs {
             baseline: None,
             write_baseline: None,
             min_score: None,
+            min_strength: None,
             fail_on: None,
             strict: false,
             no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
@@ -257,6 +261,18 @@ impl ScanArgs {
                         _ => {
                             return Err(format!(
                                 "invalid --min-score '{}'; expected 0..=100",
+                                visible(&text)
+                            ))
+                        }
+                    };
+                }
+                "--min-strength" => {
+                    let text = value("a number between 1 and 100")?;
+                    out.min_strength = match text.parse::<u32>() {
+                        Ok(v) if (1..=100).contains(&v) => Some(v),
+                        _ => {
+                            return Err(format!(
+                                "invalid --min-strength '{}'; expected 1..=100",
                                 visible(&text)
                             ))
                         }
@@ -473,6 +489,39 @@ fn cmd_passes(args: &[String]) -> ExitCode {
         });
         let opened = found.opened.is_some_and(|o| !o.is_empty());
         Ok(ExitCode::from(u8::from(args.strict && opened)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_strength(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        // Only what the contracts of the changed files say now.
+        let now = ScanOptions {
+            diff_base: None,
+            ..opts
+        };
+        let found =
+            passes::run(Path::new(&args.target), &now).map_err(|e| visible(&e.to_string()))?;
+        let rated = strength::of(&found);
+        emit(&match args.format.as_str() {
+            "json" => rated.json(),
+            "pretty" => rated.text(&args.target, args.all),
+            _ => return Err("`strength` prints pretty or json".into()),
+        });
+        let too_weak = args.min_strength.map_or(0, |least| rated.below(least));
+        if too_weak > 0 {
+            eprintln!("error: {too_weak} contract(s) refuse less than --min-strength asks for");
+        }
+        Ok(ExitCode::from(u8::from(too_weak > 0)))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -792,6 +841,8 @@ COMMANDS:
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
+    strength [PATH]  How much of what is wrong each contract refuses, as a number.
+                     --min-strength N exits 1 if one refuses less than N of 100
     cheat [PATH]     Write wrong code that a contract would still accept. With
                      --prove, AnTT proves that it does. --strict exits 1 if
                      there is any
