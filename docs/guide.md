@@ -133,7 +133,7 @@ On its own, it only makes changes that need no judgement: a slip in a constructo
 
 `rattle-guard fix . --contracts > contracts.patch` saves the patch for `git apply`. `--strict` exits with 1 if there is anything to fix.
 
-On 171 public projects, it had 180 contracts to write. Where there was one before, AnTT proved for 110 of 111 that the new contract says all that the old one did. It found no proof for the last, where the old clause is still there.
+Of 243 public projects, it had something to write in 37, and 163 changes in all. Where there was a contract before, AnTT proved for 100 of 101 that the new contract says all that the old one did. It found no proof for the last, where the old clause is still there.
 
 ## Prove it for every input
 
@@ -149,7 +149,7 @@ It can prove that:
 
 It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.
 
-`scan --prove` does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as `ensures { (result ≡ true) ⊎ (result ≡ false) }`, and contracts that no answer meets, which is [RG040](rules.md#rg040). JSON has `"proved": true` for these, and `false` where AnTT found no proof or the contract can't be stated for it. In 908 public projects it proved 57 findings, and most of the new ones are in examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.
+`scan --prove` does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as `ensures { (result ≡ true) ⊎ (result ≡ false) }`, and contracts that no answer meets, which is [RG040](rules.md#rg040). JSON has `"proved": true` for these, and `false` where AnTT found no proof or the contract can't be stated for it. In 924 public projects it proved 59 findings. It added 11 that no rule had, and 10 of those are in tests and examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.
 
 It needs the `antt` program: run `cargo build --release` in the `antt` folder of a [Rattle](https://github.com/anthropics/rattle) checkout, then pass `--antt PATH` or set `ANTT`.
 
