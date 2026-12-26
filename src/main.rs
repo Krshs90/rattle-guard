@@ -36,7 +36,7 @@ mod suggest;
 use std::env;
 use std::fs;
 use std::io::{IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use baseline::Baseline;
@@ -152,6 +152,8 @@ struct ScanArgs {
     target: String,
     format: String,
     html: Option<String>,
+    map: Option<String>,
+    watch: bool,
     config: Option<String>,
     diff: Option<String>,
     new_only: bool,
@@ -186,6 +188,8 @@ impl ScanArgs {
             target: ".".into(),
             format: "pretty".into(),
             html: None,
+            map: None,
+            watch: false,
             config: None,
             diff: None,
             new_only: false,
@@ -245,6 +249,8 @@ impl ScanArgs {
                     out.format = format;
                 }
                 "--html" => out.html = Some(value("an output file path")?),
+                "--map" => out.map = Some(value("an output file path")?),
+                "--watch" => out.watch = true,
                 "--config" | "-c" => out.config = Some(value("a path to rattle-guard.toml")?),
                 "--diff" => out.diff = Some(value("a git base ref (e.g. origin/main)")?),
                 "--new-only" => out.new_only = true,
@@ -413,7 +419,72 @@ fn set_target(target: &mut Option<String>, path: &str) -> Result<(), String> {
     }
 }
 
+/// The files that a scan reads, with their sizes and times.
+fn state_of(target: &Path) -> Vec<(PathBuf, u64, Option<std::time::SystemTime>)> {
+    let mut found = Vec::new();
+    let mut folders = vec![(target.to_path_buf(), 0)];
+    while let Some((path, depth)) = folders.pop() {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() && depth < 64 {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if depth > 0 && (name.starts_with('.') || matches!(name, "target" | "node_modules")) {
+                continue;
+            }
+            let entries = fs::read_dir(&path).into_iter().flatten().flatten();
+            folders.extend(entries.map(|e| (e.path(), depth + 1)));
+        } else if meta.is_file() && (depth == 0 || scanner::is_scanned(&path)) {
+            found.push((path, meta.len(), meta.modified().ok()));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Scans again after each change, until it is stopped.
+fn watch(args: &[String]) -> ExitCode {
+    let args: Vec<String> = args.iter().filter(|a| *a != "--watch").cloned().collect();
+    let target = match ScanArgs::parse(&args) {
+        Ok(parsed) => PathBuf::from(parsed.target),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if !target.exists() {
+        eprintln!(
+            "error: path not found: {}",
+            visible(&target.to_string_lossy())
+        );
+        return ExitCode::from(2);
+    }
+    let mut seen = None;
+    loop {
+        let now = state_of(&target);
+        if seen.as_ref() != Some(&now) {
+            if std::io::stdout().is_terminal() {
+                emit("\x1b[2J\x1b[H");
+            }
+            if let Err(e) = run_scan(&args) {
+                // A half-saved settings file is no reason to stop.
+                eprintln!("error: {e}");
+            }
+            emit("\nWatching for changes. Ctrl+C stops it.\n");
+            seen = Some(now);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+}
+
 fn cmd_scan(args: &[String]) -> ExitCode {
+    if args
+        .iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == "--watch")
+    {
+        return watch(args);
+    }
     match run_scan(args) {
         Ok(code) => code,
         Err(e) => {
@@ -819,6 +890,14 @@ fn cmd_deps(args: &[String]) -> ExitCode {
         let opts = args.options()?;
         let found = deps::run(Path::new(&args.target), &opts, args.outside.as_ref())
             .map_err(|e| visible(&e.to_string()))?;
+        if let Some(path) = &args.map {
+            let name = fs::canonicalize(&args.target)
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let page = found.map(&name.unwrap_or_else(|| args.target.clone()));
+            write_file(Path::new(path), &page)
+                .map_err(|e| format!("failed to write the map '{}': {e}", visible(path)))?;
+        }
         emit(&match args.format.as_str() {
             "json" => found.json(),
             "pretty" => found.text(&args.target, args.all),
@@ -1019,7 +1098,8 @@ COMMANDS:
     deps [PATH]      Show what each crate trusts without proof, through the
                      crates below it. --strict exits 1 if there is any.
                      --outside also follows modules outside the folder, from
-                     local paths and what Bazel fetched (--external DIR)
+                     local paths and what Bazel fetched (--external DIR).
+                     --map FILE draws it all as one page
     comment [PATH]   Print what a change does, as Markdown for its pull request.
                      Needs --diff REF. --links URL makes the places links
     badge [PATH]     Print a Markdown badge that links to a check of the
@@ -1039,6 +1119,7 @@ SCAN OPTIONS:
         --strict                 Exit 1 on any finding of low or worse
         --prove                  Have AnTT prove findings about what contracts mean, and
                                  find more. Needs AnTT, as `prove` does
+        --watch                  Scan again whenever a file changes, until Ctrl+C
         --all                    Print every finding, those in tests too, not the first
                                  10 of each rule
         --no-color               No colors
