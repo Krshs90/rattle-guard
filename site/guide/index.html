@@ -57,6 +57,7 @@ rattle-guard history .                              # which commit made a contra
 rattle-guard allows . --answer &quot;larger(1, 2) = 2&quot;   # whether a contract allows an answer
 rattle-guard deps . --map trust.html                # a picture of what the proofs rest on
 rattle-guard scan . --watch                         # scan again whenever you save
+rattle-guard label . --svg &gt; proof-facts.svg        # what the proofs rest on, as one card
 rattle-guard explain RG021                          # one rule and its fix</code></pre>
       <p><code>prove</code> needs AnTT and <code>mutate</code> needs your build. The rest need nothing.</p>
       <p>To gate a build, add <code>--min-score 80</code>, <code>--min-covered 50</code>, <code>--fail-on high</code> or <code>--strict</code>. Exit code 1 is a failed gate, and 2 means that it couldn't run. <code>--html FILE</code> writes a one-file report, and <code>--format</code> takes:</p>
@@ -92,6 +93,8 @@ fail_on = &quot;high&quot;</code></pre>
 larger(1, 2) = 2: allowed  (src/lib.rt:3)
 larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It takes numbers, <code>true</code>, <code>false</code>, <code>None</code>, <code>Some 1</code> and short lists such as <code>[1, 2]</code>. <code>--answer -</code> reads one a line from stdin, and it exits with 1 if the contract refuses one.</p>
+      <p><strong>Want to get a feel for it?</strong> <a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> is a game of eleven short levels. In each, a function is proved, and you look for the wrong answer that it could still give.</p>
+      <img src="../play.gif" alt="The game. For a function that returns the larger of two numbers, the contract refuses 1 and accepts 200, which is wrong." loading="lazy" />
       <h2 id="how-strong-each-contract-is">How strong each contract is</h2>
       <p><code>strength</code> puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:</p>
       <pre class="rule-code" tabindex="0"><code>    0%  up_to_32  src/island.rt:424
@@ -142,6 +145,16 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It also lists the modules from outside your folder, and says which of them aren't fixed to a version. Add <code>--outside</code> to look inside those too: local paths, and what Bazel has fetched. A crate that uses Rattle's own <code>std</code> rests on it and on <code>alloc</code>, and both leave a few modules unproved. With <code>--strict</code>, it fails if there is anything to trust.</p>
       <p><code>--map trust.html</code> draws it all as one page, with each crate above the ones that it uses. Pick a crate to see what it rests on, and what rests on it:</p>
       <img src="../map.png" alt="A map of 15 crates in rows, with the program server picked. Orange dashed lines lead from it to disk and tls, which have a red frame since they take something on trust." loading="lazy" />
+      <h3 id="who-checks-the-proofs">Who checks the proofs</h3>
+      <p>A verdict is worth as much as the compiler that gave it. So a scan also reads <code>MODULE.bazel</code>, <code>.bazelrc</code>, <code>.bazelversion</code>, <code>.bazeliskrc</code>, <code>.gitmodules</code> and <code>tools/bazel</code>, and says when Rattle or Bazel comes from a fork, has a patch or has no fixed version (<a href="../rules/rg045/"><code>RG045</code></a>), and when proofs come from a shared cache (<a href="../rules/rg046/"><code>RG046</code></a>). With <code>--diff</code>, it names each Bazel module and each C or Rust library that a change adds (<a href="../rules/rg048/"><code>RG048</code></a>), and each function that <code>specs/Allows.antt</code> lets do more (<a href="../rules/rg047/"><code>RG047</code></a>).</p>
+      <img src="../compiler.gif" alt="A change moves the Rattle compiler to a copy on another account, and a scan of the change reports it as high." loading="lazy" />
+      <h2 id="proof-facts-on-one-card">Proof facts on one card</h2>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard label .                              # as text
+rattle-guard label . --svg &gt; proof-facts.svg      # as a picture for a README or a release
+rattle-guard label . --svg --name &quot;My library&quot;    # with a name of your own</code></pre>
+      <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. It proves nothing, and says so on the card.</p>
+      <img src="../proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." loading="lazy" />
+      <p><a href="https://krshs90.github.io/rattle-guard/?tab=auditor">The website</a> makes one too: check a repository, then press <strong>Proof Facts</strong>.</p>
       <h2 id="mistakes-that-your-build-accepts">Mistakes that your build accepts</h2>
       <p><code>mutate</code> makes one small mistake at a time, such as <code>&lt;</code> for <code>&lt;=</code>, and runs your own build on each. If the proofs still pass, either no contract rules that mistake out, or it makes no difference:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate</code></pre>

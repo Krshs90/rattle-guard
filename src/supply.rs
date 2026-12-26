@@ -338,6 +338,7 @@ pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut V
     let Some(kind) = File::of(file) else {
         return;
     };
+    metrics.bazel_files += 1;
     let found = match kind {
         File::Module => check_module(file, raw),
         File::Version => {

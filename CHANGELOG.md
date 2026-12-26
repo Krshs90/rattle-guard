@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.12.0] - 2026-12-26
 
-It watches the CI that runs the proofs, and says which fields a contract leaves open.
+It asks who checks the proofs: which compiler, which cache and which CI. And it comes with a game.
 
 ### Added
+- **[Fool the proof](https://krshs90.github.io/rattle-guard/play/)**, a game in the browser. Each of eleven levels has a proved function, and you find the wrong answer that it could still give. In the last ones you write the contract.
+- **`rattle-guard label`** puts a project's proof facts on one card: contracts, axioms, foreign code, unfinished proofs, and which compiler checks it all. `--svg` makes a picture for a README. The website makes one too.
 - **RG043, a weaker check in CI.** With `--diff`, it finds a change that takes a proof build or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for. It reads the settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite and Jenkins. The hook for Claude Code tells the agent too.
 - **RG044, a field that nothing describes.** A contract that says `self.new.count ≡ 0` says nothing of the other fields, so the function may change them. It names those that are left open.
 - **RG045, a compiler from elsewhere.** A verdict is worth as much as the compiler that gave it. This finds a fork or a patch of Rattle, a Bazel from somewhere else, a script at `tools/bazel`, and a compiler that no commit pins. With `--diff`, it says when a change moves Rattle to another commit.
@@ -25,6 +27,8 @@ It watches the CI that runs the proofs, and says which fields a contract leaves 
 - [A chart of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on 1,064 changes that none had seen, from v0.1.1 on.
 
 ### Changed
+- **The sixth check by hand of whole scans: [10 of 11 findings were right](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md)**, in 47 projects that no test had used. The check before had 14 of 38.
+- Fewer false alarms, from 55 other new projects and a second look at 430 old ones. A program that only tries something is a note when it has no proofs, and so is a hole in a lesson. A bound that repeats the type beside a clause that says more, a function that is there to panic, and a definition that no contract names are low.
 - **Fewer false alarms in whole scans.** These are notes or minor now: `out_of_memory()` in a branch that does nothing but give up, a pattern that takes a parameter's name and then uses it, and proofs that are off only under a setting. `Err(out_of_memory())` is no finding any more.
 - [The comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) has fourteen other tools now, up from six, on newer changes.
 

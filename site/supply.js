@@ -187,6 +187,7 @@ export function checkSetup(file, raw, tools, metrics, push) {
   const say = (line, message, severity) => push("RG045", line, message, severity);
   const lines = tools.splitLines(raw);
   const kind = setupKind(file);
+  metrics.bazelFiles += 1;
   if (kind === "module") checkModule(file, raw, tools, say);
   else if (kind === "version") {
     const at = lines.findIndex((l) => l.trim());

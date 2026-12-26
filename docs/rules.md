@@ -651,7 +651,7 @@ Flags what makes another program than Anthropic's Rattle and Bazel check the pro
 git_override(
     module_name = "rattle",
     branch = "faster",
-    remote = "https://github.com/someone/rattle.git",
+    remote = "https://git.example.com/someone/rattle.git",
     strip_prefix = "rattle",
 )
 ```

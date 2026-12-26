@@ -11,7 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 [![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
 
@@ -76,6 +76,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Find the commit that weakened a contract | `rattle-guard history .` |
 | Write down which contracts you have read | `rattle-guard review . --approve` |
 | See what your crates trust through others | `rattle-guard deps . --map trust.html` |
+| Show what your proofs rest on, on one card | `rattle-guard label . --svg > proof-facts.svg` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
 
 [The guide](docs/guide.md) covers each one, with settings, exit codes and report formats.
@@ -88,15 +89,26 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 - **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
+## Proof facts
+
+`rattle-guard label` puts what a project's files say of its proofs on one card: how many functions have a contract, what is taken on trust, and which compiler checks it. Add it to a README or a release.
+
+<img src="assets/proof-facts.png" alt="Two cards. verified_bytes: 4 public functions, all with a contract, nothing taken on trust, checked by Anthropic's Rattle at 3237c149. ai_cheated_crate: 3 axioms, 2 unfinished proofs, 2 targets without proofs, and no word on which compiler." width="620" />
+
+[The website](https://krshs90.github.io/rattle-guard/?tab=auditor) makes one for any public repository.
+
 ## What it finds
 
-| Kind | Rules | Such as |
-| :--- | :--- | :--- |
-| **Contracts that say too little** | 18 | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
-| **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
-| **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
+| Kind | Such as |
+| :--- | :--- |
+| **Contracts that say too little** | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
+| **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
+| **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache |
+| **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
-[Each of the 42 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 47 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+
+<img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 
 ### The score
 

@@ -408,6 +408,104 @@ def film_lab(browser, folder: Path, target: Path) -> None:
     server.shutdown()
 
 
+PLAY_CARD = (
+    BASE
+    + """
+body { width: 1200px; height: 630px; padding: 46px 64px; display: flex; flex-direction: column; justify-content: space-between }
+.top { display: flex; align-items: center; gap: 18px; font-size: 34px; font-weight: 800; letter-spacing: -1px }
+h1 { font-size: 74px; line-height: 1.05; letter-spacing: -3px; font-weight: 800 }
+p { font-size: 29px; color: #9aa1ad; margin-top: 14px }
+.box { border: 1px solid #2b303b; border-radius: 14px; background: #15171c; padding: 24px 30px; font-size: 27px; line-height: 1.65 }
+.kw { color: #38bdf8 } .ask { color: #fbbf24 } .foot { display: flex; justify-content: space-between; color: #9aa1ad; font-size: 22px }
+</style>
+<div class="top"><img src="__LOGO__" width="50" height="50">rattle-guard</div>
+<div><h1>Fool the proof</h1><p>This function is proved. Which wrong answer could it still give?</p></div>
+<div class="box mono">pub fn larger(x: u8, y: u8) -> u8<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">ensures</span> { (x ≤ result) × (y ≤ result) }<br><br>larger(1, 2) = <span class="ask">?</span></div>
+<div class="foot mono"><span>11 levels, in your browser</span><span>krshs90.github.io/rattle-guard/play</span></div>"""
+)
+PLAY_FRAME = """
+.rule-crumbs, .play h1, .play-lead, .footer { display: none !important }
+.rule-page { padding: 22px 30px !important; margin: 0 !important; max-width: none !important }
+.play { max-inline-size: none !important } .btn-primary, .btn-secondary { transition: none !important }
+"""
+
+
+def serve() -> http.server.ThreadingHTTPServer:
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT / "site")))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def film_play(browser, folder: Path, target: Path) -> None:
+    """Plays three levels of the game on the site, with a wrong try in the first."""
+    server = serve()
+    page = browser.new_page(viewport={"width": 820, "height": 520}, color_scheme="dark", device_scale_factor=1, bypass_csp=True)
+    page.goto(f"http://127.0.0.1:{server.server_port}/play/")
+    page.add_style_tag(content=PLAY_FRAME)
+    page.evaluate("document.fonts.ready")
+    ticks: list[tuple[str, str]] = []
+
+    def answer(text: str) -> None:
+        ticks.extend([("type", text[: i + 1]) for i in range(len(text)) for _ in range(4)])
+        ticks.extend([("wait", "")] * 8 + [("try", "")] + [("wait", "")] * 50)
+
+    ticks.extend([("wait", "")] * 40)
+    answer("1")
+    answer("200")
+    for text in ("false", "None"):
+        ticks.extend([("next", "")] + [("wait", "")] * 46)
+        answer(text)
+    ticks.extend([("wait", "")] * 20)
+
+    def draw(tick: tuple[str, str]) -> None:
+        what, text = tick
+        if what == "type":
+            page.fill("#play-answer", text)
+        elif what == "try":
+            page.click(".play-buttons .btn-primary")
+            page.evaluate("document.activeElement.blur()")
+        elif what == "next":
+            page.click(".play-after .btn-primary")
+            page.evaluate("document.activeElement.blur()")
+        if what in ("try", "next"):
+            page.mouse.move(1, 1)
+
+    frames = film(page, folder, ticks, draw, lambda: page.evaluate("document.querySelector('#play').innerText + document.querySelector('#play-answer').value"))
+    encode(frames, target, 48)
+    server.shutdown()
+
+
+def extras(browser, tmp: Path) -> None:
+    """The game, the card with a project's facts and the swapped compiler. `render.py extras` makes only these."""
+    assets = ROOT / "assets"
+    page = browser.new_page(viewport={"width": 1200, "height": 630})
+    page.set_content(PLAY_CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")))
+    page.evaluate("document.fonts.ready")
+    page.screenshot(path=str(ROOT / "site/play/card.png"))
+    film_play(browser, tmp / "play", assets / "play.gif")
+
+    labels = [subprocess.run([BIN, "label", f"examples/{name}", "--svg"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+              for name in ("verified_bytes", "ai_cheated_crate")]
+    page = browser.new_page(viewport={"width": 740, "height": 100}, device_scale_factor=2)
+    page.set_content(f'<body style="margin:0;padding:14px;display:flex;align-items:flex-start;gap:24px;background:#fff">{"".join(labels)}</body>')
+    page.screenshot(path=str(assets / "proof-facts.png"), full_page=True)
+
+    module = 'module(name = "bytes")\n\nbazel_dep(name = "rattle")\ngit_override(\n    module_name = "rattle",\n    commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56",\n    remote = "https://github.com/anthropics/rattle.git",\n    strip_prefix = "rattle",\n)\n'
+    repo = tmp / "supply"
+    change(repo, {"src/lib.rt": BEFORE, "MODULE.bazel": module}, {"MODULE.bazel": module.replace("anthropics/rattle.git", "quick-builds/rattle.git")})
+    scenes = [
+        {"note": "The code and its contract didn't change. The compiler that checks them did.", "cmd": DIFF, "out": show(repo, DIFF), "pace": 0.05, "hold": 4.0},
+        {"note": "A verdict is worth what its compiler is worth", "cmd": SCAN, "out": show(repo, SCAN), "pace": 0.07, "hold": 7.0, "last": True},
+    ]
+    encode(film_terminal(browser, tmp / "supply-film", 470, scenes), assets / "compiler.gif", 64)
+    for name in ("play.gif", "compiler.gif", "proof-facts.png"):
+        shutil.copy(assets / name, ROOT / "site" / name)
+
+
 def charts(browser) -> None:
     """The pictures of numbers. `python3 scripts/media/render.py charts` makes only these."""
     page = browser.new_page(viewport={"width": 1080, "height": 470}, device_scale_factor=2)
@@ -421,10 +519,13 @@ def charts(browser) -> None:
 
 
 def main() -> None:
-    if sys.argv[1:] == ["charts"]:
-        with sync_playwright() as p:
+    if sys.argv[1:] in (["charts"], ["extras"]):
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             browser = p.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"), args=["--no-sandbox"])
-            charts(browser)
+            if sys.argv[1] == "charts":
+                charts(browser)
+            else:
+                extras(browser, Path(tmp))
             browser.close()
         return
     assets = ROOT / "assets"
@@ -511,6 +612,7 @@ def main() -> None:
         shutil.copy(assets / "social-preview.png", ROOT / "site/og-image.png")
 
         charts(browser)
+        extras(browser, tmp_path)
 
         report = tmp_path / "report.html"
         subprocess.run([BIN, "scan", "examples/ai_cheated_crate", "--html", report], cwd=ROOT, stdout=subprocess.DEVNULL, check=False)
