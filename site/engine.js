@@ -416,7 +416,13 @@ function isIdentChar(ch) {
 const SPACE = "[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
 const SPACE_CHAR = new RegExp(`^${SPACE}`);
 const SPACES = new RegExp(`${SPACE}+`, "g");
-export const isSpace = (ch) => ch !== undefined && SPACE_CHAR.test(ch);
+export function isSpace(ch) {
+  if (ch === undefined) return false;
+  const c = ch.charCodeAt(0);
+  // Nearly all of a file is ASCII, and this runs on most of it.
+  if (c < 128) return c === 32 || (c >= 9 && c <= 13);
+  return SPACE_CHAR.test(ch);
+}
 export function trim(s) {
   let start = 0;
   let end = s.length;
@@ -1793,8 +1799,9 @@ function isThereToPanic(chars, decl) {
 function isEndOfBranch(lines, at) {
   const indent = (l) => /^[ \t]*/.exec(l)[0].length;
   const isBlank = (l) => trim(l) === "";
-  const next = lines.slice(at + 1).find((l) => !isBlank(l));
-  if (next === undefined || !trim(next).startsWith("}")) return false;
+  let next = at + 1;
+  while (next < lines.length && isBlank(lines[next])) next += 1;
+  if (next >= lines.length || !trim(lines[next]).startsWith("}")) return false;
   for (let i = at - 1; i >= 0; i -= 1) if (!isBlank(lines[i]) && indent(lines[i]) < indent(lines[at])) return isBranch(lines[i]);
   return false;
 }
@@ -2221,7 +2228,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     // A guard on a counter that can't get that far is no trick, and giving up in
     // one branch is often meant.
     const isGuard = guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line);
-    const givesUp = inBranch || line.includes("=> ") || isEndOfBranch(cleanLines, i);
+    const givesUp = endless !== -1 && (inBranch || line.includes("=> ") || isEndOfBranch(cleanLines, i));
     if (endless !== -1 && (isGuard || (givesUp && line.includes("out_of_memory")))) {
       findings.at(-1).severity = "low";
     }

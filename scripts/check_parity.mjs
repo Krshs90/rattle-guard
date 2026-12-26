@@ -119,4 +119,12 @@ for (const dir of dirs) {
     console.log(`ok   ${dir}: ${cli.findings.length} findings, ${cli.grade}`);
   }
 }
+
+// Work that grows with the square of a file's length shows only in a long one.
+const long = Array.from({ length: 30_000 }, (_, i) => `pub fn f${i}(x: u8) -> u8 {\n\n    x\n}\n`).join("");
+const start = performance.now();
+auditFiles({ "src/lib.rt": long }, "long", readSettings(""));
+const seconds = (performance.now() - start) / 1000;
+if (seconds > 6) fail(`a file of 150,000 lines takes the browser engine ${seconds.toFixed(1)} s`);
+else console.log(`ok   a file of 150,000 lines: ${seconds.toFixed(1)} s`);
 process.exit(failed ? 1 : 0);
