@@ -10,7 +10,8 @@ use std::path::Path;
 use crate::lexer::{clean_rt, is_ident_char, parse_fns, LineIndex};
 use crate::output::text::visible;
 use crate::scanner::{
-    constants, read_text_lossy, scan_path_with_options, source_files, spec_definitions, ScanOptions,
+    constants, file_is_total, read_text_lossy, scan_path_with_options, source_files,
+    spec_definitions, ScanOptions,
 };
 
 /// What makes a build rest on something unproved.
@@ -29,23 +30,42 @@ fn cited(body: &str) -> BTreeSet<String> {
     out
 }
 
-pub fn render(target: &Path, opts: &ScanOptions) -> io::Result<String> {
-    let report = scan_path_with_options(target, opts)?;
-    let mut contracts = String::new();
-    let mut count = 0usize;
-    let mut silent = Vec::new();
-    let mut wanted = BTreeSet::new();
-    let mut definitions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+/// A public contract, with all that it says.
+pub struct Contract {
+    pub file: String,
+    pub line: usize,
+    pub name: String,
+    /// The line that it starts on.
+    pub head: String,
+    clauses: Vec<String>,
+    cites: BTreeSet<String>,
+    /// Its types and clauses, and each definition that they cite, however deep.
+    pub says: String,
+}
 
+/// The contracts of a folder, the definitions that they may cite, and the
+/// places of public functions that say nothing.
+struct Found {
+    contracts: Vec<Contract>,
+    definitions: BTreeMap<String, Vec<(String, String)>>,
+    silent: Vec<String>,
+}
+
+fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
+    let mut out = Found {
+        contracts: Vec::new(),
+        definitions: BTreeMap::new(),
+        silent: Vec::new(),
+    };
     for (path, rel) in source_files(target, opts)? {
         let raw = read_text_lossy(&path)?;
         if rel.ends_with(".antt") {
             if rel.split('/').any(|seg| seg == "specs") {
                 for (name, line, text) in spec_definitions(&raw) {
-                    definitions
+                    out.definitions
                         .entry(name)
                         .or_default()
-                        .push(format!("{rel}:{line}  {}", text.trim().replace('\n', "")));
+                        .push((format!("{rel}:{line}"), text.trim().replace('\n', "")));
                 }
             }
             continue;
@@ -54,48 +74,114 @@ pub fn render(target: &Path, opts: &ScanOptions) -> io::Result<String> {
             continue;
         }
         for (name, line, text) in constants(&raw) {
-            definitions
+            out.definitions
                 .entry(name)
                 .or_default()
-                .push(format!("{rel}:{line}  {text}"));
+                .push((format!("{rel}:{line}"), text));
         }
-        let chars: Vec<char> = clean_rt(&raw).chars().collect();
+        let clean = clean_rt(&raw);
+        let chars: Vec<char> = clean.chars().collect();
         let lines = LineIndex::new(&chars);
+        let raw_lines: Vec<&str> = raw.lines().collect();
+        let all_total = file_is_total(&clean);
         for decl in parse_fns(&chars) {
             if !decl.is_pub && decl.name != "main" {
                 continue;
             }
-            let at = format!("{rel}:{}  {}", lines.locate(decl.offset).0, decl.name);
+            let line = lines.locate(decl.offset).0;
             if decl.clauses.is_empty() {
-                silent.push(at);
+                out.silent.push(format!("{rel}:{line}  {}", decl.name));
                 continue;
             }
-            count += 1;
-            let _ = writeln!(contracts, "  {}", visible(&at));
-            for clause in &decl.clauses {
-                wanted.extend(cited(&clause.body));
-                let _ = writeln!(
-                    contracts,
-                    "      {}{} {{ {} }}",
-                    clause.keyword,
-                    if clause.io { " io" } else { "" },
-                    visible(&clause.body)
-                );
-            }
+            let clauses: Vec<String> = decl
+                .clauses
+                .iter()
+                .map(|c| {
+                    let io = if c.io { " io" } else { "" };
+                    format!("{}{io} {{ {} }}", c.keyword, c.body)
+                })
+                .collect();
+            let marks: String = ["#[never_panics]", "#[unconfined]"]
+                .into_iter()
+                .filter(|m| decl.prefix.contains(m))
+                .collect();
+            let is_total = decl.is_total || (all_total && !decl.is_partial());
+            let params: Vec<&str> = decl.params.split_whitespace().collect();
+            out.contracts.push(Contract {
+                says: format!(
+                    "{marks} {is_total} {}({}) -> {}\n{}\n",
+                    decl.name,
+                    params.join(" "),
+                    decl.return_type.as_deref().unwrap_or("()"),
+                    clauses.join("\n")
+                ),
+                cites: decl.clauses.iter().flat_map(|c| cited(&c.body)).collect(),
+                file: rel.clone(),
+                line,
+                head: raw_lines.get(line - 1).unwrap_or(&"").trim().to_string(),
+                name: decl.name,
+                clauses,
+            });
         }
     }
+    Ok(out)
+}
 
-    // A definition can cite others, and those need reading too.
+/// Adds the names that these definitions cite in turn.
+fn all_cited(
+    wanted: &BTreeSet<String>,
+    definitions: &BTreeMap<String, Vec<(String, String)>>,
+) -> BTreeSet<String> {
+    let mut out = wanted.clone();
     let mut queue: Vec<String> = wanted.iter().cloned().collect();
     while let Some(name) = queue.pop() {
-        for text in definitions.get(&name).into_iter().flatten() {
+        for (_, text) in definitions.get(&name).into_iter().flatten() {
             for word in text.split(|c: char| !(is_ident_char(c) || c == '-')) {
-                if definitions.contains_key(word) && wanted.insert(word.to_string()) {
+                if definitions.contains_key(word) && out.insert(word.to_string()) {
                     queue.push(word.to_string());
                 }
             }
         }
     }
+    out
+}
+
+/// Each public contract, with all that it says.
+pub fn contracts(target: &Path, opts: &ScanOptions) -> io::Result<Vec<Contract>> {
+    let mut found = find(target, opts)?;
+    for contract in &mut found.contracts {
+        for name in all_cited(&contract.cites, &found.definitions) {
+            for (_, text) in found.definitions.get(&name).into_iter().flatten() {
+                contract.says.push_str(text);
+                contract.says.push('\n');
+            }
+        }
+    }
+    Ok(found.contracts)
+}
+
+pub fn render(target: &Path, opts: &ScanOptions) -> io::Result<String> {
+    let report = scan_path_with_options(target, opts)?;
+    let Found {
+        contracts: all,
+        definitions,
+        silent,
+    } = find(target, opts)?;
+    let count = all.len();
+    let mut contracts = String::new();
+    let mut wanted = BTreeSet::new();
+    for c in &all {
+        wanted.extend(c.cites.iter().cloned());
+        let _ = writeln!(
+            contracts,
+            "  {}",
+            visible(&format!("{}:{}  {}", c.file, c.line, c.name))
+        );
+        for clause in &c.clauses {
+            let _ = writeln!(contracts, "      {}", visible(clause));
+        }
+    }
+    let wanted = all_cited(&wanted, &definitions);
 
     let mut out = String::new();
     let _ = writeln!(
@@ -109,8 +195,8 @@ pub fn render(target: &Path, opts: &ScanOptions) -> io::Result<String> {
         wanted.iter().partition(|n| definitions.contains_key(*n));
     let _ = writeln!(out, "WHAT THEY CITE ({})", known.len());
     for name in known {
-        for text in &definitions[name] {
-            let _ = writeln!(out, "  {}", visible(text));
+        for (place, text) in &definitions[name] {
+            let _ = writeln!(out, "  {}", visible(&format!("{place}  {text}")));
         }
     }
     if !unknown.is_empty() {

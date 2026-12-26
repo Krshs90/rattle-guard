@@ -48,7 +48,7 @@ pub fn group(report: &mut AuditReport) {
     report.findings.retain(|f| !f.is_test_only());
     if report.findings.len() < all {
         report.notes.push(format!(
-            "{} finding(s) in tests count for nothing. --all shows them.",
+            "{} finding(s) in tests, or in folders named as wrong on purpose, count for nothing. --all shows them.",
             all - report.findings.len()
         ));
     }
@@ -96,10 +96,11 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 28] = [
+const ORDER: [(&str, &str); 29] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
     ("RG015", "this change lets the function do more than before"),
+    ("RG041", "nobody has approved this contract as it is now"),
     ("RG003", "nothing that this target builds is proved"),
     (
         "RG019",

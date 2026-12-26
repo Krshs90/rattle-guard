@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG022: Rewritten Contract in Diff in Rattle</title>
-  <meta name="description" content="In --diff mode, flags a pub fn whose ensures changed in a way that RG015 can&#x27;t call weaker. The new clause may be stronger, weaker or the same, so a…" />
+  <meta name="description" content="In --diff mode, flags a pub fn whose contract changed in a way that RG015 can&#x27;t judge, such as specs.Within x that became specs.Has x. The new clause may…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg022/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG022: Rewritten Contract in Diff in Rattle" />
-  <meta property="og:description" content="In --diff mode, flags a pub fn whose ensures changed in a way that RG015 can&#x27;t call weaker. The new clause may be stronger, weaker or the same, so a…" />
+  <meta property="og:description" content="In --diff mode, flags a pub fn whose contract changed in a way that RG015 can&#x27;t judge, such as specs.Within x that became specs.Has x. The new clause may…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg022/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG022 <span class="rule-sev is-warn">medium</span></p>
       <h1>Rewritten Contract in Diff</h1>
       <div class="rule-body">
-        <p>In <code>--diff</code> mode, flags a <code>pub fn</code> whose <code>ensures</code> changed in a way that <code>RG015</code> can't call weaker. The new clause may be stronger, weaker or the same, so a person should compare the two.</p>
+        <p>In <code>--diff</code> mode, flags a <code>pub fn</code> whose contract changed in a way that <code>RG015</code> can't judge, such as <code>specs.Within x</code> that became <code>specs.Has x</code>. The new clause may be stronger, weaker or the same, so a person should compare the two. A clause that surely says as much as before isn't flagged.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

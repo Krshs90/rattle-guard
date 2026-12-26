@@ -330,7 +330,7 @@ function renderReport(mount, fullReport, state) {
   if (report.inTests > 0) {
     card.append(el("p", {
       className: "status-line",
-      textContent: `${report.inTests} finding(s) in tests count for nothing and aren't shown.`,
+      textContent: `${report.inTests} finding(s) in tests, or in folders named as wrong on purpose, count for nothing and aren't shown.`,
     }));
   }
   if (report.findings.length === 0) {
@@ -499,6 +499,7 @@ async function auditGithub(slug, say) {
   const skipped = readable.length - sources.length;
   if (skipped > 0) settingsNote += ` Its settings leave out ${skipped} file(s): ${settings.ignore.join(", ")}.`;
   if (settings.disableRules.length > 0) settingsNote += ` They turn off ${settings.disableRules.join(", ")}.`;
+  if (settings.ownRules > 0) settingsNote += ` It has ${settings.ownRules} rule(s) of its own, which only the command line checks.`;
   const wanted = pickFiles(sources);
   if (wanted.length === 0) throw new Error(`There is nothing to check in ${slug}.${settingsNote}`);
 

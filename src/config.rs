@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::model::Severity;
+use crate::own::{OwnRule, Place, REQUIRED};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
@@ -10,6 +11,8 @@ pub struct Config {
     pub min_score: Option<u32>,
     pub min_covered: Option<u32>,
     pub fail_on: Option<Severity>,
+    /// Rules that the project made for itself.
+    pub rules: Vec<OwnRule>,
 }
 
 impl Config {
@@ -21,12 +24,34 @@ impl Config {
 
     pub fn parse_toml(src: &str) -> Result<Self, String> {
         let mut cfg = Config::default();
+        // The line of the rule that this is in.
+        let mut in_rule: Option<usize> = None;
 
         for (idx, raw_line) in src.lines().enumerate() {
             let line_no = idx + 1;
             let stripped = strip_comment(raw_line);
             let line = stripped.trim();
+            if line.replace(' ', "") == "[[rule]]" {
+                if cfg.rules.len() == MAX_RULES {
+                    return Err(format!("line {line_no}: more than {MAX_RULES} rules"));
+                }
+                cfg.rules.push(OwnRule {
+                    id: "",
+                    message: String::new(),
+                    severity: Severity::Medium,
+                    files: Vec::new(),
+                    forbid: Vec::new(),
+                    place: Place::Code,
+                    require: Vec::new(),
+                    min_strength: None,
+                });
+                in_rule = Some(line_no);
+                continue;
+            }
             if line.is_empty() || (line.starts_with('[') && line.ends_with(']')) {
+                if !line.is_empty() {
+                    in_rule = None;
+                }
                 continue;
             }
             let Some((key_raw, val_raw)) = line.split_once('=') else {
@@ -35,6 +60,10 @@ impl Config {
             let key = key_raw.trim();
             let val = val_raw.trim();
 
+            if let (Some(_), Some(rule)) = (in_rule, cfg.rules.last_mut()) {
+                read_rule(rule, key, val, line_no)?;
+                continue;
+            }
             match key {
                 "ignore" => cfg.ignore = parse_string_array(val, line_no)?,
                 "disable_rules" => {
@@ -69,8 +98,91 @@ impl Config {
             }
         }
 
+        for (i, rule) in cfg.rules.iter().enumerate() {
+            let name = if rule.id.is_empty() {
+                return Err(format!("rule {}: it needs an `id`", i + 1));
+            } else {
+                rule.id
+            };
+            if cfg.rules[..i].iter().any(|r| r.id == rule.id) {
+                return Err(format!("rule {name}: another one has that id"));
+            }
+            if rule.forbid.is_empty() && rule.require.is_empty() && rule.min_strength.is_none() {
+                return Err(format!(
+                    "rule {name}: it needs `forbid`, `require` or `min_strength`"
+                ));
+            }
+        }
         Ok(cfg)
     }
+}
+
+/// Each rule's id lives as long as the program, so there is a limit to them.
+const MAX_RULES: usize = 100;
+
+fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result<(), String> {
+    let list = |val: &str| {
+        if val.starts_with('[') {
+            parse_string_array(val, line_no)
+        } else {
+            parse_string(val, line_no).map(|one| vec![one])
+        }
+    };
+    match key {
+        "id" => {
+            let id = parse_string(val, line_no)?;
+            let is_plain = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-';
+            if id.is_empty() || id.len() > 32 || !id.chars().all(is_plain) || id.starts_with("RG") {
+                return Err(format!(
+                    "line {line_no}: an id has capitals, digits and `-`, and doesn't start with RG"
+                ));
+            }
+            rule.id = Box::leak(id.into_boxed_str());
+        }
+        "message" => rule.message = parse_string(val, line_no)?,
+        "severity" => {
+            let s = parse_string(val, line_no)?;
+            rule.severity = Severity::parse(&s)
+                .ok_or_else(|| format!("line {line_no}: invalid severity '{s}'"))?;
+        }
+        "files" => rule.files = list(val)?,
+        "forbid" => {
+            rule.forbid = list(val)?;
+            if rule
+                .forbid
+                .iter()
+                .any(|f| f.replace('*', "").trim().is_empty())
+            {
+                return Err(format!("line {line_no}: `forbid` needs some text"));
+            }
+        }
+        "in" => {
+            let s = parse_string(val, line_no)?;
+            rule.place = Place::read(&s).ok_or_else(|| {
+                format!("line {line_no}: `in` is code, contracts, proofs or builds, and not '{s}'")
+            })?;
+        }
+        "require" => {
+            rule.require = list(val)?;
+            if let Some(odd) = rule
+                .require
+                .iter()
+                .find(|r| !REQUIRED.contains(&r.as_str()))
+            {
+                return Err(format!(
+                    "line {line_no}: can't require '{odd}'; it can be {}",
+                    REQUIRED.join(", ")
+                ));
+            }
+        }
+        "min_strength" => {
+            let n = val.parse::<u32>().ok().filter(|n| (1..=100).contains(n));
+            rule.min_strength =
+                Some(n.ok_or_else(|| format!("line {line_no}: min_strength must be in 1..=100"))?);
+        }
+        other => return Err(format!("line {line_no}: a rule has no key '{other}'")),
+    }
+    Ok(())
 }
 
 fn strip_comment(line: &str) -> String {

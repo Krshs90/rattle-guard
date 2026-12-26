@@ -14,6 +14,8 @@ pub struct Target {
     pub lines: (usize, usize),
     pub is_test: bool,
     pub is_unproved: bool,
+    /// Whether it makes a program, and not a library.
+    pub is_program: bool,
     /// The target whose proofs this one checks, for a `theorem_test`.
     pub checks: Option<String>,
     /// The rule and its arguments, apart from those that change no meaning.
@@ -81,8 +83,20 @@ impl Targets {
     }
 }
 
+/// Whether a folder of this file is for examples or benchmarks.
+pub fn is_for_show(file: &str) -> bool {
+    file.rsplit_once('/').is_some_and(|(folders, _)| {
+        folders.split('/').any(|seg| {
+            matches!(
+                seg,
+                "example" | "examples" | "demo" | "demos" | "bench" | "benches" | "benchmarks"
+            )
+        })
+    })
+}
+
 /// Arguments that two builds of one program may differ in.
-const FREE: [&str; 9] = [
+const FREE: [&str; 10] = [
     "name",
     "proved",
     "o3",
@@ -92,6 +106,7 @@ const FREE: [&str; 9] = [
     "size",
     "timeout",
     "whole_program",
+    "unproved_tests",
 ];
 
 /// The settings that make a target promise less.
@@ -209,6 +224,7 @@ fn target(
         lines,
         is_test,
         is_unproved,
+        is_program: last.ends_with("_binary"),
         checks: of.filter(|_| last == "theorem_test"),
         same,
     })

@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG015: Weakened Contract in Diff in Rattle</title>
-  <meta name="description" content="In --diff &lt;BASE_REF&gt; mode, compares modified .rt files against the same file at the merge base and flags existing pub fn declarations that: - removed…" />
+  <meta name="description" content="In --diff &lt;BASE_REF&gt; mode, compares each public function with what it was at the merge base, and flags one that: - lost #[total], #[never_panics]…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg015/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG015: Weakened Contract in Diff in Rattle" />
-  <meta property="og:description" content="In --diff &lt;BASE_REF&gt; mode, compares modified .rt files against the same file at the merge base and flags existing pub fn declarations that: - removed…" />
+  <meta property="og:description" content="In --diff &lt;BASE_REF&gt; mode, compares each public function with what it was at the merge base, and flags one that: - lost #[total], #[never_panics]…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg015/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,12 +37,14 @@
       <p class="eyebrow">RG015 <span class="rule-sev is-high">high</span></p>
       <h1>Weakened Contract in Diff</h1>
       <div class="rule-body">
-        <p>In <code>--diff &lt;BASE_REF&gt;</code> mode, compares modified <code>.rt</code> files against the same file at the merge base and flags existing <code>pub fn</code> declarations that:
-- removed <code>#[total]</code> (or module <code>#![total]</code>),
-- removed <code>ensures</code> completely,
-- dropped postcondition conjuncts (joined by <code>×</code>),
-- no longer say what <code>result</code> equals, or
-- added a new <code>requires</code> precondition.</p>
+        <p>In <code>--diff &lt;BASE_REF&gt;</code> mode, compares each public function with what it was at the merge base, and flags one that:
+- lost <code>#[total]</code>, <code>#[never_panics]</code>, <code>panics_only_if</code>, <code>always</code> or <code>limited_to</code>,
+- lost an <code>ensures</code> or part of one,
+- says it only under a new condition, or with a way out: <code>P</code> became <code>x ≡ 0 → P</code> or <code>P ⊎ Q</code>,
+- no longer says what <code>result</code> equals, or
+- asks more of its callers in a <code>requires</code>.</p>
+        <p>It compares what the clauses mean, and not their text. These aren't flagged: another order or layout, another name for a parameter or a variable, <code>result ≡ 64</code> where it said <code>result ≤ 64</code>, or a <code>requires</code> with a higher limit. Names of your own, such as <code>specs.Sorted</code>, are only the same if they are written the same.</p>
+        <p>It follows a function to a file with another name, or to another file if only one function there has its name and types.</p>
         <p>It also flags a contract whose own text stayed the same, if a definition or a constant that it cites changed so that it says less: some call that the change was tried on has every old answer and at least one new one. A change that swaps one answer for another is left to <code>RG028</code>.</p>
       </div>
       <aside class="rule-try">

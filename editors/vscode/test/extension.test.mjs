@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import Module from "node:module";
 import { test } from "node:test";
 
-import { check, contractAt, labLink, readSettings, wordsOf } from "../check.mjs";
+import { check, contractAt, labLink, overview, readSettings, wordsOf } from "../check.mjs";
 
 const LOOSE = "pub fn f(x: u8) -> u8 ensures { x ≤ result } { x }\n";
 
@@ -48,6 +48,22 @@ test("offers fixes at the editor's own offsets", () => {
   ]);
 });
 
+test("sums up a folder for the side panel", () => {
+  const files = {
+    "src/lib.rt": "#[total]\npub fn f(x: u8) -> u8 ensures { x ≤ result } { x }\n#[total]\npub fn g(x: u8) -> u8 ensures { result ≡ x } { x }\n",
+    "gen/a.rt": "pub fn h() -> u8 ensures { ⊤ } { 0 }\n",
+    "BUILD.bazel": "rattle_binary(\n    name = \"a\",\n    proved = False,\n)\n",
+  };
+  const all = overview(files, 'ignore = ["gen"]\n');
+  assert.equal(all.score, "49/100 (F), 100% covered");
+  assert.deepEqual(all.findings.map((g) => [g.name, g.items[0].file, g.items[0].line]).at(0), ["Critical", "BUILD.bazel", 3]);
+  assert.deepEqual(all.contracts.map((g) => [g.name, g.note, g.items[0].name]), [
+    ["Let wrong answers through", "1 contract", "f"], ["One answer fits", "1 contract", "g"],
+  ]);
+  assert.match(all.contracts[0].items[0].note, /^refuses \d+%$/);
+  assert.equal(overview({ "src/a.rt": "fn main() {}\n" }).score, "No score");
+});
+
 test("splits a command without a shell", () => {
   assert.deepEqual(wordsOf(`bazel build "//a b:c" --x='1 2' $HOME;rm`), ["bazel", "build", "//a b:c", "--x=1 2", "$HOME;rm"]);
   assert.deepEqual(wordsOf("  "), []);
@@ -63,6 +79,7 @@ test("follows the editor", async () => {
   let provider;
   let opened;
   const ran = [];
+  const trees = {};
   const settings = {};
   const open = (path, text) => {
     const document = {
@@ -84,7 +101,11 @@ test("follows the editor", async () => {
     EventEmitter: class { event = () => ({ dispose() {} }); fire() {} dispose() {} },
     Uri: { parse: (text) => ({ toString: () => text }), joinPath: (base, ...parts) => uri([base.path, ...parts].join("/").replace(/\/+/g, "/").replace(/(.)\/$/, "$1")) },
     env: { openExternal: (to) => { opened = String(to); } },
-    window: { activeTextEditor: undefined, showInformationMessage() {}, showErrorMessage: async () => { on.missing = true; }, showInputBox: async () => 'bazel build "//a b"' },
+    TreeItem: class { constructor(label, state) { Object.assign(this, { label, state }); } },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    ThemeIcon: class { constructor(id) { this.id = id; } },
+    ThemeColor: class {},
+    window: { createTreeView: (id, { treeDataProvider }) => (trees[id] = { visible: true, tree: treeDataProvider, onDidChangeVisibility: () => ({ dispose() {} }), dispose() {} }), activeTextEditor: undefined, showInformationMessage() {}, showErrorMessage: async () => { on.missing = true; }, showInputBox: async () => 'bazel build "//a b"' },
     commands: { registerCommand: (name, fn) => { on[name] = fn; return { dispose() {} }; } },
     MarkdownString: class { appendText(text) { this.text = text; } },
     Hover: class { constructor(contents) { this.contents = contents; } },
@@ -108,10 +129,11 @@ test("follows the editor", async () => {
       getWorkspaceFolder: (u) => (u.path.startsWith("/w/") ? { uri: { ...uri("/w"), scheme: "file", fsPath: "/w" } } : undefined),
       asRelativePath: (u) => u.path.slice(3),
       getConfiguration: () => ({ get: (name, fallback) => settings[name] ?? fallback }),
-      findFiles: async ({ root }) => Object.keys(disk).filter((p) => p.startsWith(root.path)).map(uri),
+      workspaceFolders: [{ name: "w", uri: uri("/w"), path: "/w" }],
+      findFiles: async ({ root: { path } }) => Object.keys(disk).filter((p) => p.startsWith(path)).map(uri),
       fs: { readFile: async (u) => { if (!(u.path in disk)) throw new Error("gone"); return new TextEncoder().encode(disk[u.path]); } },
       createFileSystemWatcher: () => ({ onDidChange: listen("disk"), onDidCreate: listen("made"), onDidDelete: listen("deleted"), dispose() {} }),
-      onDidOpenTextDocument: listen("open"), onDidChangeTextDocument: listen("change"), onDidCloseTextDocument: listen("close"), onDidChangeConfiguration: listen("settings"),
+      onDidSaveTextDocument: listen("save"), onDidOpenTextDocument: listen("open"), onDidChangeTextDocument: listen("change"), onDidCloseTextDocument: listen("close"), onDidChangeConfiguration: listen("settings"),
     },
   };
   const load = Module._load;
@@ -126,6 +148,13 @@ test("follows the editor", async () => {
   await settle();
   const lenses = () => provider.provideCodeLenses(lib).map((l) => l.command.title);
   assert.match(lenses()[0], /^\$\(check\) One answer fits/);
+
+  const { tree } = trees["rattleGuard.contracts"];
+  const [group] = tree.getChildren();
+  const row = tree.getTreeItem(tree.getChildren(group)[0]);
+  assert.deepEqual([tree.getTreeItem(group).label, row.label, row.description], ["One answer fits", "f", "refuses 100%"]);
+  assert.equal(row.command.arguments[0].path, "/w/src/lib.rt");
+  assert.equal(trees["rattleGuard.findings"].description, "100/100 (A+), 100% covered");
 
   // The definition gets weaker on disk, and then again in an open editor.
   disk["/w/specs/Lib.antt"] = "pub Ok : ℕ → ℕ → Type 0\nOk x r = x ≤ r\n";

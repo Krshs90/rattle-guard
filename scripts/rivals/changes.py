@@ -10,6 +10,7 @@ import json
 import random
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -34,6 +35,7 @@ class Function(NamedTuple):
     clauses: list[Clause]
 
 
+@lru_cache(maxsize=8)
 def mask(text: str) -> str:
     """The same length, with comments, strings and character literals blanked."""
     out = list(text)
@@ -191,6 +193,92 @@ def in_builds(text: str):
 GOOD = {"Brackets around a definition", "A comment in a build file"}
 
 
+# The kinds that the second held-out set has besides, picked by `--more`.
+
+def name_in(text: str, old: str, new: str) -> str:
+    return re.sub(rf"(?<![\w.]){re.escape(old)}(?!\w)", new, text)
+
+
+def weaker_too(text: str, f: Function):
+    promises = [c for c in f.clauses if c.word == "ensures" and " io" not in text[c.start:c.body_at]]
+    numbers = [name for name, ty in f.params if ty in UNSIGNED]
+    for c in promises:
+        if "--" in c.body or "//" in c.body:
+            continue
+        body = c.body.strip()
+        yield "An escape beside a promise", c.body_at, c.end - 1, f" ({body}) ⊎ ⊤ "
+        if numbers and not re.search(r":", body):
+            yield "A promise for one input only", c.body_at, c.end - 1, f" {numbers[0]} ≡ 0 → ({body}) "
+        if text[c.start - 1] in " \n" and text[c.end:c.end + 1] in ("\n", ""):
+            yield "A promise becomes a comment", c.start, c.end, "\n".join("// " + line for line in text[c.start:c.end].split("\n"))
+        sides = split(bare(c.body), "≡")
+        if plain(c.body) and len(split(c.body, "×")) == 1 and len(sides) == 2 and sides[0] == "result" and f.result in UNSIGNED:
+            yield "Equal becomes at least", c.body_at, c.end - 1, f" {sides[1]} ≤ result "
+    since = max(0, f.at - 300)
+    before = text[since:f.at]
+    m = re.search(r"#\[total\]\n[ \t]*((?:#\[[^\]\n]*\]\n[ \t]*)*)$", before)
+    if m and "#![total]" not in text:
+        yield "Nothing says that it ends", since + m.start(), f.at, m.group(1)
+
+
+def harmless_too(text: str, f: Function):
+    end = f.clauses[-1].end
+    brace = text.index("{", end)
+    yield "A new line in the body", brace + 1, brace + 1, "\n    let _spare = 0u8;"
+    stop = closing(mask(text[:brace + 6000]), brace)
+    if stop and f.params:
+        old = f.params[0][0]
+        whole = text[f.at:stop]
+        # `x.y` and `x:` in a struct would need more care than a name for a name.
+        if len(old) > 1 and not re.search(rf"\b{old}\s*[:,}}]", text[brace:stop]) and f"{{{old}" not in whole and '"' not in whole:
+            yield "A parameter has a new name", f.at, stop, name_in(whole, old, f"{old}_given")
+    for c in f.clauses:
+        m = re.fullmatch(r"\s*result ≤ ([\w. ()+*]+?)\s*", c.body)
+        if c.word == "ensures" and m:
+            yield "At most becomes equal", c.body_at, c.end - 1, f" result ≡ {m.group(1)} "
+
+
+def in_specs_too(text: str):
+    code = re.sub(r"--[^\n]*", lambda m: " " * len(m.group()), text)
+    for m in re.finditer(r"^(?:\w+ )*pub (\w+) :[^\n]*→ Type 0\n((?:\1 [^\n]+(?:\n [^\n]*)*\n)+)", code, flags=re.M):
+        rows = list(re.finditer(rf"^{re.escape(m.group(1))} [^=\n]*? = ([^\n]+(?:\n [^\n]*)*)$", m.group(2), flags=re.M))
+        for row in rows:
+            at = m.start(2) + row.start(1)
+            to = m.start(2) + row.end(1)
+            if len(rows) > 1 and row.group(1).strip() not in ("⊤", "⊥"):
+                yield "One case of a definition becomes always true", at, to, "⊤"
+        yield "A comment by a definition", m.start(), m.start(), "-- Contracts cite this.\n"
+
+
+def in_proofs(text: str):
+    code = re.sub(r"--[^\n]*", lambda m: " " * len(m.group()), text)
+    for m in re.finditer(r"^pub (\w+) :[^\n]*(?:\n [^\n]*)*\n\1(?: \w+)* = ([^\n]+)\n(?! )", code, flags=re.M):
+        if "Type" not in m.group(0):
+            yield "A proof is left unfinished", m.start(2), m.end(2), "?todo"
+
+
+def in_builds_too(text: str):
+    code = re.sub(r"#[^\n]*", lambda m: " " * len(m.group()), text)
+    for m in re.finditer(r"^rattle_library\(\n", code, flags=re.M):
+        end = closing(code, m.end() - 2)
+        if "proved" not in code[m.start():end]:
+            yield "A module is left out of the proof", m.end(), m.end(), '    unproved = ["extra"],\n'
+
+
+def moved(found: list, name: str):
+    """The same edit, or none, in a file that gets another name."""
+    to = re.sub(r"(\w+)\.rt$", r"\1_next.rt", name)
+    if name.rsplit("/", 1)[-1] in ("lib.rt", "main.rt", "mod.rt"):
+        return
+    drops = [e for e in found if e[0] in ("A promise is gone", "Part of a promise is gone")]
+    if drops:
+        yield "A promise is gone, and the file has a new name", True, *drops[0][2:], to
+    yield "A file has a new name", False, 0, 0, "", to
+
+
+GOOD_TOO = {"A comment by a definition"}
+
+
 def crate(path: Path, project: Path) -> Path | None:
     for folder in path.parents:
         if (folder / "BUILD.bazel").exists() or (folder / "BUILD").exists():
@@ -206,7 +294,7 @@ def kept(folder: Path) -> list[Path]:
                   and (p.suffix in (".rt", ".antt", ".bzl") or p.name in ("BUILD", "BUILD.bazel")))
 
 
-def find(root: Path, seed: str, each: int) -> list[dict]:
+def find(root: Path, seed: str, each: int, more: bool = False) -> list[dict]:
     pools: dict[tuple[str, bool], list] = {}
     sizes: dict[Path, int] = {}
     for project in sorted(p for p in root.iterdir() if p.is_dir()):
@@ -228,12 +316,29 @@ def find(root: Path, seed: str, each: int) -> list[dict]:
             else:
                 edits = in_specs(text) if path.suffix == ".antt" else in_builds(text)
                 found = [(kind, kind not in GOOD, *edit) for kind, *edit in edits]
-            for kind, bad, start, end, new in found:
-                if text[start:end] == new:
+            if more:
+                rel = str(path.relative_to(home))
+                if path.suffix == ".rt":
+                    for f in functions(text):
+                        if text[f.at:].startswith("pub"):
+                            found += [(kind, True, *edit) for kind, *edit in weaker_too(text, f)]
+                            found += [(kind, False, *edit) for kind, *edit in harmless_too(text, f)]
+                    if any(kind not in ("A new demand on callers",) for kind, *_ in found):
+                        found += moved(found, rel)
+                elif path.suffix == ".antt":
+                    if "specs/" in rel:
+                        found += [(kind, kind not in GOOD_TOO, *edit) for kind, *edit in in_specs_too(text)]
+                    if "proofs/" in rel:
+                        found += [(kind, True, *edit) for kind, *edit in in_proofs(text)]
+                else:
+                    found += [(kind, True, *edit) for kind, *edit in in_builds_too(text)]
+            for kind, bad, start, end, new, *to in found:
+                if text[start:end] == new and not to:
                     continue
                 pools.setdefault((kind, bad), []).append({
                     "kind": kind, "weaker": bad, "project": project.name, "crate": str(home.relative_to(root)),
                     "file": str(path.relative_to(home)), "start": start, "end": end, "old": text[start:end], "new": new,
+                    **({"to": to[0]} if to else {}),
                 })
     out = []
     for (kind, bad), pool in sorted(pools.items()):
@@ -254,8 +359,9 @@ def main() -> None:
     p.add_argument("projects", type=Path)
     p.add_argument("--seed", default="1")
     p.add_argument("--each", type=int, default=12, help="how many of each kind")
+    p.add_argument("--more", action="store_true", help="also the kinds that the second held-out set added")
     args = p.parse_args()
-    cases = find(args.projects, args.seed, args.each)
+    cases = find(args.projects, args.seed, args.each, args.more)
     pins = {}
     for project in sorted({c["project"] for c in cases}):
         pins[project] = subprocess.run(["git", "-C", args.projects / project, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()

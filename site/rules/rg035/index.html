@@ -37,7 +37,7 @@
       <p class="eyebrow">RG035 <span class="rule-sev is-warn">medium</span></p>
       <h1>Proofs That the Build Skips</h1>
       <div class="rule-body">
-        <p>Flags <code>proves_on_build = False</code>, where a build passes with no word on the proofs, a non-empty <code>unproved_tests</code>, and <code>rattle_join</code>, which never checks a proof. It is INFO for a test, and where a <code>theorem_test</code> in the same file checks the target.</p>
+        <p>Flags <code>proves_on_build = False</code>, where a build passes with no word on the proofs, a non-empty <code>unproved_tests</code>, and <code>rattle_join</code>, which never checks a proof. It is INFO for a test, for <code>unproved_tests</code>, which leaves out tests alone, and where a <code>theorem_test</code> in the same file checks the target.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>rattle_library(
     name = &quot;demo&quot;,

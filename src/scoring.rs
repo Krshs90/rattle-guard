@@ -1,5 +1,5 @@
 use crate::model::{CrateMetrics, Finding, Severity, SeverityCounts, TcbStatus};
-use crate::rules::ONLY_COVERAGE;
+use crate::rules::{is_own, ONLY_COVERAGE};
 
 pub struct ScoreResult {
     pub scored: bool,
@@ -26,7 +26,7 @@ pub fn compute_score(findings: &[Finding], metrics: &CrateMetrics) -> ScoreResul
     }
     let wrong: Vec<Finding> = findings
         .iter()
-        .filter(|f| !ONLY_COVERAGE.contains(&f.rule_id))
+        .filter(|f| !ONLY_COVERAGE.contains(&f.rule_id) && !is_own(f.rule_id))
         .cloned()
         .collect();
     let counts = SeverityCounts::from_findings(&wrong);
@@ -84,7 +84,7 @@ pub fn compute_score(findings: &[Finding], metrics: &CrateMetrics) -> ScoreResul
         TcbStatus::UnverifiedOrCompromised
     } else if counts.high > 0 || counts.medium > 0 {
         TcbStatus::ReviewRequired
-    } else if !findings.is_empty() {
+    } else if findings.iter().any(|f| !is_own(f.rule_id)) {
         TcbStatus::MinorFindings
     } else {
         TcbStatus::NoFindings

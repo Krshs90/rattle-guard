@@ -3,6 +3,7 @@ pub mod github;
 pub mod gitlab;
 pub mod html;
 pub mod json;
+pub mod map;
 pub mod markdown;
 pub mod pretty;
 pub mod sarif;

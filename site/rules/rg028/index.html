@@ -38,6 +38,7 @@
       <h1>Meaning Changed Beneath a Contract</h1>
       <div class="rule-body">
         <p>In <code>--diff</code> mode, flags a definition in <code>specs/</code> whose text changed, and a constant with a new value that a contract in the same file cites as <code>types.NAME</code>. The contracts themselves look untouched in the diff. Comments and spacing don't count as a change.</p>
+        <p>Outside of <code>specs/</code>, definitions mostly help a proof and change a lot, so only two changes count there: a definition that now holds for everything, or for one more case, and a statement about a program's guarantee, such as <code>claim : main-guarantee ≡ ..</code>, that says something else.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

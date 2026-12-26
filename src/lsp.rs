@@ -17,7 +17,7 @@ use crate::model::Severity;
 use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::passes::{self, Entry};
-use crate::rules::{rule_by_id, RULES_URL};
+use crate::rules::{rule_by_id, url};
 use crate::says::{self, Says};
 use crate::scanner::{check_text, read_text_lossy, source_files, ScanOptions, TOOL_VERSION};
 use crate::specs::{crate_of, read_all, Specs};
@@ -204,10 +204,10 @@ impl Server {
                 };
                 let rule = rule_by_id(f.rule_id);
                 format!(
-                    "{{\"range\":{},\"severity\":{level},\"code\":\"{}\",\"codeDescription\":{{\"href\":\"{RULES_URL}{}/\"}},\"source\":\"rattle-guard\",\"message\":{}}}",
+                    "{{\"range\":{},\"severity\":{level},\"code\":\"{}\",\"codeDescription\":{{\"href\":\"{}\"}},\"source\":\"rattle-guard\",\"message\":{}}}",
                     range(line, self.width(start), self.width(text)),
                     f.rule_id,
-                    f.rule_id.to_lowercase(),
+                    url(f.rule_id),
                     quoted(&format!("{}\n{}", f.message, rule.remediation)),
                 )
             })

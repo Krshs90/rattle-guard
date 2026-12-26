@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import threading
 from pathlib import Path
 
@@ -438,6 +439,22 @@ def main() -> None:
             {"note": "And now?", "cmd": "rattle-guard strength .", "out": show(repo, STRENGTH)[:3], "pace": 0.09, "hold": 5.0, "last": True},
         ]
         encode(film_terminal(browser, tmp_path / "fix-film", 400, scenes, "bytes"), assets / "fix.gif", 64)
+        # What an agent hears after an edit, and how to find it if nobody did.
+        repo = tmp_path / "guard"
+        change(repo, *[{"src/lib.rt": BEFORE}] * 2)
+        (repo / "src/lib.rt").write_text(BOUND, encoding="utf-8")
+        (repo / "edit.json").write_text(json.dumps({"hook_event_name": "PostToolUse", "cwd": str(repo), "tool_input": {"file_path": "src/lib.rt"}}))
+        heard = subprocess.run([BIN, "hook"], cwd=repo, input=(repo / "edit.json").read_text(), capture_output=True, text=True).stderr
+        (repo / "edit.json").unlink()
+        said = [html.escape(line) for part in heard.splitlines() for line in textwrap.wrap(part, 112, subsequent_indent="  ")]
+        subprocess.run(["git", "-c", "user.name=Agent", "-c", "user.email=a@example.com", "commit", "-qam", "Make the build pass"], cwd=repo, check=True)
+        found = subprocess.run([BIN, "history", "."], cwd=repo, capture_output=True, text=True).stdout
+        found = [html.escape(line) for part in found.splitlines()[2:9] for line in (textwrap.wrap(part.strip(), 112, subsequent_indent=" " * 6, initial_indent=part[: len(part) - len(part.lstrip())]) or [""])]
+        scenes = [
+            {"note": "An agent changes a contract to get its build to pass. It hears this:", "cmd": "rattle-guard hook < edit.json", "out": said, "pace": 0.09, "hold": 7.0},
+            {"note": "Nobody had the hook on? Find the commit later", "cmd": "rattle-guard history .", "out": found, "pace": 0.09, "hold": 6.0, "last": True},
+        ]
+        encode(film_terminal(browser, tmp_path / "guard-film", 310, scenes, "bytes"), assets / "guard.gif", 64)
         if os.environ.get("ANTT"):
             repo = tmp_path / "rewrite"
             change(repo, {"src/lib.rt": OLD}, {"src/lib.rt": NEW})
@@ -446,7 +463,7 @@ def main() -> None:
                 {"note": "Ask AnTT, for every input", "cmd": PROVE, "out": show(repo, PROVE), "pace": 0.09, "hold": 7.0, "last": True},
             ]
             encode(film_terminal(browser, tmp_path / "prove", 470, scenes), assets / "prove.gif", 64)
-        for name in ("cheat.gif", "fix.gif", "prove.gif", "suggest.gif", "vscode.gif"):
+        for name in ("cheat.gif", "fix.gif", "guard.gif", "prove.gif", "suggest.gif", "vscode.gif"):
             shutil.copy(assets / name, ROOT / "site" / name)
         film_lab(browser, tmp_path / "lab", assets / "lab.gif")
         shutil.copy(assets / "lab.gif", ROOT / "site/lab.gif")

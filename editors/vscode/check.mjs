@@ -83,3 +83,43 @@ export function labLink(contract) {
   const code = Buffer.from(contract, "utf8").toString("base64url");
   return `https://krshs90.github.io/rattle-guard/#lab=${code}`;
 }
+
+const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const LEVELS = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
+
+// A whole folder for the side panel: its score, its findings and its contracts,
+// weakest first. `files` has each file's text by its path.
+export function overview(files, toml = "") {
+  const { ignore, disabled } = readSettings(toml);
+  const kept = Object.fromEntries(Object.entries(files).filter(([path]) => !ignore.some((p) => isUnder(path, p))));
+  const report = auditFiles(kept, "", { ignore: [], disableRules: [...disabled] });
+  const score = report.trustScore === null ? "No score" : `${report.trustScore}/100${report.grade === "N/A" ? "" : ` (${report.grade})`}`;
+  const covered = report.coveredPct === null ? "" : `${report.coveredPct}% covered`;
+  const findings = Object.entries(LEVELS).map(([severity, name]) => {
+    const all = report.findings.filter((f) => f.severity === severity);
+    return {
+      name, severity, note: counted(all.length, "finding"),
+      items: all.map((f) => ({ name: f.title, note: `${f.file}:${f.line}`, about: `${f.message}\n\n${f.remediation}`, rule: f.ruleId, file: f.file, line: f.line })),
+    };
+  }).filter((g) => g.items.length);
+  const isTest = (path) => /(^|\/)(tests?|fixtures|testdata)\//.test(path);
+  const contracts = passes(kept).functions.filter((f) => !isTest(f.file)).map((f) => {
+    const said = answers(f);
+    // A way out counts as weak, and what can't be tried goes last.
+    const refuses = f.verdict === "several" ? f.strength : f.verdict === "always" ? 0 : said && !said.loose ? 100 : null;
+    return { name: f.name, file: f.file, line: f.line, refuses, note: refuses === null ? "not decided" : `refuses ${refuses}%`, about: said?.text ?? "This contract is too complex to try values in." };
+  }).sort((a, b) => (a.refuses ?? 101) - (b.refuses ?? 101) || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  const group = (name, severity, wanted) => {
+    const items = contracts.filter(wanted);
+    return { name, severity, note: counted(items.length, "contract"), items };
+  };
+  return {
+    score: [score, covered].filter(Boolean).join(", "),
+    findings,
+    contracts: [
+      group("Let wrong answers through", "medium", (c) => c.refuses !== null && c.refuses < 100),
+      group("One answer fits", "good", (c) => c.refuses === 100),
+      group("Not decided", "info", (c) => c.refuses === null),
+    ].filter((g) => g.items.length),
+  };
+}

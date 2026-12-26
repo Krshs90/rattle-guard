@@ -40,6 +40,7 @@
       <p>If you use one that isn't tested, please <a href="https://github.com/Krshs90/rattle-guard/issues">say how it went</a>.</p>
       <h2 id="vs-code-and-editors-built-on-it">VS Code and editors built on it</h2>
       <p>In VS Code, install <a href="https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard">Rattle Guard</a> from the Marketplace. In the others, download the <code>.vsix</code> from the <a href="https://github.com/Krshs90/rattle-guard/releases/latest">latest release</a>. Open the Extensions panel, choose <strong>Install from VSIX</strong> in its <code>…</code> menu, and pick the file. It needs nothing else for findings, answers and fixes.</p>
+      <p>The shield in the activity bar opens a panel for the whole folder: its score, its findings, and each contract by how much of what is wrong it refuses, weakest first. A click leads to the code.</p>
       <p>Two commands need the <code>rattle-guard</code> program, and a folder that you trust. <strong>Prove This Crate's Contracts with AnTT</strong> runs <code>prove</code>. <strong>Test This File's Proofs with Mistakes</strong> asks for your build command and runs <code>mutate</code>.</p>
       <h2 id="the-language-server">The language server</h2>
       <p>The rest use <code>rattle-guard lsp</code>, so <a href="https://github.com/Krshs90/rattle-guard/blob/main/README.md#install">install <code>rattle-guard</code></a> first, version 0.7.0 or later. It works beside other Rattle language servers, such as one that completes code.</p>

@@ -188,7 +188,11 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 - `rattle-guard scan . --prove` has AnTT prove what findings say about contracts
 - `rattle-guard prove . --diff main` has AnTT prove that a rewritten contract isn't weaker
 - `rattle-guard init --badge` sets up the check of each pull request on GitHub
-- `rattle-guard mcp .` serves these checks to a coding agent
+- `rattle-guard mcp .` serves these checks to a coding agent, and `rattle-guard hook` stops one whose edit makes a contract promise less
+- `rattle-guard history .` finds the commits that made a contract promise less
+- `rattle-guard allows . --answer "larger(1, 2) = 2"` says if a contract allows an answer
+- `rattle-guard review . --approve` writes down which contracts a person has read, so that a scan can say when one changes
+- `rattle-guard deps . --map trust.html` draws what the proofs rest on
 
 ## Docs
 

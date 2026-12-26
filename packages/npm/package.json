@@ -1,6 +1,6 @@
 {
   "name": "rattle-guard",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Finds Rattle contracts that say less than they seem to, and builds that skip proofs",
   "keywords": ["rattle", "antt", "formal-verification", "contracts", "linter"],
   "homepage": "https://krshs90.github.io/rattle-guard/",

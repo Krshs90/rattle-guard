@@ -52,6 +52,11 @@ rattle-guard prove . --diff origin/main             # have AnTT prove that a rew
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
 rattle-guard review .                               # print what a person still has to read
+rattle-guard review . --approve                     # write down that you have, and hear when one changes
+rattle-guard history .                              # which commit made a contract promise less
+rattle-guard allows . --answer &quot;larger(1, 2) = 2&quot;   # whether a contract allows an answer
+rattle-guard deps . --map trust.html                # a picture of what the proofs rest on
+rattle-guard scan . --watch                         # scan again whenever you save
 rattle-guard explain RG021                          # one rule and its fix</code></pre>
       <p><code>prove</code> needs AnTT and <code>mutate</code> needs your build. The rest need nothing.</p>
       <p>To gate a build, add <code>--min-score 80</code>, <code>--min-covered 50</code>, <code>--fail-on high</code> or <code>--strict</code>. Exit code 1 is a failed gate, and 2 means that it couldn't run. <code>--html FILE</code> writes a one-file report, and <code>--format</code> takes:</p>
@@ -82,6 +87,11 @@ fail_on = &quot;high&quot;</code></pre>
       <p>It evaluates contracts over whole numbers, booleans, <code>Option</code>s and lists of numbers, follows definitions with cases and ones that call themselves, and recognizes contracts that say outright what <code>result</code> equals. It says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add <code>--strict</code> to a <code>--diff</code> to fail when a change lets in new answers.</p>
       <p>The <a href="https://krshs90.github.io/rattle-guard/?tab=lab">contract lab</a> does the same in your browser:</p>
       <img src="../lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." loading="lazy" />
+      <p>To ask about one answer, use <code>allows</code>. It says what the contract allows, and not what the code does, so it's a quick way to test a contract with answers that you know:</p>
+      <pre class="rule-code" tabindex="0"><code>$ rattle-guard allows . --answer &quot;larger(1, 2) = 2&quot; --answer &quot;larger(1, 2) = 1&quot;
+larger(1, 2) = 2: allowed  (src/lib.rt:3)
+larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
+      <p>It takes numbers, <code>true</code>, <code>false</code>, <code>None</code>, <code>Some 1</code> and short lists such as <code>[1, 2]</code>. <code>--answer -</code> reads one a line from stdin, and it exits with 1 if the contract refuses one.</p>
       <h2 id="how-strong-each-contract-is">How strong each contract is</h2>
       <p><code>strength</code> puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:</p>
       <pre class="rule-code" tabindex="0"><code>    0%  up_to_32  src/island.rt:424
@@ -116,19 +126,55 @@ fail_on = &quot;high&quot;</code></pre>
       <p>It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.</p>
       <p><code>scan --prove</code> does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as <code>ensures { (result ≡ true) ⊎ (result ≡ false) }</code>, and contracts that no answer meets, which is <a href="../rules/rg040/">RG040</a>. JSON has <code>&quot;proved&quot;: true</code> for these, and <code>false</code> where AnTT found no proof or the contract can't be stated for it. In 924 public projects it proved 59 findings. It added 11 that no rule had, and 10 of those are in tests and examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.</p>
       <p>It needs the <code>antt</code> program: run <code>cargo build --release</code> in the <code>antt</code> folder of a <a href="https://github.com/anthropics/rattle">Rattle</a> checkout, then pass <code>--antt PATH</code> or set <code>ANTT</code>.</p>
+      <h2 id="which-commit-weakened-a-contract">Which commit weakened a contract</h2>
+      <p><code>history</code> goes through the commits, compares each contract with the version before it, and lists the commits that made one promise less or turned off a proof:</p>
+      <pre class="rule-code" tabindex="0"><code>9f1c2ab034  2026-12-20  Sam
+  make it build
+    RG015  src/lib.rt
+      Public function `larger` dropped `ensures` conjunct(s): `result ≡ max x y`. It is still so today.</code></pre>
+      <p>It says if the promise is back today. <code>--function larger</code> asks about one function, <code>--since v1.0</code> starts after a tag, and <code>--strict</code> exits with 1 if a promise is still gone. Rewrites that it can't judge are left out, unless you add <code>--all</code>. It needs the whole history, so clone without <code>--depth</code>.</p>
+      <p>Weaker can be right, as when a promise was wrong. This says where to look.</p>
       <h2 id="what-your-crates-trust">What your crates trust</h2>
       <p>Rattle won't let a proved crate depend on an unproved one. But a crate below yours can still leave a module out of its proof, state an axiom, or take foreign code at its word. <code>deps</code> finds those and shows the way there:</p>
       <pre class="rule-code" tabindex="0"><code>//tls/ffi:cascabel_tls_ffi takes foreign code at its word
   RG004  tls/ffi/src/lib.rt:23
   4 crates rest on it, as in //tls/client:cascabel_tls_client → //tls:cascabel_tls → //tls/ffi:cascabel_tls_ffi</code></pre>
       <p>It also lists the modules from outside your folder, and says which of them aren't fixed to a version. Add <code>--outside</code> to look inside those too: local paths, and what Bazel has fetched. A crate that uses Rattle's own <code>std</code> rests on it and on <code>alloc</code>, and both leave a few modules unproved. With <code>--strict</code>, it fails if there is anything to trust.</p>
+      <p><code>--map trust.html</code> draws it all as one page, with each crate above the ones that it uses. Pick a crate to see what it rests on, and what rests on it:</p>
+      <img src="../map.png" alt="A map of 15 crates in rows, with the program server picked. Orange dashed lines lead from it to disk and tls, which have a red frame since they take something on trust." loading="lazy" />
       <h2 id="mistakes-that-your-build-accepts">Mistakes that your build accepts</h2>
       <p><code>mutate</code> makes one small mistake at a time, such as <code>&lt;</code> for <code>&lt;=</code>, and runs your own build on each. If the proofs still pass, either no contract rules that mistake out, or it makes no difference:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate</code></pre>
       <p>It works in a copy next to your project and removes it at the end. This is the one command that runs your code's build, so use it only on code that you trust.</p>
+      <h2 id="your-own-rules">Your own rules</h2>
+      <p>Write what your team agreed on into <code>rattle-guard.toml</code>:</p>
+      <pre class="rule-code" tabindex="0"><code>[[rule]]
+id = &quot;TEAM-1&quot;
+message = &quot;Use the checked reader here.&quot;
+severity = &quot;high&quot;
+files = [&quot;crates/crypto/&quot;]
+forbid = [&quot;.unwrap()&quot;, &quot;get_unchecked*(&quot;]
+
+[[rule]]
+id = &quot;TEAM-2&quot;
+message = &quot;Money needs a full contract.&quot;
+files = [&quot;crates/billing/&quot;]
+require = [&quot;ensures&quot;, &quot;total&quot;, &quot;result&quot;]
+min_strength = 90</code></pre>
+      <div class="doc-table" tabindex="0"><table><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody><tr><td><code>id</code></td><td>Capitals, digits and <code>-</code>. It can't start with <code>RG</code></td></tr><tr><td><code>forbid</code></td><td>Text that mustn't be there. A word has to match as a whole, and <code>*</code> is any text on the line. Comments and strings don't count</td></tr><tr><td><code>in</code></td><td>Where to look for it: <code>code</code> (the default), <code>contracts</code>, <code>proofs</code> or <code>builds</code></td></tr><tr><td><code>require</code></td><td>What each public function must have: <code>ensures</code>, <code>requires</code>, <code>always</code>, <code>total</code>, <code>never_panics</code>, or <code>result</code> for a clause about its result</td></tr><tr><td><code>min_strength</code></td><td>The least that a contract must refuse, as <a href="#how-strong-each-contract-is"><code>strength</code></a> counts it</td></tr><tr><td><code>files</code></td><td>Only these files and folders. All, if you leave it out</td></tr><tr><td><code>severity</code></td><td><code>medium</code>, if you leave it out</td></tr></tbody></table></div>
+      <p>They work with <code>--fail-on</code>, <code>--strict</code>, baselines, <code>--diff</code> and every report. They never change the score, which has to mean the same for every project, and the website doesn't check them.</p>
+      <h2 id="approve-the-contracts-that-you-have-read">Approve the contracts that you have read</h2>
+      <p>A proof covers the code, and someone still has to read the contracts. This writes down that you have:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard review .                              # what to read
+rattle-guard review . --approve                    # all of it is fine
+rattle-guard review . --approve --function larger  # only this one</code></pre>
+      <p>It saves a SHA-256 of each contract in <code>rattle-guard.reviewed</code>, with its types and every definition and constant that it cites, however deep. Commit that file. From then on, <a href="../rules/rg041/"><code>RG041</code></a> reports a contract that is new, or that says something else than when you read it.</p>
+      <p><strong>Keep the approvals for people.</strong> An agent that can edit the file could approve its own work. On GitHub, put <code>rattle-guard.reviewed @your-name</code> in <code>CODEOWNERS</code> and require a review from code owners. <a href="#stop-an-agent-that-weakens-a-contract">The hook</a> also makes Claude Code ask you first.</p>
       <h2 id="in-your-editor">In your editor</h2>
       <p>See what each contract lets through as you type, and findings where they are:</p>
       <img src="../vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. A quick fix writes the full contract, and then one answer fits each input tried." loading="lazy" />
+      <p>In VS Code, the side panel sums up the whole folder: its score, its findings, and each contract by how much it refuses, weakest first.</p>
+      <img src="../panel.png" alt="The Rattle Guard panel in VS Code. Findings are grouped by how serious they are. Contracts are listed with what they refuse, such as larger, refuses 30%." loading="lazy" />
       <p>Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as <code>Nome</code> for <code>None</code>. In VS Code, two commands run <code>prove</code> and <code>mutate</code> for you.</p>
       <p><strong>VS Code</strong>: install <a href="https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard">Rattle Guard</a> from the Marketplace, or run <code>code --install-extension krshs90.rattle-guard</code>. For editors built on it, such as Cursor and Windsurf, download the <code>.vsix</code> from the <a href="https://github.com/Krshs90/rattle-guard/releases/latest">latest release</a>, and choose <strong>Install from VSIX</strong> in the Extensions panel.</p>
       <p><strong>Neovim</strong> and <strong>Emacs</strong> have a plugin, which also lists the findings of a whole project. <strong>JetBrains IDEs, Sublime Text, Helix, Zed</strong> and any other editor that speaks the Language Server Protocol use <code>rattle-guard lsp</code>. <a href="../editors/">docs/editors.md</a> has the plugins and the settings to copy.</p>
@@ -139,6 +185,13 @@ fail_on = &quot;high&quot;</code></pre>
       <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace Krshs90/rattle-guard</code></pre>
       <p>For another MCP client, add this to its settings:</p>
       <pre class="rule-code" tabindex="0"><code>{ &quot;mcpServers&quot;: { &quot;rattle-guard&quot;: { &quot;command&quot;: &quot;rattle-guard&quot;, &quot;args&quot;: [&quot;mcp&quot;, &quot;.&quot;] } } }</code></pre>
+      <h3 id="stop-an-agent-that-weakens-a-contract">Stop an agent that weakens a contract</h3>
+      <p>The plugin for Claude Code also has hooks, which run <code>rattle-guard hook</code>:</p>
+      <ul><li><strong>After each edit,</strong> it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.</li><li><strong>Before it says that it's done,</strong> it looks at all that changed. The agent is stopped once for this, and not again and again.</li><li><strong>Before it edits</strong> <code>rattle-guard.toml</code>, a baseline or the list of approved contracts, or runs <code>review --approve</code>, you are asked.</li></ul>
+      <img src="../guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." loading="lazy" />
+      <p>It only speaks up about what is surely weaker. It changes no file, and an agent can still leave the change and tell you why, since a promise can be wrong. So keep the check on your pull requests too.</p>
+      <p>Without the plugin, copy the <code>hooks</code> part of <a href="https://github.com/Krshs90/rattle-guard/blob/main/hooks/hooks.json"><code>hooks/hooks.json</code></a> into <code>.claude/settings.json</code>.</p>
+      <p>How often do agents do this? <a href="https://github.com/Krshs90/rattle-guard/blob/main/bench">The benchmark</a> is ready to find out, and needs someone with an account to run it.</p>
       <p>Its name in the MCP Registry is <code>mcp-name: io.github.Krshs90/rattle-guard</code></p>
       <h2 id="github-action">GitHub Action</h2>
       <p><code>rattle-guard init</code> writes the workflow for you. To write it by hand:</p>
@@ -154,7 +207,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.10.0
+      - uses: Krshs90/rattle-guard@v0.11.0
         with:
           fail-on: &quot;high&quot;
           comment: &quot;true&quot;</code></pre>
@@ -174,7 +227,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.10.0
+      - uses: Krshs90/rattle-guard@v0.11.0
         with:
           badge: &quot;true&quot;
           min-score: &quot;0&quot;

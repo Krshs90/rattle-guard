@@ -1,5 +1,7 @@
+mod allows;
 mod baseline;
 mod bazel;
+mod changes;
 mod cheat;
 mod config;
 mod deps;
@@ -8,6 +10,9 @@ mod eval;
 mod expr;
 mod fix;
 mod git;
+mod history;
+mod hook;
+mod implies;
 mod json;
 mod lexer;
 mod lsp;
@@ -15,6 +20,7 @@ mod mcp;
 mod model;
 mod mutate;
 mod output;
+mod own;
 mod passes;
 mod prove;
 mod review;
@@ -23,6 +29,7 @@ mod says;
 mod scanner;
 mod scoring;
 mod setup;
+mod signoff;
 mod specs;
 mod strength;
 mod suggest;
@@ -30,7 +37,7 @@ mod suggest;
 use std::env;
 use std::fs;
 use std::io::{IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use baseline::Baseline;
@@ -76,6 +83,9 @@ fn run() -> ExitCode {
         "passes" => cmd_passes(&args[1..]),
         "fix" => cmd_fix(&args[1..]),
         "strength" => cmd_strength(&args[1..]),
+        // Some agents add options of their own.
+        "hook" => hook::run(),
+        "history" => cmd_history(&args[1..]),
         "says" => cmd_says(&args[1..]),
         "suggest" => cmd_suggest(&args[1..]),
         "cheat" => cmd_cheat(&args[1..]),
@@ -87,6 +97,7 @@ fn run() -> ExitCode {
         // Editors add options of their own, such as `--stdio`.
         "lsp" => ExitCode::from(u8::from(!lsp::serve())),
         "init" => cmd_init(&args[1..]),
+        "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
         other => {
@@ -143,6 +154,8 @@ struct ScanArgs {
     target: String,
     format: String,
     html: Option<String>,
+    map: Option<String>,
+    watch: bool,
     config: Option<String>,
     diff: Option<String>,
     new_only: bool,
@@ -151,6 +164,9 @@ struct ScanArgs {
     prove: bool,
     max: Option<usize>,
     only: Option<String>,
+    since: Option<String>,
+    answers: Vec<String>,
+    function: Option<String>,
     examples: Vec<suggest::Example>,
     outside: Option<deps::Follow>,
     baseline: Option<String>,
@@ -160,6 +176,7 @@ struct ScanArgs {
     min_strength: Option<u32>,
     fail_on: Option<Severity>,
     write: bool,
+    approve: bool,
     allow_dirty: bool,
     contracts: bool,
     strict: bool,
@@ -174,6 +191,8 @@ impl ScanArgs {
             target: ".".into(),
             format: "pretty".into(),
             html: None,
+            map: None,
+            watch: false,
             config: None,
             diff: None,
             new_only: false,
@@ -182,6 +201,9 @@ impl ScanArgs {
             prove: false,
             max: None,
             only: None,
+            since: None,
+            answers: Vec::new(),
+            function: None,
             examples: Vec::new(),
             outside: None,
             baseline: None,
@@ -191,6 +213,7 @@ impl ScanArgs {
             min_strength: None,
             fail_on: None,
             write: false,
+            approve: false,
             allow_dirty: false,
             contracts: false,
             strict: false,
@@ -230,6 +253,8 @@ impl ScanArgs {
                     out.format = format;
                 }
                 "--html" => out.html = Some(value("an output file path")?),
+                "--map" => out.map = Some(value("an output file path")?),
+                "--watch" => out.watch = true,
                 "--config" | "-c" => out.config = Some(value("a path to rattle-guard.toml")?),
                 "--diff" => out.diff = Some(value("a git base ref (e.g. origin/main)")?),
                 "--new-only" => out.new_only = true,
@@ -242,6 +267,11 @@ impl ScanArgs {
                         Some(max.ok_or_else(|| format!("invalid --max '{}'", visible(&text)))?);
                 }
                 "--only" => out.only = Some(value("a file or folder")?),
+                "--since" => out.since = Some(value("a git ref (e.g. v1.0)")?),
+                "--answer" => out
+                    .answers
+                    .push(value("a call and its answer, as in \"larger(1, 2) = 2\"")?),
+                "--function" => out.function = Some(value("the name of a function")?),
                 "--example" => {
                     let text = value("a call and its answer, as in \"larger(1, 2) = 2\"")?;
                     out.examples
@@ -308,6 +338,7 @@ impl ScanArgs {
                     );
                 }
                 "--write" => out.write = true,
+                "--approve" => out.approve = true,
                 "--allow-dirty" => out.allow_dirty = true,
                 "--contracts" => out.contracts = true,
                 "--strict" => out.strict = true,
@@ -375,6 +406,8 @@ impl ScanArgs {
             new_only: self.new_only,
             baseline,
             facts: None,
+            own_rules: cfg.rules,
+            reviewed: signoff::Reviewed::load(target)?,
         })
     }
 }
@@ -393,7 +426,72 @@ fn set_target(target: &mut Option<String>, path: &str) -> Result<(), String> {
     }
 }
 
+/// The files that a scan reads, with their sizes and times.
+fn state_of(target: &Path) -> Vec<(PathBuf, u64, Option<std::time::SystemTime>)> {
+    let mut found = Vec::new();
+    let mut folders = vec![(target.to_path_buf(), 0)];
+    while let Some((path, depth)) = folders.pop() {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() && depth < 64 {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if depth > 0 && (name.starts_with('.') || matches!(name, "target" | "node_modules")) {
+                continue;
+            }
+            let entries = fs::read_dir(&path).into_iter().flatten().flatten();
+            folders.extend(entries.map(|e| (e.path(), depth + 1)));
+        } else if meta.is_file() && (depth == 0 || scanner::is_scanned(&path)) {
+            found.push((path, meta.len(), meta.modified().ok()));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Scans again after each change, until it is stopped.
+fn watch(args: &[String]) -> ExitCode {
+    let args: Vec<String> = args.iter().filter(|a| *a != "--watch").cloned().collect();
+    let target = match ScanArgs::parse(&args) {
+        Ok(parsed) => PathBuf::from(parsed.target),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if !target.exists() {
+        eprintln!(
+            "error: path not found: {}",
+            visible(&target.to_string_lossy())
+        );
+        return ExitCode::from(2);
+    }
+    let mut seen = None;
+    loop {
+        let now = state_of(&target);
+        if seen.as_ref() != Some(&now) {
+            if std::io::stdout().is_terminal() {
+                emit("\x1b[2J\x1b[H");
+            }
+            if let Err(e) = run_scan(&args) {
+                // A half-saved settings file is no reason to stop.
+                eprintln!("error: {e}");
+            }
+            emit("\nWatching for changes. Ctrl+C stops it.\n");
+            seen = Some(now);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+}
+
 fn cmd_scan(args: &[String]) -> ExitCode {
+    if args
+        .iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == "--watch")
+    {
+        return watch(args);
+    }
     match run_scan(args) {
         Ok(code) => code,
         Err(e) => {
@@ -501,8 +599,16 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
 fn cmd_review(args: &[String]) -> ExitCode {
     let run = || -> Result<String, String> {
         let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(String::new());
+        }
         let opts = args.options()?;
-        review::render(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))
+        let target = Path::new(&args.target);
+        if args.approve {
+            return signoff::approve(target, &opts, args.function.as_deref());
+        }
+        review::render(target, &opts).map_err(|e| visible(&e.to_string()))
     };
     match run() {
         Ok(text) => {
@@ -606,6 +712,72 @@ fn cmd_strength(args: &[String]) -> ExitCode {
             eprintln!("error: {too_weak} contract(s) refuse less than --min-strength asks for");
         }
         Ok(ExitCode::from(u8::from(too_weak > 0)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_allows(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        // `-` reads one a line, for a script that has many.
+        let mut texts = Vec::new();
+        for answer in &args.answers {
+            if answer == "-" {
+                let text = std::io::read_to_string(std::io::stdin())
+                    .map_err(|e| format!("can't read stdin: {e}"))?;
+                let lines = text.lines().filter(|l| !l.trim().is_empty());
+                texts.extend(lines.map(str::to_string));
+            } else {
+                texts.push(answer.clone());
+            }
+        }
+        if texts.is_empty() {
+            return Err("give a call and its answer, as in: rattle-guard allows . --answer \"larger(1, 2) = 2\"".into());
+        }
+        let asked: Result<Vec<_>, _> = texts.iter().map(|t| allows::Asked::read(t)).collect();
+        let opts = args.options()?;
+        let found = allows::run(Path::new(&args.target), &opts, &asked?)?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(),
+            _ => return Err("`allows` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(found.has_refused())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_history(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let asked = history::Asked {
+            since: args.since.as_deref(),
+            most: args.max.unwrap_or(2_000),
+            function: args.function.as_deref(),
+            all: args.all,
+        };
+        let found = history::run(Path::new(&args.target), &opts, &asked)?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(&args.target),
+            _ => return Err("`history` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(args.strict && found.has_open())))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -763,6 +935,14 @@ fn cmd_deps(args: &[String]) -> ExitCode {
         let opts = args.options()?;
         let found = deps::run(Path::new(&args.target), &opts, args.outside.as_ref())
             .map_err(|e| visible(&e.to_string()))?;
+        if let Some(path) = &args.map {
+            let name = fs::canonicalize(&args.target)
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let page = found.map(&name.unwrap_or_else(|| args.target.clone()));
+            write_file(Path::new(path), &page)
+                .map_err(|e| format!("failed to write the map '{}': {e}", visible(path)))?;
+        }
         emit(&match args.format.as_str() {
             "json" => found.json(),
             "pretty" => found.text(&args.target, args.all),
@@ -923,10 +1103,15 @@ USAGE:
 
 COMMANDS:
     scan [PATH]      Audit a crate, a folder of crates or one file (default: .)
-    review [PATH]    Print the contracts and definitions that a person must read
+    review [PATH]    Print the contracts and definitions that a person must read.
+                     --approve writes down that you have, in rattle-guard.reviewed,
+                     and a scan then says which ones changed since. --function NAME
+                     approves only that one
     passes [PATH]    Show answers that a contract lets a function return.
                      With --diff REF, only what a change newly lets through,
                      and --strict exits 1 if there is any
+    allows [PATH]    Say if a contract allows an answer: --answer \"larger(1, 2) = 2\",
+                     or --answer - for one a line on stdin. Exits 1 if it refuses one
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
@@ -936,12 +1121,17 @@ COMMANDS:
                      names, and characters that nobody can see. --write makes them.
                      With --contracts, also full contracts taken from the code.
                      --strict exits 1 if there is anything to fix
+    history [PATH]   Find the commits that made a contract promise less, and say if
+                     that promise is back today. --function NAME, --since REF,
+                     --max N commits (default 2000), --all for unclear rewrites
     cheat [PATH]     Write wrong code that a contract would still accept. With
                      --prove, AnTT proves that it does. --strict exits 1 if
                      there is any
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
+    hook             Stop a coding agent whose edit makes a contract promise less.
+                     Claude Code runs it, with a message on stdin
     lsp              Show findings and answers in your editor (language server)
     init [PATH]      Set up a project in one go: a workflow, today's findings as
                      known, and with --badge a badge. --dry-run only shows it
@@ -955,7 +1145,8 @@ COMMANDS:
     deps [PATH]      Show what each crate trusts without proof, through the
                      crates below it. --strict exits 1 if there is any.
                      --outside also follows modules outside the folder, from
-                     local paths and what Bazel fetched (--external DIR)
+                     local paths and what Bazel fetched (--external DIR).
+                     --map FILE draws it all as one page
     comment [PATH]   Print what a change does, as Markdown for its pull request.
                      Needs --diff REF. --links URL makes the places links
     badge [PATH]     Print a Markdown badge that links to a check of the
@@ -975,6 +1166,7 @@ SCAN OPTIONS:
         --strict                 Exit 1 on any finding of low or worse
         --prove                  Have AnTT prove findings about what contracts mean, and
                                  find more. Needs AnTT, as `prove` does
+        --watch                  Scan again whenever a file changes, until Ctrl+C
         --all                    Print every finding, those in tests too, not the first
                                  10 of each rule
         --no-color               No colors

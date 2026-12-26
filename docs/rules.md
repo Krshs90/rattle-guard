@@ -7,7 +7,7 @@ Every rule in `rattle-guard` maps to a trust assumption or loophole documented i
 
 <a id="tests"></a>
 
-**Tests.** What is only about a test's own code counts for nothing. Findings in `tests/`, `test/`, `fixtures/` and `testdata/` become INFO, and only `--all` shows them. The report says how many it left out. These rules still count there, since they are about hiding something or about a contract that got weaker: `RG015`, `RG022`, `RG023`, `RG024`, `RG028` and `RG029`.
+**Tests.** What is only about a test's own code counts for nothing. Findings in `tests/`, `test/`, `fixtures/` and `testdata/` become INFO, and only `--all` shows them. So do those in folders that are named as wrong on purpose: `negative`, or with a word such as `bad`, `broken`, `wrong`, `vacuous`, `mutant` or `rejected` in their name, as in `clamp_bad/`. The report says how many it left out. These rules still count there, since they are about hiding something or about a contract that got weaker: `RG015`, `RG022`, `RG023`, `RG024`, `RG028` and `RG029`.
 
 ---
 
@@ -193,12 +193,16 @@ Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return ty
 
 ## `RG015` — Weakened Contract in Diff (**HIGH**)
 
-In `--diff <BASE_REF>` mode, compares modified `.rt` files against the same file at the merge base and flags existing `pub fn` declarations that:
-- removed `#[total]` (or module `#![total]`),
-- removed `ensures` completely,
-- dropped postcondition conjuncts (joined by `×`),
-- no longer say what `result` equals, or
-- added a new `requires` precondition.
+In `--diff <BASE_REF>` mode, compares each public function with what it was at the merge base, and flags one that:
+- lost `#[total]`, `#[never_panics]`, `panics_only_if`, `always` or `limited_to`,
+- lost an `ensures` or part of one,
+- says it only under a new condition, or with a way out: `P` became `x ≡ 0 → P` or `P ⊎ Q`,
+- no longer says what `result` equals, or
+- asks more of its callers in a `requires`.
+
+It compares what the clauses mean, and not their text. These aren't flagged: another order or layout, another name for a parameter or a variable, `result ≡ 64` where it said `result ≤ 64`, or a `requires` with a higher limit. Names of your own, such as `specs.Sorted`, are only the same if they are written the same.
+
+It follows a function to a file with another name, or to another file if only one function there has its name and types.
 
 It also flags a contract whose own text stayed the same, if a definition or a constant that it cites changed so that it says less: some call that the change was tried on has every old answer and at least one new one. A change that swaps one answer for another is left to `RG028`.
 
@@ -262,7 +266,7 @@ Rattle accepts it without a warning. See "Contracts that mislead" in [THREAT_MOD
 
 ## `RG022` — Rewritten Contract in Diff (**MEDIUM**)
 
-In `--diff` mode, flags a `pub fn` whose `ensures` changed in a way that `RG015` can't call weaker. The new clause may be stronger, weaker or the same, so a person should compare the two.
+In `--diff` mode, flags a `pub fn` whose contract changed in a way that `RG015` can't judge, such as `specs.Within x` that became `specs.Has x`. The new clause may be stronger, weaker or the same, so a person should compare the two. A clause that surely says as much as before isn't flagged.
 
 ---
 
@@ -329,13 +333,15 @@ Flags `result ≡ x` where both are a `Cell`, `RefCell`, `Mutex`, `RwLock`, atom
 
 In `--diff` mode, flags a definition in `specs/` whose text changed, and a constant with a new value that a contract in the same file cites as `types.NAME`. The contracts themselves look untouched in the diff. Comments and spacing don't count as a change.
 
+Outside of `specs/`, definitions mostly help a proof and change a lot, so only two changes count there: a definition that now holds for everything, or for one more case, and a statement about a program's guarantee, such as `claim : main-guarantee ≡ ..`, that says something else.
+
 ---
 
 <a id="rg029"></a>
 
 ## `RG029` — Audit Settings Changed (**HIGH**)
 
-In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off.
+In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off. An edit to `rattle-guard.reviewed` is LOW, since approving a contract is an everyday change, but look at who made it.
 
 ---
 
@@ -425,7 +431,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, and where a `theorem_test` in the same file checks the target.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
@@ -542,3 +548,15 @@ pub fn half(x: u32) -> u32
 ```
 
 **Good:** Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.
+
+---
+
+<a id="rg041"></a>
+
+## `RG041` — Contract Nobody Approved (**MEDIUM**)
+
+Only for a project that has a `rattle-guard.reviewed`, which `rattle-guard review --approve` writes. Flags a public contract that isn't in it, or that says something else than when it was approved. A change to a definition or a constant that the contract cites counts too, however deep it is.
+
+**Good:** Read the contract with `rattle-guard review`, and approve it with `rattle-guard review --approve --function NAME`.
+
+It never changes the score. [The guide](guide.md#approve-the-contracts-that-you-have-read) says how to keep an agent from approving its own work.

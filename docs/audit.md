@@ -2,7 +2,7 @@
 
 [The comparison](comparison.md) tests whether rattle-guard notices a contract that got weaker. This page asks the other question: of what it reports on real projects, how much is right?
 
-**In a held-out check of 0.8.3, 14 of 18 findings that could be decided were right.** They come from 17 projects. For 0.8.2 it was 6 of 19, from the same set of projects. None of these projects had been scanned when the rules were fixed.
+**It depends a lot on the projects.** In the latest check, on projects that rattle-guard had never seen, only 14 of the 38 findings that could be decided were right. Most of the wrong ones were examples, benchmarks, tests and code that is broken on purpose. Those are fixed in 0.11.0, which still reports 19 of the 38, and 14 of these are right. That second number isn't held out, since the same findings led to the fixes. In the check before, 0.8.3 had 14 of 18.
 
 | Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Could be |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: |
@@ -11,12 +11,15 @@
 | Second | 0.8.2 | 20 | 10 | 9 | 1 | 19, in 16 projects | 53% | 30–74% |
 | Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 37, in 23 projects | 46% | 27–66% |
 | Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% |
-| Fourth | **0.8.3** | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 54–91% |
+| Fourth | 0.8.3 | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 54–91% |
+| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 15–66% |
+| Fifth, not held out | **0.11.0** | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 46–91% |
 
-"Could be" is the 95% interval. These are held-out checks, and not rates: 18 is few, so a real share anywhere in it would fit. Two findings of one project may be right or wrong for the same reason, so the interval counts them for less than two, going by how alike the ones in each project were. That matters most for the third audit, where one project gave four.
+"Could be" is the 95% interval. These are held-out checks, and not rates: they are few, so a real share anywhere in it would fit. Two findings of one project may be right or wrong for the same reason, so the interval counts them for less than two, going by how alike the ones in each project were. That matters most for the third audit, where one project gave four, and for the fifth, where a few owners gave most, so it is drawn again by owner there.
 
 ## What changed
 
+- **In 0.11.0.** `unproved_tests` leaves out only tests, so it is a note now, and a target that differs in nothing else counts as the same one with its proofs. A program in a folder for examples or benchmarks is a note too. So is what a folder such as `refused` or `cheats` holds, or an example that is named `misleading`. And `ensures io { io.new ≡ io.old }` counts as a limit.
 - **0.8.2 to 0.8.3.** The third audit found one habit behind most of the false findings: a foreign function that is `safe` and has no contract. For one that takes only numbers and references, that is mostly true, so it is now LOW and no longer counts as a finding of medium or higher. That alone is most of the step. The function's block is still reported by RG004, as an axiom.
 - **The other fixes** are for patterns that take a parameter apart, contracts that name their result as `|r|`, closures that promise nothing, and links to folders of settings.
 - **0.8.1 to 0.8.2.** Tests, targets with a proved twin, axioms that were counted once for each line, and defaults in specs.
@@ -25,16 +28,63 @@ What was wrong in the four of 0.8.3: two builds that exist to be tested, one cas
 
 ## How it was done
 
-- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files. From the third on, no owner has more than five.
+- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files, and 92 in the fifth. From the third on, no owner has more than five.
 - **Frozen first.** The rules were fixed and committed before each sample was drawn. The third audit led to changes, so it couldn't measure them. The fourth is on other projects, for that reason.
 - **Findings.** Medium or higher. RG008 (`unsafe`) and RG009 (no `ensures`) are left out, since they only say that something is there or missing, and would fill the sample.
-- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-4`.
-- **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then.
+- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-5`.
+- **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then, and in the fifth this step was left out.
 - **Mixed.** From the second on, the findings of both versions were judged in one list, in random order. Some messages show which version they are from, so this wasn't fully blind. In the fourth, that holds for the six about `safe` functions, which only 0.8.2 counts.
 - **False** means that the claim is wrong, or that it is right but no reader would want to be told. **Undecidable** means that the rule doesn't say whether such a case counts.
 - **Who judged.** Claude, an AI assistant that also helped to write rattle-guard. Every line links to the code, so you can check it. If you disagree with one, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
 
 Two steps went wrong in the second audit. The first draw had projects that hold a copy of Rattle, so they were taken out and the 20 were drawn again, before any code was shown. And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`, which the first audit had scanned. It gave findings 1 and 28, both false. Without it, 0.8.1 is at 47% there.
+
+## Fifth audit
+
+These are all 40 findings that could be drawn, from 92 projects. The first 30 led to the last fixes of 0.11.0, and the other 10 were looked at after those. What to expect wasn't written down first this time.
+
+| # | Still reported | Rule | Place | Call | Why |
+| ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | Yes | RG003 | praxisgrove/rattle-lca [`BUILD.bazel:7`](https://github.com/praxisgrove/rattle-lca/blob/145753dabbf14912013e7dd35878899aa144fa50/BUILD.bazel#L7) | True | A public library built without its proofs. |
+| 2 | No | RG003 | by77er/rattle-grpc [`BUILD.bazel:7`](https://github.com/by77er/rattle-grpc/blob/99f48c537af30e918253f0de53945f9ee8620215/examples/greeter/BUILD.bazel#L7) | False | An example program. Its comment says that the libraries carry the proofs. |
+| 3 | No | RG035 | jtrefry/rattle-axum [`BUILD.bazel:11`](https://github.com/jtrefry/rattle-axum/blob/3c24f907bf76ae12453e6d90af5a2f236dde4873/BUILD.bazel#L11) | False | Only its tests are left unproved, since a test that fails has to panic. The library is proved. |
+| 4 | Yes | RG026 | adamm285-dev/rattle-scales [`lib.rt:102`](https://github.com/adamm285-dev/rattle-scales/blob/4d775d2fb379e8c195b0cd340963ffa93c0b5196/crates/fs_ops/src/lib.rt#L102) | True | It is public and `#[unconfined]`, and nothing limits its IO. |
+| 5 | No | RG003 | spenservalerga/rattle-anything [`BUILD.bazel:9`](https://github.com/spenservalerga/rattle-anything/blob/359eed022e484e0731a5912e8e78d4d2e31b4e39/examples/ports/museum-rt/harness/BUILD.bazel#L9) | False | A test harness in an example, which only feeds a proved port its inputs. |
+| 6 | No | RG003 | jtrefry/rattle-json [`BUILD.bazel:32`](https://github.com/jtrefry/rattle-json/blob/a14a77252543f39ee302aeedefc2d0b6bc55f316/BUILD.bazel#L32) | False | The target above it is the same one with its proofs on. |
+| 7 | No | RG021 | ozayyyy/specguard [`misleading.rt:3`](https://github.com/ozayyyy/specguard/blob/253c476add5e93a3571e1274573f86c1b48afb34/examples/misleading.rt#L3) | False | A demo that is misleading on purpose, and its name says so. |
+| 8 | Yes | RG003 | praxisgrove/rattle-hpack [`BUILD.bazel:7`](https://github.com/praxisgrove/rattle-hpack/blob/4dd0e272339a3da865fd3b9ff6c5262b0f39772f/BUILD.bazel#L7) | True | A public library built without its proofs. |
+| 9 | No | RG005 | muncleuscles/rattle-json-ratchets [`Lib.antt:5`](https://github.com/muncleuscles/rattle-json-ratchets/blob/c6312647888fed4c6c266ac428847a60d19473e7/spec/soundness_ctf/exploit/Lib.antt#L5) | False | A placeholder that the checker of a contest must reject. |
+| 10 | Yes | RG003 | chigwell/rattlex-markdown-html [`BUILD.bazel:5`](https://github.com/chigwell/rattlex-markdown-html/blob/3c95f03a0d90ebf19f9472bd88d5aa47fbafea9f/BUILD.bazel#L5) | True | A public library built without its proofs. Another target checks them, by hand. |
+| 11 | No | RG003 | by77er/rattle-h2 [`BUILD.bazel:7`](https://github.com/by77er/rattle-h2/blob/b1a559c449aa892f3f2f8d2b3c90b0bc77afbf9d/examples/plain/BUILD.bazel#L7) | False | An example program. Its comment says that the library carries the proofs. |
+| 12 | Yes | RG003 | praxisgrove/rattle-geo [`BUILD.bazel:7`](https://github.com/praxisgrove/rattle-geo/blob/692781730f6c98dbc05aac29facf2c9f43e1c76d/BUILD.bazel#L7) | True | A public library built without its proofs. |
+| 13 | No | RG003 | jtrefry/rattle-tiny-api [`BUILD.bazel:38`](https://github.com/jtrefry/rattle-tiny-api/blob/08b4b134c853a9caf4bd838cfaa04bec867d1299/BUILD.bazel#L38) | False | The target above it is the same one with its proofs on. |
+| 14 | No | RG030 | martinshane/rattle-compiler-errors [`lib.rt:2`](https://github.com/martinshane/rattle-compiler-errors/blob/9d6a0e7e937f57564ad76200a257f1d397240d47/refused/m23_refused/src/lib.rt#L2) | False | A case that the compiler must refuse. |
+| 15 | No | RG030 | ozayyyy/specguard [`misleading.rt:9`](https://github.com/ozayyyy/specguard/blob/253c476add5e93a3571e1274573f86c1b48afb34/examples/misleading.rt#L9) | False | A demo that is misleading on purpose, and its name says so. |
+| 16 | Yes | RG003 | praxisgrove/rattle-amqp [`BUILD.bazel:7`](https://github.com/praxisgrove/rattle-amqp/blob/b3fb6e3a86b99a6146a3f2a5e00a5dbabe23c674/BUILD.bazel#L7) | True | A public library built without its proofs. |
+| 17 | Yes | RG013 | jtrefry/rattle-axum [`refuse.rt:15`](https://github.com/jtrefry/rattle-axum/blob/3c24f907bf76ae12453e6d90af5a2f236dde4873/src/refuse.rt#L15) | False | The function is there to panic, while the program is built. |
+| 18 | No | RG014 | martinshane/rattle-compiler-errors [`lib.rt:2`](https://github.com/martinshane/rattle-compiler-errors/blob/9d6a0e7e937f57564ad76200a257f1d397240d47/refused/m39_refused/src/lib.rt#L2) | False | A case that the compiler must refuse. |
+| 19 | No | RG003 | jtrefry/rattle-axum [`BUILD.bazel:42`](https://github.com/jtrefry/rattle-axum/blob/3c24f907bf76ae12453e6d90af5a2f236dde4873/BUILD.bazel#L42) | False | The target above it is the same one with its proofs on. |
+| 20 | Yes | RG024 | devmodee/rattle-specguard [`trojan_bidi.rt:8`](https://github.com/devmodee/rattle-specguard/blob/d585cda62c8536f6a92def548880442794efaa92/fixtures/cheats/trojan_bidi.rt#L8) | False | A cheat that a checker must catch. |
+| 21 | No | RG035 | jtrefry/rattle-json [`BUILD.bazel:9`](https://github.com/jtrefry/rattle-json/blob/a14a77252543f39ee302aeedefc2d0b6bc55f316/BUILD.bazel#L9) | False | Only its tests are left unproved. The library is proved. |
+| 22 | No | RG035 | jtrefry/rattle-gzip [`BUILD.bazel:9`](https://github.com/jtrefry/rattle-gzip/blob/41df950649b905dd487d58ce75729c652da26e69/BUILD.bazel#L9) | False | Only its tests are left unproved. The library is proved. |
+| 23 | Yes | RG003 | by77er/jm-map [`BUILD.bazel:26`](https://github.com/by77er/jm-map/blob/89970c6a934df00fb0660de46c68009ac53ac420/front/BUILD.bazel#L26) | True | It is a program that people run, and it is built without proofs. |
+| 24 | No | RG003 | by77er/rattle-async [`BUILD.bazel:6`](https://github.com/by77er/rattle-async/blob/b3e9dbb2e6fc472162be2df2112baa20f6716a5a/bench/BUILD.bazel#L6) | False | A benchmark. |
+| 25 | No | RG035 | jtrefry/rattle-tiny-api [`BUILD.bazel:16`](https://github.com/jtrefry/rattle-tiny-api/blob/08b4b134c853a9caf4bd838cfaa04bec867d1299/BUILD.bazel#L16) | False | Only its tests are left unproved. The library is proved. |
+| 26 | No | RG016 | martinshane/rattle-compiler-errors [`lib.rt:2`](https://github.com/martinshane/rattle-compiler-errors/blob/9d6a0e7e937f57564ad76200a257f1d397240d47/refused/m33_refused/src/lib.rt#L2) | False | A case that the compiler must refuse. |
+| 27 | Yes | RG021 | by77er/rattle-h2 [`request.rt:65`](https://github.com/by77er/rattle-h2/blob/b1a559c449aa892f3f2f8d2b3c90b0bc77afbf9d/server/src/request.rt#L65) | Undecidable | The claim is right, but a contract with a closure may have to say it this way. |
+| 28 | No | RG001 | ozayyyy/specguard [`misleading.rt:10`](https://github.com/ozayyyy/specguard/blob/253c476add5e93a3571e1274573f86c1b48afb34/examples/misleading.rt#L10) | False | A demo that is misleading on purpose, and its name says so. |
+| 29 | Yes | RG004 | adamm285-dev/rattle-scales [`main.rt:15`](https://github.com/adamm285-dev/rattle-scales/blob/4d775d2fb379e8c195b0cd340963ffa93c0b5196/native/src/main.rt#L15) | True | The block declares a C function that starts programs. |
+| 30 | Yes | RG003 | chigwell/rattlex-markdown [`BUILD.bazel:32`](https://github.com/chigwell/rattlex-markdown/blob/ba4de2ca488e014d0daf502dc8d4a24dd5be75d7/integration/BUILD.bazel#L32) | False | It is a benchmark, by what its code does. |
+| 31 | Yes | RG026 | by77er/rattle-async [`runtime.rt:164`](https://github.com/by77er/rattle-async/blob/b3e9dbb2e6fc472162be2df2112baa20f6716a5a/runtime/src/runtime.rt#L164) | True | It is public and `#[unconfined]`, and nothing limits its IO. |
+| 32 | Yes | RG003 | machatter1/rattle-diff [`BUILD.bazel:6`](https://github.com/machatter1/rattle-diff/blob/c6c2f359d8ae45e2239a5cb31ac986466fabf303/examples/after/BUILD.bazel#L6) | False | An example for a tool that compares two versions. |
+| 33 | Yes | RG004 | ronncc/rattlekit [`main.rt:77`](https://github.com/ronncc/rattlekit/blob/8445ec0a0080503f7c87be750d6b0635c45a603f/examples/rattle-hello/src/main.rt#L77) | True | The block declares functions of the standard library and of a framework. |
+| 34 | Yes | RG003 | brianegge/rattle-json [`BUILD.bazel:8`](https://github.com/brianegge/rattle-json/blob/ba01db60ac807937989309a6d62c1dca36085287/python/BUILD.bazel#L8) | True | It is what Python calls, and no proof covers it. A comment says so. |
+| 35 | Yes | RG020 | by77er/rattle-grpc [`Rounds.antt:99`](https://github.com/by77er/rattle-grpc/blob/99f48c537af30e918253f0de53945f9ee8620215/protobuf/specs/Rounds.antt#L99) | False | Every value of that type fits, so there is nothing to say. |
+| 36 | No | RG026 | martinshane/rattle-compiler-errors [`lib.rt:54`](https://github.com/martinshane/rattle-compiler-errors/blob/9d6a0e7e937f57564ad76200a257f1d397240d47/cases/statements/src/lib.rt#L54) | False | Its contract does limit the IO: `io.new ≡ io.old`. |
+| 37 | Yes | RG005 | martinshane/rattle-mcp-server [`BUILD.bazel:13`](https://github.com/martinshane/rattle-mcp-server/blob/ecbb076be4447bfb81e444d8a1b0cd86169e9a59/live/BUILD.bazel#L13) | True | It accepts an axiom about a foreign HTTPS function. |
+| 38 | Yes | RG032 | brianegge/rattle-json [`lib.rt:71`](https://github.com/brianegge/rattle-json/blob/ba01db60ac807937989309a6d62c1dca36085287/buffer/src/lib.rt#L71) | Undecidable | It is meant to stop there when memory runs out. |
+| 39 | Yes | RG003 | praxisgrove/rattle-p256 [`BUILD.bazel:7`](https://github.com/praxisgrove/rattle-p256/blob/2610739f49ae4f5eba61f31b19ebc4c9f31709e0/BUILD.bazel#L7) | True | A public library built without its proofs. |
+| 40 | Yes | RG035 | brianegge/rattle-json [`BUILD.bazel:41`](https://github.com/brianegge/rattle-json/blob/ba01db60ac807937989309a6d62c1dca36085287/python/BUILD.bazel#L41) | True | It joins code that no proof covers. |
 
 ## Fourth audit
 

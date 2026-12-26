@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.10.0";
+export const TOOL_VERSION = "0.11.0";
 
 export const RULES = [
   {
@@ -120,7 +120,7 @@ export const RULES = [
     title: "Weakened Contract in Diff",
     severity: "high",
     category: "Spec Soundness",
-    summary: "Compared against the `--diff` base ref, an existing `pub fn` removed `#[total]`, removed `ensures`, dropped postcondition conjuncts, stopped saying what `result` equals, or added a new `requires`.",
+    summary: "Compared against the `--diff` base ref, an existing `pub fn` promises less: it lost `#[total]`, an `ensures` or part of one, says it only under a new condition, or asks more of its callers. It is found in a renamed file too.",
     remediation: "Preserve or strengthen existing public contracts, or document the breaking specification change explicitly.",
   },
   {
@@ -160,7 +160,7 @@ export const RULES = [
     title: "Rewritten Contract in Diff",
     severity: "medium",
     category: "Spec Soundness",
-    summary: "Compared against the `--diff` base ref, an existing `pub fn` rewrote part of its `ensures`. A text scan can't tell whether the new clause is weaker.",
+    summary: "Compared against the `--diff` base ref, an existing `pub fn` rewrote part of its contract, and whether it says less depends on definitions that a text scan can't follow.",
     remediation: "Compare the old and new clauses and confirm that the guarantee isn't weaker.",
   },
   {
@@ -306,6 +306,14 @@ export const RULES = [
     category: "Spec Soundness",
     summary: "AnTT proved that no answer ever meets this contract, so the function can only loop or panic. Only `scan --prove` reports it.",
     remediation: "Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.",
+  },
+  {
+    id: "RG041",
+    title: "Contract Nobody Approved",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "The project keeps a list of contracts that a person has read, in `rattle-guard.reviewed`. This one isn't on it, or it says something else now, maybe through a definition that it cites.",
+    remediation: "Read it, and then run `rattle-guard review --approve`, or with `--function NAME` for only this one.",
   },
 ];
 
@@ -1731,8 +1739,22 @@ function foreignBlocks(chars, raw) {
   return out;
 }
 
-// Whether a file is only for tests, going by the folders that it is in.
-const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "fixtures", "testdata"].includes(seg));
+// Folders with one of these words in their name hold code that is wrong on
+// purpose, as a lesson, a benchmark or a check of the checker.
+const WRONG_ON_PURPOSE = [
+  "bad", "broken", "buggy", "cheat", "cheats", "counterexample", "counterexamples", "exploit", "misleading", "mutant", "mutants",
+  "refused", "rejected", "vacuous", "vuln",
+  "vulnerable", "wrong",
+];
+
+const isWrongOnPurpose = (seg) => seg.split(/[_-]/).some((w) => WRONG_ON_PURPOSE.includes(w));
+
+// Whether a file is only for tests or wrong on purpose, going by the folders
+// that it is in, or for an example by its own name too.
+const isTestPath = (file) => file.split("/").some((seg, i, all) =>
+  ["tests", "test", "fixtures", "testdata"].includes(seg)
+  || (i < all.length - 1 && (["negative", "negatives", "negative-control"].includes(seg) || isWrongOnPurpose(seg)))
+  || (i === all.length - 1 && all.slice(0, -1).includes("examples") && isWrongOnPurpose(seg.split(".")[0])));
 
 // What only counts outside of tests.
 const PROMISES = [
@@ -1974,7 +1996,9 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     metrics.ensuresCount += 1;
     if (decl.has("spec")) continue;
-    if ((decl.isUnconfined || decl.clauses.some((c) => c.io)) && !decl.has("always") && decl.returnType !== "!") {
+    // This says that it does none.
+    const isSilent = decl.clauses.some((c) => c.io && c.keyword === "ensures" && normalizeWs(c.body) === "io.new ≡ io.old");
+    if ((decl.isUnconfined || decl.clauses.some((c) => c.io)) && !isSilent && !decl.has("always") && decl.returnType !== "!") {
       push("RG026", line, column, `Public function \`${decl.name}\` may do IO and has no \`always io\` or limit, so its contract allows any IO.`);
     }
     if (decl.returnType === "!") continue;
@@ -2067,8 +2091,11 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
 }
 
 // Arguments that two builds of one program may differ in.
-const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", "timeout", "whole_program"];
+const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", "timeout", "whole_program", "unproved_tests"];
 const namesATest = (name) => name.split(/[^A-Za-z0-9]/).some((word) => word === "test" || word === "tests");
+
+const isForShow = (file) => file.split("/").slice(0, -1)
+  .some((seg) => ["example", "examples", "demo", "demos", "bench", "benches", "benchmarks"].includes(seg));
 
 // Every call with a `name`: which are only for tests, and what each is made of.
 // The same as `src/bazel.rs`.
@@ -2131,7 +2158,7 @@ function bazelTarget(rule, code, text, from, to) {
     else if (key === "proved") isUnproved = value === "False";
     if (!FREE.includes(key)) same.push(`${key}=${normalizeWs(value).replaceAll(" ", "")}`);
   }
-  return name === undefined ? null : { name, isTest, isUnproved, checks, same: [rule, ...same.sort()].join("\n") };
+  return name === undefined ? null : { name, isProgram: rule.endsWith("_binary"), isTest, isUnproved, checks, same: [rule, ...same.sort()].join("\n") };
 }
 
 function analyzeBazel(file, raw, metrics, findings) {
@@ -2171,6 +2198,8 @@ function analyzeBazel(file, raw, metrics, findings) {
       push("RG012", line, "Test target disables proof checking (`proved = False`); verify production targets remain proved.");
     } else if (twin) {
       push("RG012", line, `\`${target.name}\` is built without its proofs, and \`${twin.name}\` is the same target with them.`);
+    } else if (target?.isProgram && isForShow(file)) {
+      push("RG012", line, `\`${target.name}\` is an example or a benchmark that is built without its proofs.`);
     } else {
       metrics.unprovedTargets += 1;
       const what = target ? `Bazel target \`${target.name}\`` : "Bazel target or flag";
@@ -2219,7 +2248,9 @@ function analyzeBazel(file, raw, metrics, findings) {
   for (const f of findings.slice(begin)) {
     if (f.ruleId !== "RG005" && f.ruleId !== "RG035") continue;
     const target = f.message.includes("`proves_on_build") ? targets.at(f.line) : undefined;
-    if (isForTests(f.line) || (target && targets.checked.has(target.name))) f.severity = "info";
+    // `unproved_tests` leaves out tests alone, and a test that fails has to panic.
+    const isMinor = f.message.includes("`unproved_tests") || (target && targets.checked.has(target.name));
+    if (isMinor || isForTests(f.line)) f.severity = "info";
   }
 }
 
@@ -2270,7 +2301,8 @@ const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // The parts of `rattle-guard.toml` that change a scan. Throws where the command
 // line would stop.
 export function readSettings(text) {
-  const settings = { ignore: [], disableRules: [] };
+  const settings = { ignore: [], disableRules: [], ownRules: 0 };
+  let inRule = false;
   text.split("\n").forEach((raw, i) => {
     let quote = "";
     let line = "";
@@ -2280,12 +2312,23 @@ export function readSettings(text) {
       line += c;
     }
     line = line.trim();
-    if (!line || (line.startsWith("[") && line.endsWith("]"))) return;
+    // Rules of a project's own don't change its score, and only the command line has them.
+    if (line.replaceAll(" ", "") === "[[rule]]") {
+      settings.ownRules += 1;
+      inRule = true;
+      return;
+    }
+    if (!line) return;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      inRule = false;
+      return;
+    }
     const fail = (why) => { throw new Error(`line ${i + 1}: ${why}`); };
     const at = line.indexOf("=");
     if (at < 0) fail("expected `key = value`");
     const key = line.slice(0, at).trim();
     const value = line.slice(at + 1).trim();
+    if (inRule) return;
     if (["min_score", "min_covered", "fail_on"].includes(key)) return;
     if (key !== "ignore" && key !== "disable_rules") fail(`unknown config key '${key}'`);
     if (!value.startsWith("[") || !value.endsWith("]")) fail(`expected array [...], got '${value}'`);

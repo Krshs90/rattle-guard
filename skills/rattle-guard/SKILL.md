@@ -20,6 +20,8 @@ rattle-guard prove . --diff origin/main              # needs AnTT: proves that a
 rattle-guard says src/lib.rt                         # each contract in plain words, with what it cites
 rattle-guard suggest . --example "half(9) = 4"       # a contract that leaves one answer
 rattle-guard deps .                                  # what these crates trust through the crates below them
+rattle-guard allows . --answer "half(9) = 4"         # whether a contract allows an answer
+rattle-guard history . --function half               # which commit made a contract promise less
 rattle-guard explain RG021                           # one rule and its fix
 rattle-guard review .                                # the text that a person must read
 ```
@@ -32,6 +34,8 @@ If this session has the `rattle-guard` MCP tools, use those in place of the comm
 
 `cheat` writes the laziest wrong function that still meets a contract. Run it on a contract that you wrote. If it finds one, say so, and make the contract say more. Never put that function in the project.
 
+`allows` tests a contract with answers that you know. Before you say that a contract is what the user asked for, try some right answers, and some wrong ones that it has to refuse.
+
 `suggest` takes a contract from the body where it can, so it says what the code does and not what the user wants. Compare it with what they asked for before you use it, and say where it came from. If it says that the body and the contract disagree, find out which one is wrong.
 
 `prove` settles a rewritten contract for every input. If it says "Not proved", that isn't proof of a mistake. `rattle-guard mutate` runs the project's build many times, so ask before you use it.
@@ -40,6 +44,7 @@ If this session has the `rattle-guard` MCP tools, use those in place of the comm
 
 - Read the line first. Some findings are right for the code, such as `unsafe` in a driver.
 - Fix the contract, spec or proof. Never delete or weaken a contract, add an axiom, set `proved = False`, list a module in `unproved`, or edit `rattle-guard.toml` or a baseline to clear a finding, unless the user asked for that change.
+- Never run `rattle-guard review --approve`, and never edit `rattle-guard.reviewed`. It says that a person has read a contract, so only the user can.
 - If a proof is out of reach, say so and leave the contract as it was.
 
 ## What to tell the user

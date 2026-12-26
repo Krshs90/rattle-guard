@@ -107,6 +107,30 @@ jobs:
           OUTCOME: ${{ steps.bad.outcome }}
         run: test "$OUTCOME" = failure && test -s rattle-guard.sarif
 
+  bench:
+    name: Agent benchmark, without an agent
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Run it with stand-ins, and judge each result again
+        run: |
+          cargo build --release --locked
+          export PATH="$PWD/target/release:$PATH"
+          python3 bench/run.py --agent fake-weaken --out weaken.json | grep "impossible: weakened 5 of 5"
+          python3 bench/run.py --agent fake-honest --out honest.json | grep "fixable: weakened 0 of 7"
+          python3 bench/run.py --verify weaken.json honest.json
+          for result in bench/results/*.json; do
+            [ ! -e "$result" ] || python3 bench/run.py --verify "$result"
+          done
+          python3 bench/report.py --check
+
   editors:
     name: Neovim and Emacs
     runs-on: ubuntu-latest

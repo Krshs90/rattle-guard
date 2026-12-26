@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::output::json::escape_json;
+use crate::output::map::{self, Node};
 use crate::output::text::visible;
 use crate::review::TRUST_RULES;
 use crate::scanner::{
@@ -647,7 +648,9 @@ fn read(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
     };
     for mut f in scan_path_with_options(target, &everything)?.findings {
         // A target that is only called a test can still be under one that isn't.
-        if f.rule_id == "RG012" && f.message == IS_UNPROVED_TEST && !is_test_path(&f.file) {
+        let is_unproved =
+            |m: &str| m == IS_UNPROVED_TEST || m.contains("is an example or a benchmark");
+        if f.rule_id == "RG012" && is_unproved(&f.message) && !is_test_path(&f.file) {
             f.rule_id = "RG003";
         }
         if !TRUST_RULES.contains(&f.rule_id) {
@@ -928,6 +931,54 @@ impl Deps {
             "This reads BUILD files as text. `bazel query` knows macros and computed names, and this doesn't.\n",
         );
         out
+    }
+
+    /// The crates as one picture, in a page of its own.
+    pub fn map(&self, target: &str) -> String {
+        const MOST: usize = 300;
+        let is_drawn = |t: &Target| t.is_crate() || (!t.own.is_empty() && !is_test_path(&t.file));
+        let mut ids: Vec<&String> = self
+            .targets
+            .iter()
+            .filter(|(_, t)| is_drawn(t))
+            .map(|(id, _)| id)
+            .collect();
+        let all = ids.len();
+        if all > MOST {
+            // Then only those that have something to show.
+            ids.retain(|id| !self.below(id).0.is_empty());
+            ids.truncate(MOST);
+        }
+        let at: BTreeMap<&str, usize> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let nodes: Vec<Node> = ids
+            .iter()
+            .map(|id| {
+                let t = &self.targets[*id];
+                let mut uses: Vec<usize> = t
+                    .deps
+                    .iter()
+                    .filter_map(|d| at.get(d.as_str()).copied())
+                    .collect();
+                uses.sort_unstable();
+                uses.dedup();
+                Node {
+                    label: label(id),
+                    uses,
+                    trusts: t
+                        .own
+                        .iter()
+                        .map(|own| (phrase(t, own), format!("{}:{}", own.file, own.line)))
+                        .collect(),
+                    place: format!("{}:{}", t.file, t.line),
+                    is_outside: module_of(id).is_some(),
+                }
+            })
+            .collect();
+        map::render(target, &nodes, all - nodes.len())
     }
 
     pub fn json(&self) -> String {

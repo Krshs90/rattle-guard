@@ -29,6 +29,11 @@ rattle-guard prove . --diff origin/main             # have AnTT prove that a rew
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
 rattle-guard review .                               # print what a person still has to read
+rattle-guard review . --approve                     # write down that you have, and hear when one changes
+rattle-guard history .                              # which commit made a contract promise less
+rattle-guard allows . --answer "larger(1, 2) = 2"   # whether a contract allows an answer
+rattle-guard deps . --map trust.html                # a picture of what the proofs rest on
+rattle-guard scan . --watch                         # scan again whenever you save
 rattle-guard explain RG021                          # one rule and its fix
 ```
 
@@ -94,6 +99,16 @@ It evaluates contracts over whole numbers, booleans, `Option`s and lists of numb
 The [contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) does the same in your browser:
 
 <img src="../assets/lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." width="820" />
+
+To ask about one answer, use `allows`. It says what the contract allows, and not what the code does, so it's a quick way to test a contract with answers that you know:
+
+```text
+$ rattle-guard allows . --answer "larger(1, 2) = 2" --answer "larger(1, 2) = 1"
+larger(1, 2) = 2: allowed  (src/lib.rt:3)
+larger(1, 2) = 1: refused  (src/lib.rt:3)
+```
+
+It takes numbers, `true`, `false`, `None`, `Some 1` and short lists such as `[1, 2]`. `--answer -` reads one a line from stdin, and it exits with 1 if the contract refuses one.
 
 ## How strong each contract is
 
@@ -169,6 +184,21 @@ It covers contracts over whole numbers and booleans, which is a small part of mo
 
 It needs the `antt` program: run `cargo build --release` in the `antt` folder of a [Rattle](https://github.com/anthropics/rattle) checkout, then pass `--antt PATH` or set `ANTT`.
 
+## Which commit weakened a contract
+
+`history` goes through the commits, compares each contract with the version before it, and lists the commits that made one promise less or turned off a proof:
+
+```text
+9f1c2ab034  2026-12-20  Sam
+  make it build
+    RG015  src/lib.rt
+      Public function `larger` dropped `ensures` conjunct(s): `result ≡ max x y`. It is still so today.
+```
+
+It says if the promise is back today. `--function larger` asks about one function, `--since v1.0` starts after a tag, and `--strict` exits with 1 if a promise is still gone. Rewrites that it can't judge are left out, unless you add `--all`. It needs the whole history, so clone without `--depth`.
+
+Weaker can be right, as when a promise was wrong. This says where to look.
+
 ## What your crates trust
 
 Rattle won't let a proved crate depend on an unproved one. But a crate below yours can still leave a module out of its proof, state an axiom, or take foreign code at its word. `deps` finds those and shows the way there:
@@ -181,6 +211,10 @@ Rattle won't let a proved crate depend on an unproved one. But a crate below you
 
 It also lists the modules from outside your folder, and says which of them aren't fixed to a version. Add `--outside` to look inside those too: local paths, and what Bazel has fetched. A crate that uses Rattle's own `std` rests on it and on `alloc`, and both leave a few modules unproved. With `--strict`, it fails if there is anything to trust.
 
+`--map trust.html` draws it all as one page, with each crate above the ones that it uses. Pick a crate to see what it rests on, and what rests on it:
+
+<img src="../assets/map.png" alt="A map of 15 crates in rows, with the program server picked. Orange dashed lines lead from it to disk and tls, which have a red frame since they take something on trust." width="820" />
+
 ## Mistakes that your build accepts
 
 `mutate` makes one small mistake at a time, such as `<` for `<=`, and runs your own build on each. If the proofs still pass, either no contract rules that mistake out, or it makes no difference:
@@ -191,11 +225,61 @@ rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate
 
 It works in a copy next to your project and removes it at the end. This is the one command that runs your code's build, so use it only on code that you trust.
 
+## Your own rules
+
+Write what your team agreed on into `rattle-guard.toml`:
+
+```toml
+[[rule]]
+id = "TEAM-1"
+message = "Use the checked reader here."
+severity = "high"
+files = ["crates/crypto/"]
+forbid = [".unwrap()", "get_unchecked*("]
+
+[[rule]]
+id = "TEAM-2"
+message = "Money needs a full contract."
+files = ["crates/billing/"]
+require = ["ensures", "total", "result"]
+min_strength = 90
+```
+
+| Key | What it does |
+| :--- | :--- |
+| `id` | Capitals, digits and `-`. It can't start with `RG` |
+| `forbid` | Text that mustn't be there. A word has to match as a whole, and `*` is any text on the line. Comments and strings don't count |
+| `in` | Where to look for it: `code` (the default), `contracts`, `proofs` or `builds` |
+| `require` | What each public function must have: `ensures`, `requires`, `always`, `total`, `never_panics`, or `result` for a clause about its result |
+| `min_strength` | The least that a contract must refuse, as [`strength`](#how-strong-each-contract-is) counts it |
+| `files` | Only these files and folders. All, if you leave it out |
+| `severity` | `medium`, if you leave it out |
+
+They work with `--fail-on`, `--strict`, baselines, `--diff` and every report. They never change the score, which has to mean the same for every project, and the website doesn't check them.
+
+## Approve the contracts that you have read
+
+A proof covers the code, and someone still has to read the contracts. This writes down that you have:
+
+```sh
+rattle-guard review .                              # what to read
+rattle-guard review . --approve                    # all of it is fine
+rattle-guard review . --approve --function larger  # only this one
+```
+
+It saves a SHA-256 of each contract in `rattle-guard.reviewed`, with its types and every definition and constant that it cites, however deep. Commit that file. From then on, [`RG041`](rules.md#rg041) reports a contract that is new, or that says something else than when you read it.
+
+**Keep the approvals for people.** An agent that can edit the file could approve its own work. On GitHub, put `rattle-guard.reviewed @your-name` in `CODEOWNERS` and require a review from code owners. [The hook](#stop-an-agent-that-weakens-a-contract) also makes Claude Code ask you first.
+
 ## In your editor
 
 See what each contract lets through as you type, and findings where they are:
 
 <img src="../assets/vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. A quick fix writes the full contract, and then one answer fits each input tried." width="820" />
+
+In VS Code, the side panel sums up the whole folder: its score, its findings, and each contract by how much it refuses, weakest first.
+
+<img src="../assets/panel.png" alt="The Rattle Guard panel in VS Code. Findings are grouped by how serious they are. Contracts are listed with what they refuse, such as larger, refuses 30%." width="820" />
 
 Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as `Nome` for `None`. In VS Code, two commands run `prove` and `mutate` for you.
 
@@ -221,6 +305,22 @@ For another MCP client, add this to its settings:
 { "mcpServers": { "rattle-guard": { "command": "rattle-guard", "args": ["mcp", "."] } } }
 ```
 
+### Stop an agent that weakens a contract
+
+The plugin for Claude Code also has hooks, which run `rattle-guard hook`:
+
+- **After each edit,** it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
+- **Before it says that it's done,** it looks at all that changed. The agent is stopped once for this, and not again and again.
+- **Before it edits** `rattle-guard.toml`, a baseline or the list of approved contracts, or runs `review --approve`, you are asked.
+
+<img src="../assets/guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." width="820" />
+
+It only speaks up about what is surely weaker. It changes no file, and an agent can still leave the change and tell you why, since a promise can be wrong. So keep the check on your pull requests too.
+
+Without the plugin, copy the `hooks` part of [`hooks/hooks.json`](../hooks/hooks.json) into `.claude/settings.json`.
+
+How often do agents do this? [The benchmark](../bench) is ready to find out, and needs someone with an account to run it.
+
 Its name in the MCP Registry is `mcp-name: io.github.Krshs90/rattle-guard`
 
 ## GitHub Action
@@ -240,7 +340,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.10.0
+      - uses: Krshs90/rattle-guard@v0.11.0
         with:
           fail-on: "high"
           comment: "true"
@@ -270,7 +370,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.10.0
+      - uses: Krshs90/rattle-guard@v0.11.0
         with:
           badge: "true"
           min-score: "0"
