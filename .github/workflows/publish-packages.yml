@@ -1,0 +1,51 @@
+# Puts a release's packages on npm and PyPI. Run it by hand, after the release is
+# done. Both sites check that this workflow is the one that their settings name,
+# so there is no token to keep. docs/packages.md says how to set that up once.
+name: Publish packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      where:
+        description: "Where to publish"
+        type: choice
+        options: ["both", "npm", "pypi"]
+        default: "both"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: packages
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WHERE: ${{ inputs.where }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the packages from the release, and try them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          gh release download "v$version" --dir packages-out --pattern "rattle-guard-$version.tgz" --pattern '*.whl'
+          sh scripts/test_packages.sh packages-out
+
+      - name: Publish to PyPI
+        if: env.WHERE != 'npm'
+        run: pipx run uv publish --trusted-publishing always packages-out/*.whl
+
+      - name: Publish to npm
+        if: env.WHERE != 'pypi'
+        run: |
+          npm install --global npm@11
+          npm publish packages-out/*.tgz --access public

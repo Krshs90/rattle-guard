@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.9.0";
+export const TOOL_VERSION = "0.10.0";
 
 export const RULES = [
   {

@@ -1,5 +1,6 @@
 pub mod comment;
 pub mod github;
+pub mod gitlab;
 pub mod html;
 pub mod json;
 pub mod markdown;

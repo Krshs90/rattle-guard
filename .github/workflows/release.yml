@@ -77,7 +77,10 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # On Linux, a program that links to nothing runs on any version of it.
       - name: Build release binary
+        env:
+          RUSTFLAGS: ${{ contains(matrix.target, 'linux') && '-C target-feature=+crt-static' || '' }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package archive (Unix)
@@ -156,6 +159,80 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release upload "$TAG" editors/vscode/*.vsix --repo "$GITHUB_REPOSITORY" --clobber
+
+  packages:
+    name: npm and Python packages
+    needs: build-and-release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get this release's programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release download "$TAG" --dir release --repo "$GITHUB_REPOSITORY" --pattern 'rattle-guard-v*'
+
+      - name: Make the packages and try them
+        run: |
+          python3 scripts/packages.py release packages-out
+          sh scripts/test_packages.sh packages-out
+
+      - name: Add them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" packages-out/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  docker:
+    name: Docker image
+    needs: build-and-release
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get this release's programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          for arch in amd64:x86_64 arm64:aarch64; do
+            file="rattle-guard-$TAG-${arch#*:}-unknown-linux-gnu.tar.gz"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file" --pattern "$file.sha256"
+            sha256sum --check --strict "$file.sha256"
+            mkdir -p "image/${arch%:*}"
+            tar -xzf "$file" -C "image/${arch%:*}" ./rattle-guard
+          done
+
+      - name: Set up emulation
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build, try and push it
+        env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          sh scripts/test_docker.sh image
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 --push -f packages/docker/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=${TAG#v}" --label org.opencontainers.image.licenses=MIT \
+            -t "$image:${TAG#v}" -t "$image:latest" image
 
   homebrew:
     name: Homebrew formula

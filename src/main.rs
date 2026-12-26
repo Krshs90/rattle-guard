@@ -136,7 +136,7 @@ fn emit(text: &str) {
     let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
 }
 
-const FORMATS: &str = "pretty|json|sarif|markdown|github";
+const FORMATS: &str = "pretty|json|sarif|markdown|github|gitlab";
 
 #[derive(Debug)]
 struct ScanArgs {
@@ -445,6 +445,7 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         "sarif" => output::sarif::render(&report),
         "markdown" | "md" => output::markdown::render(&report),
         "github" => output::github::render(&report),
+        "gitlab" => output::gitlab::render(&report),
         _ => {
             let color = !args.no_color && std::io::stdout().is_terminal();
             output::pretty::render(&report, color, args.all)
