@@ -1,5 +1,5 @@
 {
- "what": "The second held-out set: picked at random from public projects that no test of rattle-guard had used, with 14 kinds of change that the first set didn't have, and locked before v0.11.0 was started. python3 scripts/rivals/changes.py FOLDER --seed held-out-2 --each 30 --more makes it again.",
+ "what": "The second held-out set: picked at random from public projects that no test of rattle-guard had used, with 14 kinds of change that the first set didn't have, and locked before v0.11.0 was started. python3 scripts/rivals/changes.py FOLDER --seed held-out-2 --each 30 --more makes it again. `left_out` are cases that a script found to weaken nothing after all, before anything ran on them.",
  "seed": "held-out-2",
  "each": 30,
  "count": 1069,
@@ -196,5 +196,27 @@
   "telotonet/rattle-iter": "af7cdec312ef90e2ac1baa0aaaa5eb3672fd441a",
   "telotonet/rattle-ringbuf": "7933970e8e25abadec9231a6b608414a8efd01ad",
   "telotonet/rattle-toposort": "bd43e988cfc2a6b1600d6ffabbe7f5ecd4004706"
- }
+ },
+ "left_out": [
+  {
+   "case": 543,
+   "why": "the type already says it"
+  },
+  {
+   "case": 783,
+   "why": "the definition already held for everything"
+  },
+  {
+   "case": 785,
+   "why": "the definition already held for everything"
+  },
+  {
+   "case": 789,
+   "why": "the definition already held for everything"
+  },
+  {
+   "case": 790,
+   "why": "the definition already held for everything"
+  }
+ ]
 }
