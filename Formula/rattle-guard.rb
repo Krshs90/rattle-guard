@@ -2,28 +2,28 @@
 class RattleGuard < Formula
   desc "Finds Rattle contracts that say less than they seem to"
   homepage "https://krshs90.github.io/rattle-guard/"
-  version "0.8.0"
+  version "0.8.2"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.0/rattle-guard-v0.8.0-aarch64-apple-darwin.tar.gz"
-      sha256 "c8ea98f0e6bfa23ff0fdf2e1def1acce9da602c54b585c249ab1414950799f6b"
+      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.2/rattle-guard-v0.8.2-aarch64-apple-darwin.tar.gz"
+      sha256 "0c30effa314875de7ed33ba263b71d0bc6f9f0ce9c3d733964660b7f7f41bc37"
     end
     on_intel do
-      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.0/rattle-guard-v0.8.0-x86_64-apple-darwin.tar.gz"
-      sha256 "7d85131a5482dca65f8f852e863125e42c79acee67787f30dea797e607d2a4d0"
+      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.2/rattle-guard-v0.8.2-x86_64-apple-darwin.tar.gz"
+      sha256 "d79ddca033436eba29b2ace2b91877c37e9cdde39ad1d162e5df09ab897d1517"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.0/rattle-guard-v0.8.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "d347a4b150b0fb02624e15821e0364f73970259f8572b955c9b8ee43eb310b73"
+      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.2/rattle-guard-v0.8.2-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "1679d9b6c5d6dcf57b76402b2c7f4c83b247682c3a69976b1e2c1268a4c00fe7"
     end
     on_intel do
-      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.0/rattle-guard-v0.8.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "6f0ecfd03e81eff16f418c081fe6b68dba6241c44d77eb24c0a4cbfdf5f81aaf"
+      url "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.2/rattle-guard-v0.8.2-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "4737a542be3b8d48bf726887e390d3d9a96f22046c33bc4dd15dd4f6c040e722"
     end
   end
 
