@@ -77,6 +77,7 @@ pub enum Category {
     UnsafeSurface,
     Termination,
     ProofHygiene,
+    OwnRule,
 }
 
 impl Category {
@@ -88,6 +89,7 @@ impl Category {
             Category::UnsafeSurface => "Unsafe Surface",
             Category::Termination => "Termination",
             Category::ProofHygiene => "Proof Hygiene",
+            Category::OwnRule => "Project Rule",
         }
     }
 }

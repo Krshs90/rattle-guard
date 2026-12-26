@@ -11,7 +11,7 @@ use crate::passes::Opened;
 const MARK: &str = "<!-- rattle-guard -->";
 /// Tells the Action that a first comment would have nothing to say.
 const CLEAR: &str = "<!-- rattle-guard: clear -->";
-use crate::rules::RULES_URL;
+use crate::rules::url;
 
 /// GitHub refuses a comment over 65,536 characters.
 const MAX_OPENED: usize = 10;
@@ -97,9 +97,9 @@ pub fn render(report: &AuditReport, opened: &[Opened], links: Option<&str>) -> S
         for f in rows.iter().take(MAX_FINDINGS) {
             let _ = writeln!(
                 out,
-                "| [{}]({RULES_URL}{}/) {} | {} | {} |",
+                "| [{}]({}) {} | {} | {} |",
                 f.rule_id,
-                f.rule_id.to_lowercase(),
+                url(f.rule_id),
                 f.severity.as_str(),
                 place(&f.file, f.line),
                 markdown(&cut(&f.says(), MAX_MESSAGE))

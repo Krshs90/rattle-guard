@@ -16,11 +16,13 @@ use crate::lexer::{
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
+use crate::own::{self, OwnRule};
 use crate::passes::{self, specs_of};
 use crate::prove::{Fact, Said};
 use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
+use crate::signoff::{self, Reviewed};
 use crate::specs::Specs;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -45,6 +47,10 @@ pub struct ScanOptions {
     pub baseline: Option<Baseline>,
     /// What AnTT proved of the contracts here, if it was asked.
     pub facts: Option<Vec<Fact>>,
+    /// Rules that the project made for itself.
+    pub own_rules: Vec<OwnRule>,
+    /// The contracts that someone approved, if the project keeps a list.
+    pub reviewed: Option<Reviewed>,
 }
 
 impl ScanOptions {
@@ -133,6 +139,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let mut findings = Vec::new();
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
+        findings.extend(own::check(rel, content, &opts.own_rules));
         if is_test_path(rel) {
             metrics = metrics.sizes();
         }
@@ -157,6 +164,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             let specs = specs_of(&context.old_specs, rel);
             let ignored = &mut CrateMetrics::default();
             analyze(kind, rel, &old, specs, ignored, &mut before);
+            before.extend(own::check(rel, &old, &opts.own_rules));
             let mut known = Baseline::from_findings(&before);
             // It is new that nobody knows what this change does to such a file.
             findings.retain(|f| f.rule_id == UNREAD || !known.take(&fingerprint(f)));
@@ -214,6 +222,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         check_moved(&strays, &context.files, &context.opened, &mut findings);
     }
 
+    if opts.own_rules.iter().any(|r| r.min_strength.is_some()) {
+        check_strengths(target, opts, &mut findings)?;
+    }
+    if let Some(reviewed) = &opts.reviewed {
+        findings.extend(signoff::check(target, opts, reviewed)?);
+    }
     if let Some(facts) = &opts.facts {
         add_facts(facts, &context.files, &mut findings);
     }
@@ -311,8 +325,10 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let Some(ref base_ref) = merge_base {
         // A change can't quietly turn the audit down for itself.
-        let settings = "rattle-guard.toml";
-        if is_wanted(settings) && base_dir.join(settings).is_file() {
+        for settings in ["rattle-guard.toml", signoff::FILE] {
+            if !is_wanted(settings) || !base_dir.join(settings).is_file() {
+                continue;
+            }
             let old = git::file_at(&base_dir, base_ref, settings);
             push_finding(
                 &mut findings,
@@ -322,10 +338,20 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 1,
                 "",
                 match old {
+                    Some(_) if settings == signoff::FILE => {
+                        "This change edits the list of approved contracts, so check who made it."
+                            .to_string()
+                    }
                     Some(_) => "This change edits the audit's own settings.".to_string(),
                     None => "This change adds settings for the audit.".to_string(),
                 },
             );
+            // To approve a contract is an everyday change.
+            if settings == signoff::FILE {
+                if let Some(f) = findings.last_mut() {
+                    f.severity = Severity::Low;
+                }
+            }
         }
     }
 
@@ -361,6 +387,32 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         notes,
         repo_prefix: git::prefix(&base_dir),
     })
+}
+
+/// The contracts that refuse less than a rule of the project's own asks for.
+fn check_strengths(
+    target: &Path,
+    opts: &ScanOptions,
+    findings: &mut Vec<Finding>,
+) -> io::Result<()> {
+    let now = ScanOptions {
+        diff_base: None,
+        ..opts.clone()
+    };
+    let found = passes::run(target, &now)?;
+    for (entry, refuses) in crate::strength::of(&found).numbers() {
+        for rule in opts.own_rules.iter().filter(|r| r.is_about(&entry.file)) {
+            let Some(least) = rule.min_strength.filter(|least| refuses < *least) else {
+                continue;
+            };
+            let why = format!(
+                "The contract of `{}` refuses {refuses} of 100 wrong answers, and this asks for {least}.",
+                entry.name
+            );
+            findings.push(rule.finding(&entry.file, entry.line, 1, "", &why));
+        }
+    }
+    Ok(())
 }
 
 /// Contracts without a partner in the other version of their file.
@@ -557,7 +609,10 @@ impl SourceKind {
 
 /// Whether a scan reads this file.
 pub fn is_scanned(path: &Path) -> bool {
-    SourceKind::of(path).is_some() || path.file_name().is_some_and(|n| n == "rattle-guard.toml")
+    SourceKind::of(path).is_some()
+        || path
+            .file_name()
+            .is_some_and(|n| n == "rattle-guard.toml" || n == signoff::FILE)
 }
 
 /// What a test path leaves as serious as elsewhere: what a change does, and what

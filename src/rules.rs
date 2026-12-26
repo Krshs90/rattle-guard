@@ -354,18 +354,50 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
         remediation: "Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.",
     },
+    RuleDef {
+        id: "RG041",
+        title: "Contract Nobody Approved",
+        severity: Severity::Medium,
+        category: Category::SpecSoundness,
+        summary: "The project keeps a list of contracts that a person has read, in `rattle-guard.reviewed`. This one isn't on it, or it says something else now, maybe through a definition that it cites.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Read it, and then run `rattle-guard review --approve`, or with `--function NAME` for only this one.",
+    },
 ];
+
+/// What a rule of a project's own is, whatever its id.
+const OWN: RuleDef = RuleDef {
+    id: "OWN",
+    title: "Rule of This Project",
+    severity: Severity::Medium,
+    category: Category::OwnRule,
+    summary: "A rule that the project wrote in its `rattle-guard.toml`.",
+    threat_model_ref: "",
+    remediation: "This project made this rule in its `rattle-guard.toml`.",
+};
 
 /// These say that something is there or missing, and not that it is wrong. So they
 /// don't lower the score. How much is covered is a number of its own.
 pub const ONLY_COVERAGE: [&str; 3] = ["RG008", "RG009", "RG010"];
 
+/// Whether a finding is about what a project asks of itself. A score has to mean
+/// the same for everyone, so these don't count for it.
+pub fn is_own(id: &str) -> bool {
+    id == "RG041" || !id.starts_with("RG")
+}
+
 /// Where each rule has a page, at its id in lowercase.
 pub const RULES_URL: &str = "https://krshs90.github.io/rattle-guard/rules/";
 
 pub fn rule_by_id(id: &str) -> &'static RuleDef {
-    RULES
-        .iter()
-        .find(|r| r.id == id)
-        .expect("rule id must exist in RULES registry")
+    RULES.iter().find(|r| r.id == id).unwrap_or(&OWN)
+}
+
+/// The page about a rule.
+pub fn url(id: &str) -> String {
+    if id.starts_with("RG") {
+        format!("{RULES_URL}{}/", id.to_lowercase())
+    } else {
+        "https://krshs90.github.io/rattle-guard/guide/#your-own-rules".to_string()
+    }
 }

@@ -66,6 +66,11 @@ impl Strengths<'_> {
         numbers.filter(|s| *s < least).count()
     }
 
+    /// Each contract that could be counted, with its number.
+    pub fn numbers(&self) -> impl Iterator<Item = (&Entry, u32)> {
+        self.rated.iter().filter_map(|(e, _, n)| Some((*e, (*n)?)))
+    }
+
     pub fn text(&self, target: &str, all: bool) -> String {
         let mut out = format!(
             "How much of what is wrong the contracts in {} refuse\n\n",

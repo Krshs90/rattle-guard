@@ -50,6 +50,7 @@ const ORDER = [
   ["RG038", "nobody knows what the rest of this file holds"],
   ["RG029", "this change edits what the audit looks at"],
   ["RG015", "this change lets the function do more than before"],
+  ["RG041", "nobody has approved this contract as it is now"],
   ["RG003", "nothing that this target builds is proved"],
   ["RG019", "these modules aren't proved, so their contracts are only claims"],
   ["RG006", "a proof or a body isn't finished"],

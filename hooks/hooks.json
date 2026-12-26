@@ -1,0 +1,14 @@
+{
+  "description": "Stops an edit that makes a Rattle contract promise less, and asks before the checks' own settings change.",
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Edit|Write|MultiEdit|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 20 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 60 }] }
+    ]
+  }
+}

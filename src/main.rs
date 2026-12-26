@@ -10,6 +10,7 @@ mod expr;
 mod fix;
 mod git;
 mod history;
+mod hook;
 mod implies;
 mod json;
 mod lexer;
@@ -18,6 +19,7 @@ mod mcp;
 mod model;
 mod mutate;
 mod output;
+mod own;
 mod passes;
 mod prove;
 mod review;
@@ -26,6 +28,7 @@ mod says;
 mod scanner;
 mod scoring;
 mod setup;
+mod signoff;
 mod specs;
 mod strength;
 mod suggest;
@@ -79,6 +82,8 @@ fn run() -> ExitCode {
         "passes" => cmd_passes(&args[1..]),
         "fix" => cmd_fix(&args[1..]),
         "strength" => cmd_strength(&args[1..]),
+        // Some agents add options of their own.
+        "hook" => hook::run(),
         "history" => cmd_history(&args[1..]),
         "says" => cmd_says(&args[1..]),
         "suggest" => cmd_suggest(&args[1..]),
@@ -166,6 +171,7 @@ struct ScanArgs {
     min_strength: Option<u32>,
     fail_on: Option<Severity>,
     write: bool,
+    approve: bool,
     allow_dirty: bool,
     contracts: bool,
     strict: bool,
@@ -199,6 +205,7 @@ impl ScanArgs {
             min_strength: None,
             fail_on: None,
             write: false,
+            approve: false,
             allow_dirty: false,
             contracts: false,
             strict: false,
@@ -318,6 +325,7 @@ impl ScanArgs {
                     );
                 }
                 "--write" => out.write = true,
+                "--approve" => out.approve = true,
                 "--allow-dirty" => out.allow_dirty = true,
                 "--contracts" => out.contracts = true,
                 "--strict" => out.strict = true,
@@ -385,6 +393,8 @@ impl ScanArgs {
             new_only: self.new_only,
             baseline,
             facts: None,
+            own_rules: cfg.rules,
+            reviewed: signoff::Reviewed::load(target)?,
         })
     }
 }
@@ -511,8 +521,16 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
 fn cmd_review(args: &[String]) -> ExitCode {
     let run = || -> Result<String, String> {
         let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(String::new());
+        }
         let opts = args.options()?;
-        review::render(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))
+        let target = Path::new(&args.target);
+        if args.approve {
+            return signoff::approve(target, &opts, args.function.as_deref());
+        }
+        review::render(target, &opts).map_err(|e| visible(&e.to_string()))
     };
     match run() {
         Ok(text) => {
@@ -961,7 +979,10 @@ USAGE:
 
 COMMANDS:
     scan [PATH]      Audit a crate, a folder of crates or one file (default: .)
-    review [PATH]    Print the contracts and definitions that a person must read
+    review [PATH]    Print the contracts and definitions that a person must read.
+                     --approve writes down that you have, in rattle-guard.reviewed,
+                     and a scan then says which ones changed since. --function NAME
+                     approves only that one
     passes [PATH]    Show answers that a contract lets a function return.
                      With --diff REF, only what a change newly lets through,
                      and --strict exits 1 if there is any
@@ -983,6 +1004,8 @@ COMMANDS:
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
+    hook             Stop a coding agent whose edit makes a contract promise less.
+                     Claude Code runs it, with a message on stdin
     lsp              Show findings and answers in your editor (language server)
     init [PATH]      Set up a project in one go: a workflow, today's findings as
                      known, and with --badge a badge. --dry-run only shows it

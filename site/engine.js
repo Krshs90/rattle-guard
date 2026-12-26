@@ -307,6 +307,14 @@ export const RULES = [
     summary: "AnTT proved that no answer ever meets this contract, so the function can only loop or panic. Only `scan --prove` reports it.",
     remediation: "Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.",
   },
+  {
+    id: "RG041",
+    title: "Contract Nobody Approved",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "The project keeps a list of contracts that a person has read, in `rattle-guard.reviewed`. This one isn't on it, or it says something else now, maybe through a definition that it cites.",
+    remediation: "Read it, and then run `rattle-guard review --approve`, or with `--function NAME` for only this one.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
@@ -2270,7 +2278,8 @@ const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // The parts of `rattle-guard.toml` that change a scan. Throws where the command
 // line would stop.
 export function readSettings(text) {
-  const settings = { ignore: [], disableRules: [] };
+  const settings = { ignore: [], disableRules: [], ownRules: 0 };
+  let inRule = false;
   text.split("\n").forEach((raw, i) => {
     let quote = "";
     let line = "";
@@ -2280,12 +2289,23 @@ export function readSettings(text) {
       line += c;
     }
     line = line.trim();
-    if (!line || (line.startsWith("[") && line.endsWith("]"))) return;
+    // Rules of a project's own don't change its score, and only the command line has them.
+    if (line.replaceAll(" ", "") === "[[rule]]") {
+      settings.ownRules += 1;
+      inRule = true;
+      return;
+    }
+    if (!line) return;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      inRule = false;
+      return;
+    }
     const fail = (why) => { throw new Error(`line ${i + 1}: ${why}`); };
     const at = line.indexOf("=");
     if (at < 0) fail("expected `key = value`");
     const key = line.slice(0, at).trim();
     const value = line.slice(at + 1).trim();
+    if (inRule) return;
     if (["min_score", "min_covered", "fail_on"].includes(key)) return;
     if (key !== "ignore" && key !== "disable_rules") fail(`unknown config key '${key}'`);
     if (!value.startsWith("[") || !value.endsWith("]")) fail(`expected array [...], got '${value}'`);
