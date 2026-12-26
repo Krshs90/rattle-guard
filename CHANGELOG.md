@@ -30,6 +30,7 @@ Far fewer false alarms. In [a new audit by hand](https://github.com/Krshs90/ratt
 - [The page on where a rule and AnTT disagree](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) has the share that each rule finds, and one or more contracts for each fix, which the script tests on every run.
 
 ### Fixed
+- A variable named `spec` or like another clause, as in `for spec in all {`, no longer counts as a contract.
 - The MCP Registry didn't accept the crate, since crates.io removes comments from a README, and the line that the registry looks for was in one. The README now shows it.
 
 ## [0.8.2] - 2026-12-25

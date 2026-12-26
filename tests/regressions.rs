@@ -1949,3 +1949,21 @@ fn what_the_third_audit_found_wrong_counts_no_more() {
     assert_eq!(of("RG001"), ["info 14"]);
     assert_eq!(of("RG036"), ["high 20", "low 19"]);
 }
+
+/// `spec` and the like are also names of variables, which `Constantine3/rjaq` has.
+#[test]
+fn a_variable_named_like_a_clause_is_no_clause() {
+    let code = "#[total]\nfn compile(all: &[Spec]) -> bool {\n    for spec in all {\n        let Kind::Groups(g) = &spec.kind else { return false; };\n        \
+                if g == spec { return Some LIMIT; }\n        match spec { Some LIMIT => {} }\n    }\n    true\n}\n";
+    let dir = Dir::new("variable_named_spec", &[("src/lib.rt", code)]);
+    assert_eq!(rules(&dir.0, &[]), Vec::<String>::new());
+    let real = "pub fn never() -> !\n    ensures { \u{22a4} }\n{ loop {} }\n\
+                pub fn five() -> &u8\n    ensures\n    named { result \u{2261} result }\n{ &5 }\n";
+    let dir = Dir::new("clause_after_type", &[("src/lib.rt", real)]);
+    let found = rules(&dir.0, &[]);
+    assert_eq!(
+        found.iter().filter(|f| f.starts_with("RG001")).count(),
+        2,
+        "{found:?}"
+    );
+}

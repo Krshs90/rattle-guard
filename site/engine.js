@@ -607,9 +607,21 @@ function readBlock(chars, i) {
   return null;
 }
 
+// Whether the word at `i` is a variable, as in `for spec in all {` or `match spec {`.
+// A clause comes after a type or a list of parameters, and none ends like this.
+function isVariable(chars, i) {
+  let end = i - 1;
+  while (end >= 0 && isSpace(chars[end])) end -= 1;
+  if (end < 0) return false;
+  let start = end;
+  while (start >= 0 && isIdentChar(chars[start])) start -= 1;
+  return "=&.<".includes(chars[end]) ||
+    ["for", "in", "match", "if", "while", "let", "return"].includes(chars.slice(start + 1, end + 1).join(""));
+}
+
 function clauseAt(chars, i) {
   const word = wordAt(chars, i);
-  if (!word || !CLAUSE_KEYWORDS.has(word.text)) return null;
+  if (!word || !CLAUSE_KEYWORDS.has(word.text) || isVariable(chars, i)) return null;
   const [j, io] = clauseBlock(chars, word.end);
   const block = readBlock(chars, j);
   return block && { keyword: word.text, body: block.body, io, offset: i, end: block.end };

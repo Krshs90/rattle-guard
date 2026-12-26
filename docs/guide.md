@@ -202,9 +202,9 @@ Findings show up on the changed lines and in the job's summary. With `comment`, 
 
 [The website makes one](https://krshs90.github.io/rattle-guard/#badge) for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.
 
-- **One that stays up to date.** Set `badge: "true"` on the Action, in a job for pushes with `contents: write`. After each push to the default branch, it saves the score as one small file on a branch of its own, `rattle-guard-badge`, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.
+- **Every change is checked.** `rattle-guard init --badge` sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.
+- **One that stays up to date with your score.** Set `badge: "true"` on the Action, in a job for pushes with `contents: write`. After each push to the default branch, it saves the score as one small file on a branch of its own, `rattle-guard-badge`, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.
 - **Only today's score.** `rattle-guard badge .` prints it. It doesn't change when your code does.
-- **Whether the last check passed.** `rattle-guard init --badge` adds this one.
 
 ```yaml
 name: rattle-guard badge

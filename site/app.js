@@ -600,6 +600,9 @@ function renderBadge(report) {
   const link = `https://krshs90.github.io/rattle-guard/?repo=${slug}`;
   const data = encodeURIComponent(`https://raw.githubusercontent.com/${slug}/rattle-guard-badge/badge.json`);
   badgeOut.replaceChildren(
+    copyBlock("Every change is checked", "The easiest one, and it starts out green. Run this in your project, then commit what it writes: a check of each pull request, a list of what is there today, so that only new findings fail, and the badge in your README.",
+      "cargo install rattle-guard\nrattle-guard init --badge"),
+    el("h3", { className: "badge-or", textContent: "Or show the score" }),
     badgePreview(report),
     copyBlock("One that stays up to date", "Paste this under the title of your README. It needs the workflow below.",
       `[![rattle-guard](https://img.shields.io/endpoint?url=${data})](${link})`),

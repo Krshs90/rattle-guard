@@ -1647,6 +1647,7 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .badge-out[hidden] { display: none; }
 .badge-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px; }
 .badge-head h3 { margin: 0; }
+.badge-out .badge-or { margin: 14px 0 0; }
 .badge-out article p { margin-bottom: 10px; }
 .badge-preview { display: inline-flex; justify-self: start; margin: 0; border-radius: 4px; overflow: hidden; font: 12px/20px Verdana, Geneva, sans-serif; color: #fff; }
 .badge-preview span { padding: 0 7px; background: #555; text-shadow: 0 1px 0 rgb(1 1 1 / 0.3); }
