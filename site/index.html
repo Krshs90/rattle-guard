@@ -13,22 +13,22 @@
     } catch (_) {}
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
-  <title>rattle-guard: find weak contracts in Rattle code</title>
+  <title>rattle-guard: security checks for Rattle contracts and proofs</title>
   <meta name="google-site-verification" content="SBob8R3Lh4Yfra5SyaP-kKkYhETY_GW5Siuqy3CF090" />
-  <meta name="description" content="Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents." />
+  <meta name="description" content="Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth." />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="rattle-guard" />
-  <meta property="og:title" content="rattle-guard: find weak contracts in Rattle code" />
-  <meta property="og:description" content="Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents." />
+  <meta property="og:title" content="rattle-guard: security checks for Rattle contracts and proofs" />
+  <meta property="og:description" content="Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth." />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="rattle-guard: find weak contracts in Rattle code" />
+  <meta property="og:image:alt" content="rattle-guard: security checks for Rattle contracts and proofs" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="rattle-guard: find weak contracts in Rattle code" />
-  <meta name="twitter:description" content="Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents." />
+  <meta name="twitter:title" content="rattle-guard: security checks for Rattle contracts and proofs" />
+  <meta name="twitter:description" content="Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth." />
   <meta name="twitter:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <script type="application/ld+json">
 {
@@ -39,12 +39,12 @@
       "@id": "https://krshs90.github.io/rattle-guard/#site",
       "name": "rattle-guard",
       "url": "https://krshs90.github.io/rattle-guard/",
-      "description": "Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents."
+      "description": "Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth."
     },
     {
       "@type": "SoftwareApplication",
       "name": "rattle-guard",
-      "description": "Rattle proves that code meets its contract. rattle-guard finds contracts that say too little and builds that skip proofs. Free, for the browser, GitHub, VS Code and AI agents.",
+      "description": "Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth.",
       "url": "https://krshs90.github.io/rattle-guard/",
       "image": "https://krshs90.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
@@ -94,7 +94,7 @@
           "name": "Does it prove anything itself?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. It reads text, so a scan with no findings is no proof. With AnTT, Rattle’s proof assistant, installed, rattle-guard prove can have AnTT check that a rewritten contract isn’t weaker."
+            "text": "Rattle and AnTT do the proving, and rattle-guard can run them for you. rattle-guard verify has Rattle check a project’s proofs, makes sure that the build skipped none, and says which proved functions have a contract that wrong code could keep too. A scan alone reads the files and proves nothing."
           }
         },
         {
@@ -181,11 +181,12 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static contract auditor &middot; v0.13.0 &middot; MIT</p>
+      <p class="eyebrow">Rattle security checker &middot; v0.13.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
-        too little, the builds that skip their proofs, and the wrong code that would still pass.
+        too little and the builds that skip their proofs. It can run the proofs too, and says what
+        each one is worth.
       </p>
 
       <p class="hero-actions">
@@ -247,6 +248,10 @@
     name = &quot;server&quot;,
     proved = False,
 )</code></pre><p>The build passes, and nothing in it was proved.</p></article>
+          <article><h3>Proved, and not what you meant</h3><pre class="rule-code" tabindex="0"><code>fn max(a: u8, b: u8) -&gt; u8
+  ensures { (result ≥ a)
+          × (result ≥ b) }
+{ 255 }</code></pre><p>Rattle proves this one. <code>rattle-guard verify</code> says that it is proved, and that it can return 3 for <code>max(1, 2)</code>. <a href="verify/">How</a></p></article>
           <article><h3>Claims taken on trust</h3><pre class="rule-code" tabindex="0"><code>unsafe extern &quot;C&quot; {
   safe fn aes(k: *const u8);
 }</code></pre><p>Rattle assumes that this is true. One false claim undoes every proof.</p></article>
@@ -258,6 +263,10 @@
         </div>
 
         <ol class="news">
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.13.0">v0.13.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <div><h3>Is it proved, and is it what you meant?</h3><p><code>verify</code> has Rattle check a project's proofs, makes sure that none was skipped, and says what each one is worth. A new rule compares a contract with its function's name, and finds a proved <code>max</code> that always returns 255. We also attacked our own rules, and <a href="threats/">say what still gets through</a>.</p></div>
+          </li>
           <li>
             <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.12.0">v0.12.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Who checks the checker?</h3><p>A verdict is worth what its compiler is worth. A scan now says when Rattle or Bazel comes from a fork, when proofs come from a shared cache, and when a change takes a proof or a test out of the build or out of CI. <code>label</code> puts a project's proof facts on one card. And you can <a href="play/">fool a proof yourself</a>.</p></div>
@@ -381,7 +390,7 @@ rattle-guard scan .</code></pre>
         <div class="faq">
           <details><summary>What is rattle-guard?</summary><p>A free, open-source checker for Rattle, Anthropic’s verified programming language. It reads your contracts, specs, proofs and Bazel files, and reports contracts that say too little and builds that skip their proofs. It is not made by Anthropic.</p></details>
           <details><summary>Rattle already proves my code. Why check it?</summary><p>A proof shows that code does what its contract says. It doesn’t show that the contract says enough. A sort that returns an empty list meets “the result is sorted”, and the proof passes. Rattle’s own threat model says that someone still has to review the contracts.</p></details>
-          <details><summary>Does it prove anything itself?</summary><p>No. It reads text, so a scan with no findings is no proof. With AnTT, Rattle’s proof assistant, installed, rattle-guard prove can have AnTT check that a rewritten contract isn’t weaker.</p></details>
+          <details><summary>Does it prove anything itself?</summary><p>Rattle and AnTT do the proving, and rattle-guard can run them for you. rattle-guard verify has Rattle check a project’s proofs, makes sure that the build skipped none, and says which proved functions have a contract that wrong code could keep too. A scan alone reads the files and proves nothing.</p></details>
           <details><summary>How often is it right?</summary><p>For changes, very often: on 1,064 changes to projects it had never seen, version 0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462. A scan of a whole project is less sure. In our last check by hand, 10 of 11 findings were right, in 47 projects that it had never seen. In the one before, 14 of 38 were, and many rules have changed since. Next to 14 other checkers, on 438 of those changes, it caught 245 of 246 with no false alarm. The one that caught all 246 also flagged 108 of the 192 harmless ones.</p></details>
           <details><summary>Does my code leave my computer?</summary><p>No. The command line, the VS Code extension and the GitHub Action run where your code is. On this site the check runs in your browser, which downloads a public repository’s files from GitHub.</p></details>
           <details><summary>Can an AI coding agent use it?</summary><p>Yes. rattle-guard mcp is a server for the Model Context Protocol, so Claude Code and other agents can check a contract while they write it. rattle-guard cheat shows an agent, or you, the laziest wrong code that a contract would accept.</p></details>
@@ -580,7 +589,7 @@ rattle-guard scan .</code></pre>
   <footer class="footer">
     <div class="container footer-inner">
       <span><strong>rattle-guard v0.13.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
-      <span>It reads text and proves nothing. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
+      <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>
 

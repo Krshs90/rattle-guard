@@ -49,6 +49,7 @@ rattle-guard cheat .                                # wrong code that a contract
 rattle-guard says .                                 # each contract in plain words
 rattle-guard suggest .                              # contracts that leave one answer
 rattle-guard prove . --diff origin/main             # have AnTT prove that a rewrite isn&#x27;t weaker
+rattle-guard verify . --run                          # have Rattle check the proofs, and say what they are worth
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
 rattle-guard review .                               # print what a person still has to read
@@ -59,7 +60,7 @@ rattle-guard deps . --map trust.html                # a picture of what the proo
 rattle-guard scan . --watch                         # scan again whenever you save
 rattle-guard label . --svg &gt; proof-facts.svg        # what the proofs rest on, as one card
 rattle-guard explain RG021                          # one rule and its fix</code></pre>
-      <p><code>prove</code> needs AnTT and <code>mutate</code> needs your build. The rest need nothing.</p>
+      <p><code>prove</code> needs AnTT, and <code>verify</code> and <code>mutate</code> need your build. The rest need nothing.</p>
       <p>To gate a build, add <code>--min-score 80</code>, <code>--min-covered 50</code>, <code>--fail-on high</code> or <code>--strict</code>. Exit code 1 is a failed gate, and 2 means that it couldn't run. <code>--html FILE</code> writes a one-file report, and <code>--format</code> takes:</p>
       <div class="doc-table" tabindex="0"><table><thead><tr><th>Format</th><th>For</th></tr></thead><tbody><tr><td><code>json</code></td><td>Scripts</td></tr><tr><td><code>sarif</code></td><td>GitHub code scanning, and other tools that read SARIF</td></tr><tr><td><code>github</code></td><td>Notes on the lines of a pull request</td></tr><tr><td><code>gitlab</code></td><td>GitLab's code quality report</td></tr><tr><td><code>markdown</code></td><td>A comment or a job summary</td></tr><tr><td><code>short</code></td><td>Editors: one line for each finding, as <code>file:line:column: severity: rule: text</code></td></tr></tbody></table></div>
       <p><code>--diff</code> counts edits that you haven't committed yet.</p>
@@ -129,6 +130,10 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.</p>
       <p><code>scan --prove</code> does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as <code>ensures { (result ≡ true) ⊎ (result ≡ false) }</code>, and contracts that no answer meets, which is <a href="../rules/rg040/">RG040</a>. JSON has <code>&quot;proved&quot;: true</code> for these, and <code>false</code> where AnTT found no proof or the contract can't be stated for it. In 924 public projects it proved 59 findings. It added 11 that no rule had, and 10 of those are in tests and examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.</p>
       <p>It needs the <code>antt</code> program: run <code>cargo build --release</code> in the <code>antt</code> folder of a <a href="https://github.com/anthropics/rattle">Rattle</a> checkout, then pass <code>--antt PATH</code> or set <code>ANTT</code>.</p>
+      <h2 id="run-the-proofs">Run the proofs</h2>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard verify .                               # what it would run
+rattle-guard verify . --run                         # run it</code></pre>
+      <p>Rattle and AnTT check the project's proofs with Bazel. <code>verify</code> makes sure that the build skipped none, and says of each function whether it is proved and whether its contract leaves one answer. <code>--receipt FILE</code> writes down what was proved, by which compiler and for which files. <a href="../verify/">Its own page</a> has an example, what it checks, and when it is safe to run.</p>
       <h2 id="which-commit-weakened-a-contract">Which commit weakened a contract</h2>
       <p><code>history</code> goes through the commits, compares each contract with the version before it, and lists the commits that made one promise less or turned off a proof:</p>
       <pre class="rule-code" tabindex="0"><code>9f1c2ab034  2026-12-20  Sam
@@ -152,7 +157,7 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <pre class="rule-code" tabindex="0"><code>rattle-guard label .                              # as text
 rattle-guard label . --svg &gt; proof-facts.svg      # as a picture for a README or a release
 rattle-guard label . --svg --name &quot;My library&quot;    # with a name of your own</code></pre>
-      <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. It proves nothing, and says so on the card.</p>
+      <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. With <code>--receipt FILE</code> it also shows what <a href="../verify/"><code>verify</code></a> proved. Otherwise it proves nothing, and says so on the card.</p>
       <img src="../proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." loading="lazy" />
       <p><a href="https://krshs90.github.io/rattle-guard/?tab=auditor">The website</a> makes one too: check a repository, then press <strong>Proof Facts</strong>.</p>
       <h2 id="mistakes-that-your-build-accepts">Mistakes that your build accepts</h2>
@@ -258,7 +263,7 @@ jobs:
   <footer class="footer">
     <div class="container footer-inner">
       <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
-      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
     </div>
   </footer>
 </body>

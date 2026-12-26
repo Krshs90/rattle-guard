@@ -1662,7 +1662,8 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .hero-actions .btn-secondary { min-block-size: 44px; padding: 0 18px; font-size: 14px; }
 
 @media (min-width: 720px) {
-  .facts, .find-grid { grid-template-columns: repeat(3, 1fr); }
+  .facts { grid-template-columns: repeat(3, 1fr); }
+  .find-grid { grid-template-columns: 1fr 1fr; }
   .run-grid { grid-template-columns: 1fr 1fr; }
   .news li { grid-template-columns: 150px 1fr; }
 }

@@ -11,7 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 [![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Security checklist](docs/checklist.md) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
 
@@ -19,7 +19,7 @@
 
 [Rattle](https://github.com/anthropics/rattle) is Anthropic's verified, Rust-like language. A proof there covers the code, and [not the contract](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md): you still have to check that yourself. An agent can make a build pass by weakening one.
 
-`rattle-guard` finds contracts that say too little, builds that skip their proofs, and changes that weaken a promise. It needs no Rattle build and has no dependencies.
+`rattle-guard` finds contracts that say too little, builds that skip their proofs, and changes that weaken a promise. It can also [run the proofs](docs/verify.md) with Rattle and say what each one is worth. It has no dependencies, and only that last part needs a Rattle build.
 
 ## Install
 
@@ -58,6 +58,7 @@ docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard scan .
 ```sh
 rattle-guard scan .          # weak contracts and skipped proofs, with what to read first
 rattle-guard cheat .         # wrong code that your contracts would accept
+rattle-guard verify .        # have Rattle check the proofs, and see what each one is worth
 rattle-guard init --badge    # check every pull request on GitHub, with a badge
 ```
 
@@ -65,6 +66,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 | To | Run |
 | :--- | :--- |
+| Have Rattle check the proofs, and keep a receipt | `rattle-guard verify . --run --receipt proof.json` |
 | See only what a change adds or weakens | `rattle-guard scan . --diff main --new-only` |
 | See which answers a contract lets through | `rattle-guard passes .` |
 | Read each contract in plain words | `rattle-guard says .` |
@@ -148,12 +150,12 @@ It also catches all of [39 contracts and builds that mislead](docs/accuracy.md),
 
 ## What it can't tell you
 
-- **It doesn't prove your code.** It reads text, and only `prove` runs AnTT, on contracts alone. `NO_FINDINGS` means that no rule matched, not that a crate is verified or its contracts are right.
-- **It can't judge meaning.** A contract can be specific and still wrong.
+- **A scan isn't a proof.** `NO_FINDINGS` means that no rule matched. To check the proofs, run `verify`, where Rattle and AnTT do the proving.
+- **It can't know what you meant.** It compares a contract with its function's name for about 40 names, such as `max` and `sort`. Any other contract can be exact and still wrong.
 - **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows definitions of numbers, booleans, options and lists, tries them on small values, and doesn't expand macros.
 - **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. The rules point at what to read.
 
-Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
+[What it can and can't do](docs/limits.md) is the full list, and [our threat model](docs/threats.md) says how we attacked it and what still gets through. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
 
 ## The ecosystem
 
@@ -161,7 +163,7 @@ On 2026-12-26, v0.12.0 scanned 200 public Rattle repos (25,973 files) in 16 seco
 
 ## Safe on code you don't trust
 
-It never builds or runs what it scans, apart from `mutate`, which runs the build that you give it. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
+A scan never builds or runs what it reads. Only `verify` and `mutate` start a build, and only when you ask. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
 
 ## Contributing
 

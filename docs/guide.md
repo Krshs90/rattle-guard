@@ -26,6 +26,7 @@ rattle-guard cheat .                                # wrong code that a contract
 rattle-guard says .                                 # each contract in plain words
 rattle-guard suggest .                              # contracts that leave one answer
 rattle-guard prove . --diff origin/main             # have AnTT prove that a rewrite isn't weaker
+rattle-guard verify . --run                          # have Rattle check the proofs, and say what they are worth
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
 rattle-guard review .                               # print what a person still has to read
@@ -38,7 +39,7 @@ rattle-guard label . --svg > proof-facts.svg        # what the proofs rest on, a
 rattle-guard explain RG021                          # one rule and its fix
 ```
 
-`prove` needs AnTT and `mutate` needs your build. The rest need nothing.
+`prove` needs AnTT, and `verify` and `mutate` need your build. The rest need nothing.
 
 To gate a build, add `--min-score 80`, `--min-covered 50`, `--fail-on high` or `--strict`. Exit code 1 is a failed gate, and 2 means that it couldn't run. `--html FILE` writes a one-file report, and `--format` takes:
 
@@ -189,6 +190,15 @@ It covers contracts over whole numbers and booleans, which is a small part of mo
 
 It needs the `antt` program: run `cargo build --release` in the `antt` folder of a [Rattle](https://github.com/anthropics/rattle) checkout, then pass `--antt PATH` or set `ANTT`.
 
+## Run the proofs
+
+```sh
+rattle-guard verify .                               # what it would run
+rattle-guard verify . --run                         # run it
+```
+
+Rattle and AnTT check the project's proofs with Bazel. `verify` makes sure that the build skipped none, and says of each function whether it is proved and whether its contract leaves one answer. `--receipt FILE` writes down what was proved, by which compiler and for which files. [Its own page](verify.md) has an example, what it checks, and when it is safe to run.
+
 ## Which commit weakened a contract
 
 `history` goes through the commits, compares each contract with the version before it, and lists the commits that made one promise less or turned off a proof:
@@ -234,7 +244,7 @@ rattle-guard label . --svg > proof-facts.svg      # as a picture for a README or
 rattle-guard label . --svg --name "My library"    # with a name of your own
 ```
 
-It counts public functions, contracts, axioms, foreign functions, `unsafe` blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. It proves nothing, and says so on the card.
+It counts public functions, contracts, axioms, foreign functions, `unsafe` blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. With `--receipt FILE` it also shows what [`verify`](verify.md) proved. Otherwise it proves nothing, and says so on the card.
 
 <img src="../assets/proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." width="620" />
 

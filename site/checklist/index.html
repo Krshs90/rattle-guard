@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Rattle security checklist</title>
+  <meta name="description" content="What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/checklist/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Rattle security checklist" />
+  <meta property="og:description" content="What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/checklist/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Checklist
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="rattle-security-checklist">Rattle security checklist</h1>
+      <p>What to look at before you rely on a Rattle proof, your own or someone else's. Each step says how to do it by hand, and what does it for you. Nothing here needs rattle-guard, and it is quicker with it.</p>
+      <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .</code></pre>
+      <h2 id="1-is-anything-proved">1. Is anything proved?</h2>
+      <ul><li>[ ] <strong>The build checks proofs.</strong> Look for <code>proved = False</code>, <code>--unproved</code>, <code>--output_groups=code</code> and <code>--norun_validations</code>, in <code>BUILD.bazel</code>, <code>.bazelrc</code>, scripts and CI. (<a href="../rules/rg003/">RG003</a>, <a href="../rules/rg035/">RG035</a>, <a href="../rules/rg051/">RG051</a>)</li><li>[ ] <strong>No module is left out.</strong> A library can list some under <code>unproved</code>. (<a href="../rules/rg019/">RG019</a>)</li><li>[ ] <strong>CI fails when a proof does.</strong> <code>|| true</code> after a build hides it. (<a href="../rules/rg043/">RG043</a>)</li><li>[ ] <strong>You ran it.</strong> <code>rattle-guard verify . --run</code> runs the build and looks at which proofs were checked.</li></ul>
+      <h2 id="2-by-which-compiler">2. By which compiler?</h2>
+      <ul><li>[ ] <strong>Rattle comes from Anthropic, at a commit.</strong> A fork, a patch or a branch name in <code>MODULE.bazel</code> means that someone else can change what "proved" means. (<a href="../rules/rg045/">RG045</a>)</li><li>[ ] <strong>No proof comes from a cache that others write to.</strong> (<a href="../rules/rg046/">RG046</a>)</li><li>[ ] **There is no <code>tools/bazel</code>.** Bazelisk runs that script in place of Bazel. (<a href="../rules/rg045/">RG045</a>)</li></ul>
+      <h2 id="3-what-is-taken-on-trust">3. What is taken on trust?</h2>
+      <ul><li>[ ] <strong>Read each axiom.</strong> One false axiom proves anything. (<a href="../rules/rg005/">RG005</a>)</li><li>[ ] **Read each <code>extern</code> block beside the C or Rust code.** Its contracts are axioms, and Rattle can't check them. (<a href="../rules/rg004/">RG004</a>, <a href="../rules/rg036/">RG036</a>, <a href="../rules/rg052/">RG052</a>)</li><li>[ ] **Read each <code>unsafe</code>.** (<a href="../rules/rg008/">RG008</a>)</li><li>[ ] <strong>No proof has a hole.</strong> (<a href="../rules/rg006/">RG006</a>)</li></ul>
+      <p><code>rattle-guard label .</code> counts all of these on one card.</p>
+      <h2 id="4-do-the-contracts-say-enough">4. Do the contracts say enough?</h2>
+      <ul><li>[ ] <strong>Try a wrong answer in each one.</strong> A sort that promises only order may return an empty list. <code>rattle-guard cheat .</code> writes such code for you. (<a href="../rules/rg031/">RG031</a>, <a href="../rules/rg055/">RG055</a>)</li><li>[ ] **Look for a <code>requires</code> that nothing meets**, and for an <code>ensures</code> that anything does. (<a href="../rules/rg001/">RG001</a>, <a href="../rules/rg002/">RG002</a>)</li><li>[ ] <strong>Look for a name in a pattern.</strong> <code>Some LIMIT</code> matches any value, and not only <code>LIMIT</code>. (<a href="../rules/rg021/">RG021</a>)</li><li>[ ] **Follow each definition in <code>specs/</code>.** A contract can cite one that is always true. (<a href="../rules/rg020/">RG020</a>)</li><li>[ ] <strong>Ask what happens on an error.</strong> A contract that says nothing of <code>None</code> or <code>Err</code> lets the function always return that.</li></ul>
+      <h2 id="5-what-can-the-program-still-do">5. What can the program still do?</h2>
+      <ul><li>[ ] <strong>It says what it may read and write.</strong> A contract about <code>result</code> says nothing of files or the network. <code>specs/Allows.antt</code> and <code>always io</code> do. (<a href="../rules/rg026/">RG026</a>, <a href="../rules/rg047/">RG047</a>)</li><li>[ ] <strong>It can't be stopped by its input.</strong> A verdict lets a program end when stack or memory runs out. (<a href="../rules/rg053/">RG053</a>, <a href="../rules/rg032/">RG032</a>)</li><li>[ ] <strong>It ends, and doesn't panic.</strong> Only <code>#[total]</code> and <code>#[never_panics]</code> promise that. (<a href="../rules/rg010/">RG010</a>)</li></ul>
+      <h2 id="6-will-it-stay-that-way">6. Will it stay that way?</h2>
+      <ul><li>[ ] <strong>Someone looks at each change to a contract</strong>, a definition in <code>specs/</code> or an axiom. An agent can make a build pass by asking for less. <code>rattle-guard init</code> checks each pull request for it. (<a href="../rules/rg015/">RG015</a>, <a href="../rules/rg028/">RG028</a>)</li><li>[ ] <strong>Someone has approved the contracts.</strong> <code>rattle-guard review . --approve</code> writes that down, and a scan says when one changes. (<a href="../rules/rg041/">RG041</a>)</li><li>[ ] <strong>A coding agent can't edit the checks.</strong> <code>rattle-guard hook</code> stops Claude Code when it tries.</li></ul>
+      <p>This follows Rattle's own <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">threat model</a>, which says more on each point. We aren't Anthropic, and this isn't theirs.</p>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>
