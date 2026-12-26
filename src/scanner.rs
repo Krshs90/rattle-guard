@@ -147,10 +147,14 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let old = merge_base
             .as_ref()
             .and_then(|base| git::file_at(&base_dir, base, rel));
+        let mut renamed = None;
         let (old, is_new_file) = match old {
             Some(old) => (old, false),
             None => match same_file(&gone, rel, content) {
-                Some(old) => (old.to_string(), false),
+                Some((was, old)) => {
+                    renamed = Some(was.to_string());
+                    (old.to_string(), false)
+                }
                 // Everything here is new, but a contract may come from elsewhere.
                 None => (String::new(), true),
             },
@@ -203,6 +207,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             SourceKind::Bazel => check_target_changes(&old, content, &mut findings),
             _ => {}
         }
+        strays.renamed = renamed;
         Ok((metrics, findings, strays))
     });
     let mut strays = Vec::new();
@@ -214,8 +219,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if !gone.is_empty() || strays.iter().any(|(_, s)| !s.gone.is_empty()) {
         // Files that went away for good, whose functions may be elsewhere now.
+        let renamed: HashSet<String> = strays
+            .iter()
+            .filter_map(|(_, s)| s.renamed.clone())
+            .collect();
         for (rel, raw) in &gone {
-            if rel.ends_with(".rt") {
+            if rel.ends_with(".rt") && !renamed.contains(rel) {
                 strays.push(("", Strays::gone(changes::shared_contracts(raw))));
             }
         }
@@ -418,6 +427,8 @@ fn check_strengths(
 /// Contracts without a partner in the other version of their file.
 #[derive(Default)]
 struct Strays {
+    /// What its file was called, if that is another one now.
+    renamed: Option<String>,
     gone: Vec<changes::Shared>,
     came: Vec<changes::Shared>,
 }
@@ -426,7 +437,7 @@ impl Strays {
     fn gone(gone: Vec<changes::Shared>) -> Self {
         Strays {
             gone,
-            came: Vec::new(),
+            ..Strays::default()
         }
     }
 
@@ -446,6 +457,7 @@ impl Strays {
         Strays {
             gone: at(old, gone),
             came: at(new, came),
+            renamed: None,
         }
     }
 }
@@ -484,7 +496,11 @@ fn check_moved(
 }
 
 /// What a new file was before, if one that went away has most of its lines.
-fn same_file<'a>(gone: &'a [(String, String)], rel: &str, content: &str) -> Option<&'a str> {
+fn same_file<'a>(
+    gone: &'a [(String, String)],
+    rel: &str,
+    content: &str,
+) -> Option<(&'a str, &'a str)> {
     let kind = |rel: &str| Path::new(rel).extension().map(|e| e.to_os_string());
     let lines = |text: &str| -> HashSet<u64> {
         text.lines()
@@ -500,13 +516,13 @@ fn same_file<'a>(gone: &'a [(String, String)], rel: &str, content: &str) -> Opti
     let new = lines(content);
     gone.iter()
         .filter(|(old, _)| kind(old) == kind(rel))
-        .filter_map(|(_, text)| {
+        .filter_map(|(path, text)| {
             let old = lines(text);
             let both = old.intersection(&new).count();
-            (both * 2 > old.len().max(new.len()) || text == content).then_some((both, text))
+            (both * 2 > old.len().max(new.len()) || text == content).then_some((both, path, text))
         })
-        .max_by_key(|(both, _)| *both)
-        .map(|(_, text)| text.as_str())
+        .max_by_key(|(both, ..)| *both)
+        .map(|(_, path, text)| (path.as_str(), text.as_str()))
 }
 
 /// Runs `work` on each item, on several threads, and gives the results in order.
@@ -1792,10 +1808,36 @@ fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Whether a file is only for tests, going by the folders that it is in.
+/// Folders with one of these words in their name hold code that is wrong on
+/// purpose, as a lesson, a benchmark or a check of the checker.
+const WRONG_ON_PURPOSE: [&str; 13] = [
+    "bad",
+    "broken",
+    "buggy",
+    "counterexample",
+    "counterexamples",
+    "misleading",
+    "mutant",
+    "mutants",
+    "rejected",
+    "vacuous",
+    "vuln",
+    "vulnerable",
+    "wrong",
+];
+
+/// Whether a file is only for tests or wrong on purpose, going by the folders
+/// that it is in. What a change does to one still counts.
 pub fn is_test_path(file: &str) -> bool {
-    file.split('/')
-        .any(|seg| matches!(seg, "tests" | "test" | "fixtures" | "testdata"))
+    let mut folders = file.split('/').collect::<Vec<_>>();
+    let name = folders.pop().unwrap_or_default();
+    folders.iter().any(|seg| {
+        matches!(*seg, "negative" | "negatives" | "negative-control")
+            || seg.split(['_', '-']).any(|w| WRONG_ON_PURPOSE.contains(&w))
+    }) || folders
+        .iter()
+        .chain([&name])
+        .any(|seg| matches!(*seg, "tests" | "test" | "fixtures" | "testdata"))
 }
 
 fn analyze_rt(

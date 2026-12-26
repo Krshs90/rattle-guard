@@ -276,7 +276,8 @@ pub fn check(
             .find(|o| o.file == file && o.line == new.line && o.before != o.after);
         let shown = example.map_or(String::new(), |o| format!(" For example, {}", o.sentence()));
         let list = listed(&lost);
-        let is_new = |c: &&Claim| !had.contains(&c.term);
+        // One that always holds adds nothing.
+        let is_new = |c: &&Claim| !had.contains(&c.term) && !follows(&facts, &c.term);
         let added: Vec<&Claim> = new_ensures.iter().filter(is_new).collect();
         // One that follows from what is gone, and says something, says less.
         let less = added.iter().find(|c| {

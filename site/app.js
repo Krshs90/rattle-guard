@@ -330,7 +330,7 @@ function renderReport(mount, fullReport, state) {
   if (report.inTests > 0) {
     card.append(el("p", {
       className: "status-line",
-      textContent: `${report.inTests} finding(s) in tests count for nothing and aren't shown.`,
+      textContent: `${report.inTests} finding(s) in tests, or in folders named as wrong on purpose, count for nothing and aren't shown.`,
     }));
   }
   if (report.findings.length === 0) {

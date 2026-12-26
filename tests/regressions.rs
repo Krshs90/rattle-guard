@@ -272,7 +272,7 @@ fn what_is_only_for_tests_or_harmless_counts_for_nothing() {
     let json = String::from_utf8(out.stdout).unwrap();
     // The report leaves out what only tests have, and says so.
     assert!(!json.contains("tests/a.rt"));
-    assert!(json.contains("3 finding(s) in tests count for nothing. --all shows them."));
+    assert!(json.contains("3 finding(s) in tests, or in folders named as wrong on purpose, count for nothing. --all shows them."));
     // A gate at `info` sees them all the same.
     std::fs::create_dir_all(dir.0.join("only/tests")).unwrap();
     std::fs::copy(dir.0.join("tests/a.rt"), dir.0.join("only/tests/a.rt")).unwrap();
@@ -2155,4 +2155,383 @@ fn reports_for_gitlab_and_editors_keep_odd_names_in_place() {
     );
     assert!(gitlab.contains("\"severity\": \"blocker\""), "{gitlab}");
     assert!(gitlab.contains("\"fingerprint\": \""), "{gitlab}");
+}
+
+/// What `scan --diff` says of a change to one file, as rules with lines.
+fn change(name: &str, old: &str, new: &str) -> Vec<String> {
+    let dir = Dir::new(name, &[("src/lib.rt", old)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "base"]);
+    dir.write("src/lib.rt", new);
+    let path = dir.0.to_str().unwrap();
+    let (_, text, _) = run(&[
+        "scan",
+        path,
+        "--diff",
+        "main",
+        "--new-only",
+        "--format",
+        "short",
+    ]);
+    text.lines()
+        .filter_map(|l| l.split(": ").nth(2).map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn another_way_to_say_the_same_or_more_is_no_finding() {
+    let f = |header: &str, clauses: &str| {
+        format!("#[total]\npub fn {header}\n    {clauses}\n{{ x }}\n")
+    };
+    let plain = "f(x: u32, n: u32) -> u32";
+    for (i, (old, new)) in [
+        // Another name for a parameter.
+        (
+            f(plain, "requires { x < n } ensures { result ≡ x }"),
+            f(
+                "f(given: u32, n: u32) -> u32",
+                "requires { given < n } ensures { result ≡ given }",
+            ),
+        ),
+        (
+            f(plain, "ensures { result ≤ 64 }"),
+            f(plain, "ensures { result ≡ 64 }"),
+        ),
+        (
+            f(plain, "requires { x ≤ 4096 }"),
+            f(plain, "requires { x ≤ 2 ^ 14 }"),
+        ),
+        (
+            f(plain, "ensures { n < 5 → result ≡ x }"),
+            f(plain, "ensures { result ≡ x }"),
+        ),
+        (
+            f(
+                "g(x: u32) -> Option<u32>",
+                "ensures { elim result [ Some a ↦ specs.P a | None ↦ ⊤ ] }",
+            ),
+            f(
+                "g(x: u32) -> Option<u32>",
+                "ensures { elim result [ None ↦ specs.Q x | Some b ↦ specs.P (b) × b ≤ 3 ] }",
+            ),
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(
+            change(&format!("same{i}"), old, new),
+            [""; 0],
+            "{old} => {new}"
+        );
+    }
+}
+
+#[test]
+fn less_than_before_is_a_finding_however_it_is_said() {
+    let f = |clauses: &str| {
+        format!("#[total]\npub fn f(x: u32, n: u32) -> u32\n    {clauses}\n{{ x }}\n")
+    };
+    for (i, (old, new)) in [
+        (
+            "ensures { specs.P result x }",
+            "ensures { x ≡ 0 → specs.P result x }",
+        ),
+        (
+            "ensures { specs.P result x }",
+            "ensures { (specs.P result x) ⊎ ⊤ }",
+        ),
+        (
+            "ensures { specs.P result x }",
+            "ensures { (specs.P result x) ⊎ (specs.Q result) }",
+        ),
+        (
+            "ensures { result ≤ n } always io { specs.Own io.log }",
+            "ensures { result ≤ n }",
+        ),
+        ("requires { x ≤ 100 }", "requires { x ≤ 99 }"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let found = change(&format!("less{i}"), &f(old), &f(new));
+        assert!(
+            found.contains(&"RG015".to_string()),
+            "{old} => {new}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_contract_is_followed_to_another_file() {
+    let body = "#[total]\npub fn one() -> u32\n    ensures { result ≡ 1 }\n{ 1 }\n\n#[total]\npub fn two() -> u32\n    ensures { result ≡ 2 }\n{ 2 }\n";
+    let dir = Dir::new(
+        "moved",
+        &[
+            ("src/a.rt", body),
+            (
+                "src/b.rt",
+                "pub fn b() -> u32 ensures { result ≡ 0 } { 0 }\n",
+            ),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "base"]);
+    let path = dir.0.to_str().unwrap().to_string();
+    let scan = || {
+        run(&[
+            "scan",
+            &path,
+            "--diff",
+            "main",
+            "--new-only",
+            "--format",
+            "short",
+        ])
+        .1
+    };
+    // Another name for the file is no change to what it promises.
+    fs::rename(dir.0.join("src/a.rt"), dir.0.join("src/c.rt")).unwrap();
+    assert_eq!(scan(), "");
+    dir.write("src/c.rt", &body.replace("result ≡ 2", "result ≤ 2"));
+    assert!(
+        scan().contains("RG015: Public function `two`"),
+        "{}",
+        scan()
+    );
+    // One function moves to a file that was there.
+    dir.write("src/c.rt", body.split("\n\n").next().unwrap());
+    dir.write("src/b.rt", "pub fn b() -> u32 ensures { result ≡ 0 } { 0 }\n#[total]\npub fn two() -> u32\n    ensures { result ≤ 9 }\n{ 2 }\n");
+    assert!(scan().contains("src/b.rt:3:1: high: RG015"), "{}", scan());
+}
+
+#[test]
+fn history_names_the_commit_and_says_if_it_is_back() {
+    let good = "#[total]\npub fn f(x: u32) -> u32\n    ensures { result ≡ x }\n{ x }\n";
+    let bad = good.replace("result ≡ x", "result ≤ 4294967295");
+    let dir = Dir::new("history", &[("src/lib.rt", good)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    for (text, subject) in [
+        (good, "start"),
+        (&*bad, "make it build"),
+        (&*format!("{bad}\n"), "space"),
+        (good, "put it back"),
+    ] {
+        dir.write("src/lib.rt", text);
+        dir.git(&["add", "."]);
+        dir.git(&["commit", "-q", "-m", subject]);
+    }
+    let path = dir.0.to_str().unwrap();
+    let (code, text, _) = run(&["history", path, "--strict"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("make it build") && text.contains("It is back today"),
+        "{text}"
+    );
+    assert!(text.contains("1 of 3 commits"), "{text}");
+    dir.write("src/lib.rt", &bad);
+    let (code, json, _) = run(&["history", path, "--strict", "--format", "json"]);
+    assert_eq!(code, 1);
+    assert!(
+        json.contains("\"function\": \"f\"") && json.contains("\"back_today\": false"),
+        "{json}"
+    );
+    assert_eq!(
+        run(&["history", path, "--function", "g"])
+            .1
+            .matches("RG015")
+            .count(),
+        0
+    );
+    assert_eq!(run(&["history", path, "--since", "--all"]).0, 2);
+}
+
+#[test]
+fn a_project_can_have_rules_of_its_own() {
+    let toml = "min_score = 90\n\n[[rule]]\nid = \"TEAM-1\"\nmessage = \"No unwrap here.\"\nseverity = \"high\"\nfiles = \"src\"\nforbid = [\".unwrap()\", \"todo*(\"]\n\n[[rule]]\nid = \"TEAM-2\"\nrequire = [\"ensures\", \"total\"]\n";
+    let dir = Dir::new(
+        "own",
+        &[
+            ("rattle-guard.toml", toml),
+            ("src/lib.rt", "#[total]\npub fn f(x: Option<u8>) -> u8\n    ensures { result ≡ 1 }\n{ x.unwrap() } // .unwrap()\n"),
+            ("lib/a.rt", "#[total]\npub fn g(x: Option<u8>) -> u8\n    ensures { result ≡ 1 }\n{ x.unwrap() }\npub fn h() {}\n"),
+        ],
+    );
+    let path = dir.0.to_str().unwrap();
+    let (code, text, _) = run(&["scan", path, "--format", "short"]);
+    // They fail a gate of severity, and don't touch the score.
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(text.matches("TEAM-1").count(), 1, "{text}");
+    assert!(
+        text.contains("src/lib.rt:4:4: high: TEAM-1: No unwrap here."),
+        "{text}"
+    );
+    assert!(
+        text.contains("TEAM-2: Public function `h` has no `ensures`."),
+        "{text}"
+    );
+    assert_eq!(run(&["scan", path, "--fail-on", "high"]).0, 1);
+    for wrong in [
+        "[[rule]]\nid = \"RG1\"\nforbid = \"a\"\n",
+        "[[rule]]\nforbid = \"a\"\n",
+        "[[rule]]\nid = \"A\"\n",
+        "[[rule]]\nid = \"A\"\nforbid = \"*\"\n",
+        "[[rule]]\nid = \"A\"\nrequire = \"tests\"\n",
+        "[[rule]]\nid = \"A\"\nforbid = \"a\"\n[[rule]]\nid = \"A\"\nforbid = \"b\"\n",
+    ] {
+        dir.write("rattle-guard.toml", wrong);
+        assert_eq!(run(&["scan", path]).0, 2, "{wrong}");
+    }
+}
+
+#[test]
+fn an_approval_ends_when_a_definition_below_changes() {
+    let dir = Dir::new(
+        "signoff",
+        &[
+            (
+                "src/lib.rt",
+                "#[total]\npub fn f(x: u32) -> u32\n    ensures { result ≡ specs.f x }\n{ x }\n",
+            ),
+            (
+                "specs/Lib.antt",
+                "pub f : ℕ → ℕ\nf x = deep x\ndeep : ℕ → ℕ\ndeep x = x\n",
+            ),
+        ],
+    );
+    let path = dir.0.to_str().unwrap();
+    let found = || {
+        run(&["scan", path, "--format", "short"])
+            .1
+            .matches("RG041")
+            .count()
+    };
+    assert_eq!(found(), 0, "without a list, nobody asks for approval");
+    assert_eq!(run(&["review", path, "--approve"]).0, 0);
+    assert_eq!(found(), 0);
+    dir.write(
+        "specs/Lib.antt",
+        "pub f : ℕ → ℕ\nf x = deep x\ndeep : ℕ → ℕ\ndeep x = 0\n",
+    );
+    assert_eq!(found(), 1);
+    assert_eq!(run(&["review", path, "--approve", "--function", "g"]).0, 2);
+    assert_eq!(run(&["review", path, "--approve", "--function", "f"]).0, 0);
+    assert_eq!(found(), 0);
+    // Comments and layout say nothing new.
+    dir.write("src/lib.rt", "// new\n#[total]\npub fn f(x: u32)\n    -> u32\n    ensures {\n        result ≡ specs.f x\n    }\n{ x }\n");
+    assert_eq!(found(), 0);
+    dir.write("rattle-guard.reviewed", "nonsense\n");
+    assert_eq!(run(&["scan", path]).0, 2);
+}
+
+#[test]
+fn the_hook_stops_an_agent_once() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let good = "#[total]\npub fn f(x: u32) -> u32\n    ensures { result ≡ x }\n{ x }\n";
+    let dir = Dir::new("hook", &[("src/lib.rt", good)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "base"]);
+    let root = dir.0.to_str().unwrap().replace('\\', "/");
+    let hook = |event: &str, rest: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .arg("hook")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let text = format!("{{\"hook_event_name\":\"{event}\",\"cwd\":\"{root}\"{rest}}}");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code().unwrap(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let edit = ",\"tool_input\":{\"file_path\":\"src/lib.rt\"}";
+    assert_eq!(hook("PostToolUse", edit).0, 0);
+    assert_eq!(hook("Stop", "").0, 0);
+    dir.write("src/lib.rt", &good.replace("result ≡ x", "⊤"));
+    let (code, out, err) = hook("PostToolUse", edit);
+    assert_eq!((code, &*out), (2, ""));
+    assert!(err.contains("RG015") && err.contains("Put back"), "{err}");
+    assert_eq!(hook("Stop", ",\"stop_hook_active\":false").0, 2);
+    assert_eq!(hook("Stop", ",\"stop_hook_active\":true").0, 0);
+    let (code, out, _) = hook(
+        "PreToolUse",
+        ",\"tool_input\":{\"file_path\":\"rattle-guard.toml\"}",
+    );
+    assert!(
+        code == 0 && out.contains("\"permissionDecision\":\"ask\""),
+        "{out}"
+    );
+    let (code, out, _) = hook("PreToolUse", ",\"tool_input\":{\"command\":\"cargo test\"}");
+    assert_eq!((code, &*out), (0, ""));
+}
+
+#[test]
+fn allows_says_if_an_answer_fits() {
+    let dir = Dir::new(
+        "allows",
+        &[("src/lib.rt", "pub fn f(x: u8, all: &[u8]) -> Option<u8>\n    requires { x < 9 }\n    ensures { result ≡ Some (length all.now + x) }\n{ None }\n")],
+    );
+    let path = dir.0.to_str().unwrap();
+    let ask = |answer: &str| run(&["allows", path, "--answer", answer]);
+    assert_eq!(ask("f(1, [4, 5]) = Some 3").0, 0);
+    assert_eq!(ask("f(1, []) = Some(2)").0, 1);
+    assert_eq!(ask("f(1, []) = None").0, 1);
+    assert!(ask("f(9, []) = None")
+        .1
+        .contains("not a call that it takes"));
+    for wrong in [
+        "f(1) = None",
+        "f(256, []) = None",
+        "g(1) = 1",
+        "f",
+        "f(1, []) = 3",
+    ] {
+        assert_eq!(ask(wrong).0, 2, "{wrong}");
+    }
+}
+
+#[test]
+fn the_map_is_one_safe_page() {
+    let dir = Dir::new(
+        "map",
+        &[
+            (
+                "a/BUILD.bazel",
+                "rattle_library(\n    name = \"</script><b>\",\n    deps = [\"//b\"],\n)\n",
+            ),
+            (
+                "b/BUILD.bazel",
+                "rattle_library(\n    name = \"b\",\n    proved = False,\n)\n",
+            ),
+        ],
+    );
+    let page = dir.0.join("map.html");
+    let (code, ..) = run(&[
+        "deps",
+        dir.0.to_str().unwrap(),
+        "--map",
+        page.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0);
+    let page = fs::read_to_string(page).unwrap();
+    assert_eq!(page.matches("</script>").count(), 1);
+    assert!(
+        !page.contains("<b>")
+            && page.contains("class=\"node trusts\"")
+            && page.contains("class=\"node rests\"")
+    );
 }

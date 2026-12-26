@@ -1739,8 +1739,18 @@ function foreignBlocks(chars, raw) {
   return out;
 }
 
-// Whether a file is only for tests, going by the folders that it is in.
-const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "fixtures", "testdata"].includes(seg));
+// Folders with one of these words in their name hold code that is wrong on
+// purpose, as a lesson, a benchmark or a check of the checker.
+const WRONG_ON_PURPOSE = [
+  "bad", "broken", "buggy", "counterexample", "counterexamples", "misleading", "mutant", "mutants", "rejected", "vacuous", "vuln",
+  "vulnerable", "wrong",
+];
+
+// Whether a file is only for tests or wrong on purpose, going by the folders
+// that it is in.
+const isTestPath = (file) => file.split("/").some((seg, i, all) =>
+  ["tests", "test", "fixtures", "testdata"].includes(seg)
+  || (i < all.length - 1 && (["negative", "negatives", "negative-control"].includes(seg) || seg.split(/[_-]/).some((w) => WRONG_ON_PURPOSE.includes(w)))));
 
 // What only counts outside of tests.
 const PROMISES = [

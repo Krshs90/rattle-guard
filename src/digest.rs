@@ -48,7 +48,7 @@ pub fn group(report: &mut AuditReport) {
     report.findings.retain(|f| !f.is_test_only());
     if report.findings.len() < all {
         report.notes.push(format!(
-            "{} finding(s) in tests count for nothing. --all shows them.",
+            "{} finding(s) in tests, or in folders named as wrong on purpose, count for nothing. --all shows them.",
             all - report.findings.len()
         ));
     }
