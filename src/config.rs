@@ -8,6 +8,7 @@ pub struct Config {
     pub ignore: Vec<String>,
     pub disable_rules: Vec<String>,
     pub min_score: Option<u32>,
+    pub min_covered: Option<u32>,
     pub fail_on: Option<Severity>,
 }
 
@@ -42,14 +43,19 @@ impl Config {
                         .map(|s| s.to_ascii_uppercase())
                         .collect();
                 }
-                "min_score" => {
+                "min_score" | "min_covered" => {
                     let v = val
                         .parse::<u32>()
-                        .map_err(|_| format!("line {line_no}: invalid min_score '{val}'"))?;
+                        .map_err(|_| format!("line {line_no}: invalid {key} '{val}'"))?;
                     if v > 100 {
-                        return Err(format!("line {line_no}: min_score must be in 0..=100"));
+                        return Err(format!("line {line_no}: {key} must be in 0..=100"));
                     }
-                    cfg.min_score = Some(v);
+                    let of = if key == "min_score" {
+                        &mut cfg.min_score
+                    } else {
+                        &mut cfg.min_covered
+                    };
+                    *of = Some(v);
                 }
                 "fail_on" => {
                     let s = parse_string(val, line_no)?;

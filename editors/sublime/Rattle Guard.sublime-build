@@ -1,0 +1,11 @@
+{
+  "cmd": ["rattle-guard", "scan", ".", "--format", "short"],
+  "working_dir": "${folder:${project_path:${file_path}}}",
+  "file_regex": "^(.+?):([0-9]+):([0-9]+): (.*)$",
+  "selector": "source.rattle",
+  "variants": [
+    { "name": "Only what is new since main", "cmd": ["rattle-guard", "scan", ".", "--format", "short", "--diff", "main", "--new-only"] },
+    { "name": "Strength of each contract", "cmd": ["rattle-guard", "strength", ".", "--no-color"] },
+    { "name": "Patch with stronger contracts", "cmd": ["rattle-guard", "fix", ".", "--contracts", "--no-color"] }
+  ]
+}

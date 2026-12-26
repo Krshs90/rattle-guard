@@ -40,6 +40,8 @@ pub fn render(report: &AuditReport) -> String {
         "null".to_string()
     };
     let _ = writeln!(out, "  \"trust_score\": {score},");
+    let covered = m.covered().map_or("null".to_string(), |c| c.to_string());
+    let _ = writeln!(out, "  \"covered_pct\": {covered},");
     let _ = writeln!(out, "  \"grade\": \"{}\",", escape_json(report.grade));
     let _ = writeln!(out, "  \"tcb_status\": \"{}\",", report.tcb_status.as_str());
     let files: Vec<String> = report

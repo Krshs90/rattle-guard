@@ -24,10 +24,10 @@ badge="$(scan | jq -c '
    [.notes[] | select(startswith("The settings turn off ")) | "rules turned off"]) as $less | {
   schemaVersion: 1,
   label: "rattle-guard",
-  message: ((if .trust_score == null then "not scored" else "\(.trust_score)/100 (\(.grade))" end) + ($less | map(", " + .) | join(""))),
-  color: ({
+  message: ((if .trust_score == null then "not scored" else "\(.trust_score)/100" + (if .grade == "N/A" then "" else " (\(.grade))" end) end) + (if .covered_pct == null then "" else ", \(.covered_pct)% covered" end) + ($less | map(", " + .) | join(""))),
+  color: (if .grade == "N/A" and (.tcb_status | IN("NO_FINDINGS", "MINOR_FINDINGS")) then "blue" else {
     NO_FINDINGS: "brightgreen", MINOR_FINDINGS: "green", REVIEW_REQUIRED: "yellow", NOT_ENOUGH_DATA: "lightgrey"
-  }[.tcb_status] // "red")
+  }[.tcb_status] // "red" end)
 }')" || warn "Couldn't work out the score for the badge."
 
 api="repos/$GITHUB_REPOSITORY/git"

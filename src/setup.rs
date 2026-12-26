@@ -268,7 +268,7 @@ pub fn run(settings: &Settings) -> Result<String, String> {
             out,
             "\nRead {} file(s): {}, {} finding(s).",
             report.metrics.total_files(),
-            report.score_text(),
+            report.full_text(),
             report.counts.total()
         );
         for (i, (f, why)) in digest::first(&report.findings).iter().enumerate() {

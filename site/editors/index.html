@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Check Rattle contracts in your editor</title>
+  <meta name="description" content="Set up rattle-guard in VS Code, Neovim, Emacs, Helix, Zed, JetBrains IDEs and Sublime Text." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/editors/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Check Rattle contracts in your editor" />
+  <meta property="og:description" content="Set up rattle-guard in VS Code, Neovim, Emacs, Helix, Zed, JetBrains IDEs and Sublime Text." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/editors/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Editors
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="in-your-editor">In your editor</h1>
+      <p><code>rattle-guard</code> shows findings while you write, and which answers each contract lets a function return. Point at a function's header to read its contract in plain words. Quick fixes write a stronger contract or correct a slip in a name.</p>
+      <div class="doc-table" tabindex="0"><table><thead><tr><th>Editor</th><th>How</th><th>Tested</th></tr></thead><tbody><tr><td>VS Code</td><td><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/vscode">Extension</a></td><td>Yes, 1.151</td></tr><tr><td>Cursor, Windsurf, VSCodium, Antigravity and other editors built on VS Code</td><td>The same extension</td><td>No</td></tr><tr><td>Neovim</td><td><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/neovim">Plugin</a></td><td>Yes, 0.13</td></tr><tr><td>Helix</td><td>Language server</td><td>Yes, 25.07</td></tr><tr><td>Emacs</td><td><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/emacs">Package</a>, with Eglot</td><td>Yes, 29.3</td></tr><tr><td>Zed</td><td><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/zed">Extension</a>, for the language server</td><td>Only compiled</td></tr><tr><td>JetBrains IDEs</td><td><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/jetbrains">Template</a> for the plugin LSP4IJ</td><td>No</td></tr><tr><td>Sublime Text</td><td><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/sublime">Syntax, build system and settings</a></td><td>No</td></tr><tr><td>Others that speak LSP</td><td>Language server</td><td>No</td></tr></tbody></table></div>
+      <p>If you use one that isn't tested, please <a href="https://github.com/Krshs90/rattle-guard/issues">say how it went</a>.</p>
+      <h2 id="vs-code-and-editors-built-on-it">VS Code and editors built on it</h2>
+      <p>In VS Code, install <a href="https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard">Rattle Guard</a> from the Marketplace. In the others, download the <code>.vsix</code> from the <a href="https://github.com/Krshs90/rattle-guard/releases/latest">latest release</a>. Open the Extensions panel, choose <strong>Install from VSIX</strong> in its <code>…</code> menu, and pick the file. It needs nothing else for findings, answers and fixes.</p>
+      <p>Two commands need the <code>rattle-guard</code> program, and a folder that you trust. <strong>Prove This Crate's Contracts with AnTT</strong> runs <code>prove</code>. <strong>Test This File's Proofs with Mistakes</strong> asks for your build command and runs <code>mutate</code>.</p>
+      <h2 id="the-language-server">The language server</h2>
+      <p>The rest use <code>rattle-guard lsp</code>, so <a href="https://github.com/Krshs90/rattle-guard/blob/main/README.md#install">install <code>rattle-guard</code></a> first, version 0.7.0 or later. It works beside other Rattle language servers, such as one that completes code.</p>
+      <p>It reads the files that you have open and the <code>specs/</code> of their crates, with edits that you haven't saved. It runs nothing, changes a file only when you pick a fix, and makes no network calls. It takes <code>ignore</code> and <code>disable_rules</code> from <code>rattle-guard.toml</code>.</p>
+      <p>It shows findings of medium severity and up. To change that, send <code>{ &quot;minimumSeverity&quot;: &quot;low&quot; }</code> as <code>initializationOptions</code>.</p>
+      <h3 id="neovim">Neovim</h3>
+      <p><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/neovim">The plugin</a> needs Neovim 0.11 or later. It starts the language server, and adds <code>:RattleGuard</code>, which checks the whole project and fills the quickfix list. Its README says how to install it. Without the plugin, put this in <code>init.lua</code>:</p>
+      <pre class="rule-code" tabindex="0"><code>vim.filetype.add({ extension = { rt = &quot;rattle&quot;, antt = &quot;antt&quot; } })
+vim.lsp.config(&quot;rattle_guard&quot;, {
+  cmd = { &quot;rattle-guard&quot;, &quot;lsp&quot; },
+  filetypes = { &quot;rattle&quot;, &quot;antt&quot; },
+  root_markers = { &quot;MODULE.bazel&quot;, &quot;.git&quot; },
+})
+vim.lsp.enable(&quot;rattle_guard&quot;)</code></pre>
+      <p>Findings show up at once. The answers are code lenses, which Neovim leaves off. In 0.12 or later, turn them on with:</p>
+      <pre class="rule-code" tabindex="0"><code>vim.lsp.codelens.enable(true)</code></pre>
+      <img src="../neovim.png" alt="In Neovim, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. A finding marks ensures { true }." loading="lazy" />
+      <h3 id="helix">Helix</h3>
+      <p>In <code>~/.config/helix/languages.toml</code>:</p>
+      <pre class="rule-code" tabindex="0"><code>[language-server.rattle-guard]
+command = &quot;rattle-guard&quot;
+args = [&quot;lsp&quot;]
+
+[[language]]
+name = &quot;rattle&quot;
+scope = &quot;source.rattle&quot;
+file-types = [&quot;rt&quot;]
+comment-token = &quot;//&quot;
+roots = [&quot;MODULE.bazel&quot;]
+language-servers = [&quot;rattle-guard&quot;]</code></pre>
+      <p>If you already have a <code>rattle</code> language there, add <code>&quot;rattle-guard&quot;</code> to its <code>language-servers</code>. The answers are inlay hints, so in <code>config.toml</code>:</p>
+      <pre class="rule-code" tabindex="0"><code>[editor.lsp]
+display-inlay-hints = true</code></pre>
+      <h3 id="emacs">Emacs</h3>
+      <p><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/emacs">The package</a> needs Emacs 29.1 or later. It has a mode for <code>.rt</code> files, starts the language server through Eglot, and adds <code>M-x rattle-guard-scan</code> for the whole project. In Emacs 30:</p>
+      <pre class="rule-code" tabindex="0"><code>(use-package rattle-guard
+  :vc (:url &quot;https://github.com/Krshs90/rattle-guard&quot; :lisp-dir &quot;editors/emacs&quot; :rev :newest)
+  :config (rattle-guard-setup))</code></pre>
+      <p>If you have another mode for <code>.rt</code> files, you only need this, with its name:</p>
+      <pre class="rule-code" tabindex="0"><code>(with-eval-after-load &#x27;eglot
+  (add-to-list &#x27;eglot-server-programs &#x27;(rattle-mode &quot;rattle-guard&quot; &quot;lsp&quot;)))
+(add-hook &#x27;rattle-mode-hook #&#x27;eglot-ensure)</code></pre>
+      <h3 id="jetbrains">JetBrains</h3>
+      <p>IntelliJ IDEA, RustRover, CLion and the others use a language server through the free plugin <a href="https://plugins.jetbrains.com/plugin/23257-lsp4ij">LSP4IJ</a>. <a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/jetbrains">This folder</a> has a template that it can import.</p>
+      <h3 id="sublime-text">Sublime Text</h3>
+      <p><a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/sublime">This folder</a> has a syntax for <code>.rt</code> files, a build system that lists the findings of a project, and settings for the <a href="https://packagecontrol.io/packages/LSP">LSP</a> package.</p>
+      <h3 id="zed">Zed</h3>
+      <p>Zed takes a language server only from an extension. <a href="https://github.com/Krshs90/rattle-guard/blob/main/editors/zed">Ours</a> isn't in Zed's list yet, so install it from a copy of this repository: run <strong>zed: install dev extension</strong> and pick the folder <code>editors/zed</code>. It needs Rust.</p>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -14,6 +14,10 @@ inputs:
     description: "Minimum Trust Score (0-100) required to pass CI"
     required: false
     default: "80"
+  min-covered:
+    description: "Fail if fewer than this many of 100 public functions have a contract (0-100)"
+    required: false
+    default: "0"
   fail-on:
     description: "Fail if any finding meets or exceeds this severity (critical|high|medium|low|info), or none"
     required: false
@@ -79,6 +83,7 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_MIN_COVERED: ${{ inputs.min-covered }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         INPUT_HTML_REPORT: ${{ inputs.html-report }}
@@ -133,7 +138,7 @@ runs:
           report --format github
         fi
 
-        GATE=("--min-score" "$INPUT_MIN_SCORE")
+        GATE=("--min-score" "$INPUT_MIN_SCORE" "--min-covered" "$INPUT_MIN_COVERED")
         if [ "$INPUT_FAIL_ON" != "none" ]; then
           GATE+=("--fail-on" "$INPUT_FAIL_ON")
         fi

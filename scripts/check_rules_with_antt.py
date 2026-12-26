@@ -16,6 +16,7 @@ this fails if it can't. They look nothing like the contracts that people write.
 rule stays silent.
 """
 
+import hashlib
 import json
 import os
 import random
@@ -199,6 +200,12 @@ EARLIER = [
 ]
 
 
+EXPECTED = {
+    ("v0.8.3", "RG001"): "1 of 56, for `min` and `max` of plain numbers",
+    ("v0.8.3", "RG002"): "3 of 47, for `min` and `max` of plain numbers",
+}
+
+
 def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, why) -> str:
     clause = lambda i: f"`{'ensures' if cases[i][0] == 'RG001' else 'requires'} {{ {cases[i][1]} }}`"
     says = {"RG001": "always holds", "RG002": "never holds"}
@@ -221,9 +228,9 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         f"| The rule is silent, and AnTT has a proof | {len(silent)} of {count - len(unproved)} |", "",
         f"The first row is the one that must stay at zero, and the script fails if it doesn't. The second is what the rules miss. It is out of the {count - len(unproved)} contracts that say nothing, going by AnTT. The other {len(unproved)} aren't for these rules to find, so {len(silent)} of {count} is no error rate.", "",
         "For each rule, to compare between releases:", "",
-        "| Rule | Release | Seed | Fires | Fires with no proof | AnTT has a proof | Found |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
-        *(f"| {rule} | {of} | {seed} | {fired} | {bad} | {p} | {round(100 * (fired - bad) / p)}% |" for of, rule, fired, bad, p in history), "",
-        "Read each rule on its own. The contracts come from the seed and from the script of that release, so the release and the seed together say which ones they were. The fixes in v0.8.3 went out together. Of the contracts that they had to find, the ones with `min` or `max` of two plain numbers are 1 of 56 for RG001 and 3 of 47 for RG002. That is the expected size of that one fix. Nobody measured it as a step.", "",
+        "| Rule | Release | Seed | Fires | Fires with no proof | AnTT has a proof | Found | Expected from the size of one fix, not measured |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |",
+        *(f"| {rule} | {of} | {seed} | {fired} | {bad} | {p} | {round(100 * (fired - bad) / p)}% | {EXPECTED.get((of, rule), "–")} |" for of, rule, fired, bad, p in history), "",
+        "Read each rule on its own. The last column has how many contracts one fix had to find. The fixes in v0.8.3 went out together, so what each did alone was never measured.", "",
         "Why the rules miss the rest:", "",
         f"| Why the rule is silent | {' | '.join(rules)} | Meant to see it? | What to do |",
         f"| :--- |{' ---: |' * len(rules)} :--- | :--- |",
@@ -235,6 +242,7 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         *(f"| {rule} | `{'ensures' if rule == 'RG001' else 'requires'} {{ {c} }}` | {what[0].upper() + what[1:]} |" for rule, c, what in FIXED), "",
         "## Run it again", "", "```sh", f"python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE", "```", "",
         f"- **Seed:** {seed}. The same seed gives the same contracts.",
+        f"- **Contracts:** `sha256:{hashlib.sha256(chr(10).join(f'{rule} {text}' for rule, text, *_ in cases).encode()).hexdigest()}`, of all {count}, a line each. If the generator changes, so does this, whatever the release is called.",
         f"- **AnTT:** `{version}`", "",
         "## What the contracts are", "",
         "- **None is malformed.** A grammar builds them, AnTT reads and types every one, and the script fails if it can't.",

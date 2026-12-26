@@ -129,10 +129,12 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
     let m = &report.metrics;
     let _ = writeln!(
         out,
-        "{} file(s). {} of {} public functions have a postcondition, and {} are total.",
+        "{} file(s). {} of {} public functions have a contract{}, and {} are total.",
         m.total_files(),
         m.ensures_count,
         m.pub_fn_count,
+        m.covered()
+            .map_or(String::new(), |covered| format!(" ({covered}% covered)")),
         m.total_count
     );
     if hidden > 0 {

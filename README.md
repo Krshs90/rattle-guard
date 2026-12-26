@@ -27,7 +27,7 @@ cargo install rattle-guard          # or: cargo binstall rattle-guard
 ```
 
 <details>
-<summary>Homebrew, or a prebuilt program for Linux, macOS and Windows</summary>
+<summary>Homebrew, Docker, Scoop, or a prebuilt program for Linux, macOS and Windows</summary>
 
 ```sh
 brew tap Krshs90/rattle-guard https://github.com/Krshs90/rattle-guard
@@ -40,6 +40,14 @@ curl -fsSL https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/i
 
 ```powershell
 irm https://raw.githubusercontent.com/Krshs90/rattle-guard/main/scripts/install.ps1 | iex
+```
+
+```powershell
+scoop install https://github.com/Krshs90/rattle-guard/releases/latest/download/rattle-guard.json
+```
+
+```sh
+docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard scan .
 ```
 
 </details>
@@ -72,7 +80,8 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 ## Use it where you work
 
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
-- **In your editor:** VS Code, Cursor and Windsurf have an extension. Neovim, Helix, Emacs and Zed use `rattle-guard lsp`. [Set it up](docs/guide.md#in-your-editor).
+- **On other CI services:** [settings to copy](docs/ci.md) for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
+- **In your editor:** VS Code, Cursor and Windsurf have an extension, and Neovim and Emacs a plugin. JetBrains IDEs, Sublime Text, Helix and Zed use `rattle-guard lsp`. [Set it up](docs/editors.md).
 - **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
@@ -88,7 +97,12 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 ### The score
 
-It starts at 100. Each critical finding takes 25 and caps the score at 49, each high takes 12, each medium 5 (30 at most) and each low 2 (10 at most). If there are no Rattle functions to check, there is no score, and `--min-score` fails.
+There are two numbers, as in `92/100 (A), 64% covered`:
+
+- **The score** is how sound the contracts are that a project has. It starts at 100. Each critical finding takes 25 and caps the score at 49, each high takes 12, each medium 5 (30 at most) and each low 2 (10 at most).
+- **Covered** is the share of public functions that have an `ensures`. A missing contract is reported, but takes nothing off the score.
+
+Under 50% covered there is no letter, so that a high score on a few contracts doesn't pass for an A. If no function has a contract, there is no score, and `--min-score` fails.
 
 ## How accurate it is
 
@@ -98,7 +112,7 @@ A script made 452 small changes to contracts and builds in 51 public projects th
 
 We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
-That is about changes. Of what it reports on whole projects, 14 of 18 findings were right and worth telling in [a held-out check](docs/audit.md), by hand, on projects it had never seen. With 18 findings, that is a check and not a rate: the true share could be anywhere from 55% to 91%. The page lists each finding and what is still wrong.
+That is about changes. Of what it reports on whole projects, 14 of 18 findings were right and worth telling in [a held-out check](docs/audit.md), by hand, on 17 projects it had never seen. With so few, that is a check and not a rate: the true share could be anywhere from 54% to 91%. The page lists each finding and what is still wrong.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
