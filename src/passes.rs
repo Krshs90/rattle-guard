@@ -326,6 +326,12 @@ fn least(ty: Type) -> Value {
     }
 }
 
+fn triples(of: &[u128]) -> impl Iterator<Item = (&u128, &u128, &u128)> {
+    of.iter()
+        .flat_map(move |a| of.iter().map(move |b| (a, b)))
+        .flat_map(move |(a, b)| of.iter().map(move |c| (a, b, c)))
+}
+
 fn list(items: &[u128]) -> Value {
     Value::List(List::new(items).unwrap_or_default())
 }
@@ -439,6 +445,8 @@ impl Contract {
                         &[first, first],
                         &[0],
                         &[3, 1, 2],
+                        // Only this one shows an answer that keeps each item, but not as often.
+                        &[first + 1, first, first],
                     ]
                     .into_iter()
                     .take(tries)
@@ -540,6 +548,17 @@ impl Contract {
         }
         for (name, _) in &scope {
             walk(&Expr::Name((*name).to_string()), &scope, &mut near);
+        }
+        // Each list of three that has only items of the input.
+        for value in inputs {
+            if let Value::List(list) = value {
+                let items = list.items();
+                if items.len() == 3 {
+                    for (&a, &b, &c) in triples(&items) {
+                        near.insert(vec![a, b, c]);
+                    }
+                }
+            }
         }
         near.iter()
             .filter_map(|items| List::new(items).map(Value::List))
@@ -1491,6 +1510,28 @@ mod tests {
         ] {
             assert!(matches!(verdict(header), Verdict::One { .. }), "{header}");
         }
+    }
+
+    #[test]
+    fn sees_a_sort_that_loses_count() {
+        let specs = "pub Sorted : List ℕ → Type 0\nSorted [] = ⊤\nSorted (x ∷ []) = ⊤\n\
+            Sorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)\n\n\
+            pub Has : ℕ → List ℕ → Type 0\nHas n [] = ⊥\nHas n (x ∷ rest) = (n ≡ x) ⊎ Has n rest\n\n\
+            pub AllIn : List ℕ → List ℕ → Type 0\nAllIn [] ys = ⊤\n\
+            AllIn (x ∷ rest) ys = Has x ys × AllIn rest ys\n";
+        let all = crate::specs::read_all([("specs/Lib.antt", specs)].into_iter());
+        let specs = specs_of(&all, "src/lib.rt").unwrap();
+        let found = check_file(
+            "src/lib.rt",
+            "mod specs;\npub fn sort(items: &[u8]) -> Vec<u8>\n    ensures { specs.Sorted result }\n    \
+             ensures { length result ≡ length items.now }\n    ensures { specs.AllIn result items.now }\n    \
+             ensures { specs.AllIn items.now result }\n{ x }",
+            specs,
+        );
+        assert_eq!(
+            found[0].sentence().unwrap(),
+            "sort([2, 1, 1]) may return [1, 1, 2] or [1, 2, 2], of the answers tried"
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a crash, false positive, or false negative in rattle-guard
+description: Something crashed, hangs or doesn't work as the docs say
 labels: ["bug"]
 body:
   - type: markdown
@@ -30,6 +30,6 @@ body:
     id: version
     attributes:
       label: rattle-guard version & OS
-      placeholder: "v0.1.0 on Linux x86_64"
+      placeholder: "v0.13.0 on Linux x86_64"
     validations:
       required: false

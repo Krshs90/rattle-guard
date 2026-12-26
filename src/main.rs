@@ -12,6 +12,7 @@ mod expr;
 mod fields;
 mod fix;
 mod git;
+mod hash;
 mod history;
 mod hook;
 mod implies;
@@ -39,12 +40,14 @@ mod strength;
 mod suggest;
 mod supply;
 mod tested;
+mod verify;
 
 use std::env;
 use std::fs;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use baseline::Baseline;
 use config::Config;
@@ -106,6 +109,7 @@ fn run() -> ExitCode {
         "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "label" => cmd_label(&args[1..]),
+        "verify" => cmd_verify(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
         other => {
             eprintln!("error: unknown command '{other}'\n");
@@ -936,6 +940,93 @@ fn cmd_mutate(args: &[String]) -> ExitCode {
     })
 }
 
+fn cmd_verify(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        // The rest belongs to Bazel, whatever it looks like.
+        let cut = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        let mut settings = verify::Settings {
+            bazel: None,
+            targets: Vec::new(),
+            options: args.get(cut + 1..).unwrap_or_default().to_vec(),
+            limit: Duration::from_secs(4 * 3600),
+        };
+        let (mut target, mut receipt, mut checked) = (None, None, None);
+        let (mut is_run, mut is_json, mut is_all, mut is_strict) = (false, false, false, false);
+        let mut rest = args[..cut].iter();
+        while let Some(arg) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .cloned()
+                    .ok_or_else(|| format!("'{}' needs a value", visible(arg)))
+            };
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    print_help();
+                    return Ok(ExitCode::SUCCESS);
+                }
+                "--run" => is_run = true,
+                "--all" => is_all = true,
+                "--strict" => is_strict = true,
+                "--bazel" => settings.bazel = Some(value()?.into()),
+                "--target" => settings.targets.push(value()?),
+                "--receipt" => receipt = Some(value()?),
+                "--check" => checked = Some(value()?),
+                "--minutes" => {
+                    let given = value()?;
+                    let minutes: u64 = given
+                        .parse()
+                        .ok()
+                        .filter(|n| (1..=10_000).contains(n))
+                        .ok_or("'--minutes' needs a number from 1 to 10000")?;
+                    settings.limit = Duration::from_secs(minutes * 60);
+                }
+                "--format" => match value()?.as_str() {
+                    "json" => is_json = true,
+                    "pretty" => is_json = false,
+                    _ => return Err("`verify` prints pretty or json".into()),
+                },
+                flag if flag.starts_with('-') => {
+                    return Err(format!("unknown option '{}'", visible(flag)));
+                }
+                pos => set_target(&mut target, pos)?,
+            }
+        }
+        let target = target.unwrap_or_else(|| ".".to_string());
+        let path = Path::new(&target);
+        let opts = ScanArgs::parse(&["--".to_string(), target.clone()])?.options()?;
+        if let Some(file) = checked {
+            let text = fs::read_to_string(&file)
+                .map_err(|e| format!("can't read '{}': {e}", visible(&file)))?;
+            let found = verify::check(&text, path, &opts)?;
+            emit(&found.text());
+            return Ok(ExitCode::from(u8::from(!found.is_same())));
+        }
+        if !is_run {
+            emit(&verify::plan(path, &opts, &settings)?);
+            return Ok(ExitCode::from(3));
+        }
+        let found = verify::run(path, &opts, &settings)?;
+        if let Some(file) = &receipt {
+            verify::save(Path::new(file), &found.receipt())?;
+        }
+        emit(&if is_json {
+            found.json() + "\n"
+        } else {
+            found.text(is_all)
+        });
+        let is_fine = if is_strict {
+            found.is_strong()
+        } else {
+            found.is_proved()
+        };
+        Ok(ExitCode::from(u8::from(!is_fine)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn cmd_deps(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
         let mut args = ScanArgs::parse(args)?;
@@ -1215,6 +1306,13 @@ COMMANDS:
     prove [PATH]     Have AnTT prove what contracts say of every input. With
                      --diff REF, that a rewritten contract isn't weaker.
                      Needs AnTT: --antt PATH, or $ANTT, or antt on the PATH
+    verify [PATH]    Have Rattle build it with its proofs, and say of each function
+                     if it is proved and if its contract says enough. Without
+                     --run, it only shows what it would build. --receipt FILE
+                     writes down the result, and --check FILE compares one with
+                     the files. --target //a:b, --bazel PATH, --minutes N,
+                     --strict also fails on a weak contract. Options for Bazel
+                     go after --
     mutate [PATH] -- COMMAND
                      Make small mistakes in a copy of the code, and show the ones
                      that COMMAND, such as your build, still accepts.

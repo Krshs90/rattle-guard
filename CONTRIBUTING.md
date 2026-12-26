@@ -1,6 +1,28 @@
 # Contributing to `rattle-guard`
 
-Thank you for your interest in contributing to `rattle-guard`!
+Thanks for helping! You don't need to know Rust for most of this.
+
+## Ways to help
+
+| Time | What | Where |
+| :--- | :--- | :--- |
+| 2 minutes | Tell us about a contract that passed and shouldn't have, or a false alarm | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
+| 5 minutes | Run `rattle-guard scan .` on your project, and say what was wrong or unclear | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
+| 15 minutes | Add a test case: one contract that misleads, and the same one fixed. It is plain Markdown | [`accuracy/cases.md`](accuracy/cases.md) |
+| 30 minutes | Make a level for the game: a contract, and a wrong answer that it accepts | [`site/play/levels.js`](site/play/levels.js) |
+| 30 minutes | Make a rule easier to understand, with a better example or plainer words | [`docs/rules.md`](docs/rules.md) |
+| An hour | Run the benchmark on a coding agent that you have an account for | [`bench/`](bench/README.md) |
+| An afternoon | Write a rule | [Adding a rule](#adding-a-new-rule) |
+
+**What to run for each:**
+
+- **A test case:** `cargo build --release`, then `python3 scripts/accuracy.py`. A case that nothing catches yet is welcome. It goes on the page as missed until somebody fixes it.
+- **A level:** `node scripts/check_levels.mjs`. It checks that the wrong answer passes, and that the right one does too.
+- **Words only:** `python3 scripts/rule_pages.py` makes the web page again.
+
+**Money:** the project is free, and stays free. If there is a Sponsor button at the top of the repository, it goes to the person who maintains it. Nothing here is kept back for sponsors, and sponsoring changes no result, no rule and no place in a comparison.
+
+**First pull request?** Say so in it, and leave it unfinished if you get stuck. We would rather finish one with you than not get it.
 
 ## Development Philosophy
 

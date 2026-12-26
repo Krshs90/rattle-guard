@@ -327,6 +327,41 @@ pub fn checking_targets(raw: &str) -> Vec<(String, String, usize, String)> {
         .collect()
 }
 
+/// A `rattle_library` or a `rattle_binary`, as `verify` builds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crate {
+    pub name: String,
+    pub is_program: bool,
+    pub is_test: bool,
+    /// The modules that its theorem leaves out, such as `io-error`.
+    pub unproved: Vec<String>,
+}
+
+pub fn crates(raw: &str) -> Vec<Crate> {
+    let ours = |t: &Target| {
+        let rule = t.same[0].rsplit('.').next().unwrap_or_default();
+        matches!(rule, "rattle_library" | "rattle_binary")
+    };
+    targets(raw)
+        .into_iter()
+        .filter(ours)
+        .map(|t| Crate {
+            unproved: t
+                .same
+                .iter()
+                .find_map(|s| s.strip_prefix("unproved="))
+                .map(|list| list.split(['"', '\'']).skip(1).step_by(2))
+                .into_iter()
+                .flatten()
+                .map(str::to_string)
+                .collect(),
+            name: t.name,
+            is_program: t.is_program,
+            is_test: t.is_test,
+        })
+        .collect()
+}
+
 /// Whether a file has a target of this name.
 pub fn has_target(raw: &str, name: &str) -> bool {
     targets(raw).iter().any(|t| t.name == name)

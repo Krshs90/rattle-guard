@@ -165,7 +165,7 @@ It never builds or runs what it scans, apart from `mutate`, which runs the build
 
 ## Contributing
 
-False positives and missed cases are the most useful reports: a few lines of Rattle that get the wrong answer are enough. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The most useful thing you can send is a contract that passed and shouldn't have. A few lines are enough, and you don't need to know Rust. There are [seven ways to help](CONTRIBUTING.md#ways-to-help), from two minutes to an afternoon.
 
 ---
 

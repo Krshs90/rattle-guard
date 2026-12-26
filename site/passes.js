@@ -145,7 +145,7 @@ export function inputsOf(contract, constants) {
     if (type.maybe === true) return [some(bool(true)), NOTHING, some(bool(false))];
     if (type.list) {
       const n = BigInt(i + 1);
-      return [[n + 1n, n], [n], [], [n, n + 1n], [n, n], [0n], [3n, 1n, 2n]].slice(0, tries).map(list);
+      return [[n + 1n, n], [n], [], [n, n + 1n], [n, n], [0n], [3n, 1n, 2n], [n + 1n, n, n]].slice(0, tries).map(list);
     }
     const most = type.maybe ?? type;
     const small = [0, 1, 2, 3].map((k) => BigInt((i + 1 + k) % 5));
@@ -197,6 +197,10 @@ function listsOf(contract, inputs) {
   };
   for (const expr of contract.ensures) eachPart(expr, (e) => add(evaluate(e, scope)));
   for (const value of scope.values()) add(value);
+  // Each list of three that has only items of the input.
+  for (const { items } of inputs.filter((v) => v.t === "list" && v.items.length === 3)) {
+    for (const a of items) for (const b of items) for (const c of items) near.set([a, b, c].join(), [a, b, c]);
+  }
   return [...near.values()].sort(compareItems).map(list).filter(Boolean);
 }
 

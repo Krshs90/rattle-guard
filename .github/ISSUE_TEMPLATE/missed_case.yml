@@ -1,0 +1,28 @@
+name: It passed, and it shouldn't have
+description: A contract, build or change that says less than it seems to, and that rattle-guard said nothing about
+labels: ["missed case"]
+body:
+  - type: markdown
+    attributes:
+      value: These are the most useful reports. A few lines are enough, and you don't need to know Rust.
+  - type: textarea
+    id: code
+    attributes:
+      label: The Rattle, AnTT or build file
+      description: The smallest piece that shows it. For a change, the lines before and after.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What wrong code would still pass?
+      placeholder: "sort([1, 1, 2]) could return [1, 2, 2]"
+    validations:
+      required: true
+  - type: checkboxes
+    id: credit
+    attributes:
+      label: Credit
+      options:
+        - label: You may add this to the public test cases, with my GitHub name beside it.
