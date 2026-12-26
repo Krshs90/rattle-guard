@@ -1619,6 +1619,8 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 
 /* The home page. */
 .home .section-head { margin-top: 56px; scroll-margin-top: 72px; }
+.home > .section-head:first-child { margin-top: 0; }
+.home .facts { margin-top: 32px; }
 .home-more { margin: 14px 0 0; font-size: 14px; }
 .home a { text-underline-offset: 3px; }
 .home p a, .home .facts a { color: inherit; }
