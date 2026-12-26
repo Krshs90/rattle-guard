@@ -28,7 +28,7 @@ What was wrong in the four of 0.8.3: two builds that exist to be tested, one cas
 
 ## How it was done
 
-- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 (the fifth has 92, new since then) with `.rt` or `.antt` files. From the third on, no owner has more than five.
+- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files, and 92 in the fifth. From the third on, no owner has more than five.
 - **Frozen first.** The rules were fixed and committed before each sample was drawn. The third audit led to changes, so it couldn't measure them. The fourth is on other projects, for that reason.
 - **Findings.** Medium or higher. RG008 (`unsafe`) and RG009 (no `ensures`) are left out, since they only say that something is there or missing, and would fill the sample.
 - **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-5`.

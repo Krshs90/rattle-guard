@@ -27,6 +27,11 @@ It stops an agent that weakens a contract, finds the commit that did, and compar
 - `--diff` follows a contract to a file with another name, and to another file. Before, renaming a file hid what changed in it.
 - `--diff` also sees `always`, `limited_to`, `panics_only_if` and `#[never_panics]` go, a definition in `proofs/` or `lemmas/` that now holds for everything, and a program's guarantee that says something else.
 - Findings in folders that are named as wrong on purpose, such as `negative/` or `clamp_bad/`, count for nothing, as those in tests do. A lesson or a benchmark often keeps such code.
+- `unproved_tests`, and a program without proofs in a folder for examples or benchmarks, are notes. `ensures io { io.new ≡ io.old }` counts as a limit on IO.
+
+### Accuracy
+- On 1,064 changes that it had never seen, it caught 600 of the 602 that weaken a promise, with 2 false alarms in 462. 0.10.0 caught 579, with 58. [How that was measured](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md).
+- [A fifth check by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) of what a whole scan reports went worse than the one before: 14 of 38 findings were right. After the fixes that it led to, 14 of 19 are.
 
 ## [0.10.0] - 2026-12-26
 

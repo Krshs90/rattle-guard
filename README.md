@@ -115,13 +115,17 @@ Did it find something in your project? [Tell us](https://github.com/Krshs90/ratt
 
 ## How accurate it is
 
-A script made 452 small changes to contracts and builds in 51 public projects that no test of rattle-guard had used. 232 weaken a promise and 220 are harmless. We locked them before we started on v0.8.0, and ran rattle-guard and six other public checkers on them.
+**On 1,064 changes that it had never seen, in 191 projects, v0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462.** v0.10.0 caught 579, with 58 false alarms. On 85 edits that people really made, it missed none of the 18 that promise less. [The details](docs/comparison.md) say what is behind these numbers, and what they don't cover.
+
+For v0.8.0 we also ran six other public checkers.
+
+A script made 452 small changes to contracts and builds in 51 public projects that no test had used. 232 weaken a promise and 220 are harmless. We locked them before we started on that version.
 
 <img src="assets/comparison.png" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
 
 We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
-That is about changes. Of what it reports on whole projects, 14 of 18 findings were right and worth telling in [a held-out check](docs/audit.md), by hand, on 17 projects it had never seen. With so few, that is a check and not a rate: the true share could be anywhere from 54% to 91%. The page lists each finding and what is still wrong.
+**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), only 14 of 38 findings were right and worth telling. Most of the others were in examples, benchmarks and code that is wrong on purpose. v0.11.0 leaves those out, which makes it 14 of 19, but the same findings led to that fix. So take a first scan as a list to look through, and let the check on changes block a merge.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
