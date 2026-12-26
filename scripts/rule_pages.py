@@ -26,9 +26,12 @@ SEVERITIES = {"CRITICAL": "crit", "HIGH": "high", "MEDIUM": "warn", "LOW": "clea
 
 # The docs that have a page of their own, with its title and description.
 DOCS = {
+    "learn": ("Learn Rattle security: 8 short lessons", "What a Rattle proof does and doesn't show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer."),
+    "golden": ("The golden set: contracts that let wrong Rattle code through", "Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on."),
     "guide": ("How to use rattle-guard: guide", "Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting."),
     "verify": ("Run Rattle proofs, and see what they prove", "rattle-guard verify runs a Rattle project's proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too."),
     "checklist": ("Rattle security checklist", "What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step."),
+    "questions": ("Questions about rattle-guard, and honest answers", "Why check contracts that are proved, how often rattle-guard is right, who judged that, what it gets wrong, and whether it is safe to run on code you don't trust."),
     "limits": ("What rattle-guard can and can't do", "What rattle-guard can tell you about a Rattle project, what it can't, and how it fits beside Rattle, AnTT and a code reviewer."),
     "threats": ("rattle-guard's threat model: Rattle security, attacked by its authors", "Who might want to fool a checker of Rattle proofs, how we attacked our own, what still gets through, and what it trusts."),
     "ci": ("Check Rattle contracts on GitLab, CircleCI and others", "Settings to copy that run rattle-guard on GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins."),
@@ -165,6 +168,10 @@ def doc(name: str) -> str:
         elif re.match(r"\d+\. ", lines[0]):
             items = re.split(r"\n\d+\. ", re.sub(r"^\d+\. ", "", "\n".join(lines)))
             out.append("<ol>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ol>")
+        elif block == "</details>":
+            out.append(block)
+        elif m := re.fullmatch(r"<details>\n<summary>(.+)</summary>", block):
+            out.append(f"<details><summary>{inline(m[1], up)}</summary>")
         else:
             assert not re.match(r"\s*<(?!/?(details|summary))", lines[0]), f"{name}: can't show {lines[0]}"
             out.append(f"<p>{inline(' '.join(lines), up)}</p>")

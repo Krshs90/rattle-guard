@@ -1800,3 +1800,8 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .facts-card img { inline-size: min(340px, 100%); block-size: auto; }
 .facts-card p { margin: 0 0 14px; max-inline-size: 40ch; color: var(--muted); line-height: 1.6; }
 .facts-card > div { flex: 1 1 220px; }
+
+/* The parts of a doc that open. */
+.doc-page details { margin: 14px 0 22px; padding: 4px 16px; border: 1px solid var(--border); border-radius: 10px; }
+.doc-page details[open] { padding-bottom: 6px; }
+.doc-page summary { padding: 8px 0; font-weight: 600; cursor: pointer; }

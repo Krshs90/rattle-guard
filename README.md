@@ -11,7 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 [![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Security checklist](docs/checklist.md) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Learn Rattle security](docs/learn.md) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Security checklist](docs/checklist.md) · [How it compares](docs/comparison.md) · [Fair questions](docs/questions.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." width="820" />
 
@@ -101,6 +101,12 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 [The website](https://krshs90.github.io/rattle-guard/?tab=auditor) makes one for any public repository.
 
+## Learn it by playing
+
+You are a fox. A stone golem guards thirteen doors, and lets in whatever its contract allows. Bring it an answer that is wrong and still fits, and in the last rooms, write it better contracts. [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/), or read [eight short lessons](docs/learn.md) that start from zero.
+
+<img src="assets/play.gif" alt="A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong. For a sort, it lets in an empty list." width="820" />
+
 ## What it finds
 
 | Kind | Such as |
@@ -132,11 +138,11 @@ Did it find something in your project? [Tell us](https://github.com/Krshs90/ratt
 
 ## How accurate it is
 
-**On 1,064 changes that it had never seen, in 191 projects, v0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462.** v0.10.0 caught 579, with 58 false alarms. On 85 edits that people really made, it missed none of the 18 that promise less. [The details](docs/comparison.md) say what is behind these numbers, and what they don't cover.
+**On 1,441 changes that it had never seen, in 98 projects, it caught 809 of the 810 that weaken a promise, with 2 false alarms in 631.** We locked the projects before we wrote a rule of v0.13.0. A script made the changes, and more than half are in one account's code. Without that account it is 313 of 314, and 1 in 250. [The details](docs/comparison.md) have the ranges, the seeds and what this doesn't cover.
 
-v0.12.0 gets the same result on them, and this is what every release did:
+On an older set, this is what every release did:
 
-<img src="assets/progress.png" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2." width="820" />
+<img src="assets/progress.png" alt="PROGRESS_ALT" width="820" />
 
 We also ran 14 other public checkers for Rattle, each at its newest version, on 438 of these changes:
 
@@ -146,7 +152,9 @@ One of them caught the one change that rattle-guard missed, and flagged more tha
 
 A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 24 ways to do that on public projects: 865 of 867 were noticed, with no alarm on 579 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
 
-**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
+**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), about half of what it reported was right: 14 of 30 in one draw and 6 of 12 in another, in projects that it had never seen. Many of the others are code that is broken on purpose, such as a tutorial's hole. So take a first scan as a list to look through, and let the check on changes block a merge.
+
+**You don't have to take our word for what is wrong.** [The golden set](docs/golden.md) has 30 contracts that look fine. For each, Rattle proves wrong code against it, and refuses that code under a better one. It is one file, free for testing your own tool or model.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
@@ -169,7 +177,7 @@ A scan never builds or runs what it reads. Only `verify` and `mutate` start a bu
 
 ## Contributing
 
-The most useful thing you can send is a contract that passed and shouldn't have. A few lines are enough, and you don't need to know Rust. There are [seven ways to help](CONTRIBUTING.md#ways-to-help), from two minutes to an afternoon.
+The most useful thing you can send is a contract that passed and shouldn't have. A few lines are enough, and you don't need to know Rust. There are [nine ways to help](CONTRIBUTING.md#ways-to-help), from two minutes to an afternoon.
 
 ---
 

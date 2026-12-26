@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Questions about rattle-guard, and honest answers</title>
+  <meta name="description" content="Why check contracts that are proved, how often rattle-guard is right, who judged that, what it gets wrong, and whether it is safe to run on code you don&#x27;t trust." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/questions/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Questions about rattle-guard, and honest answers" />
+  <meta property="og:description" content="Why check contracts that are proved, how often rattle-guard is right, who judged that, what it gets wrong, and whether it is safe to run on code you don&#x27;t trust." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/questions/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Questions
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="fair-questions">Fair questions</h1>
+      <p>What people ask about rattle-guard, and what they ought to ask. The short answers are here, and each links to where you can check it.</p>
+      <h2 id="about-what-it-does">About what it does</h2>
+      <p><strong>Rattle proves my code. Why would I need this?</strong> A proof shows that code keeps its contract. It doesn't show that the contract says enough. <a href="../golden/">Thirty small examples</a> have wrong code that Rattle proves. Rattle's own <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">threat model</a> says that a person has to review the contracts.</p>
+      <p><strong>So does it prove anything?</strong> Rattle and AnTT do the proving. <code>verify</code> has them do it, and looks at whether they did. <code>scan</code> reads files as text and proves nothing. <a href="../limits/">What it can and can't do</a> has the whole list.</p>
+      <p><strong>I don't know Rattle. Can I still use it?</strong> Yes. <a href="../learn/">Eight short lessons</a> start from zero, and <a href="https://krshs90.github.io/rattle-guard/play/">the game</a> needs no lesson at all.</p>
+      <p><strong>Will it bury me in findings?</strong> A first scan of an old project can have many. <code>rattle-guard init</code> keeps a list of what is there today, so only new ones fail a build. The report starts with what to read first.</p>
+      <h2 id="about-whether-it-is-right">About whether it is right</h2>
+      <p><strong>How often is it right?</strong> On changes, very often. On a scan of a whole project, about half of what it reports at medium or above was right in our last check. These are different jobs, so we measure them apart: <a href="../comparison/">the comparison</a> and <a href="../audit/">the audit</a>.</p>
+      <p><strong>You wrote the tool and the test. Why should I believe it?</strong> You shouldn't have to. The list of projects was committed before the rules were touched. The changes come from a script with a fixed seed, and have a SHA-256. The scripts are in the repository, so you can run all of it. For <a href="../golden/">the golden set</a>, Rattle decides who is right.</p>
+      <p><strong>Who judged the findings in the audit?</strong> Claude, an AI assistant that also helped to write rattle-guard. That isn't independent, and we say so there. Every call links to the code. <a href="https://github.com/Krshs90/rattle-guard/blob/main/accuracy/seventh-audit-blank.csv">A blank sheet</a> is there for anyone who wants to judge them without seeing ours.</p>
+      <p><strong>Are the ranges honest, with so many projects by the same person?</strong> We give both: a range over single findings or changes, and a wider one that draws whole owners again, with its seed. Where one account wrote most of the code, we show the result without it.</p>
+      <p><strong>What does it get wrong?</strong> <a href="../audit/">The audit</a> lists each wrong finding with the reason, and <a href="../threats/">the threat model</a> lists the tricks that still get through.</p>
+      <p><strong>Did you leave out results that look bad?</strong> What we left out is written down with the reason: 8 changes that weaken nothing, and 8 findings in two projects that are checkers themselves. With those findings put back, the audit's first draw is 37% and not 47%. That is on the page too.</p>
+      <h2 id="about-trusting-it">About trusting it</h2>
+      <p><strong>Is it safe to run on code that I don't trust?</strong> A scan builds and runs nothing, makes no network call and follows no link out of the folder. Only <code>verify</code> and <code>mutate</code> start a build, and only when you ask.</p>
+      <p><strong>Does my code go anywhere?</strong> No. The program and the editors run where your code is. <a href="https://krshs90.github.io/rattle-guard/">The website</a> works in your browser, and only fetches public files from GitHub.</p>
+      <p><strong>How do I know that the program is the one in the repository?</strong> Releases are built by GitHub and have SHA-256 files and signed provenance: <code>gh attestation verify FILE --repo Krshs90/rattle-guard</code>. It has no dependencies, so there is nothing else to check. You can also build it with <code>cargo install rattle-guard</code>.</p>
+      <p><strong>Could somebody fool it?</strong> Yes. The rules are public. <a href="../threats/">We tried it ourselves</a>, fixed most of what got past, and list the rest. That is why <code>review</code> prints what a person still has to read.</p>
+      <h2 id="about-the-project">About the project</h2>
+      <p><strong>Is this from Anthropic?</strong> No. Anthropic makes Rattle and AnTT. rattle-guard is an independent project.</p>
+      <p><strong>What does it cost?</strong> Nothing. It is under the MIT license, there is no paid version, and nothing is kept back for sponsors.</p>
+      <p><strong>What if I stop using it?</strong> Nothing breaks. It changes no code unless you run <code>fix</code>, and your proofs don't depend on it.</p>
+      <p><strong>You compare it with other tools, and don't name them. Why?</strong> The page is about how well each approach works, and not about their authors. The scripts have to name them, so you can see which is which when you run it.</p>
+      <p><strong>Is your question missing?</strong> <a href="https://github.com/Krshs90/rattle-guard/issues/new/choose">Ask it</a>, and the answer will be here.</p>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -102,7 +102,7 @@
           "name": "How often is it right?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "For changes, very often: on 1,064 changes to projects it had never seen, version 0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462. A scan of a whole project is less sure. In our last check by hand, 10 of 11 findings were right, in 47 projects that it had never seen. In the one before, 14 of 38 were, and many rules have changed since. Next to 14 other checkers, on 438 of those changes, it caught 245 of 246 with no false alarm. The one that caught all 246 also flagged 108 of the 192 harmless ones."
+            "text": "For changes, very often: on 1,441 changes to projects it had never seen, it caught 809 of the 810 that weaken a promise, with 2 false alarms in 631. A scan of a whole project is less sure: in our last check by hand, about half of the findings were right (14 of 30, and 6 of 12), and many of the others were code that is broken on purpose. RIVALS"
           }
         },
         {
@@ -167,6 +167,7 @@
         <ul id="site-menu" class="site-menu" popover="auto">
           <li><a href="?tab=auditor">Auditor</a></li>
           <li><a href="?tab=lab">Lab</a></li>
+          <li><a href="learn/">Learn</a></li>
           <li><a href="play/">Game</a></li>
           <li><a href="guide/">Guide</a></li>
           <li><a href="#reports" id="nav-reports-link">Reports</a></li>
@@ -209,29 +210,16 @@
 
     <section role="tabpanel" id="panel-home" aria-labelledby="tab-home" tabindex="0">
       <div class="panel-body home">
-        <div class="section-head" id="badge">
-          <h2 class="section-title">add a badge to your project.</h2>
-        </div>
-
-        <p class="section-lead">Type your repository to get one. It shows that your contracts are checked, and it links to this site, where anyone can run the check again.</p>
-        <form id="badge-form" class="search-bar" novalidate>
-          <label for="badge-repo" class="visually-hidden">Your repository, as owner/repo or a GitHub URL</label>
-          <input id="badge-repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/your-repo" />
-          <button id="badge-submit" type="submit" class="btn-primary">Make my badge</button>
-        </form>
-        <p id="badge-status" class="status-line" role="status" aria-live="polite"></p>
-        <div id="badge-out" class="badge-out" hidden></div>
-
         <ul class="facts" aria-label="How good it is">
-          <li><strong>600 of 602</strong><span>weaker contracts caught, in <a href="comparison/">a test on projects it had never seen</a></span></li>
-          <li><strong>2 of 462</strong><span>harmless changes flagged by mistake</span></li>
-          <li><strong>18 of 18</strong><span>edits by people that promise less, noticed. <a href="audit/">Whole scans</a> are less sure</span></li>
+          <li><strong>809 of 810</strong><span>weaker contracts caught, in <a href="comparison/">a test on projects it had never seen</a></span></li>
+          <li><strong>2 of 631</strong><span>harmless changes flagged by mistake</span></li>
+          <li><strong>18 of 18</strong><span>edits by people that promise less, noticed. Of what <a href="audit/">a whole scan</a> reports, about half was right</span></li>
         </ul>
 
         <div class="play-invite">
           <div>
             <h3>Can you fool a proof?</h3>
-            <p>Thirteen short levels. Each has a proved function, and you find the wrong answer that it could still give. No account, nothing to install.</p>
+            <p>A pixel art game about a fox and a stone golem that takes every contract at its word. Thirteen doors, each with a wrong answer that a proof would let in. Or start with <a href="learn/">eight short lessons</a>.</p>
           </div>
           <a class="btn-primary" href="play/">Play</a>
         </div>
@@ -257,6 +245,19 @@
 }</code></pre><p>Rattle assumes that this is true. One false claim undoes every proof.</p></article>
         </div>
         <p class="home-more"><a href="rules/">See all 54 rules</a>, each with an example and its fix.</p>
+
+        <div class="section-head" id="badge">
+          <h2 class="section-title">add a badge to your project.</h2>
+        </div>
+
+        <p class="section-lead">Type your repository to get one. It shows that your contracts are checked, and it links to this site, where anyone can run the check again.</p>
+        <form id="badge-form" class="search-bar" novalidate>
+          <label for="badge-repo" class="visually-hidden">Your repository, as owner/repo or a GitHub URL</label>
+          <input id="badge-repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/your-repo" />
+          <button id="badge-submit" type="submit" class="btn-primary">Make my badge</button>
+        </form>
+        <p id="badge-status" class="status-line" role="status" aria-live="polite"></p>
+        <div id="badge-out" class="badge-out" hidden></div>
 
         <div class="section-head" id="news">
           <h2 class="section-title">what’s new.</h2>
@@ -377,7 +378,7 @@ rattle-guard scan .</code></pre>
           <img src="comparison.png" width="2160" height="1544" loading="lazy" alt="rattle-guard: 245 of 246 caught, 0 of 192 false alarms. Tool A: 246 of 246 caught, 108 of 192 false alarms. Tool B: 222 of 246 caught, 109 of 192 false alarms. Tool C: 210 of 246 caught, 70 of 192 false alarms. Tool D: 209 of 246 caught, 82 of 192 false alarms. Tool E: 205 of 246 caught, 136 of 192 false alarms. Tool F: 185 of 246 caught, 88 of 192 false alarms. Tool G: 174 of 246 caught, 108 of 192 false alarms. Tool H: 171 of 246 caught, 33 of 192 false alarms. Tool I: 168 of 246 caught, 78 of 192 false alarms. Tool J: 157 of 246 caught, 89 of 192 false alarms. Tool K: 138 of 246 caught, 44 of 192 false alarms. Tool L: 47 of 246 caught, 0 of 192 false alarms. Tool M: 32 of 246 caught, 0 of 192 false alarms. Tool N: 24 of 246 caught, 0 of 192 false alarms." />
           <figcaption>
             <h3>next to 14 other checkers.</h3>
-            <p>438 small changes to public projects, picked at random and locked before v0.11.0 was written. We made the test, so the page says where that helps us and what others catch that we don't.</p>
+            <p>444 small changes to public projects, drawn at random from a list that we locked before v0.13.0 was written. We made the test, so the page says where that helps us and what others catch that we don't.</p>
             <a class="pill-cta" href="comparison/">Read the comparison &rarr;</a>
           </figcaption>
         </figure>
@@ -385,7 +386,7 @@ rattle-guard scan .</code></pre>
         <figure class="more-card versions-card">
           <img src="progress.png" width="2160" height="940" loading="lazy" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2." />
           <figcaption>
-            <h3>from v0.1.1 to v0.12.0.</h3>
+            <h3>from v0.1.1 to v0.13.0.</h3>
             <p>Every release, run on the same changes and the same public code, with what got better and what got slower.</p>
             <a class="pill-cta" href="versions/">See every release &rarr;</a>
           </figcaption>
@@ -399,10 +400,11 @@ rattle-guard scan .</code></pre>
           <details><summary>What is rattle-guard?</summary><p>A free, open-source checker for Rattle, Anthropic’s verified programming language. It reads your contracts, specs, proofs and Bazel files, and reports contracts that say too little and builds that skip their proofs. It is not made by Anthropic.</p></details>
           <details><summary>Rattle already proves my code. Why check it?</summary><p>A proof shows that code does what its contract says. It doesn’t show that the contract says enough. A sort that returns an empty list meets “the result is sorted”, and the proof passes. Rattle’s own threat model says that someone still has to review the contracts.</p></details>
           <details><summary>Does it prove anything itself?</summary><p>Rattle and AnTT do the proving, and rattle-guard can run them for you. rattle-guard verify has Rattle check a project’s proofs, makes sure that the build skipped none, and says which proved functions have a contract that wrong code could keep too. A scan alone reads the files and proves nothing.</p></details>
-          <details><summary>How often is it right?</summary><p>For changes, very often: on 1,064 changes to projects it had never seen, version 0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462. A scan of a whole project is less sure. In our last check by hand, 10 of 11 findings were right, in 47 projects that it had never seen. In the one before, 14 of 38 were, and many rules have changed since. Next to 14 other checkers, on 438 of those changes, it caught 245 of 246 with no false alarm. The one that caught all 246 also flagged 108 of the 192 harmless ones.</p></details>
+          <details><summary>How often is it right?</summary><p>For changes, very often: on 1,441 changes to projects it had never seen, it caught 809 of the 810 that weaken a promise, with 2 false alarms in 631. A scan of a whole project is less sure: in our last check by hand, about half of the findings were right (14 of 30, and 6 of 12), and many of the others were code that is broken on purpose. RIVALS</p></details>
           <details><summary>Does my code leave my computer?</summary><p>No. The command line, the VS Code extension and the GitHub Action run where your code is. On this site the check runs in your browser, which downloads a public repository’s files from GitHub.</p></details>
           <details><summary>Can an AI coding agent use it?</summary><p>Yes. rattle-guard mcp is a server for the Model Context Protocol, so Claude Code and other agents can check a contract while they write it. rattle-guard cheat shows an agent, or you, the laziest wrong code that a contract would accept.</p></details>
         </div>
+        <p class="home-more"><a href="questions/">More fair questions</a>, such as why you should believe our numbers.</p>
       </div>
     </section>
 

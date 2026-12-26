@@ -943,6 +943,67 @@ fn compare(file: &str, old: &Contract, new: &Contract) -> Option<Opened> {
     changed
 }
 
+/// Whether a contract that let several answers through now has one for each input
+/// tried, and one that the old contract allowed too.
+fn is_tighter(old: &Contract, new: &Contract) -> bool {
+    if !new.has_types_of(old)
+        || !matches!(judge(old), Verdict::Several { .. } | Verdict::Always { .. })
+    {
+        return false;
+    }
+    let constants: BTreeSet<u128> = &old.constants() | &new.constants();
+    let mut tried = 0;
+    for input in new.inputs(&constants) {
+        if !old.accepts(&input) {
+            continue;
+        }
+        // A caller who was let in has to be let in still.
+        if !new.accepts(&input) {
+            return false;
+        }
+        let mut fit = 0;
+        let mut results = old.results(&input, &constants);
+        results.extend(new.results(&input, &constants));
+        results.sort_unstable();
+        results.dedup();
+        for result in results {
+            match (old.allows(&input, result), new.allows(&input, result)) {
+                (Some(true), Some(true)) => fit += 1,
+                (Some(_), Some(false)) => {}
+                _ => return false,
+            }
+        }
+        if fit != 1 {
+            return false;
+        }
+        tried += 1;
+    }
+    tried > 3
+}
+
+/// The lines of functions in a file whose contract got tighter.
+pub fn tighter_in(
+    (old_raw, old_specs): (&str, &Specs),
+    (new_raw, new_specs): (&str, &Specs),
+) -> Vec<usize> {
+    let old = functions(old_raw, old_specs);
+    let mut out = Vec::new();
+    for new in functions(new_raw, new_specs) {
+        let mut same = old.iter().filter(|f| f.decl.name == new.decl.name);
+        let (Some(before), None, Some(after)) = (same.next(), same.next(), &new.contract) else {
+            continue;
+        };
+        if before
+            .contract
+            .as_ref()
+            .is_some_and(|b| is_tighter(b, after))
+        {
+            out.push(after.line);
+        }
+    }
+    out
+}
+
 /// A contract that said what `result` equals, and now fits several answers.
 fn unpinned(file: &str, old: &FnDecl, new: &Contract) -> Option<Opened> {
     // Without the old `requires`, an example call might not have been allowed.
@@ -1019,6 +1080,8 @@ pub struct Context {
     pub old_specs: BTreeMap<String, Specs>,
     /// The answers that a change let in. Empty without a base.
     pub opened: Vec<Opened>,
+    /// The file and line of each contract that a change made tighter.
+    pub tighter: BTreeSet<(String, usize)>,
 }
 
 /// The specs of the crate that a file belongs to.
@@ -1073,11 +1136,20 @@ pub fn context(target: &Path, opts: &ScanOptions) -> io::Result<Context> {
         let Some(before) = old.get(*rel) else {
             continue;
         };
-        out.opened.extend(compare_files(
-            rel,
-            (before, specs_of(&out.old_specs, rel).unwrap_or(&none)),
-            (&out.files[*rel], specs_of(&out.specs, rel).unwrap_or(&none)),
-        ));
+        let was = (
+            before.as_str(),
+            specs_of(&out.old_specs, rel).unwrap_or(&none),
+        );
+        let is = (
+            out.files[*rel].as_str(),
+            specs_of(&out.specs, rel).unwrap_or(&none),
+        );
+        out.opened.extend(compare_files(rel, was, is));
+        if before != &out.files[*rel] {
+            let lines = tighter_in(was, is).into_iter();
+            out.tighter
+                .extend(lines.map(|line| (rel.to_string(), line)));
+        }
     }
     out.old_files = old;
     Ok(out)

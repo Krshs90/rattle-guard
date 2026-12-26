@@ -94,8 +94,8 @@ fail_on = &quot;high&quot;</code></pre>
 larger(1, 2) = 2: allowed  (src/lib.rt:3)
 larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It takes numbers, <code>true</code>, <code>false</code>, <code>None</code>, <code>Some 1</code> and short lists such as <code>[1, 2]</code>. <code>--answer -</code> reads one a line from stdin, and it exits with 1 if the contract refuses one.</p>
-      <p><strong>Want to get a feel for it?</strong> <a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> is a game of thirteen short levels. In each, a function is proved, and you look for the wrong answer that it could still give.</p>
-      <img src="../play.gif" alt="The game. For a function that returns the larger of two numbers, the contract refuses 1 and accepts 200, which is wrong." loading="lazy" />
+      <p><strong>Want to get a feel for it?</strong> <a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits. In the last rooms, you write it better contracts. <a href="../learn/">Eight short lessons</a> cover the same ground in words.</p>
+      <img src="../play.gif" alt="The game. A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong." loading="lazy" />
       <h2 id="how-strong-each-contract-is">How strong each contract is</h2>
       <p><code>strength</code> puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:</p>
       <pre class="rule-code" tabindex="0"><code>    0%  up_to_32  src/island.rt:424

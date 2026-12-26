@@ -1082,6 +1082,31 @@ fn diff_mode_sees_edits_that_are_not_committed() {
     assert!(err.contains("can't compare with 'nope'"), "{err}");
 }
 
+/// Whoever writes the better contract that a finding asked for isn't told that it may be weaker.
+#[test]
+fn a_contract_that_got_one_answer_is_no_medium_finding() {
+    let pages = |clause: &str| {
+        format!("#![total]\npub fn pages(lines: u8) -> u8\n    ensures {{ {clause} }}\n{{ todo() }}\n")
+    };
+    let dir = Dir::new("tighter", &[("src/lib.rt", &pages("lines ≤ result * 10"))]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let scan = || run(&["scan", dir.0.to_str().unwrap(), "--diff", "main"]).1;
+    for (clause, severity) in [
+        ("result ≡ (lines + 9) / 10", "LOW"),
+        // One answer too, and one that the old contract refused.
+        ("result ≡ lines / 10", "HIGH"),
+        // It refuses more, and still leaves a choice.
+        ("(lines ≤ result * 10) × (result ≤ 26)", "NO_FINDINGS"),
+    ] {
+        dir.write("src/lib.rt", &pages(clause));
+        let out = scan();
+        assert!(out.contains(severity), "{clause}\n{out}");
+        assert!(!out.contains("MEDIUM"), "{clause}\n{out}");
+    }
+}
+
 const LARGER: &str = "#[total]\npub fn larger(x: u8, y: u8) -> u8\n    ensures { result ≡ max x y }\n{ if x < y { y } else { x } }\n";
 
 /// A repository whose contract got weaker, and not yet in a commit.

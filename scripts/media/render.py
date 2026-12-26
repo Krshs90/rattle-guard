@@ -273,7 +273,7 @@ h2 { font-size: 16px; font-weight: 600 } h2 span { display: block; color: #a1a1a
 .us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa } .old i { background: #2b6f8f }
 .foot { color: #a1a1aa; font-size: 14px; margin-top: 22px }
 </style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>
-<p class="foot">We wrote rattle-guard and this test. It shows v0.12.0. v0.11.0, which had never seen these changes, got the same result.<br>The other tools are at their newest version, as of 26 December 2026.</p>"""
+<p class="foot">We wrote rattle-guard and this test. No tool had seen these changes, and we knew what kinds to expect.<br>The other tools are at their newest version, as of 26 December 2026.</p>"""
 )
 
 
@@ -286,7 +286,7 @@ def comparison_page() -> str:
         for key, of in (("caught", data["weaker"]), ("false", data["harmless"])):
             share = tool[key] / of * 100
             rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1 or 99 < share < 100)}f}%</b></div>'
-    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before v0.11.0 was written"
+    note = f"{data['weaker'] + data['harmless']} random changes to public projects that were picked before v0.13.0 was written"
     return COMPARISON.replace("__NOTE__", note).replace("__ROWS__", rows)
 
 
@@ -408,26 +408,35 @@ def film_lab(browser, folder: Path, target: Path) -> None:
     server.shutdown()
 
 
-PLAY_CARD = (
-    BASE
-    + """
-body { width: 1200px; height: 630px; padding: 46px 64px; display: flex; flex-direction: column; justify-content: space-between }
-.top { display: flex; align-items: center; gap: 18px; font-size: 34px; font-weight: 800; letter-spacing: -1px }
-h1 { font-size: 74px; line-height: 1.05; letter-spacing: -3px; font-weight: 800 }
-p { font-size: 29px; color: #9aa1ad; margin-top: 14px }
-.box { border: 1px solid #2b303b; border-radius: 14px; background: #15171c; padding: 24px 30px; font-size: 27px; line-height: 1.65 }
-.kw { color: #38bdf8 } .ask { color: #fbbf24 } .foot { display: flex; justify-content: space-between; color: #9aa1ad; font-size: 22px }
-</style>
-<div class="top"><img src="__LOGO__" width="50" height="50">rattle-guard</div>
-<div><h1>Fool the proof</h1><p>This function is proved. Which wrong answer could it still give?</p></div>
-<div class="box mono">pub fn larger(x: u8, y: u8) -> u8<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">ensures</span> { (x ≤ result) × (y ≤ result) }<br><br>larger(1, 2) = <span class="ask">?</span></div>
-<div class="foot mono"><span>13 levels, in your browser</span><span>krshs90.github.io/rattle-guard/play</span></div>"""
-)
 PLAY_FRAME = """
-.rule-crumbs, .play h1, .play-lead, .footer { display: none !important }
-.rule-page { padding: 22px 30px !important; margin: 0 !important; max-width: none !important }
-.play { max-inline-size: none !important } .btn-primary, .btn-secondary { transition: none !important }
+.rule-crumbs, .play h1, .play-lead, .footer, .game-bar, .game-keys, .game-rooms, .game-own { display: none !important }
+.rule-page { padding: 16px 20px !important; margin: 0 !important; max-width: none !important }
+.game { grid-template-columns: 512px 1fr !important }
+.btn-primary { transition: none !important }
 """
+# Plays by itself: a step of the clock at a time, with a click where a player would click.
+PLAY_BOT = """async () => {
+  const { game } = await import("./play.js");
+  requestAnimationFrame = () => 0;
+  let plan = [], wait = 0;
+  const go = (x, y, until) => plan.push({ x, y, until });
+  window.film = {
+    open: (room) => { game.start(room); plan = []; },
+    bring: (n) => { const c = game.crystals[n]; go(c.x, c.y, () => game.fox.hold); go(128, 40, () => game.mode !== "walk"); go(null, null, () => game.mode === "walk"); },
+    leave: () => go(128, 10, () => false),
+    step: (seconds) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        if (plan[0] && !wait && game.iris >= 1) {
+          if (plan[0].until()) { plan.shift(); wait = 24; }
+          else if (plan[0].x !== null && !game.path?.length) game.tap(plan[0].x, plan[0].y);
+        }
+        wait = Math.max(0, wait - 1);
+        game.update(1 / 60);
+      }
+      game.paint();
+    },
+  };
+}"""
 
 
 def serve() -> http.server.ThreadingHTTPServer:
@@ -441,51 +450,44 @@ def serve() -> http.server.ThreadingHTTPServer:
 
 
 def film_play(browser, folder: Path, target: Path) -> None:
-    """Plays three levels of the game on the site, with a wrong try in the first."""
+    """Plays two rooms of the game on the site, with a wrong try in the first, and takes the picture for links."""
     server = serve()
-    page = browser.new_page(viewport={"width": 820, "height": 520}, color_scheme="dark", device_scale_factor=1, bypass_csp=True)
+    open_page = lambda size: browser.new_page(viewport=size, color_scheme="dark", device_scale_factor=1, bypass_csp=True)  # noqa: E731
+    page = open_page({"width": 900, "height": 450})
     page.goto(f"http://127.0.0.1:{server.server_port}/play/")
     page.add_style_tag(content=PLAY_FRAME)
     page.evaluate("document.fonts.ready")
-    ticks: list[tuple[str, str]] = []
+    page.evaluate(PLAY_BOT)
+    folder.mkdir()
+    count = 0
 
-    def answer(text: str) -> None:
-        ticks.extend([("type", text[: i + 1]) for i in range(len(text)) for _ in range(4)])
-        ticks.extend([("wait", "")] * 8 + [("try", "")] + [("wait", "")] * 50)
+    def shoot(seconds: float) -> None:
+        nonlocal count
+        for _ in range(int(seconds * 10)):
+            page.evaluate("film.step(0.1)")
+            page.screenshot(path=str(folder / f"{count:04}.png"))
+            count += 1
 
-    ticks.extend([("wait", "")] * 40)
-    answer("1")
-    answer("200")
-    for text in ("false", "None"):
-        ticks.extend([("next", "")] + [("wait", "")] * 46)
-        answer(text)
-    ticks.extend([("wait", "")] * 20)
+    shoot(1.6)
+    page.evaluate("film.open(0), film.bring(0), film.bring(2), film.leave()")
+    shoot(14.5)
+    page.evaluate("film.open(5), film.bring(2)")
+    shoot(9)
+    palette = "split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-framerate", "10", "-i", str(folder / "%04d.png"), "-vf", palette, "-loop", "0", str(target)], check=True)
 
-    def draw(tick: tuple[str, str]) -> None:
-        what, text = tick
-        if what == "type":
-            page.fill("#play-answer", text)
-        elif what == "try":
-            page.click(".play-buttons .btn-primary")
-            page.evaluate("document.activeElement.blur()")
-        elif what == "next":
-            page.click(".play-after .btn-primary")
-            page.evaluate("document.activeElement.blur()")
-        if what in ("try", "next"):
-            page.mouse.move(1, 1)
-
-    frames = film(page, folder, ticks, draw, lambda: page.evaluate("document.querySelector('#play').innerText + document.querySelector('#play-answer').value"))
-    encode(frames, target, 48)
+    # The title, for whoever shares the link.
+    page = open_page({"width": 1200, "height": 630})
+    page.goto(f"http://127.0.0.1:{server.server_port}/play/")
+    page.add_style_tag(content="body > *:not(main), .rule-page > *:not(article), .play > *:not(#play), .game-side, .game-bar, .game-keys { display: none !important } .rule-page, .play { padding: 0 !important; margin: 0 !important; max-width: none !important; max-inline-size: none !important } .game { display: block !important } body { background: #14121f !important } .game-canvas { inline-size: 1024px !important; margin: -104px auto 0; border-radius: 0 !important }")
+    page.evaluate("async () => { const { game } = await import('./play.js'); requestAnimationFrame = () => 0; game.time = 3.1; game.paint(); }")
+    page.screenshot(path=str(ROOT / "site/play/card.png"))
     server.shutdown()
 
 
 def extras(browser, tmp: Path) -> None:
     """The game, the card with a project's facts and the swapped compiler. `render.py extras` makes only these."""
     assets = ROOT / "assets"
-    page = browser.new_page(viewport={"width": 1200, "height": 630})
-    page.set_content(PLAY_CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")))
-    page.evaluate("document.fonts.ready")
-    page.screenshot(path=str(ROOT / "site/play/card.png"))
     film_play(browser, tmp / "play", assets / "play.gif")
 
     labels = [subprocess.run([BIN, "label", f"examples/{name}", "--svg"], cwd=ROOT, capture_output=True, text=True, check=True).stdout

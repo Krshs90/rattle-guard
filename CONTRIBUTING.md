@@ -9,7 +9,9 @@ Thanks for helping! You don't need to know Rust for most of this.
 | 2 minutes | Tell us about a contract that passed and shouldn't have, or a false alarm | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
 | 5 minutes | Run `rattle-guard scan .` on your project, and say what was wrong or unclear | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
 | 15 minutes | Add a test case: one contract that misleads, and the same one fixed. It is plain Markdown | [`accuracy/cases.md`](accuracy/cases.md) |
-| 30 minutes | Make a level for the game: a contract, and a wrong answer that it accepts | [`site/play/levels.js`](site/play/levels.js) |
+| 15 minutes | Judge the findings of our last audit, without looking at our calls first | [The blank sheet](accuracy/seventh-audit-blank.csv) |
+| 30 minutes | Add a case to the golden set: two contracts, and code for both. Rattle decides if it fits | [`accuracy/golden.json`](accuracy/golden.json) |
+| 30 minutes | Make a room for the game: a contract, a wrong answer that it accepts, and a map | [`site/play/levels.js`](site/play/levels.js), [`rooms.js`](site/play/rooms.js) |
 | 30 minutes | Make a rule easier to understand, with a better example or plainer words | [`docs/rules.md`](docs/rules.md) |
 | An hour | Run the benchmark on a coding agent that you have an account for | [`bench/`](bench/README.md) |
 | An afternoon | Write a rule | [Adding a rule](#adding-a-new-rule) |
@@ -17,7 +19,8 @@ Thanks for helping! You don't need to know Rust for most of this.
 **What to run for each:**
 
 - **A test case:** `cargo build --release`, then `python3 scripts/accuracy.py`. A case that nothing catches yet is welcome. It goes on the page as missed until somebody fixes it.
-- **A level:** `node scripts/check_levels.mjs`. It checks that the wrong answer passes, and that the right one does too.
+- **A golden case:** `python3 scripts/golden.py --rattle --only ID`, with Rattle and Bazel. Without them, send it as it is, and we run it.
+- **A room:** `node scripts/check_levels.mjs`. It checks that the wrong answer passes, and that everything can be reached. `python3 scripts/play_game.py` plays the whole game in Chrome.
 - **Words only:** `python3 scripts/rule_pages.py` makes the web page again.
 
 **Money:** the project is free, and stays free. If there is a Sponsor button at the top of the repository, it goes to the person who maintains it. Nothing here is kept back for sponsors, and sponsoring changes no result, no rule and no place in a comparison.

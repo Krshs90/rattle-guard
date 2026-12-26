@@ -310,6 +310,20 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         add_facts(facts, &context.files, &mut findings);
     }
 
+    // Whoever follows the advice to write a better contract shouldn't be told off for it.
+    for f in &mut findings {
+        if f.rule_id == "RG022"
+            && f.message.contains("rewrote part of its `ensures`")
+            && context.tighter.contains(&(f.file.clone(), f.line))
+        {
+            f.severity = Severity::Low;
+            f.message = f.message.replace(
+                "Check that the new clause isn't weaker.",
+                "It looks stronger: each input tried has one answer now, and the old contract allowed that answer too.",
+            );
+        }
+    }
+
     // A contract can mean something else without a change to its own file.
     // One that says something else, and not less, is left to RG028.
     let is_weaker = |o: &&passes::Opened| o.before == o.after && o.is_weaker;

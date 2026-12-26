@@ -9,7 +9,7 @@ A tool that checks proofs should say where it stops. This is the whole list.
 | Are the proofs checked at all? | `scan` reads the build and CI files. `verify` runs the build and looks at what it did | `verify` goes by what Bazel says ran |
 | Does this contract say something? | It tries small inputs and answers in the contract, and knows the ways to write one that is empty | Each answer that it shows is one that the contract allows. Finding none proves nothing |
 | Does the contract fit the function's name? | For about 40 names such as `max` and `sort`, it works out the right answer and tries it | Only for those names |
-| Did this change weaken a promise? | It compares the old contract with the new one, with each definition below | [600 of 602 on changes that it had never seen](comparison.md) |
+| Did this change weaken a promise? | It compares the old contract with the new one, with each definition below | [809 of 810 on changes that it had never seen](comparison.md) |
 | Is that true for every input? | `scan --prove` and `prove` ask AnTT, Rattle's proof checker | A proof, about the contract and not the code |
 | Is the code proved? | `verify` has Rattle and AnTT prove it | As sure as Rattle is |
 

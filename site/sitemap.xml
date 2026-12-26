@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://krshs90.github.io/rattle-guard/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/learn/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/golden/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/guide/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/verify/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/checklist/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/questions/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/limits/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/threats/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/ci/</loc></url>

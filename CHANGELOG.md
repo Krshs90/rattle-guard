@@ -21,7 +21,10 @@ It runs the proofs, and asks whether they are about what you meant.
 - **RG056, C declares it another way.** It compares each `extern "C"` function with the project's own C files, and finds a length of 4 bytes on one side and 8 on the other.
 - [A security checklist for Rattle projects](https://krshs90.github.io/rattle-guard/checklist/), [what rattle-guard can and can't do](https://krshs90.github.io/rattle-guard/limits/), and [our own threat model](https://krshs90.github.io/rattle-guard/threats/).
 - The Action can run `verify`, `label --receipt` puts its result on the card of proof facts, and VS Code has a command for it.
-- Two more levels in [the game](https://krshs90.github.io/rattle-guard/play/): a sort that loses an item, and change that is too little.
+- **[The golden set](https://github.com/Krshs90/rattle-guard/blob/main/docs/golden.md):** 30 contracts that look fine and let wrong code through. Rattle confirms each label: it proves the wrong code under the weak contract, and refuses it under the better one. It is one file, free for testing any tool or model.
+- **[Learn Rattle security](https://krshs90.github.io/rattle-guard/learn/):** eight short lessons that start from zero, each with something to break.
+- **[The game](https://krshs90.github.io/rattle-guard/play/) is a game now:** pixel art, thirteen rooms, a fox, and a golem that takes every contract at its word. It has keys, clicks and touch, sound that you can turn off, and a text version. There are two new puzzles: a sort that loses an item, and change that is too little.
+- [Fair questions](https://krshs90.github.io/rattle-guard/questions/): how often it is right, who judged that, what was left out, and why you should believe any of it.
 - RG015 for a change that takes `#![total]` or `#![never_panics]` from a crate's root. That one line takes a promise from every file of the crate.
 - RG036 for a foreign function whose contract names its buffer and not the length.
 - RG021 for the file's own constants in a contract's pattern, whatever their case. There they bind a new variable.
@@ -32,10 +35,19 @@ It runs the proofs, and asks whether they are about what you meant.
 - `passes` tries lists with an item twice, which shows a sort that keeps each item, but not as often.
 
 ### Changed
+- **A better contract is no medium finding.** When a change turns a contract with several answers into one with a single answer, RG022 is low now, and says that it looks stronger.
+- A function with no contract is a low finding for RG032.
 - **No A+ for what wasn't checked.** A project gets one only if rattle-guard can work out at least nine of ten public contracts. The score is the same as before.
 
 ### Fixed
 - `#![total]` in a crate's root counts for each file of the crate, so RG010 no longer asks those functions for a `#[total]` of their own.
+- Fewer false alarms, from [the seventh check by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md): a tutorial's hole, a puzzle, a folder named `weak`, a macro named `panic` that still stops the program, and seven more.
+- Pages on the site that have a part to open, such as the comparison, showed its HTML as text.
+
+### Measured
+- **On 1,441 changes that it had never seen, in 98 projects: 809 of the 810 that weaken a promise, and 2 false alarms in 631.** 0.12.0 gets the same there. More than half of the changes are in one account's code, and without it the result is 313 of 314, and 1 in 250.
+- **Of what whole scans report, about half was right:** 14 of 30 findings in one draw, and 6 of 12 in another. The 10 of 11 of 0.12.0 was luck as much as skill.
+- [Exact ranges, ranges by owner, and their seeds](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md), and scripts that print them again.
 
 ## [0.12.0] - 2026-12-26
 

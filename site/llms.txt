@@ -25,9 +25,12 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 
 ## Docs
 
+- [Learn](https://krshs90.github.io/rattle-guard/learn/): What a Rattle proof does and doesn't show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer.
+- [Golden](https://krshs90.github.io/rattle-guard/golden/): Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on.
 - [Guide](https://krshs90.github.io/rattle-guard/guide/): Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting.
 - [Verify](https://krshs90.github.io/rattle-guard/verify/): rattle-guard verify runs a Rattle project's proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too.
 - [Checklist](https://krshs90.github.io/rattle-guard/checklist/): What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step.
+- [Questions](https://krshs90.github.io/rattle-guard/questions/): Why check contracts that are proved, how often rattle-guard is right, who judged that, what it gets wrong, and whether it is safe to run on code you don't trust.
 - [Limits](https://krshs90.github.io/rattle-guard/limits/): What rattle-guard can tell you about a Rattle project, what it can't, and how it fits beside Rattle, AnTT and a code reviewer.
 - [Threats](https://krshs90.github.io/rattle-guard/threats/): Who might want to fool a checker of Rattle proofs, how we attacked our own, what still gets through, and what it trusts.
 - [CI](https://krshs90.github.io/rattle-guard/ci/): Settings to copy that run rattle-guard on GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
