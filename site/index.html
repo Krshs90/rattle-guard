@@ -206,6 +206,19 @@
 
     <section role="tabpanel" id="panel-home" aria-labelledby="tab-home" tabindex="0">
       <div class="panel-body home">
+        <div class="section-head" id="badge">
+          <h2 class="section-title">add a badge to your project.</h2>
+        </div>
+
+        <p class="section-lead">Type your repository to get one. It shows that your contracts are checked, and it links to this site, where anyone can run the check again.</p>
+        <form id="badge-form" class="search-bar" novalidate>
+          <label for="badge-repo" class="visually-hidden">Your repository, as owner/repo or a GitHub URL</label>
+          <input id="badge-repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/your-repo" />
+          <button id="badge-submit" type="submit" class="btn-primary">Make my badge</button>
+        </form>
+        <p id="badge-status" class="status-line" role="status" aria-live="polite"></p>
+        <div id="badge-out" class="badge-out" hidden></div>
+
         <ul class="facts" aria-label="How good it is">
           <li><strong>227 of 232</strong><span>weaker contracts caught, in <a href="comparison/">a test next to six other checkers</a></span></li>
           <li><strong>1 of 220</strong><span>harmless changes flagged by mistake</span></li>
@@ -318,19 +331,6 @@ rattle-guard scan .</code></pre>
             <a class="pill-cta" href="versions/">See every release &rarr;</a>
           </figcaption>
         </figure>
-
-        <div class="section-head" id="badge">
-          <h2 class="section-title">add a badge.</h2>
-        </div>
-
-        <p class="section-lead">Show that your contracts are checked. The badge links to this site, where anyone can run the check again.</p>
-        <form id="badge-form" class="search-bar" novalidate>
-          <label for="badge-repo" class="visually-hidden">Your repository, as owner/repo or a GitHub URL</label>
-          <input id="badge-repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/your-repo" />
-          <button id="badge-submit" type="submit" class="btn-primary">Make my badge</button>
-        </form>
-        <p id="badge-status" class="status-line" role="status" aria-live="polite"></p>
-        <div id="badge-out" class="badge-out" hidden></div>
 
         <div class="section-head" id="questions">
           <h2 class="section-title">questions.</h2>
