@@ -130,6 +130,9 @@ pub fn render(report: &AuditReport) -> String {
         let _ = writeln!(out, "      \"line\": {},", f.line);
         let _ = writeln!(out, "      \"count\": {},", f.count);
         let _ = writeln!(out, "      \"column\": {},", f.column);
+        if let Some(proved) = f.proved {
+            let _ = writeln!(out, "      \"proved\": {proved},");
+        }
         let _ = writeln!(out, "      \"snippet\": \"{}\",", escape_json(&f.snippet));
         let _ = writeln!(out, "      \"message\": \"{}\",", escape_json(&f.message));
         let _ = writeln!(

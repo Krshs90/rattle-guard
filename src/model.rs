@@ -112,6 +112,9 @@ pub struct Finding {
     pub remediation: &'static str,
     /// How many of the same this stands for.
     pub count: usize,
+    /// With `scan --prove`, whether AnTT proved what this says. `None` if it
+    /// wasn't asked, as for a rule that isn't about what a contract means.
+    pub proved: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -304,6 +307,23 @@ pub struct AuditReport {
 }
 
 impl Finding {
+    /// What AnTT proved of it, in a sentence.
+    pub fn proof(&self) -> Option<&'static str> {
+        (self.proved == Some(true)).then_some(match self.rule_id {
+            "RG002" => "AnTT proved that no call meets it.",
+            "RG040" => "AnTT proved that no answer meets it.",
+            _ => "AnTT proved that every answer meets it.",
+        })
+    }
+
+    /// The message, and what AnTT proved.
+    pub fn says(&self) -> String {
+        match self.proof() {
+            Some(proof) => format!("{} {proof}", self.message),
+            None => self.message.clone(),
+        }
+    }
+
     /// Whether this would count elsewhere, and is only about a test's own code.
     pub fn is_test_only(&self) -> bool {
         self.severity == Severity::Info

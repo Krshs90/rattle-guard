@@ -17,6 +17,7 @@ use crate::lexer::{
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::passes::{self, specs_of, Opened};
 use crate::rules::rule_by_id;
+use crate::prove::{Fact, Said};
 use crate::scoring::compute_score;
 use crate::specs::Specs;
 
@@ -40,6 +41,8 @@ pub struct ScanOptions {
     /// With `diff_base`, leave out findings that the base already had.
     pub new_only: bool,
     pub baseline: Option<Baseline>,
+    /// What AnTT proved of the contracts here, if it was asked.
+    pub facts: Option<Vec<Fact>>,
 }
 
 impl ScanOptions {
@@ -172,6 +175,10 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let (more, mut new) = one?;
         metrics.add(&more);
         findings.append(&mut new);
+    }
+
+    if let Some(facts) = &opts.facts {
+        add_facts(facts, &context.files, &mut findings);
     }
 
     // A contract can mean something else without a change to its own file.
@@ -712,7 +719,66 @@ fn push_finding(
         message,
         remediation: def.remediation,
         count: 1,
+        proved: None,
     });
+}
+
+/// Marks the findings that AnTT proved, and adds what it proved and no rule saw.
+fn add_facts(
+    facts: &[Fact],
+    files: &std::collections::BTreeMap<String, String>,
+    findings: &mut Vec<Finding>,
+) {
+    // Each of these says that a clause leaves every answer open.
+    const VACUOUS: [&str; 3] = ["RG001", "RG014", "RG016"];
+    for f in findings.iter_mut() {
+        if VACUOUS.contains(&f.rule_id) || f.rule_id == "RG002" {
+            f.proved = Some(false);
+        }
+    }
+    for fact in facts {
+        let rules: &[&str] = match fact.said {
+            Said::AnyAnswer { .. } => &VACUOUS,
+            Said::NoCall => &["RG002"],
+            Said::NoAnswer => &["RG040"],
+        };
+        let mut is_known = false;
+        for f in findings.iter_mut().filter(|f| f.file == fact.file) {
+            if rules.contains(&f.rule_id) && fact.lines.contains(&f.line) {
+                f.proved = Some(true);
+                is_known = true;
+            }
+        }
+        // One clause that says nothing does no harm beside one that says it all.
+        if is_known || matches!(fact.said, Said::AnyAnswer { is_all: false }) {
+            continue;
+        }
+        let (rule, message) = match fact.said {
+            Said::AnyAnswer { .. } => (
+                "RG001",
+                format!("The contract of `{}` lets it return any answer, whatever the input.", fact.name),
+            ),
+            Said::NoCall => (
+                "RG002",
+                format!("No call meets `requires` of `{}`, so its proof says nothing.", fact.name),
+            ),
+            Said::NoAnswer => (
+                "RG040",
+                format!("No answer ever meets the contract of `{}`, so it can only loop or panic.", fact.name),
+            ),
+        };
+        let line = *fact.lines.start();
+        let text = files.get(&fact.file).and_then(|t| t.lines().nth(line - 1));
+        let text = text.unwrap_or_default();
+        let column = text.chars().take_while(|c| c.is_whitespace()).count() + 1;
+        push_finding(findings, rule, &fact.file, line, column, text, message);
+        if let Some(last) = findings.last_mut() {
+            last.proved = Some(true);
+            if is_test_path(&fact.file) {
+                last.severity = Severity::Info;
+            }
+        }
+    }
 }
 
 fn unsigned_type_max(ty: &str) -> Option<Option<u128>> {

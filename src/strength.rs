@@ -13,7 +13,7 @@ const SHOWN: usize = 20;
 /// What a contract is worth, weakest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
-    /// It accepts every answer tried.
+    /// It refuses none of the answers tried.
     Nothing,
     /// It has a way out: `None` or an `Err` that is always right.
     WayOut,
@@ -104,7 +104,7 @@ impl Strengths<'_> {
             (Level::Exact, "leave one answer to each call: 100%"),
             (Level::Some, "refuse only some wrong answers"),
             (Level::WayOut, "can always give up with None or an Err: –"),
-            (Level::Nothing, "accept anything: 0%"),
+            (Level::Nothing, "refuse none of the answers tried: 0%"),
         ] {
             let _ = writeln!(out, "{:>5} {says}", self.count(level));
         }
@@ -132,7 +132,7 @@ impl Strengths<'_> {
                     escape_json(&e.file),
                     e.line,
                     match level {
-                        Level::Nothing => "nothing",
+                        Level::Nothing => "none",
                         Level::WayOut => "way_out",
                         Level::Some => "some",
                         Level::Exact => "exact",

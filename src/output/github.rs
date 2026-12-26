@@ -18,7 +18,7 @@ pub fn render(report: &AuditReport) -> String {
             workflow_property(&format!("{}{}", report.repo_prefix, f.file)),
             f.line,
             workflow_property(&format!("{} {}", f.rule_id, f.title)),
-            workflow_data(&f.message),
+            workflow_data(&f.says()),
             workflow_data(f.remediation)
         );
     }

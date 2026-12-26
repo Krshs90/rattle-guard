@@ -299,6 +299,14 @@ export const RULES = [
     summary: "An entry of `specs/Allows.antt` names `main`. Such an entry limits nothing, so the program may do more than the table says.",
     remediation: "Say it in `main`'s own contract, with a `spec` that has `limited_to`, or `always io`.",
   },
+  {
+    id: "RG040",
+    title: "Contract No Answer Meets",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "AnTT proved that no answer ever meets this contract, so the function can only loop or panic. Only `scan --prove` reports it.",
+    remediation: "Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.",
+  },
 ];
 
 // The rule for a file that wasn't read to its end.

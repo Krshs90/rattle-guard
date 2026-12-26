@@ -348,6 +348,7 @@ impl ScanArgs {
             diff_base: self.diff.clone(),
             new_only: self.new_only,
             baseline,
+            facts: None,
         })
     }
 }
@@ -382,7 +383,14 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
-    let opts = args.options()?;
+    if args.min_strength.is_some() {
+        return Err("--min-strength is for `rattle-guard strength`".into());
+    }
+    let mut opts = args.options()?;
+    if args.prove || args.antt.is_some() {
+        let prover = prove::Prover::find(args.antt.as_deref())?;
+        opts.facts = Some(prove::facts(Path::new(&args.target), &opts, &prover)?);
+    }
     let mut report = scan_path_with_options(Path::new(&args.target), &opts)
         .map_err(|e| visible(&e.to_string()))?;
 
@@ -879,6 +887,8 @@ SCAN OPTIONS:
         --min-score <N>          Exit 1 if the score is below N (0..=100)
         --fail-on <SEV>          Exit 1 at SEV or worse (critical|high|medium|low|info)
         --strict                 Exit 1 on any finding of low or worse
+        --prove                  Have AnTT prove findings about what contracts mean, and
+                                 find more. Needs AnTT, as `prove` does
         --all                    Print every finding, those in tests too, not the first
                                  10 of each rule
         --no-color               No colors

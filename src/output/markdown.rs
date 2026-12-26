@@ -111,7 +111,7 @@ pub fn render(report: &AuditReport) -> String {
             f.severity.upper_str(),
             f.rule_id,
             markdown_code(&format!("{}:{}", f.file, f.line)),
-            markdown(&f.message)
+            markdown(&f.says())
         );
     }
     if report.findings.len() > MAX_ROWS {

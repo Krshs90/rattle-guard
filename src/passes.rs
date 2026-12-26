@@ -351,6 +351,21 @@ impl Contract {
         self.result == other.result && types(self) == types(other)
     }
 
+    /// The same contract with only one of its `ensures` clauses.
+    pub fn with_only(&self, nth: usize) -> Contract {
+        Contract {
+            ensures: vec![self.ensures[nth].clone()],
+            ..self.clone()
+        }
+    }
+
+    /// Whether these are the same claims about the same parameters.
+    pub fn says_as(&self, other: &Contract) -> bool {
+        self.params == other.params
+            && self.requires == other.requires
+            && self.ensures == other.ensures
+    }
+
     pub fn scope<'a>(&'a self, inputs: &[Value]) -> Vec<(&'a str, Value)> {
         self.params
             .iter()
