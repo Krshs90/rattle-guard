@@ -183,6 +183,7 @@ def main() -> None:
         version = subprocess.run([os.environ["ANTT"], "--version"], capture_output=True, text=True, check=True).stdout.strip()
         why = reasons([cases[i][:2] for i in silent])
         table.write_text(page(count, seed, version, cases, sum(fires), wrong, refuted, unproved, silent, why), encoding="utf-8")
+        table.with_name(LISTED).write_bytes(contracts(cases))
     if wrong:
         raise SystemExit(f"seed {seed}: AnTT can't prove what these findings say:\n" + "\n".join(f"{cases[i][0]}: {cases[i][1]}" for i in wrong))
     proved = Counter(rule for i, (rule, _, _) in enumerate(cases) if i not in unproved)
@@ -204,6 +205,15 @@ EXPECTED = {
     ("v0.8.3", "RG001"): "1 of 56, for `min` and `max` of plain numbers",
     ("v0.8.3", "RG002"): "3 of 47, for `min` and `max` of plain numbers",
 }
+
+
+# All contracts of the page, beside it.
+LISTED = "antt-contracts.txt"
+
+
+def contracts(cases) -> bytes:
+    """What the page's SHA-256 is of. The page says how this is written."""
+    return "\n".join(f"{rule} {text}" for rule, text, *_ in cases).encode()
 
 
 def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, why) -> str:
@@ -242,7 +252,8 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         *(f"| {rule} | `{'ensures' if rule == 'RG001' else 'requires'} {{ {c} }}` | {what[0].upper() + what[1:]} |" for rule, c, what in FIXED), "",
         "## Run it again", "", "```sh", f"python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE", "```", "",
         f"- **Seed:** {seed}. The same seed gives the same contracts.",
-        f"- **Contracts:** `sha256:{hashlib.sha256(chr(10).join(f'{rule} {text}' for rule, text, *_ in cases).encode()).hexdigest()}`, of all {count}, a line each. If the generator changes, so does this, whatever the release is called.",
+        f"- **Contracts:** `sha256:{hashlib.sha256(contracts(cases)).hexdigest()}`, of all {count}. If the generator changes, so does this, whatever the release is called.",
+        f"- **What is hashed:** the bytes of [`{LISTED}`]({LISTED}), so `sha256sum accuracy/{LISTED}` gives the same. It is UTF-8 text with one contract on each line, as `RULE CONTRACT` with one space between. The lines are in the order that the seed makes them, with LF between two lines and nothing after the last. There are no keys to sort.",
         f"- **AnTT:** `{version}`", "",
         "## What the contracts are", "",
         "- **None is malformed.** A grammar builds them, AnTT reads and types every one, and the script fails if it can't.",

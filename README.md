@@ -9,6 +9,7 @@
 [![CI](https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/Krshs90/rattle-guard/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/rattle-guard.svg)](https://crates.io/crates/rattle-guard)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
+[![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
 [Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
