@@ -1762,6 +1762,30 @@ function variantOfReference(decl, body) {
   return `${ctor} ${arg.replace(/^[(),]+|[(),]+$/g, "")}`;
 }
 
+// The names of a file's constants.
+function constantNames(clean) {
+  const out = new Set();
+  for (const line of clean.split("\n")) {
+    const at = findWord(line, "const");
+    const colon = at === -1 ? -1 : line.indexOf(":", at + 5);
+    const name = colon === -1 ? "" : trim(line.slice(at + 5, colon));
+    if (name && Array.from(name).every(isIdentChar)) out.add(name);
+  }
+  return out;
+}
+
+// The name of a constant of this file in a pattern, where it is only a new
+// variable, and whether that case uses it.
+function constantInPattern(constants, body) {
+  for (const [isLet, pattern, from] of clausePatterns(body)) {
+    // After a colon there is a type, as in `let n : ℕ = ..`.
+    const words = pattern.split(":")[0].split(/[^\p{Alphabetic}\p{N}_.-]/u);
+    const name = words.find((w) => w !== "_" && constants.has(w));
+    if (name !== undefined) return [name, isLet || findWord(armOf(body.slice(from)), name) !== -1];
+  }
+  return null;
+}
+
 function misleadingPattern(body) {
   const words = wordsOf(body.replace(/[(),]/g, " "));
   for (let i = 0; i + 1 < words.length; i += 1) {
@@ -2140,6 +2164,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   const chars = cleanRt(raw);
   const cleanLines = splitLines(chars.join(""));
+  const constants = constantNames(chars.join(""));
   const locate = lineIndex(chars);
   const fileIsTotal = cleanLines.some((l) => trim(l).startsWith("#![total]"));
   const decls = parseFns(chars);
@@ -2187,6 +2212,12 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
       // An arm that uses the name that its pattern binds most often means that one.
       if (rebound?.[1]) findings.at(-1).severity = "low";
+    } else {
+      const [name, isUsed] = constantInPattern(constants, body) ?? [];
+      if (name !== undefined) {
+        push("RG021", line, column, `In a pattern, \`${name}\` isn't the constant of that name. It binds a new variable and matches any value, so this clause may say less than it seems to.`);
+        if (isUsed) lower(findings);
+      }
     }
   }
 

@@ -1752,6 +1752,24 @@ fn variant_of_reference(decl: &FnDecl, body: &str) -> Option<String> {
         .then(|| format!("{ctor} {}", arg.trim_matches(['(', ')', ','])))
 }
 
+/// The name of a constant of this file in a pattern, where it is only a new
+/// variable, and whether that case uses it.
+fn constant_in_pattern<'a>(constants: &HashSet<String>, body: &'a str) -> Option<(&'a str, bool)> {
+    patterns(body).into_iter().find_map(|(is_let, pattern)| {
+        let name = pattern
+            // After a colon there is a type, as in `let n : ℕ = ..`.
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .split(|c: char| !is_ident_char(c) && !matches!(c, '.' | '-'))
+            .find(|w| *w != "_" && constants.contains(*w))?;
+        // Both are parts of one text.
+        let end = pattern.as_ptr() as usize - body.as_ptr() as usize + pattern.len();
+        let is_used = is_let || find_word(arm(&body[end..]), name).is_some();
+        Some((name, is_used))
+    })
+}
+
 /// A pattern that binds a variable where it looks like a constant. See
 /// "Contracts that mislead" in Rattle's THREAT_MODEL_DETAILS.md.
 fn misleading_pattern(body: &str) -> Option<String> {
@@ -2106,6 +2124,7 @@ fn analyze_rt(
     let all_total = file_is_total(&clean);
     let decls = parse_fns(&chars);
     let fields = Fields::read(&chars);
+    let constants: HashSet<String> = constants(&clean).into_iter().map(|(n, ..)| n).collect();
     metrics.fn_count += decls.len();
 
     for clause in find_clauses(&chars) {
@@ -2236,6 +2255,19 @@ fn analyze_rt(
             );
             if let Some(last) = findings.last_mut().filter(|_| is_meant) {
                 last.severity = Severity::Low;
+            }
+        } else if let Some((name, is_used)) = constant_in_pattern(&constants, body) {
+            push_finding(
+                findings,
+                "RG021",
+                file,
+                line,
+                column,
+                raw_line(line),
+                format!("In a pattern, `{name}` isn't the constant of that name. It binds a new variable and matches any value, so this clause may say less than it seems to."),
+            );
+            if is_used {
+                lower(findings);
             }
         }
     }

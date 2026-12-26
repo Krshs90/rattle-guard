@@ -949,6 +949,7 @@ fn cmd_verify(args: &[String]) -> ExitCode {
             targets: Vec::new(),
             options: args.get(cut + 1..).unwrap_or_default().to_vec(),
             limit: Duration::from_secs(4 * 3600),
+            fresh: false,
         };
         let (mut target, mut receipt, mut checked) = (None, None, None);
         let (mut is_run, mut is_json, mut is_all, mut is_strict) = (false, false, false, false);
@@ -965,6 +966,7 @@ fn cmd_verify(args: &[String]) -> ExitCode {
                     return Ok(ExitCode::SUCCESS);
                 }
                 "--run" => is_run = true,
+                "--fresh" => settings.fresh = true,
                 "--all" => is_all = true,
                 "--strict" => is_strict = true,
                 "--bazel" => settings.bazel = Some(value()?.into()),
@@ -1311,8 +1313,8 @@ COMMANDS:
                      --run, it only shows what it would build. --receipt FILE
                      writes down the result, and --check FILE compares one with
                      the files. --target //a:b, --bazel PATH, --minutes N,
-                     --strict also fails on a weak contract. Options for Bazel
-                     go after --
+                     --strict also fails on a weak contract, and --fresh takes
+                     no proof from a cache. Options for Bazel go after --
     mutate [PATH] -- COMMAND
                      Make small mistakes in a copy of the code, and show the ones
                      that COMMAND, such as your build, still accepts.

@@ -50,6 +50,9 @@ const FLAGS: [&str; 9] = [
     "--curses=no",
 ];
 
+/// The compiler that Rattle's rules run, whatever a project names it.
+const COMPILER: &str = "@rattle//bazel:rattle";
+
 /// The environment that a build gets. The rest stays here, since a project's
 /// build can run any program, and tokens are often in variables.
 const KEPT: [&str; 22] = [
@@ -87,6 +90,8 @@ pub struct Settings {
     /// More options for Bazel, as they are.
     pub options: Vec<String>,
     pub limit: Duration,
+    /// Whether to check every proof here, and take none from a cache.
+    pub fresh: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -290,6 +295,8 @@ struct Events {
     done: BTreeMap<String, (bool, Vec<String>)>,
     /// The first error of each target.
     errors: BTreeMap<String, String>,
+    /// How many steps took their result from a cache.
+    cached: usize,
 }
 
 /// A label as we write it: `@@//a:b` and `//a:b` are the same.
@@ -386,6 +393,21 @@ fn read_events(lines: impl BufRead) -> Events {
                 }
             }
             wants.push((own_label(label), is_ok, from));
+        } else if id.get("buildMetrics").is_some() {
+            let runners = event
+                .get("buildMetrics")
+                .and_then(|m| m.get("actionSummary"))
+                .and_then(|a| a.get("runnerCount"));
+            if let Some(Json::Array(all)) = runners {
+                for runner in all {
+                    let name = runner.get("name").and_then(Json::as_str);
+                    if name.is_some_and(|n| n.contains("cache hit")) {
+                        if let Some(Json::Number(n)) = runner.get("count") {
+                            out.cached += n.parse::<usize>().unwrap_or(0);
+                        }
+                    }
+                }
+            }
         } else if let Some(action) = id.get("actionCompleted") {
             let label = action.get("label").and_then(Json::as_str);
             let said = event.get("action").and_then(|a| a.get("stderr"));
@@ -431,6 +453,25 @@ fn targets_with(text: &str, step: &str) -> HashSet<String> {
         }
     }
     out
+}
+
+/// The names in a `.verdict.axioms` file. Rattle writes `axiom path::name, of ..`
+/// with the contract below it.
+fn axioms_in(text: &str) -> Vec<String> {
+    let lines = || {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    };
+    let named: Vec<String> = lines()
+        .filter_map(|l| l.strip_prefix("axiom "))
+        .map(|l| l.split(',').next().unwrap_or(l).trim().to_string())
+        .collect();
+    if named.is_empty() {
+        lines().map(str::to_string).collect()
+    } else {
+        named
+    }
 }
 
 /// The module that a file of a crate is, as `unproved` names it: `io-error`.
@@ -593,17 +634,21 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
     let temp = Temp::new().map_err(shown)?;
     let events_file = temp.0.join("events.json");
     let mut flags: Vec<OsString> = settings.options.iter().map(OsString::from).collect();
+    if settings.fresh {
+        flags.extend(["--disk_cache=", "--noremote_accept_cached"].map(OsString::from));
+    }
     let version = bazel
         .ask(&["--version".into()], Duration::from_secs(300))
         .map(|v| v.trim().trim_start_matches("bazel ").to_string())
-        .ok_or("Bazel doesn't start")?;
+        .unwrap_or_else(|| "unknown".to_string());
 
     let mut cmd = bazel.command();
     cmd.arg("build");
     cmd.args(&flags).args(FLAGS);
     let mut events_flag = OsString::from("--build_event_json_file=");
     events_flag.push(&events_file);
-    cmd.arg(events_flag).arg("--").args(&labels);
+    // The compiler too, so that it is here to be hashed.
+    cmd.arg(events_flag).arg("--").args(&labels).arg(COMPILER);
     // Bazel's own progress goes to stderr, where a person can watch it.
     cmd.stdout(Stdio::null());
     let mut child = cmd.spawn().map_err(shown)?;
@@ -621,8 +666,10 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
         labels.join(" ")
     );
     let mut query = flags.clone();
+    query.extend(FLAGS[2..5].iter().map(OsString::from));
     query.extend([
         "--include_commandline=false".into(),
+        "--include_artifacts=false".into(),
         "--".into(),
         set.into(),
     ]);
@@ -675,12 +722,7 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
         let mut axioms = Vec::new();
         for uri in made.iter().filter(|f| f.ends_with(".verdict.axioms")) {
             if let Some(text) = local(uri).and_then(|p| read_text_lossy(&p).ok()) {
-                axioms.extend(
-                    text.lines()
-                        .map(str::trim)
-                        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                        .map(str::to_string),
-                );
+                axioms.extend(axioms_in(&text));
             }
         }
         crates.push(Crate {
@@ -712,13 +754,23 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
 
     flags[0] = "cquery".into();
     let mut query = flags.clone();
-    query.extend([
-        "--output=files".into(),
-        "--".into(),
-        "@rattle//bazel:rattle".into(),
-    ]);
+    query.extend(FLAGS[2..5].iter().map(OsString::from));
+    query.extend(["--output=files".into(), "--".into(), COMPILER.into()]);
     let compiler = compiler_hash(&bazel, &query);
-    let (functions, doubts) = functions(&root, &prefix, opts, &crates).map_err(shown)?;
+    let (functions, mut doubts) = functions(&root, &prefix, opts, &crates).map_err(shown)?;
+    for (label, (_, found)) in &known {
+        if let Some(from) = found.rule_from.as_ref().filter(|_| labels.contains(label)) {
+            doubts.push(format!(
+                "The rule of {label} comes from {from} and not from Rattle, so read what it does"
+            ));
+        }
+    }
+    if events.cached > 0 {
+        doubts.push(format!(
+            "{} step(s) took their result from a cache on this machine. With --fresh, they run again",
+            events.cached
+        ));
+    }
     let is_read = |p: &Path| {
         let rel = p.to_string_lossy().replace('\\', "/");
         files.contains_key(rel.trim_start_matches("./")) || files.keys().any(|f| rel.ends_with(f))
@@ -894,7 +946,7 @@ impl Verified {
     }
 
     pub fn text(&self, all: bool) -> String {
-        let mut out = String::from("\nBuilt with proofs, by Rattle and AnTT\n\n");
+        let mut out = String::from("\nWhat Rattle and AnTT proved\n\n");
         for c in &self.crates {
             let kind = if c.is_program { "program" } else { "library" };
             let said = match &c.proof {
@@ -967,7 +1019,7 @@ impl Verified {
             }
         }
         if !self.doubts.is_empty() {
-            out.push_str("\nThe proof is worth less because of these\n");
+            out.push_str("\nThe proof is only as good as these\n");
             for doubt in self.doubts.iter().take(most) {
                 out.push_str(&format!("  {}\n", visible(doubt)));
             }

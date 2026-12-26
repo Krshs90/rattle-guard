@@ -335,6 +335,42 @@ pub struct Crate {
     pub is_test: bool,
     /// The modules that its theorem leaves out, such as `io-error`.
     pub unproved: Vec<String>,
+    /// Where its rule is loaded from, if that isn't Rattle.
+    pub rule_from: Option<String>,
+}
+
+/// Rattle's own rules.
+const RULES: &str = "@rattle//bazel:rules.bzl";
+
+/// The file that each name of a build file is loaded from.
+fn loads(raw: &str) -> HashMap<String, String> {
+    let text = clean_bazel(raw, false);
+    let mut out = HashMap::new();
+    let mut rest = text.as_str();
+    while let Some(at) = find_word(rest, "load") {
+        rest = &rest[at + 4..];
+        let Some(call) = rest.trim_start().strip_prefix('(') else {
+            continue;
+        };
+        let call = &call[..call.find(')').unwrap_or(call.len())];
+        let mut parts = call.split(',').map(str::trim).filter(|p| !p.is_empty());
+        let quoted = |p: &str| p.trim_matches(['"', '\'']).to_string();
+        let Some(from) = parts.next().map(quoted) else {
+            continue;
+        };
+        for part in parts {
+            // `new = "old"` gives it another name here.
+            let name = part.split_once('=').map_or(part, |(name, _)| name.trim());
+            let renamed = part.contains('=') && !part.contains(&format!("\"{name}\""));
+            let from = if renamed {
+                format!("{from} under another name")
+            } else {
+                from.clone()
+            };
+            out.insert(quoted(name), from);
+        }
+    }
+    out
 }
 
 pub fn crates(raw: &str) -> Vec<Crate> {
@@ -342,10 +378,15 @@ pub fn crates(raw: &str) -> Vec<Crate> {
         let rule = t.same[0].rsplit('.').next().unwrap_or_default();
         matches!(rule, "rattle_library" | "rattle_binary")
     };
+    let loads = loads(raw);
     targets(raw)
         .into_iter()
         .filter(ours)
         .map(|t| Crate {
+            rule_from: loads
+                .get(t.same[0].split('.').next().unwrap_or_default())
+                .filter(|from| *from != RULES)
+                .cloned(),
             unproved: t
                 .same
                 .iter()
@@ -434,6 +475,28 @@ mod tests {
         assert!(targets.is_checked(&all[0]));
         assert!(!targets.is_checked(&all[1]));
         assert_eq!(targets.at(3).unwrap().name, "app");
+    }
+
+    #[test]
+    fn says_where_a_rule_comes_from() {
+        let from = |load: &str| {
+            let raw = format!("{load}\nrattle_library(name = \"a\", unproved = [\"x\", 'y-z'])\n");
+            let all = crates(&raw);
+            assert_eq!(all[0].unproved, ["x", "y-z"]);
+            all[0].rule_from.clone()
+        };
+        assert_eq!(
+            from("load(\"@rattle//bazel:rules.bzl\", \"rattle_binary\", \"rattle_library\")"),
+            None
+        );
+        assert_eq!(
+            from("load(\n  \"//:x.bzl\", rattle_library = \"mine\")").unwrap(),
+            "//:x.bzl under another name"
+        );
+        assert_eq!(
+            from("load(\"//:x.bzl\", 'rattle_library')").unwrap(),
+            "//:x.bzl"
+        );
     }
 
     #[test]
