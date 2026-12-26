@@ -53,6 +53,7 @@ const ORDER = [
   ["RG041", "nobody has approved this contract as it is now"],
   ["RG043", "this change lets CI pass without the check"],
   ["RG003", "nothing that this target builds is proved"],
+  ["RG050", "no build asks for this proof any more"],
   ["RG045", "a verdict is worth what its compiler is worth"],
   ["RG019", "these modules aren't proved, so their contracts are only claims"],
   ["RG006", "a proof or a body isn't finished"],

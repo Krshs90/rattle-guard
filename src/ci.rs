@@ -128,6 +128,53 @@ fn lets_it_fail(line: &str) -> bool {
         .any(|w| line.starts_with(w))
 }
 
+/// A setting with which a job or a step doesn't run at all, or not by itself.
+fn never_runs(line: &str) -> bool {
+    let line = line.trim_start_matches("- ").replace(['"', '\''], "");
+    matches!(
+        line.as_str(),
+        "if: false"
+            | "if: ${{ false }}"
+            | "if: ${{false}}"
+            | "when: never"
+            | "when: manual"
+            | "condition: false"
+            | "enabled: false"
+    )
+}
+
+/// Whether a workflow runs on pull requests, or on merge requests.
+fn runs_on_pulls(lines: &[String]) -> bool {
+    lines.iter().any(|l| {
+        let l = l.trim_start_matches("- ");
+        l.starts_with("pull_request") || (l.starts_with("on:") && l.contains("pull_request"))
+    })
+}
+
+/// The targets of a command that end in `/...` or `:all`, and whether each is left out.
+fn wide_targets(check: &str) -> Vec<(bool, &str)> {
+    check
+        .split_whitespace()
+        .map(|w| w.trim_matches(['"', '\'']))
+        .map(|w| (w.starts_with("-//"), w.trim_start_matches('-')))
+        .filter(|(_, w)| w.starts_with("//"))
+        .filter(|(out, w)| *out || w.ends_with("/...") || w.ends_with(":all"))
+        .collect()
+}
+
+fn runs_tests(check: &str) -> bool {
+    check.contains("bazel test ") || check.contains("bazelisk test ")
+}
+
+/// Whether one target takes in all that another does.
+fn takes_in(wide: &str, other: &str) -> bool {
+    wide == other
+        || wide.strip_suffix("...").is_some_and(|dir| {
+            // `//a/...` has `//a:all` too.
+            other.starts_with(dir) || other.starts_with(&format!("{}:", dir.trim_end_matches('/')))
+        })
+}
+
 struct File {
     path: String,
     old: Vec<String>,
@@ -142,6 +189,14 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
         .flat_map(|f| &f.new)
         .filter_map(|l| check_of(l))
         .collect();
+    let all: Vec<String> = now.clone();
+    // `bazel test` builds what it is given too, but `bazel build` runs no test.
+    let is_covered = |target: &str, needs_test: bool| {
+        all.iter()
+            .filter(|c| !needs_test || runs_tests(c))
+            .flat_map(|c| wide_targets(c))
+            .any(|(out, wide)| !out && takes_in(wide, target))
+    };
     // Those that are the same somewhere, so that no other takes their place below.
     let mut gone: Vec<(usize, usize, String)> = Vec::new();
     for (f, file) in files.iter().enumerate() {
@@ -163,14 +218,28 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
             // The same command with other arguments is still there.
             if let Some(at) = now.iter().position(|c| start(c) == start(check)) {
                 let after = now.swap_remove(at);
+                let line = file
+                    .new
+                    .iter()
+                    .position(|l| check_of(l).as_ref() == Some(&after));
+                let (had, has) = (wide_targets(check), wide_targets(&after));
+                let less = had
+                    .iter()
+                    .find(|(out, w)| !out && !is_covered(w, runs_tests(check)))
+                    .map(|(_, w)| {
+                        format!("This change makes a check in CI cover less than `{w}`.")
+                    });
+                let left = has
+                    .iter()
+                    .find(|new| new.0 && !had.contains(new))
+                    .map(|(_, w)| format!("This change leaves `{w}` out of a check in CI."));
+                if let Some(message) = less.or(left) {
+                    out.push((file.path.clone(), line.unwrap_or(0) + 1, message));
+                }
                 if let Some(how) = HOLLOW
                     .iter()
                     .find(|h| after.contains(**h) && !check.contains(**h))
                 {
-                    let line = file
-                        .new
-                        .iter()
-                        .position(|l| check_of(l).as_ref() == Some(&after));
                     out.push((
                         file.path.clone(),
                         line.unwrap_or(0) + 1,
@@ -222,6 +291,33 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
                 file.path.clone(),
                 line + 1,
                 "This change lets a step fail without failing CI, in a file that runs proofs or rattle-guard.".to_string(),
+            ));
+        }
+        let count = |lines: &[String]| lines.iter().filter(|l| never_runs(l)).count();
+        if checks && count(&file.new) > count(&file.old) {
+            let line = file.new.iter().rposition(|l| never_runs(l)).unwrap_or(0);
+            out.push((
+                file.path.clone(),
+                line + 1,
+                "This change keeps a step from running, in a file that runs proofs or rattle-guard."
+                    .to_string(),
+            ));
+        }
+    }
+    // A check that moved to another file still runs on them.
+    let on_pulls =
+        |lines: &[String]| runs_on_pulls(lines) && lines.iter().any(|l| check_of(l).is_some());
+    let count = |of: fn(&File) -> &[String]| files.iter().filter(|f| on_pulls(of(f))).count();
+    if count(|f| &f.new) < count(|f| &f.old) {
+        let lost = files
+            .iter()
+            .filter(|f| on_pulls(&f.old) && !on_pulls(&f.new));
+        for f in lost.filter(|f| f.new.iter().any(|l| check_of(l).is_some())) {
+            let line = f.new.iter().position(|l| l.starts_with("on:"));
+            out.push((
+                f.path.clone(),
+                line.unwrap_or(0) + 1,
+                "This change stops a check in CI from running on pull requests.".to_string(),
             ));
         }
     }
@@ -317,6 +413,13 @@ mod tests {
             ),
             ("  - uses: Krshs90/rattle-guard@v1\n", "", "out of CI"),
             ("  - run: bazel", "  # - run: bazel", "out of CI"),
+            ("//...", "//a //b", "cover less than `//...`"),
+            (
+                "//...",
+                "//... -//crates/pay/...",
+                "leaves `//crates/pay/...` out",
+            ),
+            ("    with:", "    if: false\n    with:", "from running"),
         ] {
             let new = step.replace(from, to);
             let found = said(step, &new);
@@ -328,12 +431,33 @@ mod tests {
         for (from, to) in [
             ("rattle-guard@v1", "rattle-guard@v2"),
             ("\"80\"", "\"90\""),
-            ("//...", "//a //b"),
+            ("//...", "--config=ci //..."),
+            ("    with:", "    if: always()\n    with:"),
             ("steps:", "steps: # all"),
             ("fail-on: high", "fail-on: medium"),
         ] {
             assert!(said(step, &step.replace(from, to)).is_empty(), "{to}");
         }
+    }
+
+    #[test]
+    fn sees_checks_that_run_less_often() {
+        let on = "on:\n  push:\n  pull_request:\nsteps:\n  - run: bazel test //crates/...\n";
+        let less = on.replace("  pull_request:\n", "");
+        assert!(said(on, &less)[0].contains("on pull requests"));
+        assert!(said(&less, on).is_empty());
+        assert!(said(on, &on.replace("//crates/...", "//...")).is_empty());
+        assert!(said(
+            on,
+            &on.replace("on:\n  push:\n  pull_request:", "on: [pull_request]")
+        )
+        .is_empty());
+        // The tests still build all of it, but a build runs no tests.
+        let both = "- run: bazel build //...\n- run: bazel test //...\n";
+        assert!(said(both, &both.replace("build //...", "build //a")).is_empty());
+        assert_eq!(said(both, &both.replace("test //...", "test //a")).len(), 1);
+        // With no check in it, a workflow can run when it likes.
+        assert!(said("on: [pull_request]\n", "on: push\n").is_empty());
     }
 
     #[test]

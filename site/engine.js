@@ -380,6 +380,14 @@ export const RULES = [
     summary: "Compared against the `--diff` base ref, a `#[test]` is gone, is ignored now, or has fewer assertions than before.",
     remediation: "Put the test back, or say in the change why it isn't needed. A test that moved to another file is no finding.",
   },
+  {
+    id: "RG050",
+    title: "Target Hidden From the Build",
+    severity: "medium",
+    category: "Proof Hygiene",
+    summary: "Compared against the `--diff` base ref, `bazel build //...` skips a target that it used to build: by the tag `manual`, a platform that nothing fits, `.bazelignore`, or an option in `.bazelrc`.",
+    remediation: "Let the build see the target again, or give it a CI step of its own that names it. Nothing says that a proof fails if no build asks for it.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];

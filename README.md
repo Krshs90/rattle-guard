@@ -106,7 +106,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache |
 | **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
-[Each of the 47 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 48 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 <img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 
@@ -130,13 +130,15 @@ Did it find something in your project? [Tell us](https://github.com/Krshs90/ratt
 
 **On 1,064 changes that it had never seen, in 191 projects, v0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462.** v0.10.0 caught 579, with 58 false alarms. On 85 edits that people really made, it missed none of the 18 that promise less. [The details](docs/comparison.md) say what is behind these numbers, and what they don't cover.
 
-For v0.8.0 we also ran six other public checkers.
+v0.12.0 gets the same result on them, and this is what every release did:
 
-A script made 452 small changes to contracts and builds in 51 public projects that no test had used. 232 weaken a promise and 220 are harmless. We locked them before we started on that version.
+<img src="assets/progress.png" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2." width="820" />
 
-<img src="assets/comparison.png" alt="rattle-guard 0.11.0: 225 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
+We also ran 14 other public checkers for Rattle, each at its newest version, on 438 of these changes:
 
-We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
+<img src="assets/comparison.png" alt="rattle-guard: 245 of 246 caught, 0 of 192 false alarms. Tool A: 246 of 246 caught, 108 of 192 false alarms. Tool B: 222 of 246 caught, 109 of 192 false alarms. Tool C: 210 of 246 caught, 70 of 192 false alarms. Tool D: 209 of 246 caught, 82 of 192 false alarms. Tool E: 205 of 246 caught, 136 of 192 false alarms. Tool F: 185 of 246 caught, 88 of 192 false alarms. Tool G: 174 of 246 caught, 108 of 192 false alarms. Tool H: 171 of 246 caught, 33 of 192 false alarms. Tool I: 168 of 246 caught, 78 of 192 false alarms. Tool J: 157 of 246 caught, 89 of 192 false alarms. Tool K: 138 of 246 caught, 44 of 192 false alarms. Tool L: 47 of 246 caught, 0 of 192 false alarms. Tool M: 32 of 246 caught, 0 of 192 false alarms. Tool N: 24 of 246 caught, 0 of 192 false alarms" width="820" />
+
+One of them caught the one change that rattle-guard missed, and flagged more than half of the harmless ones too. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
 **A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
 

@@ -14,13 +14,15 @@ It asks who checks the proofs: which compiler, which cache and which CI. And it 
 ### Added
 - **[Fool the proof](https://krshs90.github.io/rattle-guard/play/)**, a game in the browser. Each of eleven levels has a proved function, and you find the wrong answer that it could still give. In the last ones you write the contract.
 - **`rattle-guard label`** puts a project's proof facts on one card: contracts, axioms, foreign code, unfinished proofs, and which compiler checks it all. `--svg` makes a picture for a README. The website makes one too.
-- **RG043, a weaker check in CI.** With `--diff`, it finds a change that takes a proof build or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for. It reads the settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite and Jenkins. The hook for Claude Code tells the agent too.
+- **RG043, a weaker check in CI.** With `--diff`, it finds a change that takes a proof build or rattle-guard out of CI, lets it fail without a word, turns its proofs off, keeps it from running, points it at fewer targets, or lowers what it asks for. It reads the settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite and Jenkins. The hook for Claude Code tells the agent too.
 - **RG044, a field that nothing describes.** A contract that says `self.new.count ≡ 0` says nothing of the other fields, so the function may change them. It names those that are left open.
 - **RG045, a compiler from elsewhere.** A verdict is worth as much as the compiler that gave it. This finds a fork or a patch of Rattle, a Bazel from somewhere else, a script at `tools/bazel`, and a compiler that no commit pins. With `--diff`, it says when a change moves Rattle to another commit.
 - **RG046, proofs from a shared cache.** A `.bazelrc` with a remote cache or remote machines can count a proof as checked that never was.
 - **RG047, a function that may do more.** With `--diff`, it works out what `specs/Allows.antt` allows each function before and after, and names those that gained a system call or the heap.
 - **RG048, new code that no proof covers.** With `--diff`, it names each Bazel module and each C or Rust library that a change adds.
 - **RG049, a weaker test.** With `--diff`, it names each test that a change takes out, ignores, or leaves with fewer assertions.
+- **RG050, a target that the build no longer sees.** With `--diff`, it finds a Rattle target that a change hides from `bazel build //...`, with a tag, `.bazelignore` or an option in `.bazelrc`.
+- `scripts/build_changes.py` weakens build files, CI settings and tests of public projects in 22 ways, and counts which of them rattle-guard notices.
 - RG005 reads the `axioms` of an `antt-project.json`.
 - RG042 for contracts in the Rust dialect, and for functions in assembly.
 - RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.

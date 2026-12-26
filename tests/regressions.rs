@@ -2894,3 +2894,58 @@ fn a_change_that_lets_more_in_is_found() {
         assert_eq!(rules(&dir.0, &diff), expected, "{to}");
     }
 }
+
+#[test]
+fn a_change_that_hides_a_target_is_found() {
+    let build = "rattle_library(\n    name = \"pay\",\n    crate_root = \"lib.rt\",\n)\n";
+    let code = "pub fn f(x: u8) -> u8\n  ensures result { result = x }\n{ x }\n";
+    let dir = Dir::new(
+        "hidden",
+        &[
+            ("pay/BUILD.bazel", build),
+            ("pay/lib.rt", code),
+            ("docs/a.md", "a\n"),
+            (".bazelrc", "build --jobs=4\n"),
+        ],
+    );
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    for (file, text, expected) in [
+        (
+            "pay/BUILD.bazel",
+            build.replace("\n)", "\n    tags = [\"manual\"],\n)"),
+            vec!["RG050(4)"],
+        ),
+        (
+            ".bazelrc",
+            "build --jobs=4\nbuild --deleted_packages=pay\n".into(),
+            vec!["RG050(2)"],
+        ),
+        (
+            ".bazelignore",
+            "# all of it\ndocs\npay/\n".into(),
+            vec!["RG050(3)"],
+        ),
+        (".bazelignore", "docs\nnode_modules\n".into(), vec![]),
+    ] {
+        std::fs::write(dir.0.join(file), text).unwrap();
+        assert_eq!(
+            rules(&dir.0, &["--diff", "HEAD", "--new-only"]),
+            expected,
+            "{file}"
+        );
+        git(&["checkout", "-q", "."]);
+        git(&["clean", "-qfd"]);
+    }
+}

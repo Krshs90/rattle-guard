@@ -14,6 +14,8 @@ pub struct Target {
     pub lines: (usize, usize),
     pub is_test: bool,
     pub is_unproved: bool,
+    /// Why `bazel build //...` skips it, if it does, and the line that says so.
+    hidden: Option<(usize, &'static str)>,
     /// Whether it makes a program, and not a library.
     pub is_program: bool,
     /// The target whose proofs this one checks, for a `theorem_test`.
@@ -214,6 +216,7 @@ fn target(
     let mut name = None;
     let mut of = None;
     let (mut is_test, mut is_unproved) = (false, false);
+    let mut hidden = None;
     let mut depth = 0i32;
     let mut start = from;
     for i in from..=to {
@@ -226,6 +229,7 @@ fn target(
             continue;
         }
         let plain: String = text[start..i].iter().collect();
+        let at = start;
         start = i + 1;
         let Some((key, value)) = plain.split_once('=') else {
             continue;
@@ -246,6 +250,20 @@ fn target(
             }
             "testonly" => is_test |= matches!(value, "True" | "1"),
             "proved" => is_unproved = value == "False",
+            "tags" | "target_compatible_with" => {
+                let has = |what: &str| value.split(['"', '\'']).any(|word| word == what);
+                let why = if key == "tags" && has("manual") {
+                    Some("it has the tag `manual`")
+                } else if key != "tags" && has("@platforms//:incompatible") {
+                    Some("it says that it fits no platform")
+                } else {
+                    None
+                };
+                let above = text[from..at].iter().filter(|c| **c == '\n').count();
+                let blank = plain.chars().take_while(|c| c.is_whitespace());
+                let line = lines.0 + above + blank.filter(|c| *c == '\n').count();
+                hidden = why.map(|why| (line, why)).or(hidden);
+            }
             _ => {}
         }
         if !FREE.contains(&key) {
@@ -261,10 +279,30 @@ fn target(
         lines,
         is_test,
         is_unproved,
+        hidden,
         is_program: last.ends_with("_binary"),
         checks: of.filter(|_| last == "theorem_test"),
         same,
     })
+}
+
+/// The Rattle targets that `bazel build //...` skips since a change, each with a
+/// line and with why.
+pub fn newly_hidden(old: &str, new: &str) -> Vec<(usize, String, &'static str)> {
+    let is_ours = |t: &Target| {
+        let rule = t.same[0].rsplit('.').next().unwrap_or_default();
+        rule.starts_with("rattle_") || rule == "theorem_test"
+    };
+    let seen: HashSet<String> = targets(old)
+        .into_iter()
+        .filter(|t| t.hidden.is_none() && !t.is_unproved)
+        .map(|t| t.name)
+        .collect();
+    targets(new)
+        .into_iter()
+        .filter(|t| is_ours(t) && !t.is_unproved && seen.contains(&t.name))
+        .filter_map(|t| t.hidden.map(|(line, why)| (line, t.name, why)))
+        .collect()
 }
 
 /// The lines where a change makes a target that was there promise less.

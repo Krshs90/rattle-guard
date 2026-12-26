@@ -13,6 +13,7 @@ use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::fields::Fields;
 use crate::git;
+use crate::left_out;
 use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
@@ -211,6 +212,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             SourceKind::Bazel => {
                 check_target_changes(&old, content, &mut findings);
                 supply::compare(rel, &old, content, &mut findings);
+                left_out::compare(rel, &old, content, &mut findings);
             }
             SourceKind::Setup => supply::compare(rel, &old, content, &mut findings),
             SourceKind::VerdictAxioms => {}
@@ -244,6 +246,8 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let (Some(base), true) = (&merge_base, target.is_dir()) {
         findings.extend(ci::check(&base_dir, base, opts));
+        let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
+        left_out::check(&base_dir, base, &read, &mut findings);
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
     }
     if let Some(reviewed) = &opts.reviewed {
@@ -822,6 +826,7 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
         SourceKind::Bazel => {
             check_target_changes(old, new, &mut findings);
             supply::compare(file, old, new, &mut findings);
+            left_out::compare(file, old, new, &mut findings);
         }
         SourceKind::Setup => supply::compare(file, old, new, &mut findings),
         _ => {}

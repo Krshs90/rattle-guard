@@ -119,6 +119,7 @@ fn at_the_end(root: &Path) -> Answer {
                 | "RG045"
                 | "RG046"
                 | "RG047"
+                | "RG050"
         ) && f.severity >= Severity::Medium
     });
     if found.is_empty() {

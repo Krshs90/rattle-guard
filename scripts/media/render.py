@@ -273,7 +273,7 @@ h2 { font-size: 16px; font-weight: 600 } h2 span { display: block; color: #a1a1a
 .us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa } .old i { background: #2b6f8f }
 .foot { color: #a1a1aa; font-size: 14px; margin-top: 22px }
 </style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>
-<p class="foot">We wrote rattle-guard and this test. It shows v0.11.0, and v0.7.0 from before we had worked with changes like these.<br>The other tools are at their newest version, as of 26 December 2026.</p>"""
+<p class="foot">We wrote rattle-guard and this test. It shows v0.12.0. v0.11.0, which had never seen these changes, got the same result.<br>The other tools are at their newest version, as of 26 December 2026.</p>"""
 )
 
 
@@ -285,8 +285,8 @@ def comparison_page() -> str:
         rows += f'<span class="name{us}">{"our v0.7.0" if us == " old" else tool["name"]}</span>'
         for key, of in (("caught", data["weaker"]), ("false", data["harmless"])):
             share = tool[key] / of * 100
-            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1)}f}%</b></div>'
-    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before v0.8.0 was written"
+            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1 or 99 < share < 100)}f}%</b></div>'
+    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before v0.11.0 was written"
     return COMPARISON.replace("__NOTE__", note).replace("__ROWS__", rows)
 
 
@@ -296,15 +296,15 @@ def progress_page() -> str:
 
     def panel(title: str, note: str, key: str, of: int, color: str) -> str:
         share = [r[key] / of * 100 for r in rows]
-        bars = "".join(f'<div class="col"><i style="height:{s * .88:.2f}%;background:{color}"></i><b style="bottom:{s * .88:.2f}%">{s:.{int(0 < s < 1 or s > 99)}f}%</b></div>' for s in share)
+        bars = "".join(f'<div class="col"><i style="height:{s * .88:.2f}%;background:{color}"></i><b style="bottom:{s * .88:.2f}%">{s:.{int(0 < s < 1 or 99 < s < 100)}f}%</b></div>' for s in share)
         names = "".join(f"<span>{r['version'].removesuffix('.0')}</span>" for r in rows)
         return f'<div class="panel"><h2>{title}</h2><p class="of">{note}</p><div class="bars">{bars}</div><div class="names mono">{names}</div></div>'
 
     panels = panel("Weaker contracts caught", f"Of {data['weaker']}. More is better", "caught", data["weaker"], "#38bdf8")
     panels += panel("False alarms on harmless changes", f"Of {data['harmless']}. Fewer is better", "false", data["harmless"], "#a1a1aa")
-    small = ".col i { width: 26px; margin-left: -13px } .col b { font-size: 13px } .bars, .names { column-gap: 2px }</style>"
-    title = f"Every release on the same {data['weaker'] + data['harmless']:,} changes, none seen before"
-    return VERSIONS.replace("</style>", small).replace("What each release of rattle-guard catches", title).replace("__COUNT__", str(len(rows))).replace("__PANELS__", panels)
+    small = ".col i { width: 26px; margin-left: -13px } .col b { font-size: 12px; letter-spacing: -.4px } .bars, .names { column-gap: 2px }</style>"
+    title = f"Every release on the same {data['weaker'] + data['harmless']:,} changes"
+    return VERSIONS.replace("</style>", small).replace("What each release of rattle-guard catches", title).replace("__COUNT__", str(len(rows))).replace("__PANELS__</div>", panels + '</div><p class="of" style="margin:0">We picked them before v0.11.0 was written, and no release up to it had seen them.</p>')
 
 
 def versions_page() -> str:

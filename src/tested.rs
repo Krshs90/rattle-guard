@@ -2,7 +2,7 @@
 //! checks less than it did. A contract says what holds for every input, but the
 //! code that no contract covers may have only its tests.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use crate::lexer::{clean_rt, find_word, is_ident_char};
 use crate::model::Finding;
@@ -88,15 +88,28 @@ fn functions(raw: &str) -> HashSet<String> {
         .collect()
 }
 
+/// Whether a new test is an old one with another name: it checks as much, and
+/// nearly all of the old words are still there.
+fn is_renamed(old: &Test, new: &Test) -> bool {
+    let kept = old.words.iter().filter(|w| new.words.contains(*w)).count();
+    new.checks >= old.checks
+        && (old.is_off || !new.is_off)
+        && kept + 1 >= old.words.len() - old.words.len() / 10
+        // A short one has to say just the same.
+        && (old.words.len() > 5 || new.words.len() == old.words.len())
+}
+
 /// What a change makes weaker, over all of its files at once, since a test may
 /// only have moved.
 pub fn check(edits: &[Edit], findings: &mut Vec<Finding>) {
     if !edits.iter().any(|e| e.old.contains("#[test]")) {
         return;
     }
-    let mut now: HashMap<String, Vec<(&str, Test)>> = HashMap::new();
+    let mut now: BTreeMap<String, Vec<(&str, Test)>> = BTreeMap::new();
     let (mut had, mut has) = (HashSet::new(), HashSet::new());
+    let mut before = HashSet::new();
     for e in edits {
+        before.extend(tests(&e.old).into_iter().map(|t| t.name));
         had.extend(functions(&e.old));
         has.extend(functions(&e.new));
         for test in tests(&e.new) {
@@ -111,6 +124,17 @@ pub fn check(edits: &[Edit], findings: &mut Vec<Finding>) {
                 let at = all.iter().position(|(file, _)| *file == e.file);
                 (!all.is_empty()).then(|| all.remove(at.unwrap_or(0)))
             });
+            if same.is_none() {
+                // Each new test stands for one old test at most.
+                let to = now.iter().find_map(|(name, all)| {
+                    let at = all.iter().position(|(_, t)| is_renamed(&old, t))?;
+                    (!before.contains(name)).then(|| (name.clone(), at))
+                });
+                if let Some((name, at)) = to {
+                    now.entry(name).or_default().remove(at);
+                    continue;
+                }
+            }
             let (file, line, message) = match same {
                 // A test of a function that is gone too has nothing left to test.
                 None if old
@@ -206,6 +230,12 @@ mod unit {
         assert!(said(&[("a.rt", ONE, "fn f() {}\n"), ("b.rt", "", ONE)]).is_empty());
         let more = ONE.replace("assert!(true);", "assert!(true); assert!(true);");
         assert!(said(&[("a.rt", ONE, &more)]).is_empty());
+        // Another name for the same test, but not a new name for a weaker one.
+        assert!(said(&[("a.rt", ONE, &ONE.replace("adds", "sums"))]).is_empty());
+        let less = ONE.replace("adds", "sums").replace("assert_eq!(1, 1);", "");
+        assert_eq!(said(&[("a.rt", ONE, &less)]).len(), 1);
+        let short = "#[test]\n#[should_panic]\nfn a() {\n    panic!(\"no\");\n}\n";
+        assert!(said(&[("a.rt", short, &short.replace("a()", "b()"))]).is_empty());
         // What it tested is gone too.
         assert!(said(&[("a.rt", ONE, "")]).is_empty());
         assert!(said(&[("a.rt", "// #[test]\n// fn x() { assert!(true) }\n", "")]).is_empty());

@@ -435,6 +435,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
         remediation: "Put the test back, or say in the change why it isn't needed. A test that moved to another file is no finding.",
     },
+    RuleDef {
+        id: "RG050",
+        title: "Target Hidden From the Build",
+        severity: Severity::Medium,
+        category: Category::ProofHygiene,
+        summary: "Compared against the `--diff` base ref, `bazel build //...` skips a target that it used to build: by the tag `manual`, a platform that nothing fits, `.bazelignore`, or an option in `.bazelrc`.",
+        threat_model_ref: "THREAT_MODEL.md — 'A library may have unproved modules'",
+        remediation: "Let the build see the target again, or give it a CI step of its own that names it. Nothing says that a proof fails if no build asks for it.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

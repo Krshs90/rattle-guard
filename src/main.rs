@@ -17,6 +17,7 @@ mod hook;
 mod implies;
 mod json;
 mod label;
+mod left_out;
 mod lexer;
 mod lsp;
 mod mcp;
@@ -115,10 +116,8 @@ fn run() -> ExitCode {
 }
 
 fn cmd_init(args: &[String]) -> ExitCode {
-    let mut settings = setup::Settings {
-        target: ".".into(),
-        ..Default::default()
-    };
+    let mut target = None;
+    let mut settings = setup::Settings::default();
     for arg in args {
         match arg.as_str() {
             "--force" | "-f" => settings.force = true,
@@ -132,9 +131,15 @@ fn cmd_init(args: &[String]) -> ExitCode {
                 eprintln!("error: unknown option '{}'", visible(flag));
                 return ExitCode::from(2);
             }
-            pos => settings.target = pos.into(),
+            pos => {
+                if let Err(e) = set_target(&mut target, pos) {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            }
         }
     }
+    settings.target = target.unwrap_or_else(|| ".".to_string()).into();
     match setup::run(&settings) {
         Ok(text) => {
             emit(&text);
@@ -1046,7 +1051,7 @@ fn cmd_mcp(args: &[String]) -> ExitCode {
 }
 
 fn cmd_badge(args: &[String]) -> ExitCode {
-    let mut target = ".".to_string();
+    let mut target = None;
     let mut svg = false;
 
     for arg in args {
@@ -1056,10 +1061,16 @@ fn cmd_badge(args: &[String]) -> ExitCode {
                 eprintln!("error: unknown option '{flag}'");
                 return ExitCode::from(2);
             }
-            pos => target = pos.to_string(),
+            pos => {
+                if let Err(e) = set_target(&mut target, pos) {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            }
         }
     }
 
+    let target = target.unwrap_or_else(|| ".".to_string());
     let report = ScanArgs::parse(&["--".to_string(), target.clone()])
         .and_then(|mut args| args.options())
         .and_then(|opts| {
@@ -1102,7 +1113,12 @@ fn cmd_label(args: &[String]) -> ExitCode {
                 eprintln!("error: unknown option '{}'", visible(flag));
                 return ExitCode::from(2);
             }
-            pos => target = Some(pos.to_string()),
+            pos => {
+                if let Err(e) = set_target(&mut target, pos) {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            }
         }
     }
     let target = target.unwrap_or_else(|| ".".to_string());

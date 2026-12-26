@@ -443,6 +443,16 @@ fn cli_exit_codes_and_subcommands() {
             .code(),
         Some(2)
     );
+    // A second path is a slip, and must not take the place of the first.
+    for command in ["scan", "init", "badge", "label", "deps", "says"] {
+        let out = Command::new(bin_path())
+            .args([command, "examples/verified_bytes", "does_not_exist_12345"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{command}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.contains("expected one path"), "{command}: {said}");
+    }
     assert_eq!(
         Command::new(bin_path())
             .args(["scan", "--bogus-flag"])

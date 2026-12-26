@@ -741,3 +741,28 @@ fn keeps_every_item() { .. }
 **Good:** the test as it was, and code that passes it.
 
 It looks at all files of a change at once, so a test that moves to another file is no finding. Nor is one whose function is gone too.
+
+---
+
+<a id="rg050"></a>
+
+## `RG050` — Target Hidden From the Build (**MEDIUM**)
+
+Only with `--diff`. `bazel build //...` skips some targets without a word, and a proof that no build asks for can't fail. This flags a change that hides a Rattle target which the build used to check, by any of these:
+
+- the tag `manual`, or `target_compatible_with = ["@platforms//:incompatible"]`
+- a folder with Rattle code in `.bazelignore`
+- `--build_tag_filters`, `--test_tag_filters`, `--deleted_packages` or `--build_tests_only` in a `.bazelrc`
+
+**Bad:**
+```starlark
+rattle_library(
+    name = "pay",
+    crate_root = "lib.rt",
+    tags = ["manual"],
+)
+```
+
+**Good:** the target without the tag, or a step in CI that builds `//pay` by its name.
+
+It doesn't look for such a step, so if you have one, the finding is only a reminder.
