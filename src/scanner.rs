@@ -18,6 +18,7 @@ use crate::lexer::{
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::passes::{self, specs_of};
 use crate::prove::{Fact, Said};
+use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::specs::Specs;
@@ -643,6 +644,60 @@ fn analyze(
             }
         }
     }
+}
+
+/// What a change to one file makes weaker, from its two versions alone. This
+/// reads no other file, so it can look at commits that aren't checked out.
+pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
+    let Some(kind) = SourceKind::of(Path::new(file)) else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    if kind == SourceKind::Rt {
+        if is_foreign(old) || is_foreign(new) {
+            return findings;
+        }
+        let none = Specs::default();
+        let opened = passes::compare_files(file, (old, &none), (new, &none));
+        let (before, after) = (
+            changes::shared_contracts(old),
+            changes::shared_contracts(new),
+        );
+        let lines: Vec<&str> = new.lines().collect();
+        for (i, j) in changes::pair(&before, &after).0 {
+            changes::check(
+                file,
+                (&before[i], &after[j]),
+                &lines,
+                &opened,
+                &mut findings,
+            );
+        }
+        check_constant_changes(file, old, new, &mut findings);
+    }
+    let of = |text: &str| {
+        let mut found = Vec::new();
+        analyze(
+            kind,
+            file,
+            text,
+            None,
+            &mut CrateMetrics::default(),
+            &mut found,
+        );
+        found.retain(|f| TRUST_RULES.contains(&f.rule_id) || f.rule_id == "RG006");
+        found
+    };
+    let mut known = Baseline::from_findings(&of(old));
+    let mut added = of(new);
+    added.retain(|f| !known.take(&fingerprint(f)));
+    findings.append(&mut added);
+    match kind {
+        SourceKind::Antt => check_spec_changes(file, old, new, &mut findings),
+        SourceKind::Bazel => check_target_changes(old, new, &mut findings),
+        _ => {}
+    }
+    findings
 }
 
 /// A test may well have no proofs. But one that had them and loses them in this

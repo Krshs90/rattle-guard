@@ -297,3 +297,116 @@ pub fn is_saved(path: &Path, content: &[u8]) -> bool {
 pub fn origin(dir: &Path) -> Option<String> {
     line(git(dir).args(["config", "--get", "remote.origin.url"]))
 }
+
+/// A file that a commit changed, with the ids of what it was and is.
+pub struct Edit {
+    pub old: String,
+    pub new: String,
+    /// Its path after the commit, from the folder that was asked about.
+    pub path: String,
+}
+
+pub struct Commit {
+    pub id: String,
+    pub author: String,
+    pub date: String,
+    pub subject: String,
+    pub edits: Vec<Edit>,
+}
+
+/// The last commits that changed or renamed files that `wants` picks, newest
+/// first. Files that a commit added or deleted aren't in it.
+pub fn commits(
+    dir: &Path,
+    since: Option<&str>,
+    most: usize,
+    wants: impl Fn(&str) -> bool,
+) -> Result<Vec<Commit>, String> {
+    let range = match since {
+        Some(base) => {
+            check_ref(base)?;
+            format!("{base}..HEAD")
+        }
+        None => "HEAD".to_string(),
+    };
+    let out = git(dir)
+        .args([
+            "log",
+            "--no-merges",
+            "--raw",
+            "-r",
+            "-z",
+            "--no-abbrev",
+            "-M",
+        ])
+        .args([
+            "--no-ext-diff",
+            "--no-textconv",
+            "--relative",
+            "--diff-filter=MR",
+        ])
+        .arg(format!("--max-count={most}"))
+        .args(["--format=%x01%H%x02%an%x02%as%x02%s", &range, "--", "."])
+        .output()
+        .map_err(|e| format!("failed to run git: {e}"))?;
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("git can't read the history here: {}", why.trim()));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut all = Vec::new();
+    for part in text.split('\u{1}').skip(1) {
+        let (head, files) = part.split_once('\0').unwrap_or((part, ""));
+        let mut head = head.splitn(4, '\u{2}').map(str::to_string);
+        let mut next = || head.next().unwrap_or_default();
+        let mut commit = Commit {
+            id: next(),
+            author: next(),
+            date: next(),
+            subject: next(),
+            edits: Vec::new(),
+        };
+        // `:MODE MODE OLD NEW STATUS`, then a path, or two for a new name.
+        let mut fields = files.split('\0').map(str::trim_start);
+        while let Some(field) = fields.next() {
+            let Some(row) = field.strip_prefix(':') else {
+                continue;
+            };
+            let row: Vec<&str> = row.split(' ').collect();
+            let [_, mode, old, new, status] = row.as_slice() else {
+                continue;
+            };
+            let Some(first) = fields.next() else { break };
+            let path = if status.starts_with('R') {
+                fields.next().unwrap_or_default()
+            } else {
+                first
+            };
+            if mode.starts_with("100") && old != new && wants(path) {
+                commit.edits.push(Edit {
+                    old: (*old).to_string(),
+                    new: (*new).to_string(),
+                    path: path.to_string(),
+                });
+            }
+        }
+        if !commit.edits.is_empty() {
+            all.push(commit);
+        }
+    }
+    Ok(all)
+}
+
+/// The text of each object, by its id.
+pub fn texts(dir: &Path, ids: &[&str]) -> Option<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    let mut at = 0;
+    blobs(dir, ids, |blob| {
+        out.insert(
+            ids[at].to_string(),
+            String::from_utf8_lossy(blob).into_owned(),
+        );
+        at += 1;
+    })?;
+    Some(out)
+}

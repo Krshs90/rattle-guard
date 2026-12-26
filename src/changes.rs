@@ -416,3 +416,10 @@ pub fn check(
         }
     }
 }
+
+/// Whether `now` still lacks something that `was` promised.
+pub fn is_still_less(was: &Shared, now: &Shared) -> bool {
+    let mut findings = Vec::new();
+    check("", (was, now), &[], &[], &mut findings);
+    !findings.is_empty()
+}

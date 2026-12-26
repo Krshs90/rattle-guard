@@ -9,6 +9,7 @@ mod eval;
 mod expr;
 mod fix;
 mod git;
+mod history;
 mod implies;
 mod json;
 mod lexer;
@@ -78,6 +79,7 @@ fn run() -> ExitCode {
         "passes" => cmd_passes(&args[1..]),
         "fix" => cmd_fix(&args[1..]),
         "strength" => cmd_strength(&args[1..]),
+        "history" => cmd_history(&args[1..]),
         "says" => cmd_says(&args[1..]),
         "suggest" => cmd_suggest(&args[1..]),
         "cheat" => cmd_cheat(&args[1..]),
@@ -153,6 +155,8 @@ struct ScanArgs {
     prove: bool,
     max: Option<usize>,
     only: Option<String>,
+    since: Option<String>,
+    function: Option<String>,
     examples: Vec<suggest::Example>,
     outside: Option<deps::Follow>,
     baseline: Option<String>,
@@ -184,6 +188,8 @@ impl ScanArgs {
             prove: false,
             max: None,
             only: None,
+            since: None,
+            function: None,
             examples: Vec::new(),
             outside: None,
             baseline: None,
@@ -244,6 +250,8 @@ impl ScanArgs {
                         Some(max.ok_or_else(|| format!("invalid --max '{}'", visible(&text)))?);
                 }
                 "--only" => out.only = Some(value("a file or folder")?),
+                "--since" => out.since = Some(value("a git ref (e.g. v1.0)")?),
+                "--function" => out.function = Some(value("the name of a function")?),
                 "--example" => {
                     let text = value("a call and its answer, as in \"larger(1, 2) = 2\"")?;
                     out.examples
@@ -615,6 +623,34 @@ fn cmd_strength(args: &[String]) -> ExitCode {
     })
 }
 
+fn cmd_history(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let asked = history::Asked {
+            since: args.since.as_deref(),
+            most: args.max.unwrap_or(2_000),
+            function: args.function.as_deref(),
+            all: args.all,
+        };
+        let found = history::run(Path::new(&args.target), &opts, &asked)?;
+        emit(&match args.format.as_str() {
+            "json" => found.json(),
+            "pretty" => found.text(&args.target),
+            _ => return Err("`history` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(args.strict && found.has_open())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn cmd_says(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
         let mut args = ScanArgs::parse(args)?;
@@ -938,6 +974,9 @@ COMMANDS:
                      names, and characters that nobody can see. --write makes them.
                      With --contracts, also full contracts taken from the code.
                      --strict exits 1 if there is anything to fix
+    history [PATH]   Find the commits that made a contract promise less, and say if
+                     that promise is back today. --function NAME, --since REF,
+                     --max N commits (default 2000), --all for unclear rewrites
     cheat [PATH]     Write wrong code that a contract would still accept. With
                      --prove, AnTT proves that it does. --strict exits 1 if
                      there is any

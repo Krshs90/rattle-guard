@@ -318,7 +318,7 @@ impl Parser<'_> {
                 self.take("]")?;
                 Some(Term::List(parts))
             }
-            "elim" => self.elim(),
+            "elim" | "match" => self.elim(),
             // These bind names or say more than this can follow.
             "λ" | "let" | "if" | "∀" | "∃" | "record" | "do" | "by" | "{" | "|" | "↦" | "="
             | ":" | "." => None,
@@ -333,11 +333,17 @@ impl Parser<'_> {
     fn elim(&mut self) -> Option<Term> {
         self.at += 1;
         let of = self.atom()?;
-        self.take("[")?;
+        // `elim x [ A ↦ .. | B ↦ .. ]`, or `match x { A ↦ ..; B ↦ ..; }`
+        let (sign, end) = if self.take("[").is_some() {
+            ("|", "]")
+        } else {
+            self.take("{")?;
+            (";", "}")
+        };
         let mut arms = Vec::new();
         loop {
-            let _ = self.take("|");
-            if self.take("]").is_some() {
+            let _ = self.take(sign);
+            if self.take(end).is_some() {
                 break;
             }
             let known = self.names.len();
@@ -346,7 +352,7 @@ impl Parser<'_> {
                 let word = self.peek()?.to_string();
                 self.at += 1;
                 // A pattern's own name. One in capitals is a constructor.
-                let is_own = word.starts_with(|c: char| c.is_lowercase())
+                let is_own = (word == "_" || word.starts_with(|c: char| c.is_lowercase()))
                     && !word.contains('.')
                     && !matches!(
                         word.as_str(),
@@ -560,7 +566,7 @@ impl Search {
                             })
                     })
             }),
-            Same(a, b) => a == b,
+            Same(a, b) => a == b || tested(a, b).is_some_and(|t| self.proves(known, &t, depth + 1)),
             AtMost(a, b) => a == b || at_most(known, a, b),
             Below(a, b) => below(known, a, b),
             Call(parts) if parts.len() == 2 && is_word(&parts[0], "¬") => {
@@ -607,12 +613,12 @@ impl Search {
                         .enumerate()
                         .any(|(j, t)| i != j && mentions(t, word));
                 if used {
-                    let rest: Vec<Term> = known
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, _)| i != *j)
-                        .map(|(_, t)| replace(t, name, other))
-                        .collect();
+                    let mut rest = Vec::new();
+                    for (j, t) in known.iter().enumerate() {
+                        if i != j {
+                            push(&mut rest, &replace(t, name, other));
+                        }
+                    }
                     return self.proves(&rest, &replace(goal, name, other), depth + 1);
                 }
             }
@@ -631,12 +637,53 @@ fn push(out: &mut Vec<Term>, term: &Term) {
             push(out, a);
             push(out, b);
         }
+        // `Some a ≡ Some b` says that `a ≡ b`.
+        Same(a, b) if inner(a, b).is_some() => {
+            let (a, b) = inner(a, b).expect("just checked");
+            push(out, &join("≡", a.clone(), b.clone()));
+        }
+        // `leb a b ≡ true` says that `a ≤ b`.
+        Same(a, b) if tested(a, b).is_some() => {
+            if !out.contains(term) {
+                out.push(term.clone());
+            }
+            push(out, &tested(a, b).expect("just checked"));
+        }
         _ => {
             if !out.contains(term) {
                 out.push(term.clone());
             }
         }
     }
+}
+
+fn inner<'a>(a: &'a Term, b: &'a Term) -> Option<(&'a Term, &'a Term)> {
+    match (a, b) {
+        (Call(x), Call(y)) if x.len() == 2 && y.len() == 2 && x[0] == y[0] => {
+            let is_one = ["Some", "Ok", "Err", "inl", "inr", "suc"]
+                .iter()
+                .any(|c| is_word(&x[0], c));
+            is_one.then(|| (&x[1], &y[1]))
+        }
+        _ => None,
+    }
+}
+
+fn tested(a: &Term, b: &Term) -> Option<Term> {
+    let call = match (a, b) {
+        (Call(call), other) | (other, Call(call)) if is_word(other, "true") => call,
+        _ => return None,
+    };
+    let [Word(name), x, y] = call.as_slice() else {
+        return None;
+    };
+    let sign = match name.as_str() {
+        "eqb" => "≡",
+        "leb" => "≤",
+        "ltb" => "<",
+        _ => return None,
+    };
+    Some(join(sign, x.clone(), y.clone()))
 }
 
 fn with(known: &[Term], term: &Term) -> Vec<Term> {
@@ -747,6 +794,20 @@ mod tests {
                 "(result ≡ false) ⊎ (result ≡ true)",
             ),
             (vec!["result >= x && result <= 100"], "x ≤ result"),
+            (
+                vec!["result ≡ Some date"],
+                "(b : _) → result ≡ Some b → b ≡ date",
+            ),
+            (vec!["result ≡ eqb b 63"], "result ≡ true → b ≡ 63"),
+            (vec!["result ≡ leb a b"], "a ≤ b → result ≡ true"),
+            (
+                vec!["elim r [ Ok d ↦ A × q d | Err _ ↦ B ]"],
+                "elim r [ Ok _ ↦ A | Err e ↦ B ]",
+            ),
+            (
+                vec!["match r { Some a ↦ q a; None ↦ ⊤; }"],
+                "elim r [ Some b ↦ q b | None ↦ ⊤ ]",
+            ),
             (vec!["a ≡ true ↔ P"], "P → a ≡ true"),
         ] {
             assert!(yes(&known, goal), "{known:?} ⊢ {goal}");
@@ -799,5 +860,115 @@ mod tests {
             read("result ≡ specs.len left.now", &named("left")),
             read("specs.len a.now ≡ result", &named("a"))
         );
+    }
+
+    /// What a claim comes to for these numbers, over the numbers up to 4.
+    fn holds(term: &Term, scope: &[(String, u128)]) -> bool {
+        fn value(term: &Term, scope: &[(String, u128)]) -> u128 {
+            match term {
+                Number(n) => *n,
+                Word(w) if w == "true" => 1,
+                Word(w) => scope.iter().rev().find(|(name, _)| name == w).unwrap().1,
+                Other(_, a, b) => value(a, scope) + value(b, scope),
+                Call(call) => {
+                    let (a, b) = (value(&call[1], scope), value(&call[2], scope));
+                    u128::from(if is_word(&call[0], "leb") {
+                        a <= b
+                    } else {
+                        a == b
+                    })
+                }
+                other => panic!("no value: {other:?}"),
+            }
+        }
+        let each = |name: &str, body: &Term| -> Vec<bool> {
+            (0..5)
+                .map(|n| {
+                    let mut scope = scope.to_vec();
+                    scope.push((name.to_string(), n));
+                    holds(body, &scope)
+                })
+                .collect()
+        };
+        match term {
+            Word(w) => w == "⊤",
+            Both(a, b) => holds(a, scope) && holds(b, scope),
+            Either(a, b) => holds(a, scope) || holds(b, scope),
+            If(a, b) => !holds(a, scope) || holds(b, scope),
+            Same(a, b) => value(a, scope) == value(b, scope),
+            AtMost(a, b) => value(a, scope) <= value(b, scope),
+            Below(a, b) => value(a, scope) < value(b, scope),
+            Each(ty, body) => each(&ty.0, body).into_iter().all(|b| b),
+            Term::Some(ty, body) => each(&ty.0, body).into_iter().any(|b| b),
+            other => panic!("no claim: {other:?}"),
+        }
+    }
+
+    /// Random claims, so that a "yes" that is wrong for some numbers shows up.
+    #[test]
+    fn a_yes_holds_for_all_small_numbers() {
+        let mut seed = 7_u64;
+        let mut pick = |n: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % n
+        };
+        fn number(pick: &mut dyn FnMut(u64) -> u64, vars: &[&str]) -> String {
+            match pick(8) {
+                0 | 1 => pick(4).to_string(),
+                2 => format!("({} + {})", vars[pick(vars.len() as u64) as usize], pick(3)),
+                _ => vars[pick(vars.len() as u64) as usize].to_string(),
+            }
+        }
+        fn claim(pick: &mut dyn FnMut(u64) -> u64, vars: &[&str], depth: u32) -> String {
+            let kind = if depth == 0 { pick(6) } else { pick(14) };
+            let (a, b) = (number(pick, vars), number(pick, vars));
+            match kind {
+                0 | 1 => format!("({a} ≡ {b})"),
+                2 | 3 => format!("({a} ≤ {b})"),
+                4 => format!("({a} < {b})"),
+                5 => format!("({} {a} {b} ≡ true)", ["eqb", "leb"][pick(2) as usize]),
+                12 | 13 if vars.len() < 5 => {
+                    let mut more = vars.to_vec();
+                    let name = ["x", "y"][usize::from(vars.contains(&"x"))];
+                    more.push(name);
+                    let body = claim(pick, &more, depth - 1);
+                    format!("(({name} : ℕ) {} {body})", ["→", "×"][pick(2) as usize])
+                }
+                _ => {
+                    let sign = ["×", "⊎", "→", "→"][pick(4) as usize];
+                    format!(
+                        "({} {sign} {})",
+                        claim(pick, vars, depth - 1),
+                        claim(pick, vars, depth - 1)
+                    )
+                }
+            }
+        }
+        let vars = ["result", "@0", "@1"];
+        let mut yes = 0;
+        for _ in 0..60_000 {
+            let known: Vec<String> = (0..1 + pick(3))
+                .map(|_| claim(&mut pick, &vars, 2))
+                .collect();
+            let goal = claim(&mut pick, &vars, 2);
+            let terms: Vec<Term> = known.iter().map(|t| read(t, &[]).unwrap()).collect();
+            let wanted = read(&goal, &[]).unwrap();
+            if !follows(&terms, &wanted) {
+                continue;
+            }
+            yes += 1;
+            for n in 0..125_u128 {
+                let scope: Vec<(String, u128)> = vars
+                    .iter()
+                    .zip([n % 5, n / 5 % 5, n / 25])
+                    .map(|(v, n)| (v.to_string(), n))
+                    .collect();
+                assert!(
+                    !terms.iter().all(|t| holds(t, &scope)) || holds(&wanted, &scope),
+                    "{known:?} ⊢ {goal} is wrong for {scope:?}"
+                );
+            }
+        }
+        assert!(yes > 3_000, "only {yes}");
     }
 }
