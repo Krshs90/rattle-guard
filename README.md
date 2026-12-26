@@ -59,7 +59,10 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | See only what a change adds or weakens | `rattle-guard scan . --diff main --new-only` |
 | See which answers a contract lets through | `rattle-guard passes .` |
 | Read each contract in plain words | `rattle-guard says .` |
+| See how much of what is wrong each contract refuses | `rattle-guard strength .` |
 | Get a stronger contract | `rattle-guard suggest .` |
+| Have it written into your code | `rattle-guard fix . --contracts` |
+| Have AnTT prove findings, and find more | `rattle-guard scan . --prove` |
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
 | See what your crates trust through others | `rattle-guard deps .` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
@@ -81,7 +84,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
 | **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
 
-[Each of the 37 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
+[Each of the 38 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
 
 ### The score
 
@@ -95,7 +98,7 @@ A script made 452 small changes to contracts and builds in 51 public projects th
 
 We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
-That is about changes. Of what it reports on whole projects, most is right and worth telling: 14 of 18 findings in [an audit by hand](docs/audit.md) of projects it had never seen. That is a small sample, so the true share may be anywhere from 55% to 91%. The page lists each finding and what is still wrong.
+That is about changes. Of what it reports on whole projects, 14 of 18 findings were right and worth telling in [a held-out check](docs/audit.md), by hand, on projects it had never seen. With 18 findings, that is a check and not a rate: the true share could be anywhere from 55% to 91%. The page lists each finding and what is still wrong.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 

@@ -345,6 +345,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL_DETAILS.md — 'An entry of `specs/Allows.antt` doesn't limit `main`, .. even if it names one. Give `main` a `limited_to`'",
         remediation: "Say it in `main`'s own contract, with a `spec` that has `limited_to`, or `always io`.",
     },
+    RuleDef {
+        id: "RG040",
+        title: "Contract No Answer Meets",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "AnTT proved that no answer ever meets this contract, so the function can only loop or panic. Only `scan --prove` reports it.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.",
+    },
 ];
 
 /// Where each rule has a page, at its id in lowercase.

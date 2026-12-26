@@ -102,7 +102,7 @@ pub fn render(report: &AuditReport, opened: &[Opened], links: Option<&str>) -> S
                 f.rule_id.to_lowercase(),
                 f.severity.as_str(),
                 place(&f.file, f.line),
-                markdown(&cut(&f.message, MAX_MESSAGE))
+                markdown(&cut(&f.says(), MAX_MESSAGE))
             );
         }
         if rows.len() > MAX_FINDINGS {

@@ -89,7 +89,7 @@ pub fn render(report: &AuditReport) -> String {
         let _ = writeln!(
             out,
             "          \"message\": {{ \"text\": \"{}\" }},",
-            escape_json(&f.message)
+            escape_json(&f.says())
         );
         // Lets GitHub follow an alert when lines above it move.
         let print = fingerprint(f);

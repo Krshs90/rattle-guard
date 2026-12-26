@@ -103,6 +103,7 @@ mod tests {
             message: String::new(),
             remediation: "",
             count: 1,
+            proved: None,
         }
     }
 

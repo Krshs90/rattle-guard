@@ -176,7 +176,9 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 - `rattle-guard scan . --diff main --new-only` lists only what a change adds or weakens
 - `rattle-guard cheat .` writes the simplest wrong code that each contract would accept
 - `rattle-guard passes .` lists the answers that a contract lets through
-- `rattle-guard suggest .` offers a stronger contract
+- `rattle-guard strength .` rates each contract by how many of 100 wrong answers it refuses
+- `rattle-guard suggest .` offers a stronger contract, and `rattle-guard fix . --contracts` writes it into the code
+- `rattle-guard scan . --prove` has AnTT prove what findings say about contracts
 - `rattle-guard prove . --diff main` has AnTT prove that a rewritten contract isn't weaker
 - `rattle-guard init --badge` sets up the check of each pull request on GitHub
 - `rattle-guard mcp .` serves these checks to a coding agent

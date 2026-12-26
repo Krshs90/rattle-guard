@@ -251,6 +251,26 @@ pub fn default_branch(dir: &Path) -> Option<String> {
         .or_else(|| line(git(dir).args(["symbolic-ref", "--quiet", "--short", "HEAD"])))
 }
 
+/// Whether the last commit has this file with this content, so that it can be
+/// brought back.
+pub fn is_saved(path: &Path, content: &[u8]) -> bool {
+    let (Some(name), Some(dir)) = (path.file_name().and_then(|n| n.to_str()), path.parent()) else {
+        return false;
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let old = output(git(dir).args(["cat-file", "blob", &format!("HEAD:./{name}")]));
+    // On Windows, git may have changed the ends of lines on the way out.
+    let same = |text: &[u8]| -> Vec<u8> {
+        let text = String::from_utf8_lossy(text);
+        text.replace("\r\n", "\n").into_bytes()
+    };
+    old.is_some_and(|old| same(&old) == same(content))
+}
+
 /// Where `origin` is. This only reads the settings, and contacts nobody.
 pub fn origin(dir: &Path) -> Option<String> {
     line(git(dir).args(["config", "--get", "remote.origin.url"]))

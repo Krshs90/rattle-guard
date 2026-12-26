@@ -46,7 +46,7 @@ pub fn render(report: &AuditReport) -> String {
             escape_html(&f.file),
             f.line,
             f.column,
-            escape_html(&f.message),
+            escape_html(&f.says()),
             escape_html(&f.snippet),
             escape_html(f.remediation)
         );

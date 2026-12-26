@@ -7,16 +7,19 @@ use std::env;
 use std::fmt::Write;
 use std::fs;
 use std::io;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::eval::{Expr, Op, Value};
+use crate::lexer::{clean_rt, LineIndex};
 use crate::output::json::escape_json;
 use crate::output::text::{visible, wrap};
 use crate::passes::{self, Contract, Pair, Type, Verdict};
 use crate::scanner::{plain, ScanOptions};
+use crate::specs::Specs;
 
 /// What AnTT may spend on one proof, and on one file of them.
 const STEPS: &str = "5000000";
@@ -260,6 +263,147 @@ fn questions(pair: &Pair, is_diff: bool) -> Vec<(Question, String)> {
             .map(|(new, old)| format!("{start}{old} → {new}")),
     );
     out
+}
+
+/// What AnTT proved of a contract, for a scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    /// Every answer meets a clause. `is_new` if that is worth a finding of its
+    /// own: every clause is like that, and other code can see the function.
+    AnyAnswer {
+        is_new: bool,
+    },
+    NoCall,
+    NoAnswer,
+}
+
+#[derive(Debug, Clone)]
+pub struct Fact {
+    pub file: String,
+    pub name: String,
+    /// The lines of what it is about: a clause, or all of a kind.
+    pub lines: RangeInclusive<usize>,
+    pub said: Said,
+}
+
+/// Has AnTT prove what is wrong with the contracts of a scan. It is only asked
+/// what small inputs don't settle already, so most contracts cost nothing. With
+/// `new_only`, contracts that say the same as at the base are left out.
+pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<Fact>, String> {
+    let context = passes::context(target, opts).map_err(|e| visible(&e.to_string()))?;
+    let none = Specs::default();
+    let mut asked: Vec<(usize, Said, Option<usize>)> = Vec::new();
+    let mut texts = Vec::new();
+    let mut about = Vec::new();
+    for (rel, raw) in context.files.iter().filter(|(rel, _)| rel.ends_with(".rt")) {
+        if opts.only_files.as_ref().is_some_and(|f| !f.contains(rel)) {
+            continue;
+        }
+        let of = |all, text: &str| {
+            passes::every_function(text, passes::specs_of(all, rel).unwrap_or(&none))
+        };
+        let old = match context.old_files.get(rel) {
+            Some(old) if opts.new_only => of(&context.old_specs, old),
+            _ => Vec::new(),
+        };
+        let lines = LineIndex::new(&clean_rt(raw).chars().collect::<Vec<_>>());
+        for f in of(&context.specs, raw) {
+            let Some(c) = &f.contract else { continue };
+            let is_old = old.iter().filter_map(|o| o.contract.as_ref());
+            if is_old.filter(|o| o.name == c.name).any(|o| o.says_as(c)) {
+                continue;
+            }
+            let Some(start) = claims(c) else { continue };
+            let Claims {
+                params,
+                bounds,
+                requires,
+            } = &start;
+            let places = |keyword: &str| -> Vec<usize> {
+                let of_kind = f.decl.clauses.iter();
+                of_kind
+                    .filter(|c| c.keyword == keyword && !c.io)
+                    .map(|c| lines.locate(c.offset).0)
+                    .collect()
+            };
+            let (asks, says) = (places("requires"), places("ensures"));
+            let at = about.len();
+            let mut ask = |said, nth, claim: Option<String>| {
+                if let Some(claim) = claim {
+                    asked.push((at, said, nth));
+                    texts.push(claim);
+                }
+            };
+            if !asks.is_empty() && c.inputs(&c.constants()).is_empty() {
+                let claim = format!("{params}{bounds}{requires}⊥");
+                ask(Said::NoCall, None, Some(claim));
+            }
+            let head = format!(
+                "{params}(r : {}) → {bounds}{}{requires}",
+                kind(c.result),
+                bound("r", c.result)
+            );
+            let holds =
+                |of: &Contract| all(&of.ensures, &names(of, "r")).map(|e| format!("{head}{e}"));
+            let verdict = passes::judge(c);
+            if matches!(verdict, Verdict::Nothing { .. } | Verdict::Unknown) {
+                ask(Said::NoAnswer, None, holds(c).map(|e| format!("{e} → ⊥")));
+            }
+            for nth in 0..c.ensures.len() {
+                let one = c.with_only(nth);
+                let is_open = match passes::judge(&one) {
+                    Verdict::Several { strength, .. } => strength == 0,
+                    Verdict::Unknown => true,
+                    _ => false,
+                };
+                if is_open {
+                    ask(Said::AnyAnswer { is_new: false }, Some(nth), holds(&one));
+                }
+            }
+            about.push((
+                rel.clone(),
+                f.decl.name.clone(),
+                f.decl.is_shared(),
+                asks,
+                says,
+            ));
+        }
+    }
+    let mut proved: Vec<Vec<(Said, Option<usize>)>> = vec![Vec::new(); about.len()];
+    for i in prover.prove_all(&texts)? {
+        let (at, said, nth) = asked[i];
+        proved[at].push((said, nth));
+    }
+    let mut out = Vec::new();
+    for ((file, name, is_shared, asks, says), found) in about.into_iter().zip(proved) {
+        let mut add = |lines: RangeInclusive<usize>, said| {
+            out.push(Fact {
+                file: file.clone(),
+                name: name.clone(),
+                lines,
+                said,
+            });
+        };
+        let span = |of: &[usize]| of[0]..=of[of.len() - 1];
+        // From a `requires` that nobody meets, everything follows.
+        if found.iter().any(|(said, _)| *said == Said::NoCall) {
+            add(span(&asks), Said::NoCall);
+            continue;
+        }
+        if found.iter().any(|(said, _)| *said == Said::NoAnswer) {
+            add(span(&says), Said::NoAnswer);
+            continue;
+        }
+        let open: Vec<usize> = found.iter().filter_map(|(_, nth)| *nth).collect();
+        if open.len() == says.len() {
+            add(span(&says), Said::AnyAnswer { is_new: is_shared });
+        } else {
+            for nth in open {
+                add(says[nth]..=says[nth], Said::AnyAnswer { is_new: false });
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// A folder that is removed with all that is in it.

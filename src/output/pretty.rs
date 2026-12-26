@@ -79,6 +79,9 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
             let _ = writeln!(out, "  {color}│{} {}", c.reset, visible(&f.snippet));
         }
         let _ = writeln!(out, "  {}", wrap(&visible(&f.message), WIDTH, "  "));
+        if let Some(proof) = f.proof() {
+            let _ = writeln!(out, "  {}{proof}{}", c.green, c.reset);
+        }
         let fix = wrap(&format!("Fix: {}", f.remediation), WIDTH, "  ");
         let _ = writeln!(out, "  {}{fix}{}\n", c.dim, c.reset);
     }

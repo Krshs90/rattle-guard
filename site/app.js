@@ -310,7 +310,8 @@ function renderReport(mount, fullReport, state) {
       ]))),
   ]);
 
-  const card = el("div", { className: "report-card" }, [header, kpiGrid, readFirstList, toolbar].filter(Boolean));
+  const badgeNote = report.badgeNote ? el("p", { className: "badge-warning", role: "alert", textContent: report.badgeNote }) : null;
+  const card = el("div", { className: "report-card" }, [badgeNote, header, kpiGrid, readFirstList, toolbar].filter(Boolean));
 
   const visible =
     state.filter === "all"
@@ -394,7 +395,7 @@ function showBuiltin(kind) {
     renderReport(auditResults, r, auditorState);
   } else {
     const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (19 of the 37 rules triggered).");
+    setStatus("Showing built-in AI-cheated example crate (19 of the 38 rules triggered).");
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -427,6 +428,25 @@ const hasRattle = (files) =>
 
 const NO_SLUG = "Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo.";
 
+// The score that a project's own badge shows: the one that the Action keeps, or
+// a picture in the README. Anyone can write either by hand, so it is compared.
+function claimedScore(text) {
+  const badge = text && /img\.shields\.io\/badge\/rattle(?:--|-|%20|_)guard-([^)\s"'>]*)/i.exec(text);
+  const score = badge && /(\d{1,3})(?:%2F|\/)100/i.exec(badge[1]);
+  return score ? Number(score[1]) : null;
+}
+
+async function checkBadge(report, readme, kept) {
+  let claimed = claimedScore(readme);
+  if (/rattle-guard-badge(?:\/|%2F)badge\.json/i.test(readme ?? "")) {
+    const score = /(\d{1,3})\/100/.exec((await kept()) ?? "");
+    if (score) claimed = Number(score[1]);
+  }
+  if (claimed === null || claimed === report.trustScore) return "";
+  const now = report.trustScore === null ? "no score" : `${report.trustScore}/100`;
+  return `Its badge says ${claimed}/100, but this check of the code as it is now gives ${now}. The badge may be out of date, from another version of rattle-guard, or written by hand. Go by this check.`;
+}
+
 // Downloads a public repository's files and checks them. `say` gets each step.
 async function auditGithub(slug, say) {
   say(`Fetching repository tree for ${slug}...`);
@@ -444,9 +464,9 @@ async function auditGithub(slug, say) {
   const treeData = await treeResp.json();
 
   const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-  const download = async (path) => {
+  const download = async (path, from = branch) => {
     try {
-      const r = await fetch(`https://raw.githubusercontent.com/${slug}/${encodePath(branch)}/${encodePath(path)}`);
+      const r = await fetch(`https://raw.githubusercontent.com/${slug}/${encodePath(from)}/${encodePath(path)}`);
       return r.ok ? await r.text() : null;
     } catch (_) {
       return null;
@@ -500,6 +520,11 @@ async function auditGithub(slug, say) {
   // A score for some of the files must not pass for the repository's.
   const isPartial = read < sources.length || treeData.truncated;
   report.isPartial = isPartial;
+  report.isLess = skipped > 0 || settings.disableRules.length > 0;
+  const readme = files.find((item) => /^readme\.md$/i.test(item.path));
+  if (!isPartial && readme) {
+    report.badgeNote = await checkBadge(report, await download(readme.path), () => download("badge.json", "rattle-guard-badge"));
+  }
   const total = treeData.truncated ? `more than ${sources.length}` : sources.length;
   say((
     isPartial
@@ -623,7 +648,6 @@ jobs:
           badge: "true"
           min-score: "0"
           fail-on: "none"`),
-    copyBlock("Only today’s score", "This needs no workflow, and it doesn’t change when your code does.", badgeMarkdown(report)),
   );
   badgeOut.hidden = false;
 }

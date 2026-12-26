@@ -132,7 +132,7 @@ fn html_dashboard_and_markdown_and_badge_work() {
         .expect("run badge");
     assert!(badge_out.status.success());
     let badge = String::from_utf8(badge_out.stdout).unwrap();
-    assert!(badge.contains("100/100"));
+    assert!(badge.contains("100%2F100") && badge.contains("%20on%2020"));
     assert!(badge.contains("brightgreen"));
 }
 

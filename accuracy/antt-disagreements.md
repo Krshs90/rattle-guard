@@ -11,10 +11,16 @@ The first row is the one that must stay at zero, and the script fails if it does
 
 For each rule, to compare between releases:
 
-| Rule | Fires | AnTT has a proof | Found |
-| :--- | ---: | ---: | ---: |
-| RG001 | 51 | 56 | 91% |
-| RG002 | 38 | 47 | 81% |
+| Rule | Release | Seed | Fires | Fires with no proof | AnTT has a proof | Found |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| RG001 | v0.8.2 | 1 | 42 | 0 | 56 | 75% |
+| RG001 | v0.8.3 | 1 | 51 | 0 | 56 | 91% |
+| RG001 | v0.9.0 | 1 | 51 | 0 | 56 | 91% |
+| RG002 | v0.8.2 | 1 | 24 | 0 | 47 | 51% |
+| RG002 | v0.8.3 | 1 | 38 | 0 | 47 | 81% |
+| RG002 | v0.9.0 | 1 | 38 | 0 | 47 | 81% |
+
+Read each rule on its own. The contracts come from the seed and from the script of that release, so the release and the seed together say which ones they were. The fixes in v0.8.3 went out together. Of the contracts that they had to find, the ones with `min` or `max` of two plain numbers are 1 of 56 for RG001 and 3 of 47 for RG002. That is the expected size of that one fix. Nobody measured it as a step.
 
 Why the rules miss the rest:
 
@@ -57,19 +63,19 @@ python3 scripts/check_rules_with_antt.py 400 1 --table FILE
 
 ## Every disagreement
 
-| Rule | Contract | AnTT says | The rule says | Why |
-| :--- | :--- | :--- | :--- | :--- |
-| RG002 | `requires { (0 + (3 ^ 0) ≡ (x - (x + x))) × ((0 + (2 * (2 / 0)) < (max (3 / 2) (min 2 x))) ↔ (0 + ((max 3 3) + (1 - 2)) ≢ ((0 + 2) / (3 * x)))) }` | never holds | no finding | Has a `min` or `max` of something unknown |
-| RG001 | `ensures { ((0 + ((max x 1) / (0 * x)) < result) ↔ (0 + ((3 - x) - (2 - 0)) < result)) ⊎ (0 + ((x % 0) / result) ≤ (min (1 % result) (x / 2))) }` | always holds | no finding | Has a `min` or `max` of something unknown |
-| RG002 | `requires { (0 + 3 ≤ ((2 * x) % (2 * 2))) ⊎ ((0 + ((0 / 2) ^ 0) ≤ ((0 - 0) % (2 % 2))) × (0 + (min 0 x) ≡ ((0 * 0) % (x % x)))) }` | never holds | no finding | Has a `min` or `max` of something unknown |
-| RG002 | `requires { (0 + 0 < (x - (1 * 3))) × ((0 + ((1 * 1) % (x / 0)) ≢ ((1 * 1) % (x / 0))) ⊎ (0 + 3 ≤ ((min x x) / (3 + x)))) }` | never holds | no finding | Has a `min` or `max` of something unknown |
-| RG002 | `requires { 0 + ((2 + 1) * (max x 0)) < ((x * 1) / x) }` | never holds | no finding | Has a `min` or `max` of something unknown |
-| RG002 | `requires { (0 + (0 - x) ≢ (0 - x)) ↔ ((0 + 3 < ((x / x) + (x * 0))) ↔ (0 + 3 ≡ (0 ^ 1))) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG001 | `ensures { ((0 + 3 ≤ (x % 0)) → (0 + ((x ^ 0) % (result + 1)) ≢ x)) × (0 + x ≤ ((x * 2) ^ 1)) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG002 | `requires { 0 + ((x % 3) / x) ≡ 2 }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG002 | `requires { ((0 + 1 ≡ ((3 * 3) % (2 - 0))) × (0 + (x - (x * 0)) ≢ ((x + 2) - (1 * 2)))) × ((0 + 3 ≢ (2 % (0 - x))) × (0 + ((0 * 3) % 3) ≤ 2)) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG001 | `ensures { ((0 + result ≤ 3) ⊎ (0 + (result - (result * 2)) ≤ ((x * result) - (result % x)))) ⊎ (0 + ((result / result) - (result ^ 1)) ≤ 1) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG001 | `ensures { (0 + ((2 ^ 0) ^ 2) ≤ (0 / (1 + result))) ⊎ ((0 + ((x - 1) - (x + result)) ≢ 2) ⊎ (0 + result < ((3 + 2) % (result + 2)))) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG001 | `ensures { 0 + ((x - x) + (x / 0)) ≡ ((1 - result) / (3 * result)) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG002 | `requires { ((0 + ((1 * 1) ^ 1) ≢ ((3 * x) + (x % x))) ⊎ (0 + x ≢ x)) ↔ ((0 + ((x + 3) * 3) ≤ 1) ↔ (0 + 3 ≡ 3)) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
-| RG002 | `requires { ((0 + (x % (x / 0)) ≤ (x % (x / 0))) → (0 + x ≤ x)) × (0 + x ≡ ((3 - x) * (1 % 3))) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| Release | Seed | Rule | Contract | AnTT says | The rule says | Why |
+| :--- | ---: | :--- | :--- | :--- | :--- | :--- |
+| v0.9.0 | 1 | RG002 | `requires { (0 + (3 ^ 0) ≡ (x - (x + x))) × ((0 + (2 * (2 / 0)) < (max (3 / 2) (min 2 x))) ↔ (0 + ((max 3 3) + (1 - 2)) ≢ ((0 + 2) / (3 * x)))) }` | never holds | no finding | Has a `min` or `max` of something unknown |
+| v0.9.0 | 1 | RG001 | `ensures { ((0 + ((max x 1) / (0 * x)) < result) ↔ (0 + ((3 - x) - (2 - 0)) < result)) ⊎ (0 + ((x % 0) / result) ≤ (min (1 % result) (x / 2))) }` | always holds | no finding | Has a `min` or `max` of something unknown |
+| v0.9.0 | 1 | RG002 | `requires { (0 + 3 ≤ ((2 * x) % (2 * 2))) ⊎ ((0 + ((0 / 2) ^ 0) ≤ ((0 - 0) % (2 % 2))) × (0 + (min 0 x) ≡ ((0 * 0) % (x % x)))) }` | never holds | no finding | Has a `min` or `max` of something unknown |
+| v0.9.0 | 1 | RG002 | `requires { (0 + 0 < (x - (1 * 3))) × ((0 + ((1 * 1) % (x / 0)) ≢ ((1 * 1) % (x / 0))) ⊎ (0 + 3 ≤ ((min x x) / (3 + x)))) }` | never holds | no finding | Has a `min` or `max` of something unknown |
+| v0.9.0 | 1 | RG002 | `requires { 0 + ((2 + 1) * (max x 0)) < ((x * 1) / x) }` | never holds | no finding | Has a `min` or `max` of something unknown |
+| v0.9.0 | 1 | RG002 | `requires { (0 + (0 - x) ≢ (0 - x)) ↔ ((0 + 3 < ((x / x) + (x * 0))) ↔ (0 + 3 ≡ (0 ^ 1))) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG001 | `ensures { ((0 + 3 ≤ (x % 0)) → (0 + ((x ^ 0) % (result + 1)) ≢ x)) × (0 + x ≤ ((x * 2) ^ 1)) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG002 | `requires { 0 + ((x % 3) / x) ≡ 2 }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG002 | `requires { ((0 + 1 ≡ ((3 * 3) % (2 - 0))) × (0 + (x - (x * 0)) ≢ ((x + 2) - (1 * 2)))) × ((0 + 3 ≢ (2 % (0 - x))) × (0 + ((0 * 3) % 3) ≤ 2)) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG001 | `ensures { ((0 + result ≤ 3) ⊎ (0 + (result - (result * 2)) ≤ ((x * result) - (result % x)))) ⊎ (0 + ((result / result) - (result ^ 1)) ≤ 1) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG001 | `ensures { (0 + ((2 ^ 0) ^ 2) ≤ (0 / (1 + result))) ⊎ ((0 + ((x - 1) - (x + result)) ≢ 2) ⊎ (0 + result < ((3 + 2) % (result + 2)))) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG001 | `ensures { 0 + ((x - x) + (x / 0)) ≡ ((1 - result) / (3 * result)) }` | always holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG002 | `requires { ((0 + ((1 * 1) ^ 1) ≢ ((3 * x) + (x % x))) ⊎ (0 + x ≢ x)) ↔ ((0 + ((x + 3) * 3) ≤ 1) ↔ (0 + 3 ≡ 3)) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |
+| v0.9.0 | 1 | RG002 | `requires { ((0 + (x % (x / 0)) ≤ (x % (x / 0))) → (0 + x ≤ x)) × (0 + x ≡ ((3 - x) * (1 % 3))) }` | never holds | no finding | Needs algebra with `x` or `result`, such as `x * 2 - x ≡ x` |

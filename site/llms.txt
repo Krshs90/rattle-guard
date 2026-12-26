@@ -10,7 +10,9 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 - `rattle-guard scan . --diff main --new-only` lists only what a change adds or weakens
 - `rattle-guard cheat .` writes the simplest wrong code that each contract would accept
 - `rattle-guard passes .` lists the answers that a contract lets through
-- `rattle-guard suggest .` offers a stronger contract
+- `rattle-guard strength .` rates each contract by how many of 100 wrong answers it refuses
+- `rattle-guard suggest .` offers a stronger contract, and `rattle-guard fix . --contracts` writes it into the code
+- `rattle-guard scan . --prove` has AnTT prove what findings say about contracts
 - `rattle-guard prove . --diff main` has AnTT prove that a rewritten contract isn't weaker
 - `rattle-guard init --badge` sets up the check of each pull request on GitHub
 - `rattle-guard mcp .` serves these checks to a coding agent
@@ -64,3 +66,4 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 - [RG037: Code That Isn't Checked](https://krshs90.github.io/rattle-guard/rules/rg037/): Flags an item under a cfg that is never true, such as #[cfg(any())], whose contract then covers nothing, and a #[path] that takes a module from outside…
 - [RG038: File Not Read to Its End](https://krshs90.github.io/rattle-guard/rules/rg038/): Flags a comment, string or bracket that never closes, or a closing bracket with no partner. What comes after it was skipped, or may be read wrong, so a…
 - [RG039: Limit That Doesn't Bind](https://krshs90.github.io/rattle-guard/rules/rg039/): Flags an entry of specs/Allows.antt that names main. The table limits what other functions may do, and Rattle doesn't apply it to main. The entry looks…
+- [RG040: Contract No Answer Meets](https://krshs90.github.io/rattle-guard/rules/rg040/): Flags a contract that AnTT proves no answer can meet, whatever the input. The function can then only loop or panic, and without #[total] its proof may…

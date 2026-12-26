@@ -617,6 +617,7 @@ fn suggest(chars: &[char], f: &passes::Function, examples: &[Example]) -> Option
             call,
             answers,
             tried_all,
+            ..
         } => {
             let tried = if tried_all {
                 ""

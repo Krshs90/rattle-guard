@@ -6,6 +6,7 @@ mod deps;
 mod digest;
 mod eval;
 mod expr;
+mod fix;
 mod git;
 mod json;
 mod lexer;
@@ -23,6 +24,7 @@ mod scanner;
 mod scoring;
 mod setup;
 mod specs;
+mod strength;
 mod suggest;
 
 use std::env;
@@ -37,7 +39,7 @@ use model::Severity;
 use output::text::visible;
 use review::write_file;
 use rules::{RULES, RULES_URL};
-use scanner::{scan_path, scan_path_with_options, ScanOptions};
+use scanner::{scan_path_with_options, ScanOptions};
 
 fn main() -> ExitCode {
     // Windows gives the main thread 1 MB, which a long clause could use up.
@@ -72,6 +74,8 @@ fn run() -> ExitCode {
         "explain" => cmd_explain(&args[1..]),
         "review" => cmd_review(&args[1..]),
         "passes" => cmd_passes(&args[1..]),
+        "fix" => cmd_fix(&args[1..]),
+        "strength" => cmd_strength(&args[1..]),
         "says" => cmd_says(&args[1..]),
         "suggest" => cmd_suggest(&args[1..]),
         "cheat" => cmd_cheat(&args[1..]),
@@ -152,7 +156,11 @@ struct ScanArgs {
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
+    min_strength: Option<u32>,
     fail_on: Option<Severity>,
+    write: bool,
+    allow_dirty: bool,
+    contracts: bool,
     strict: bool,
     no_color: bool,
     all: bool,
@@ -178,7 +186,11 @@ impl ScanArgs {
             baseline: None,
             write_baseline: None,
             min_score: None,
+            min_strength: None,
             fail_on: None,
+            write: false,
+            allow_dirty: false,
+            contracts: false,
             strict: false,
             no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
             all: false,
@@ -262,6 +274,18 @@ impl ScanArgs {
                         }
                     };
                 }
+                "--min-strength" => {
+                    let text = value("a number between 1 and 100")?;
+                    out.min_strength = match text.parse::<u32>() {
+                        Ok(v) if (1..=100).contains(&v) => Some(v),
+                        _ => {
+                            return Err(format!(
+                                "invalid --min-strength '{}'; expected 1..=100",
+                                visible(&text)
+                            ))
+                        }
+                    };
+                }
                 "--fail-on" => {
                     let text = value("a severity (critical|high|medium|low|info)")?;
                     out.fail_on = Some(
@@ -269,6 +293,9 @@ impl ScanArgs {
                             .ok_or_else(|| format!("invalid --fail-on '{}'", visible(&text)))?,
                     );
                 }
+                "--write" => out.write = true,
+                "--allow-dirty" => out.allow_dirty = true,
+                "--contracts" => out.contracts = true,
                 "--strict" => out.strict = true,
                 "--no-color" => out.no_color = true,
                 "--all" => out.all = true,
@@ -332,6 +359,7 @@ impl ScanArgs {
             diff_base: self.diff.clone(),
             new_only: self.new_only,
             baseline,
+            facts: None,
         })
     }
 }
@@ -366,7 +394,14 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
-    let opts = args.options()?;
+    if args.min_strength.is_some() {
+        return Err("--min-strength is for `rattle-guard strength`".into());
+    }
+    let mut opts = args.options()?;
+    if args.prove || args.antt.is_some() {
+        let prover = prove::Prover::find(args.antt.as_deref())?;
+        opts.facts = Some(prove::facts(Path::new(&args.target), &opts, &prover)?);
+    }
     let mut report = scan_path_with_options(Path::new(&args.target), &opts)
         .map_err(|e| visible(&e.to_string()))?;
 
@@ -473,6 +508,79 @@ fn cmd_passes(args: &[String]) -> ExitCode {
         });
         let opened = found.opened.is_some_and(|o| !o.is_empty());
         Ok(ExitCode::from(u8::from(args.strict && opened)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_fix(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let target = Path::new(&args.target);
+        let found =
+            fix::find(target, &opts, args.contracts).map_err(|e| visible(&e.to_string()))?;
+        if args.write {
+            found.write(target, &opts, args.allow_dirty)?;
+        }
+        match args.format.as_str() {
+            "json" => emit(&found.json(args.write)),
+            "pretty" => {
+                if !args.write {
+                    let dir = if target.is_dir() {
+                        target
+                    } else {
+                        target.parent().unwrap_or(target)
+                    };
+                    let is_terminal = std::io::stdout().is_terminal();
+                    emit(&found.patch(&git::prefix(dir), is_terminal, !args.no_color));
+                }
+                eprint!("{}", found.summary(args.write));
+            }
+            _ => return Err("`fix` prints pretty or json".into()),
+        }
+        Ok(ExitCode::from(u8::from(
+            args.strict && !args.write && !found.is_empty(),
+        )))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_strength(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        // Only what the contracts of the changed files say now.
+        let now = ScanOptions {
+            diff_base: None,
+            ..opts
+        };
+        let found =
+            passes::run(Path::new(&args.target), &now).map_err(|e| visible(&e.to_string()))?;
+        let rated = strength::of(&found);
+        emit(&match args.format.as_str() {
+            "json" => rated.json(),
+            "pretty" => rated.text(&args.target, args.all),
+            _ => return Err("`strength` prints pretty or json".into()),
+        });
+        let too_weak = args.min_strength.map_or(0, |least| rated.below(least));
+        if too_weak > 0 {
+            eprintln!("error: {too_weak} contract(s) refuse less than --min-strength asks for");
+        }
+        Ok(ExitCode::from(u8::from(too_weak > 0)))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -741,7 +849,12 @@ fn cmd_badge(args: &[String]) -> ExitCode {
         }
     }
 
-    let report = match scan_path(Path::new(&target)) {
+    let report = ScanArgs::parse(&["--".to_string(), target.clone()])
+        .and_then(|mut args| args.options())
+        .and_then(|opts| {
+            scan_path_with_options(Path::new(&target), &opts).map_err(|e| visible(&e.to_string()))
+        });
+    let report = match report {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
@@ -752,7 +865,7 @@ fn cmd_badge(args: &[String]) -> ExitCode {
     if svg {
         println!("{}", output::markdown::render_svg_badge(&report));
     } else {
-        let url = output::markdown::badge_url(&report);
+        let url = output::markdown::dated_badge_url(&report);
         let link = setup::audit_link(Path::new(&target));
         println!("[![rattle-guard]({url})]({link})");
     }
@@ -792,6 +905,12 @@ COMMANDS:
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
+    strength [PATH]  How much of what is wrong each contract refuses, as a number.
+                     --min-strength N exits 1 if one refuses less than N of 100
+    fix [PATH]       Show the changes that need no judgement, as a patch: slips in
+                     names, and characters that nobody can see. --write makes them.
+                     With --contracts, also full contracts taken from the code.
+                     --strict exits 1 if there is anything to fix
     cheat [PATH]     Write wrong code that a contract would still accept. With
                      --prove, AnTT proves that it does. --strict exits 1 if
                      there is any
@@ -828,6 +947,8 @@ SCAN OPTIONS:
         --min-score <N>          Exit 1 if the score is below N (0..=100)
         --fail-on <SEV>          Exit 1 at SEV or worse (critical|high|medium|low|info)
         --strict                 Exit 1 on any finding of low or worse
+        --prove                  Have AnTT prove findings about what contracts mean, and
+                                 find more. Needs AnTT, as `prove` does
         --all                    Print every finding, those in tests too, not the first
                                  10 of each rule
         --no-color               No colors

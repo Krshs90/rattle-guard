@@ -525,3 +525,20 @@ allowances = [ ("main", calls_named [ "read" ]) ]
 fn main()
     spec { λ run. limited_to (λ _. calls_named [ "read" ]) this-clauses run }
 ```
+
+---
+
+<a id="rg040"></a>
+
+## `RG040` — Contract No Answer Meets (**HIGH**)
+
+Flags a contract that AnTT proves no answer can meet, whatever the input. The function can then only loop or panic, and without `#[total]` its proof may still pass. Only `scan --prove` reports it, since it takes a proof to know.
+
+**Bad:**
+```rust
+pub fn half(x: u32) -> u32
+    ensures { result * 2 ≡ x * 2 + 1 }
+{ .. }
+```
+
+**Good:** Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.

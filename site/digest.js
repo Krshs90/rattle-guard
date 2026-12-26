@@ -56,6 +56,7 @@ const ORDER = [
   ["RG032", "it never returns, so any contract holds"],
   ["RG001", "this contract is met by any code"],
   ["RG002", "no call can meet this, so the proof says nothing"],
+  ["RG040", "no right answer meets this contract"],
   ["RG021", "this contract doesn't test what it seems to test"],
   ["RG030", "this asks callers for something that they can't promise"],
   ["RG020", "contracts that cite this say nothing"],
