@@ -16,6 +16,7 @@ mod history;
 mod hook;
 mod implies;
 mod json;
+mod label;
 mod lexer;
 mod lsp;
 mod mcp;
@@ -35,6 +36,7 @@ mod signoff;
 mod specs;
 mod strength;
 mod suggest;
+mod supply;
 
 use std::env;
 use std::fs;
@@ -101,6 +103,7 @@ fn run() -> ExitCode {
         "init" => cmd_init(&args[1..]),
         "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
+        "label" => cmd_label(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
         other => {
             eprintln!("error: unknown command '{other}'\n");
@@ -1079,6 +1082,61 @@ fn cmd_badge(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_label(args: &[String]) -> ExitCode {
+    let mut target = None;
+    let mut name = None;
+    let mut is_svg = false;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--svg" => is_svg = true,
+            "--name" => match rest.next() {
+                Some(given) => name = Some(given.clone()),
+                None => {
+                    eprintln!("error: '--name' needs a name");
+                    return ExitCode::from(2);
+                }
+            },
+            flag if flag.starts_with('-') => {
+                eprintln!("error: unknown option '{}'", visible(flag));
+                return ExitCode::from(2);
+            }
+            pos => target = Some(pos.to_string()),
+        }
+    }
+    let target = target.unwrap_or_else(|| ".".to_string());
+    let path = Path::new(&target);
+    let found = ScanArgs::parse(&["--".to_string(), target.clone()])
+        .and_then(|mut args| args.options())
+        .and_then(|opts| {
+            let read = || -> std::io::Result<_> {
+                let compiler = label::compiler(path, &opts)?;
+                Ok((scan_path_with_options(path, &opts)?, compiler))
+            };
+            read().map_err(|e| visible(&e.to_string()))
+        });
+    let (report, compiler) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let name = name.unwrap_or_else(|| {
+        std::fs::canonicalize(path)
+            .ok()
+            .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| target.clone())
+    });
+    let (name, compiler) = (visible(&name), visible(&compiler));
+    if is_svg {
+        print!("{}", label::svg(&report, &name, &compiler));
+    } else {
+        print!("{}", label::text(&report, &name, &compiler));
+    }
+    ExitCode::SUCCESS
+}
+
 fn print_rules() {
     let mut out = format!("rattle-guard {} — rules\n\n", scanner::TOOL_VERSION);
     for r in RULES {
@@ -1153,6 +1211,8 @@ COMMANDS:
                      Needs --diff REF. --links URL makes the places links
     badge [PATH]     Print a Markdown badge that links to a check of the
                      repository in the browser (or --svg)
+    label [PATH]     The proof facts of a project on one card: contracts, axioms,
+                     foreign code and which compiler. --svg for a picture, --name NAME
 
 SCAN OPTIONS:
     -f, --format <FMT>           {FORMATS} (default: pretty)

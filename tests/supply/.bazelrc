@@ -1,0 +1,7 @@
+build --remote_cache=grpc://cache.example:9092
+build:rbe --remote_executor=grpcs://builds.example --remote_cache=
+build --remote_cache=http://localhost:8080
+build --override_module=rattle=../rattle/rattle
+build --override_module=rattle=%workspace%/third_party/rattle
+# build --remote_cache=http://off.example
+build --override_module=other=/x

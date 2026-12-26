@@ -12,7 +12,8 @@ import { COMPARED } from "./compare_passes.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { readFirst, shorten } = await import("../site/digest.js");
-const { RULES, auditFiles, isLeftOut, isScannablePath, readSettings } = await import("../site/engine.js");
+const { compilerIn, labelSvg } = await import("../site/label.js");
+const { RULES, TOOLS, auditFiles, isLeftOut, isScannablePath, readSettings } = await import("../site/engine.js");
 const exe = process.platform === "win32" ? ".exe" : "";
 const binary = ["release", "debug"]
   .map((p) => join(root, "target", p, `rattle-guard${exe}`))
@@ -72,7 +73,7 @@ if (cliRules.join("\n") !== webRules.join("\n")) {
   fail(`rule lists differ:\n${cliRules.join("\n")}\n---\n${webRules.join("\n")}`);
 }
 
-const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", ...process.argv.slice(2)];
+const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", "tests/supply", ...process.argv.slice(2)];
 for (const dir of dirs) {
   const path = resolve(root, dir);
   const cli = JSON.parse(run("scan", path, "--format", "json", "--all"));
@@ -108,6 +109,11 @@ for (const dir of dirs) {
     const cliTop = short.read_first.map((f) => `${f.rule} ${f.file}:${f.line} ${f.why}`).join("\n");
     if (!isPartial && (said(short.findings, "rule_id") !== said(page.findings, "ruleId") || top !== cliTop)) {
       fail(`${dir}: the short reports differ:\n${cliTop}\n---\n${top}`);
+      continue;
+    }
+    const label = labelSvg(web, "x", compilerIn(tree, TOOLS));
+    if (!isPartial && run("label", path, "--svg", "--name", "x") !== label) {
+      fail(`${dir}: the labels differ:\n${label}`);
       continue;
     }
     console.log(`ok   ${dir}: ${cli.findings.length} findings, ${cli.grade}`);

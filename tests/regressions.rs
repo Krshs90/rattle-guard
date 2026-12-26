@@ -2671,3 +2671,103 @@ fn a_change_that_weakens_ci_is_found() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(rules(&dir.0, &diff), ["RG043(1)", "RG043(1)"]);
 }
+
+/// Each file of `tests/supply` with one thing about what checks the proofs.
+#[test]
+fn a_compiler_from_elsewhere_is_found() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/supply"));
+    let json = String::from_utf8(scan(dir, &["--all"]).stdout).unwrap();
+    let mut found: Vec<String> = json
+        .split("\"rule_id\": \"")
+        .skip(1)
+        .map(|part| {
+            let of = |key: &str| {
+                let at = part.find(&format!("\"{key}\": ")).unwrap() + key.len() + 4;
+                let rest = part[at..].trim_start_matches('"');
+                rest[..rest.find(['"', ',']).unwrap()].to_string()
+            };
+            format!("{} {}:{} {}", &part[..5], of("file"), of("line"), of("severity"))
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "RG005 antt-project.json:3 high",
+            "RG045 .bazeliskrc:2 high",
+            "RG045 .bazeliskrc:4 high",
+            "RG045 .bazelrc:4 low",
+            "RG045 .bazelversion:1 high",
+            "RG045 .gitmodules:3 low",
+            "RG045 MODULE.bazel:8 high",
+            "RG045 MODULE.bazel:8 high",
+            "RG045 MODULE.bazel:8 low",
+            "RG045 deep/x/more.MODULE.bazel:1 low",
+            "RG045 deep/x/more.MODULE.bazel:6 low",
+            "RG045 deep/x/more.MODULE.bazel:7 high",
+            "RG045 deep/x/more.MODULE.bazel:8 high",
+            "RG045 tools/bazel:1 low",
+            "RG046 .bazelrc:1 medium",
+            "RG046 .bazelrc:2 low",
+            "RG046 .bazelrc:3 low",
+        ]
+    );
+}
+
+#[test]
+fn a_change_that_lets_more_in_is_found() {
+    let module = "bazel_dep(name = \"rattle\")\ngit_override(\n    module_name = \"rattle\",\n    commit = \"aaaa\",\n    remote = \"https://github.com/anthropics/rattle.git\",\n)\n";
+    let table = "allowances = [\n  (\"\", no_more),\n  (\"io\", calls_named [ \"read\" ]),\n  (\"io::deep\", no_more),\n  (\"heap\", allocations),\n]\n";
+    let build = "rattle_binary(\n    name = \"x\",\n    cc_deps = [\":a\"],\n)\n";
+    let dir = Dir::new(
+        "more",
+        &[
+            ("MODULE.bazel", module),
+            ("specs/Allows.antt", table),
+            ("BUILD.bazel", build),
+        ],
+    );
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    let diff = ["--diff", "HEAD", "--new-only"];
+    let write = |file: &str, text: String| std::fs::write(dir.0.join(file), text).unwrap();
+    assert!(rules(&dir.0, &diff).is_empty());
+
+    write(
+        "MODULE.bazel",
+        format!("bazel_dep(name = \"evil\")\n{module}").replace("aaaa", "bbbb"),
+    );
+    assert_eq!(rules(&dir.0, &diff), ["RG048(1)", "RG045(3)"]);
+    write("MODULE.bazel", module.to_string());
+
+    write("BUILD.bazel", build.replace("\":a\"", "\":a\", \":b\""));
+    assert_eq!(rules(&dir.0, &diff), ["RG048(3)"]);
+    write("BUILD.bazel", build.to_string());
+
+    for (from, to, expected) in [
+        ("\"read\"", "\"read\", \"write\"", vec!["RG047(3)"]),
+        ("  (\"io::deep\", no_more),\n", "", vec!["RG047(1)"]),
+        ("no_more),\n  (\"io\"", "heap_aborts),\n  (\"io\"", vec!["RG047(2)"]),
+        ("allocations", "unrestricted", vec!["RG047(5)"]),
+        // Less than before, or the same in other words.
+        ("allocations", "fallible_allocations", vec![]),
+        ("calls_named [ \"read\" ]", "no_more", vec![]),
+        ("  (\"io::deep\"", "  -- the rest\n  (\"io::deep\"", vec![]),
+        ("  (\"heap\", ", "  (\"new\", no_more),\n  (\"heap\", ", vec![]),
+    ] {
+        let changed = table.replacen(from, to, 1);
+        assert_ne!(changed, table);
+        write("specs/Allows.antt", changed);
+        assert_eq!(rules(&dir.0, &diff), expected, "{to}");
+    }
+}

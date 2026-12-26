@@ -1,0 +1,8 @@
+archive_override(
+    module_name = "rattle",
+    strip_prefix = "rattle-main/rattle",
+    urls = ["https://github.com/anthropics/rattle/archive/refs/heads/main.zip"],
+)
+local_path_override(module_name = "rattle", path = "../../../rattle")
+single_version_override(module_name = "rattle", registry = "https://registry.example")
+archive_override(module_name = "rattle", url = "https://github.com/anthropics/rattle.evil.example/x.zip", integrity = "sha256-x")

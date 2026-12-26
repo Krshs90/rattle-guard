@@ -14,6 +14,11 @@ It watches the CI that runs the proofs, and says which fields a contract leaves 
 ### Added
 - **RG043, a weaker check in CI.** With `--diff`, it finds a change that takes a proof build or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for. It reads the settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite and Jenkins. The hook for Claude Code tells the agent too.
 - **RG044, a field that nothing describes.** A contract that says `self.new.count ≡ 0` says nothing of the other fields, so the function may change them. It names those that are left open.
+- **RG045, a compiler from elsewhere.** A verdict is worth as much as the compiler that gave it. This finds a fork or a patch of Rattle, a Bazel from somewhere else, a script at `tools/bazel`, and a compiler that no commit pins. With `--diff`, it says when a change moves Rattle to another commit.
+- **RG046, proofs from a shared cache.** A `.bazelrc` with a remote cache or remote machines can count a proof as checked that never was.
+- **RG047, a function that may do more.** With `--diff`, it works out what `specs/Allows.antt` allows each function before and after, and names those that gained a system call or the heap.
+- **RG048, new code that no proof covers.** With `--diff`, it names each Bazel module and each C or Rust library that a change adds.
+- RG005 reads the `axioms` of an `antt-project.json`.
 - RG042 for contracts in the Rust dialect, and for functions in assembly.
 - RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.
 - [A chart of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on 1,064 changes that none had seen, from v0.1.1 on.

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG045: Compiler From Elsewhere in Rattle</title>
+  <meta name="description" content="Flags what makes another program than Anthropic&#x27;s Rattle and Bazel check the proofs. A verdict is only as good as the compiler that gave it. It looks in…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg045/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG045: Compiler From Elsewhere in Rattle" />
+  <meta property="og:description" content="Flags what makes another program than Anthropic&#x27;s Rattle and Bazel check the proofs. A verdict is only as good as the compiler that gave it. It looks in…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg045/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG045 <span class="rule-sev is-high">high</span></p>
+      <h1>Compiler From Elsewhere</h1>
+      <div class="rule-body">
+        <p>Flags what makes another program than Anthropic's Rattle and Bazel check the proofs. A verdict is only as good as the compiler that gave it. It looks in <code>MODULE.bazel</code>, <code>.bazelrc</code>, <code>.bazelversion</code>, <code>.bazeliskrc</code>, <code>.gitmodules</code> and for a script at <code>tools/bazel</code>.</p>
+        <p>| What it finds | Severity |
+|---|---|
+| Rattle from another address than <code>github.com/anthropics/rattle</code>, or from another registry | high |
+| <code>patches</code> or <code>patch_cmds</code> on Rattle | high |
+| Bazel from a fork or a mirror | high |
+| Rattle at a branch, or an archive with no checksum | low |
+| Rattle in a folder outside the project, so nothing says which version it is | low |
+| A script at <code>tools/bazel</code>, which Bazelisk runs in place of Bazel | low |
+| With <code>--diff</code>: a change that moves Rattle to another commit | low |</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>git_override(
+    module_name = &quot;rattle&quot;,
+    branch = &quot;faster&quot;,
+    remote = &quot;https://github.com/someone/rattle.git&quot;,
+    strip_prefix = &quot;rattle&quot;,
+)</code></pre>
+        <p><strong>Good:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>git_override(
+    module_name = &quot;rattle&quot;,
+    commit = &quot;3237c1496bb7566637d2bacf51c67d8c984d4e56&quot;,
+    remote = &quot;https://github.com/anthropics/rattle.git&quot;,
+    strip_prefix = &quot;rattle&quot;,
+)</code></pre>
+        <p>GitHub also serves the commits of a fork under the address of the original. So a <code>commit</code> may name code that Anthropic never merged, and only a look at Rattle's history shows that. A scan uses no network, so it only asks you to look.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG045</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg044/"><span>Before</span>RG044 Field That Nothing Describes</a><a href="../rg046/"><span>Next</span>RG046 Proofs From a Shared Cache</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

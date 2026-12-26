@@ -51,7 +51,9 @@ const ORDER = [
   ["RG029", "this change edits what the audit looks at"],
   ["RG015", "this change lets the function do more than before"],
   ["RG041", "nobody has approved this contract as it is now"],
+  ["RG043", "this change lets CI pass without the check"],
   ["RG003", "nothing that this target builds is proved"],
+  ["RG045", "a verdict is worth what its compiler is worth"],
   ["RG019", "these modules aren't proved, so their contracts are only claims"],
   ["RG006", "a proof or a body isn't finished"],
   ["RG032", "it never returns, so any contract holds"],
@@ -66,8 +68,10 @@ const ORDER = [
   ["RG013", "this lets the function panic at any time"],
   ["RG036", "Rattle takes this on trust, and it says very little"],
   ["RG005", "an axiom that is false would undo every proof"],
+  ["RG047", "this change lets the function reach further"],
   ["RG037", "nothing checks this code"],
   ["RG035", "these proofs may never run"],
+  ["RG046", "a proof here may never have been checked"],
   ["RG028", "contracts mean something else now, with no edit to them"],
   ["RG027", "two different values count as equal here"],
   ["RG039", "this limit on `main` limits nothing"],
@@ -76,6 +80,7 @@ const ORDER = [
   ["RG004", "one false contract on foreign code would undo every proof"],
   ["RG007", "the verdict rests on these axioms"],
   ["RG022", "this contract was rewritten, so check it says as much"],
+  ["RG048", "no proof covers what this change adds"],
 ];
 // An example or a test can be wrong on purpose.
 const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "examples", "fixtures"].includes(seg));

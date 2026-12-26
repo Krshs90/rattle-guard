@@ -627,3 +627,98 @@ impl Cart {
 ```
 
 A clause that has the whole of `self.new` says something of every field, so it is no finding.
+
+---
+
+<a id="rg045"></a>
+
+## `RG045` — Compiler From Elsewhere (**HIGH**)
+
+Flags what makes another program than Anthropic's Rattle and Bazel check the proofs. A verdict is only as good as the compiler that gave it. It looks in `MODULE.bazel`, `.bazelrc`, `.bazelversion`, `.bazeliskrc`, `.gitmodules` and for a script at `tools/bazel`.
+
+| What it finds | Severity |
+|---|---|
+| Rattle from another address than `github.com/anthropics/rattle`, or from another registry | high |
+| `patches` or `patch_cmds` on Rattle | high |
+| Bazel from a fork or a mirror | high |
+| Rattle at a branch, or an archive with no checksum | low |
+| Rattle in a folder outside the project, so nothing says which version it is | low |
+| A script at `tools/bazel`, which Bazelisk runs in place of Bazel | low |
+| With `--diff`: a change that moves Rattle to another commit | low |
+
+**Bad:**
+```python
+git_override(
+    module_name = "rattle",
+    branch = "faster",
+    remote = "https://github.com/someone/rattle.git",
+    strip_prefix = "rattle",
+)
+```
+
+**Good:**
+```python
+git_override(
+    module_name = "rattle",
+    commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    remote = "https://github.com/anthropics/rattle.git",
+    strip_prefix = "rattle",
+)
+```
+
+GitHub also serves the commits of a fork under the address of the original. So a `commit` may name code that Anthropic never merged, and only a look at Rattle's history shows that. A scan uses no network, so it only asks you to look.
+
+---
+
+<a id="rg046"></a>
+
+## `RG046` — Proofs From a Shared Cache (**MEDIUM**)
+
+Flags a `.bazelrc` that takes results from a remote cache, or runs the checks on other machines. Rattle [doesn't defend against a forged cache](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary), so whoever can write there can hand a build a proof that never passed. It is low when the address uses encryption or is on the same machine.
+
+**Bad:**
+```
+build --remote_cache=grpc://cache.example:9092
+```
+
+**Good:**
+```
+build:fast --remote_cache=grpcs://cache.example
+```
+
+A cache is no mistake by itself. For a release, check the proofs once without it: `bazel build --remote_cache= --remote_executor= //...`.
+
+---
+
+<a id="rg047"></a>
+
+## `RG047` — Function May Do More (**MEDIUM**)
+
+Only with `--diff`. A crate's `specs/Allows.antt` says which system calls each function may make, and if it may use the heap. This flags a change that lets a function do more than before. It works out what the table says of each path, so it also sees an entry that is gone, where a wider one takes over.
+
+**Bad:**
+```antt
+  ("config::load", unrestricted),   -- was: calls_named [ "openat", "read", "close" ]
+```
+
+**Good:**
+```antt
+  ("config::load", calls_named [ "openat", "read", "close" ]),
+```
+
+---
+
+<a id="rg048"></a>
+
+## `RG048` — New Code That No Proof Covers (**LOW**)
+
+Only with `--diff`. Flags a change that adds a Bazel module in `MODULE.bazel`, or a label in `cc_deps` or `rust_deps`. A Bazel module can run code that changes how proofs are checked, even if no target uses it. And C or Rust code can do anything at all in a program whose own code is proved.
+
+**Bad:**
+```python
+bazel_dep(name = "handy_rules", version = "0.1")
+```
+
+**Good:** a copy of the files that you need, under a build file of your own, so that a reviewer sees them.
+
+It is a note for the reviewer. Adding a module isn't wrong by itself.

@@ -25,6 +25,7 @@ use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
+use crate::supply;
 use crate::specs::Specs;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -206,8 +207,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 strays = Strays::pick(old, new, &gone, &came);
             }
             SourceKind::Antt => check_spec_changes(rel, &old, content, &mut findings),
-            SourceKind::Bazel => check_target_changes(&old, content, &mut findings),
-            _ => {}
+            SourceKind::Bazel => {
+                check_target_changes(&old, content, &mut findings);
+                supply::compare(rel, &old, content, &mut findings);
+            }
+            SourceKind::Setup => supply::compare(rel, &old, content, &mut findings),
+            SourceKind::VerdictAxioms => {}
         }
         strays.renamed = renamed;
         Ok((metrics, findings, strays))
@@ -609,6 +614,8 @@ enum SourceKind {
     Antt,
     Bazel,
     VerdictAxioms,
+    /// What chooses the compiler and Bazel, as `supply` reads it.
+    Setup,
 }
 
 impl SourceKind {
@@ -623,6 +630,7 @@ impl SourceKind {
                 Some(Self::Bazel)
             }
             _ if name.ends_with(".verdict.axioms") => Some(Self::VerdictAxioms),
+            _ if supply::is_read(path) => Some(Self::Setup),
             _ => None,
         }
     }
@@ -706,8 +714,14 @@ fn analyze(
         SourceKind::Antt => analyze_antt(file, raw, specs, metrics, findings),
         SourceKind::Bazel => analyze_bazel(file, raw, metrics, findings),
         SourceKind::VerdictAxioms => analyze_verdict_axioms(file, raw, metrics, findings),
+        SourceKind::Setup => supply::check(file, raw, metrics, findings),
     }
-    if kind != SourceKind::VerdictAxioms {
+    let is_code = match kind {
+        SourceKind::VerdictAxioms => false,
+        SourceKind::Setup => supply::is_starlark(file),
+        _ => true,
+    };
+    if is_code {
         check_hidden_text(kind, file, raw, findings);
         check_unread(kind, file, raw, findings);
     }
@@ -761,7 +775,9 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
             &mut CrateMetrics::default(),
             &mut found,
         );
-        found.retain(|f| TRUST_RULES.contains(&f.rule_id) || f.rule_id == "RG006");
+        found.retain(|f| {
+            TRUST_RULES.contains(&f.rule_id) || matches!(f.rule_id, "RG006" | "RG045" | "RG046")
+        });
         found
     };
     let mut known = Baseline::from_findings(&of(old));
@@ -770,7 +786,11 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
     findings.append(&mut added);
     match kind {
         SourceKind::Antt => check_spec_changes(file, old, new, &mut findings),
-        SourceKind::Bazel => check_target_changes(old, new, &mut findings),
+        SourceKind::Bazel => {
+            check_target_changes(old, new, &mut findings);
+            supply::compare(file, old, new, &mut findings);
+        }
+        SourceKind::Setup => supply::compare(file, old, new, &mut findings),
         _ => {}
     }
     findings
@@ -1279,6 +1299,10 @@ fn says(text: &str) -> Vec<Vec<String>> {
 }
 
 fn check_spec_changes(file: &str, old_raw: &str, new_raw: &str, findings: &mut Vec<Finding>) {
+    if supply::is_table(file) {
+        supply::compare(file, old_raw, new_raw, findings);
+        return;
+    }
     if !file.split('/').any(|seg| seg == "specs") {
         check_other_definitions(file, old_raw, new_raw, findings);
         return;
@@ -2710,6 +2734,9 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     let code = clean_bazel(raw, true);
     let line_of = lines_of(&code);
     let names = Names::of(&code);
+    if file.ends_with(".bazelrc") {
+        supply::check_options(file, raw, findings);
+    }
     let mut push = |rule: &'static str, line: usize, message: String| {
         let snippet = raw_lines.get(line - 1).copied().unwrap_or("");
         push_finding(findings, rule, file, line, 1, snippet, message);

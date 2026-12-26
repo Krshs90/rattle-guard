@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = join(here, "../../site");
 mkdirSync(join(here, "engine"), { recursive: true });
-for (const name of ["cheat.js", "engine.js", "eval.js", "passes.js", "says.js", "specs.js", "suggest.js"]) copyFileSync(join(site, name), join(here, "engine", name));
+for (const name of ["cheat.js", "engine.js", "eval.js", "passes.js", "says.js", "specs.js", "suggest.js", "supply.js"]) copyFileSync(join(site, name), join(here, "engine", name));
 writeFileSync(join(here, "engine/package.json"), '{ "type": "module" }\n');
 copyFileSync(join(here, "../../LICENSE"), join(here, "LICENSE"));
 

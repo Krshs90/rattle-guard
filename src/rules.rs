@@ -390,6 +390,42 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
         remediation: "Say what happens to the others, as in `cart.new ≡ record cart.old { count = 0; }`, which keeps every field that it doesn't name.",
     },
+    RuleDef {
+        id: "RG045",
+        title: "Compiler From Elsewhere",
+        severity: Severity::High,
+        category: Category::BuildVerification,
+        summary: "What checks the proofs isn't Anthropic's Rattle and Bazel at a fixed version: a fork, a patch, a wrapper at `tools/bazel`, or whatever is in a folder outside the project.",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'Any module that you depend on can run code that changes our rules or the checked results, .. So it can make any claim pass'",
+        remediation: "Take Rattle from `https://github.com/anthropics/rattle.git` with a full `commit`, and Bazel from its own releases. If a fork is on purpose, say in the README what it changes.",
+    },
+    RuleDef {
+        id: "RG046",
+        title: "Proofs From a Shared Cache",
+        severity: Severity::Medium,
+        category: Category::BuildVerification,
+        summary: "A `.bazelrc` takes results from a remote cache, or runs the checks on other machines, so a proof can count as checked though this machine never checked it.",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'We don't defend against forged, stale or corrupted files and caches'",
+        remediation: "Check the proofs without it before a release, with `--remote_cache= --remote_executor=`. Let only CI on the main branch write to the cache, and use `grpcs://` or `https://`.",
+    },
+    RuleDef {
+        id: "RG047",
+        title: "Function May Do More",
+        severity: Severity::Medium,
+        category: Category::SpecSoundness,
+        summary: "Compared against the `--diff` base ref, an entry of `specs/Allows.antt` lets a function make more system calls or use the heap where it couldn't, or is gone.",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'The others .. make only the system calls that their table names'",
+        remediation: "Check that the function needs what it may do now. Name the calls, as in `calls_named [ \"read\" ]`, rather than `unrestricted`.",
+    },
+    RuleDef {
+        id: "RG048",
+        title: "New Code That No Proof Covers",
+        severity: Severity::Low,
+        category: Category::BuildVerification,
+        summary: "Compared against the `--diff` base ref, a build adds a Bazel module, or C or Rust code that a target is linked with.",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'A hostile Bazel module. Any module that you depend on can run code that changes our rules or the checked results'",
+        remediation: "Read what it adds, or let a person approve it. Copy an untrusted library's files under a build file of your own instead.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

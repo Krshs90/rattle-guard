@@ -1,0 +1,5 @@
+{
+  "name": "x",
+  "axioms": ["Prim.Axiom.lem", "lib.M.f"],
+  "native-extensions": ["nat"]
+}

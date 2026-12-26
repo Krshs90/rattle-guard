@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG047: Function May Do More in Rattle</title>
+  <meta name="description" content="Only with --diff. A crate&#x27;s specs/Allows.antt says which system calls each function may make, and if it may use the heap. This flags a change that lets a…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg047/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG047: Function May Do More in Rattle" />
+  <meta property="og:description" content="Only with --diff. A crate&#x27;s specs/Allows.antt says which system calls each function may make, and if it may use the heap. This flags a change that lets a…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg047/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG047 <span class="rule-sev is-warn">medium</span></p>
+      <h1>Function May Do More</h1>
+      <div class="rule-body">
+        <p>Only with <code>--diff</code>. A crate's <code>specs/Allows.antt</code> says which system calls each function may make, and if it may use the heap. This flags a change that lets a function do more than before. It works out what the table says of each path, so it also sees an entry that is gone, where a wider one takes over.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>  (&quot;config::load&quot;, unrestricted),   -- was: calls_named [ &quot;openat&quot;, &quot;read&quot;, &quot;close&quot; ]</code></pre>
+        <p><strong>Good:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>  (&quot;config::load&quot;, calls_named [ &quot;openat&quot;, &quot;read&quot;, &quot;close&quot; ]),</code></pre>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG047</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg046/"><span>Before</span>RG046 Proofs From a Shared Cache</a><a href="../rg048/"><span>Next</span>RG048 New Code That No Proof Covers</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

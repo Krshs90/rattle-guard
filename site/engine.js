@@ -1,4 +1,5 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
+import { checkOptions, checkSetup, setupKind } from "./supply.js";
 
 export const TOOL_VERSION = "0.12.0";
 
@@ -338,6 +339,38 @@ export const RULES = [
     category: "Spec Soundness",
     summary: "A `pub fn` takes a `&mut`, and its `ensures` name some of the fields after the call but not the others, so the function may leave any value in those.",
     remediation: "Say what happens to the others, as in `cart.new ≡ record cart.old { count = 0; }`, which keeps every field that it doesn't name.",
+  },
+  {
+    id: "RG045",
+    title: "Compiler From Elsewhere",
+    severity: "high",
+    category: "Build Verification",
+    summary: "What checks the proofs isn't Anthropic's Rattle and Bazel at a fixed version: a fork, a patch, a wrapper at `tools/bazel`, or whatever is in a folder outside the project.",
+    remediation: "Take Rattle from `https://github.com/anthropics/rattle.git` with a full `commit`, and Bazel from its own releases. If a fork is on purpose, say in the README what it changes.",
+  },
+  {
+    id: "RG046",
+    title: "Proofs From a Shared Cache",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "A `.bazelrc` takes results from a remote cache, or runs the checks on other machines, so a proof can count as checked though this machine never checked it.",
+    remediation: "Check the proofs without it before a release, with `--remote_cache= --remote_executor=`. Let only CI on the main branch write to the cache, and use `grpcs://` or `https://`.",
+  },
+  {
+    id: "RG047",
+    title: "Function May Do More",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "Compared against the `--diff` base ref, an entry of `specs/Allows.antt` lets a function make more system calls or use the heap where it couldn't, or is gone.",
+    remediation: "Check that the function needs what it may do now. Name the calls, as in `calls_named [ \"read\" ]`, rather than `unrestricted`.",
+  },
+  {
+    id: "RG048",
+    title: "New Code That No Proof Covers",
+    severity: "low",
+    category: "Build Verification",
+    summary: "Compared against the `--diff` base ref, a build adds a Bazel module, or C or Rust code that a target is linked with.",
+    remediation: "Read what it adds, or let a person approve it. Copy an untrusted library's files under a build file of your own instead.",
   },
 ];
 
@@ -2342,17 +2375,11 @@ function bazelTarget(rule, code, text, from, to) {
   return name === undefined ? null : { name, isProgram: rule.endsWith("_binary"), isTest, isUnproved, checks, same: [rule, ...same.sort()].join("\n") };
 }
 
-function analyzeBazel(file, raw, metrics, findings) {
-  metrics.bazelFiles += 1;
-  const targets = bazelTargets(raw);
-  const begin = findings.length;
-  const isForTests = (line) => isTestPath(file) || Boolean(targets.at(line)?.isTest);
-  const rawLines = splitLines(raw);
-  const code = cleanBazel(raw, true);
-  const resolve = bazelNames(code);
+// Gives the line of an offset in this text.
+function linesOf(code) {
   const breaks = [];
   for (let at = code.indexOf("\n"); at !== -1; at = code.indexOf("\n", at + 1)) breaks.push(at);
-  const lineOf = (at) => {
+  return (at) => {
     let [low, high] = [0, breaks.length];
     while (low < high) {
       const middle = (low + high) >> 1;
@@ -2361,6 +2388,26 @@ function analyzeBazel(file, raw, metrics, findings) {
     }
     return low + 1;
   };
+}
+
+// What `supply.js` reads these files with.
+export const TOOLS = { bazelNames, bazelSettings, cleanBazel, findWord, linesOf, splitLines, wordsOf };
+
+const setupFinding = (findings, file, rawLines) => (rule, line, message, severity) => {
+  pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
+  if (severity) findings.at(-1).severity = severity;
+};
+
+function analyzeBazel(file, raw, metrics, findings) {
+  metrics.bazelFiles += 1;
+  const targets = bazelTargets(raw);
+  const begin = findings.length;
+  const isForTests = (line) => isTestPath(file) || Boolean(targets.at(line)?.isTest);
+  const rawLines = splitLines(raw);
+  const code = cleanBazel(raw, true);
+  const resolve = bazelNames(code);
+  const lineOf = linesOf(code);
+  if (file.endsWith(".bazelrc")) checkOptions(file, raw, TOOLS, setupFinding(findings, file, rawLines));
   const push = (rule, line, message) =>
     pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
 
@@ -2488,7 +2535,8 @@ export function isScannablePath(path) {
     name === "BUILD" ||
     name.endsWith(".bzl") ||
     name.endsWith(".bazelrc") ||
-    name.endsWith(".verdict.axioms")
+    name.endsWith(".verdict.axioms") ||
+    setupKind(norm) !== ""
   );
 }
 
@@ -2603,6 +2651,12 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
       checkUnread("bazel", file, content, findings);
     } else if (name.endsWith(".verdict.axioms")) {
       analyzeVerdictAxioms(file, text, metrics, findings);
+    } else if (setupKind(file)) {
+      checkSetup(file, text, TOOLS, metrics, setupFinding(findings, file, splitLines(text)));
+      if (setupKind(file) === "module") {
+        checkHiddenText("bazel", file, content, findings);
+        checkUnread("bazel", file, content, findings);
+      }
     }
     // Nobody relies on what a test promises, and a parser's tests are often
     // broken on purpose. These stay in the report, and count for nothing.

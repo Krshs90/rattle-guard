@@ -1,0 +1,9 @@
+[submodule "third_party/rattle"]
+	path = third_party/rattle
+	url = https://github.com/someone/rattle.git
+[submodule "upstream/rattle"]
+	path = upstream/rattle
+	url = https://github.com/anthropics/rattle
+[submodule "rattle-json"]
+	path = rattle-json
+	url = https://github.com/someone/rattle-json
