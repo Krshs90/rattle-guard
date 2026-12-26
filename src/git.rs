@@ -332,6 +332,8 @@ pub fn commits(
     let out = git(dir)
         .args([
             "log",
+            // A setting of the project could name a program to check them with.
+            "--no-show-signature",
             "--no-merges",
             "--raw",
             "-r",

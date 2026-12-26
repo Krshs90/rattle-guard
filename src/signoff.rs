@@ -155,6 +155,11 @@ fn hash(contract: &Contract) -> String {
     sha256(&contract.says)
 }
 
+/// A name with a line break in it would write a line of its own.
+fn key(contract: &Contract) -> (String, String) {
+    (visible(&contract.file), contract.name.clone())
+}
+
 fn folder(target: &Path) -> PathBuf {
     if target.is_dir() {
         target.to_path_buf()
@@ -217,8 +222,7 @@ impl Reviewed {
     }
 
     fn state(&self, contract: &Contract) -> State {
-        let key = (contract.file.clone(), contract.name.clone());
-        match self.known.get(&key) {
+        match self.known.get(&key(contract)) {
             Some(hashes) if hashes.contains(&hash(contract)) => State::Read,
             Some(_) => State::Changed,
             None => State::New,
@@ -287,15 +291,11 @@ pub fn approve(
         .count();
     let mut fresh: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     for c in &wanted {
-        let key = (c.file.clone(), c.name.clone());
-        fresh.entry(key).or_default().push(hash(c));
+        fresh.entry(key(c)).or_default().push(hash(c));
     }
     reviewed.known.extend(fresh);
     // Forget those that are gone.
-    let there: BTreeSet<(String, String)> = all
-        .iter()
-        .map(|c| (c.file.clone(), c.name.clone()))
-        .collect();
+    let there: BTreeSet<(String, String)> = all.iter().map(key).collect();
     reviewed.known.retain(|key, _| there.contains(key));
     crate::review::write_file(&target.join(FILE), &reviewed.render())
         .map_err(|e| format!("can't write {FILE}: {e}"))?;
