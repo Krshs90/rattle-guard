@@ -4,18 +4,23 @@
 
 **It depends a lot on the projects.** In the latest check, on projects that rattle-guard had never seen, only 14 of the 38 findings that could be decided were right. Most of the wrong ones were examples, benchmarks, tests and code that is broken on purpose. Those are fixed in 0.11.0, which still reports 19 of the 38, and 14 of these are right. That second number isn't held out, since the same findings led to the fixes. In the check before, 0.8.3 had 14 of 18.
 
-| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Could be |
-| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: |
-| First | 0.8.1 | 20 | 9 | 8 | 3 | 17, in 13 projects | 53% | 30–75% |
-| Second | 0.8.1 | 20 | 7 | 10 | 3 | 17, in 14 projects | 41% | 19–68% |
-| Second | 0.8.2 | 20 | 10 | 9 | 1 | 19, in 16 projects | 53% | 30–74% |
-| Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 37, in 23 projects | 46% | 27–66% |
-| Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% |
-| Fourth | 0.8.3 | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 54–91% |
-| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 15–66% |
-| Fifth, not held out | **0.11.0** | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 46–91% |
+| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
+| First | 0.8.1 | 20 | 9 | 8 | 3 | 17, in 13 projects | 53% | 31–74% | 30–75% |
+| Second | 0.8.1 | 20 | 7 | 10 | 3 | 17, in 14 projects | 41% | 22–64% | 19–68% |
+| Second | 0.8.2 | 20 | 10 | 9 | 1 | 19, in 16 projects | 53% | 32–73% | 30–74% |
+| Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 37, in 23 projects | 46% | 31–62% | 27–66% |
+| Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% | 15–54% |
+| Fourth | 0.8.3 | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 55–91% | 54–91% |
+| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 23–53% | 15–66% |
+| Fifth, not held out | **0.11.0** | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 51–88% | 46–91% |
 
-"Could be" is the 95% interval. These are held-out checks, and not rates: they are few, so a real share anywhere in it would fit. Two findings of one project may be right or wrong for the same reason, so the interval counts them for less than two, going by how alike the ones in each project were. That matters most for the third audit, where one project gave four, and for the fifth, where a few owners gave most, so it is drawn again by owner there.
+Both ranges are 95% intervals. These are held-out checks, and not rates: they are few, so a real share anywhere in the range would fit.
+
+- **By finding** takes each finding as a draw of its own (Wilson's interval).
+- **By project** counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were. The fifth goes by owner, since a few owners gave most of it, and is a bootstrap that draws owners again.
+
+Go by the second one. Where the two are far apart, a few projects decide the result.
 
 ## What changed
 

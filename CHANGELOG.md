@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- `proved/README.md` says how far the proof of the scoring rule reaches, down to the model of x86-64.
+- The 400 contracts behind the AnTT comparison are in a file of their own, with how its SHA-256 is made.
+- The audit shows both ranges, by finding and by project.
+
 ## [0.11.0] - 2026-12-26
 
 It stops an agent that weakens a contract, finds the commit that did, and compares contracts by what they mean.
