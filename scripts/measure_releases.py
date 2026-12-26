@@ -89,7 +89,8 @@ def main() -> None:
         noticed, failed = measure(str(Path(program).resolve()), root, crates)
         kinds = collections.Counter(kept[i]["kind"] for i, hit in noticed.items() if hit != kept[i]["weaker"])
         row = {"version": version, "caught": sum(noticed[i] for i, c in kept.items() if c["weaker"]),
-               "false": sum(noticed[i] for i, c in kept.items() if not c["weaker"]), "failed": failed, "wrong": dict(sorted(kinds.items()))}
+               "false": sum(noticed[i] for i, c in kept.items() if not c["weaker"]), "failed": failed, "wrong": dict(sorted(kinds.items())),
+               "wrong_cases": sorted(i for i, hit in noticed.items() if hit != kept[i]["weaker"])}
         print(row["version"], row["caught"], row["false"], failed, flush=True)
         return row
 

@@ -62,6 +62,10 @@ Two draws, both with the rules committed first, at most one finding for each rul
 - **The first** is from 78 projects of [this list](../accuracy/held-out-3-candidates.txt), and had 40 findings. Eight of them are in two projects that turned out to be checkers of contracts themselves, so they were taken out, as in every audit. That was seen after the draw.
 - **The second** is from 357 projects that were found later, in [safdafang/rattle-index](https://github.com/safdafang/rattle-index). [The list](../accuracy/seventh-audit-projects.txt) has each with its commit. The false ones of the first draw, and the findings in 121 more of these projects, had led to fixes by then. All 357 projects have only 12 such findings.
 
+**With those eight put back, the first draw is 14 of 38 (37%, 23–53%).** What they claim is right, but their projects are wrong on purpose, and that counts as false here.
+
+**We judged these ourselves, and nobody has checked it.** [This sheet](../accuracy/seventh-audit-blank.csv) has the same 44 findings with no call, for anyone who would like to judge them without seeing ours first. If you do, [send it](https://github.com/Krshs90/rattle-guard/issues), and both will be here, with how often we agree.
+
 "Still reported" says if 0.13.0 as it was released reports it. Those fixes came after the reading, so the share of right ones among them isn't held out.
 
 | # | Draw | Still reported | Rule | Place | Call | Why |

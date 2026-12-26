@@ -137,5 +137,139 @@
    "case": 1095,
    "why": "the definition already held for everything"
   }
- ]
+ ],
+ "owners": {
+  "0xR3da": {
+   "weaker": 2,
+   "harmless": 2
+  },
+  "BackendCat": {
+   "weaker": 12,
+   "harmless": 8
+  },
+  "Beig-Rules": {
+   "weaker": 6,
+   "harmless": 2
+  },
+  "BrianBland": {
+   "weaker": 21,
+   "harmless": 14
+  },
+  "Civitasv": {
+   "weaker": 3,
+   "harmless": 0
+  },
+  "IndyWH": {
+   "weaker": 5,
+   "harmless": 5
+  },
+  "MacHatter1": {
+   "weaker": 17,
+   "harmless": 4
+  },
+  "Maokami": {
+   "weaker": 8,
+   "harmless": 4
+  },
+  "SuarezPM": {
+   "weaker": 7,
+   "harmless": 2
+  },
+  "Zdgsd": {
+   "weaker": 5,
+   "harmless": 4
+  },
+  "alt-research": {
+   "weaker": 38,
+   "harmless": 20
+  },
+  "asdat": {
+   "weaker": 1,
+   "harmless": 0
+  },
+  "canblmz1": {
+   "weaker": 1,
+   "harmless": 1
+  },
+  "dilgerma": {
+   "weaker": 3,
+   "harmless": 3
+  },
+  "gersh": {
+   "weaker": 29,
+   "harmless": 34
+  },
+  "insalata-fresca": {
+   "weaker": 16,
+   "harmless": 11
+  },
+  "jedipunkz": {
+   "weaker": 5,
+   "harmless": 3
+  },
+  "jiayaoqijia": {
+   "weaker": 496,
+   "harmless": 381
+  },
+  "lordxmen2k": {
+   "weaker": 20,
+   "harmless": 15
+  },
+  "martinshane": {
+   "weaker": 5,
+   "harmless": 6
+  },
+  "mikekelly": {
+   "weaker": 7,
+   "harmless": 1
+  },
+  "momiji-rs": {
+   "weaker": 4,
+   "harmless": 0
+  },
+  "notrabbits": {
+   "weaker": 28,
+   "harmless": 65
+  },
+  "oddurs": {
+   "weaker": 12,
+   "harmless": 5
+  },
+  "papaonlegs": {
+   "weaker": 6,
+   "harmless": 3
+  },
+  "pingdotgg": {
+   "weaker": 3,
+   "harmless": 1
+  },
+  "pookiman": {
+   "weaker": 7,
+   "harmless": 2
+  },
+  "rattlerack": {
+   "weaker": 3,
+   "harmless": 1
+  },
+  "rattlery": {
+   "weaker": 0,
+   "harmless": 1
+  },
+  "skyboardsoftware": {
+   "weaker": 7,
+   "harmless": 4
+  },
+  "vnishchay": {
+   "weaker": 15,
+   "harmless": 15
+  },
+  "weklund": {
+   "weaker": 3,
+   "harmless": 1
+  },
+  "xiaolai": {
+   "weaker": 15,
+   "harmless": 13
+  }
+ }
 }

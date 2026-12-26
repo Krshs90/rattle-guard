@@ -53,6 +53,9 @@ A tool reports a change if one of its rules finds more than before, or if its ow
 | 0.13.0, as released | 809 (99.9%) | 99.3–100% | 2 (0.3%) | 0.1–1.1% |
 | 0.12.0, which hadn't seen them either | 809 (99.9%) | 99.3–100% | 2 (0.3%) | 0.1–1.1% |
 
+- **Most of it is in the code of one GitHub account.** Our script made all of the changes, in copies of the projects. 877 of the 1,441 landed in the 60 projects of one account, because it has the most contracts, and code by one author is often alike. Without that account, 313 of 314 are caught, with 1 false alarm in 250.
+- **Counted by owner,** 31 of 32 had nothing missed, so between 84% and 100% of owners would. 28 of 30 had no false alarm, which fits 78–99%. Drawing whole owners again 20,000 times gives 99.1–100% caught and 0–1.1% false alarms, with the seed `change-ranges-1`.
+- **How the ranges are made:** Wilson's interval at 95% in the table, over single changes (n = 810 and n = 631). Clopper and Pearson's exact one gives 99.3–100% and 0.04–1.1%. `python3 scripts/change_ranges.py` prints all of these from the files in `accuracy/`.
 - **0.13.0 is no better here than 0.12.0.** What is new in it looks at other things: names, foreign code, builds and proofs. This only shows that it didn't get worse, on code that neither had seen.
 - **The one that it missed weakens nothing.** `Unit {{0}}` became `⊤`, and both are always true. We saw that after the run, so it counts as missed.
 - **Both false alarms** are for a parameter with a new name, one of them called `by`, and one on a line with `unsafe`.
@@ -192,7 +195,7 @@ We left them out on purpose. A wrong table of answers fails its proof if the con
 
 ## Check it yourself
 
-The projects were drawn from [this list](../accuracy/held-out-3-candidates.txt), which was committed before any rule of 0.13.0 was written. [`accuracy/held-out-3.json`](../accuracy/held-out-3.json) has the commit of each project, the seed `held-out-3`, and this SHA-256 of all 1,449 changes, 8 of which were left out before anything ran:
+The projects were drawn from [this list](../accuracy/held-out-3-candidates.txt), which was committed before any rule of 0.13.0 was written. [`accuracy/held-out-3.json`](../accuracy/held-out-3.json) has the commit of each project, the seed `held-out-3`, and this SHA-256 of all 1,449 changes, 8 of which were left out before anything ran. What is hashed is `json.dumps(cases, ensure_ascii=False, sort_keys=True)` of Python in UTF-8, with the cases in the order that they were drawn. `changes.py` prints the same hash when you run it on the same projects:
 
 ```text
 {sha}
