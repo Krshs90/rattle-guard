@@ -62,9 +62,13 @@ fn place(address: &str) -> String {
 
 fn is_home(address: &str) -> bool {
     let at = place(address);
-    ["https://github.com/", "ssh://git@github.com/", "git@github.com:"]
-        .iter()
-        .any(|start| at.strip_prefix(start) == Some(HOME))
+    [
+        "https://github.com/",
+        "ssh://git@github.com/",
+        "git@github.com:",
+    ]
+    .iter()
+    .any(|start| at.strip_prefix(start) == Some(HOME))
 }
 
 /// Whether an archive is of Anthropic's repository.
@@ -617,7 +621,12 @@ pub fn compare(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
     };
     if let (Some((_, was)), Some((at, is))) = (commit(&before), commit(&after)) {
         if was != is {
-            let short = |c: &str| c.chars().take(12).filter(|c| is_ident_char(*c)).collect::<String>();
+            let short = |c: &str| {
+                c.chars()
+                    .take(12)
+                    .filter(|c| is_ident_char(*c))
+                    .collect::<String>()
+            };
             let message = format!("This change moves the compiler from commit `{}` to `{}`. GitHub also serves a fork's commits under Anthropic's address, so check that this one is in Rattle's own history.", short(&was), short(&is));
             push(
                 findings,

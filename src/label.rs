@@ -118,11 +118,7 @@ pub fn svg(report: &AuditReport, name: &str, compiler: &str) -> String {
             continue;
         }
         let weight = if row.is_open { "700" } else { "400" };
-        let color = if row.is_open {
-            " fill=\"#b91c1c\""
-        } else {
-            ""
-        };
+        let color = if row.is_open { " fill=\"#b91c1c\"" } else { "" };
         body.push_str(&format!(
             "  <text x=\"14\" y=\"{y}\" font-size=\"14\">{}</text>\n  <text x=\"326\" y=\"{y}\" font-size=\"14\" font-weight=\"{weight}\" text-anchor=\"end\"{color}>{}</text>\n",
             row.name,

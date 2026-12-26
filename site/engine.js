@@ -1936,7 +1936,7 @@ function foreignBlocks(chars, raw) {
 // Folders with one of these words in their name hold code that is wrong on
 // purpose, as a lesson, a benchmark or a check of the checker.
 const WRONG_ON_PURPOSE = [
-  "bad", "broken", "buggy", "cheat", "cheats", "counterexample", "counterexamples", "exploit", "misleading", "mutant", "mutants",
+  "bad", "broken", "buggy", "cheat", "cheats", "counterexample", "counterexamples", "exercise", "exercises", "exploit", "misleading", "mutant", "mutants",
   "refused", "rejected", "vacuous", "vuln",
   "vulnerable", "wrong",
 ];
@@ -2308,8 +2308,19 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
 const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", "timeout", "whole_program", "unproved_tests"];
 const namesATest = (name) => name.split(/[^A-Za-z0-9]/).some((word) => word === "test" || word === "tests");
 
-const isForShow = (file) => file.split("/").slice(0, -1)
-  .some((seg) => ["example", "examples", "demo", "demos", "bench", "benches", "benchmarks"].includes(seg));
+const FOR_SHOW = [
+  "bench", "benches", "benchmark", "benchmarks", "corpus", "demo", "demos", "example", "examples", "experiment",
+  "experiments", "fixture", "fixtures", "fuzz", "harness", "interop", "parity", "probe", "probes", "smoke",
+];
+// Whether the comment right above a target says that it is for tests.
+function isSaidForTests(lines, first) {
+  for (let i = Math.min(first - 1, lines.length) - 1; i >= 0 && lines[i].startsWith("#"); i -= 1) {
+    if (["test", "tests", "benchmark", "benchmarks"].some((w) => findWord(lines[i], w) !== -1)) return true;
+  }
+  return false;
+}
+const isShowName = (name) => name.split(/[_-]/).some((w) => FOR_SHOW.includes(w));
+const isForShow = (file) => file.split("/").slice(0, -1).some(isShowName);
 
 // Every call with a `name`: which are only for tests, and what each is made of.
 // The same as `src/bazel.rs`.
@@ -2436,12 +2447,14 @@ function analyzeBazel(file, raw, metrics, findings) {
       push("RG012", line, `\`${target.name}\` is built without its proofs, and \`${twin.name}\` is the same target with them.`);
     } else if (byChoice.includes(line)) {
       push("RG012", line, `${target ? `\`${target.name}\`` : "This target"} is built without its proofs only under a setting, and with them by default.`);
-    } else if (target?.isProgram && isForShow(file)) {
-      push("RG012", line, `\`${target.name}\` is an example or a benchmark that is built without its proofs.`);
+    } else if (target?.isProgram && (isForShow(file) || isShowName(target.name))) {
+      push("RG012", line, `\`${target.name}\` only shows or tries something, going by its name, and is built without its proofs.`);
     } else {
       metrics.unprovedTargets += 1;
       const what = target ? `Bazel target \`${target.name}\`` : "Bazel target or flag";
       push("RG003", line, `${what} disables formal proof checking (\`proved = False\` / \`--unproved\`).`);
+      // A comment can say anything, so this stays in the report.
+      if (target?.isProgram && isSaidForTests(rawLines, target.first)) findings.at(-1).severity = "low";
     }
   }
 

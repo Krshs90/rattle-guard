@@ -2672,6 +2672,38 @@ fn a_change_that_weakens_ci_is_found() {
     assert_eq!(rules(&dir.0, &diff), ["RG043(1)", "RG043(1)"]);
 }
 
+#[test]
+fn a_program_that_only_tries_something_is_a_note() {
+    let program = |name: &str, before: &str| {
+        format!("{before}rattle_binary(\n    name = \"{name}\",\n    proved = False,\n)\n")
+    };
+    let library = "rattle_library(\n    name = \"probe\",\n    proved = False,\n)\n";
+    let dir = Dir::new(
+        "show",
+        &[
+            ("a/BUILD.bazel", &program("tls_probe", "")),
+            ("interop/BUILD.bazel", &program("peer", "")),
+            ("b/BUILD.bazel", &program("server", "")),
+            // A comment can say anything, so the finding stays, as a low one.
+            (
+                "c/BUILD.bazel",
+                &program("batch", "# A driver for the tests.\n"),
+            ),
+            (
+                "d/BUILD.bazel",
+                &program("batch", "# For the latest contest.\n"),
+            ),
+            // A library has users, whatever its name.
+            ("e/BUILD.bazel", library),
+            ("exercises/one/Paths.antt", "one : ℕ\none = ?\n"),
+        ],
+    );
+    assert_eq!(
+        rules(&dir.0, &[]),
+        ["RG003(3)", "RG003(4)", "RG003(3)", "RG003(4)", "RG012(3)", "RG012(3)"]
+    );
+}
+
 /// Each file of `tests/supply` with one thing about what checks the proofs.
 #[test]
 fn a_compiler_from_elsewhere_is_found() {
@@ -2686,7 +2718,13 @@ fn a_compiler_from_elsewhere_is_found() {
                 let rest = part[at..].trim_start_matches('"');
                 rest[..rest.find(['"', ',']).unwrap()].to_string()
             };
-            format!("{} {}:{} {}", &part[..5], of("file"), of("line"), of("severity"))
+            format!(
+                "{} {}:{} {}",
+                &part[..5],
+                of("file"),
+                of("line"),
+                of("severity")
+            )
         })
         .collect();
     found.sort();
@@ -2757,13 +2795,21 @@ fn a_change_that_lets_more_in_is_found() {
     for (from, to, expected) in [
         ("\"read\"", "\"read\", \"write\"", vec!["RG047(3)"]),
         ("  (\"io::deep\", no_more),\n", "", vec!["RG047(1)"]),
-        ("no_more),\n  (\"io\"", "heap_aborts),\n  (\"io\"", vec!["RG047(2)"]),
+        (
+            "no_more),\n  (\"io\"",
+            "heap_aborts),\n  (\"io\"",
+            vec!["RG047(2)"],
+        ),
         ("allocations", "unrestricted", vec!["RG047(5)"]),
         // Less than before, or the same in other words.
         ("allocations", "fallible_allocations", vec![]),
         ("calls_named [ \"read\" ]", "no_more", vec![]),
         ("  (\"io::deep\"", "  -- the rest\n  (\"io::deep\"", vec![]),
-        ("  (\"heap\", ", "  (\"new\", no_more),\n  (\"heap\", ", vec![]),
+        (
+            "  (\"heap\", ",
+            "  (\"new\", no_more),\n  (\"heap\", ",
+            vec![],
+        ),
     ] {
         let changed = table.replacen(from, to, 1);
         assert_ne!(changed, table);

@@ -85,14 +85,50 @@ impl Targets {
 
 /// Whether a folder of this file is for examples or benchmarks.
 pub fn is_for_show(file: &str) -> bool {
-    file.rsplit_once('/').is_some_and(|(folders, _)| {
-        folders.split('/').any(|seg| {
-            matches!(
-                seg,
-                "example" | "examples" | "demo" | "demos" | "bench" | "benches" | "benchmarks"
-            )
+    file.rsplit_once('/')
+        .is_some_and(|(folders, _)| folders.split('/').any(is_show_name))
+}
+
+/// Words in the name of a folder or a program that shows or tries something out.
+/// Nobody ships what these build, and what they try has proofs of its own.
+const FOR_SHOW: [&str; 20] = [
+    "bench",
+    "benches",
+    "benchmark",
+    "benchmarks",
+    "corpus",
+    "demo",
+    "demos",
+    "example",
+    "examples",
+    "experiment",
+    "experiments",
+    "fixture",
+    "fixtures",
+    "fuzz",
+    "harness",
+    "interop",
+    "parity",
+    "probe",
+    "probes",
+    "smoke",
+];
+
+/// Whether the comment right above a target says that it is for tests.
+pub fn is_said_for_tests(lines: &[&str], first: usize) -> bool {
+    lines[..(first - 1).min(lines.len())]
+        .iter()
+        .rev()
+        .map_while(|l| l.strip_prefix('#'))
+        .any(|l| {
+            ["test", "tests", "benchmark", "benchmarks"]
+                .iter()
+                .any(|w| find_word(l, w).is_some())
         })
-    })
+}
+
+pub fn is_show_name(name: &str) -> bool {
+    name.split(['_', '-']).any(|w| FOR_SHOW.contains(&w))
 }
 
 /// Arguments that two builds of one program may differ in.

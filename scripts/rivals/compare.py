@@ -89,13 +89,13 @@ def pick(given: dict, first: int | None) -> list[dict]:
     return kept
 
 
-def run_changes(cases: list[dict], mount: list[str], jobs: int) -> list[dict]:
+def run_changes(cases: list[dict], mount: list[str], jobs: int, only: list[str] | None = None) -> list[dict]:
     """All changes of a crate go to one container, so that each sets it up once."""
     crates = sorted({c["crate"] for c in cases}, key=lambda name: (-sum(c["crate"] == name for c in cases), name))
     parts = [[i for i, c in enumerate(cases) if crates.index(c["crate"]) % jobs == n] for n in range(jobs)]
 
     def one(part: list[int]) -> list[dict]:
-        given = json.dumps({"changes": [cases[i] for i in part]})
+        given = json.dumps({"changes": [cases[i] for i in part], **({"only": only} if only else {})})
         return json.loads(subprocess.run(["docker", "run", *LOCK_DOWN, *mount, IMAGE], input=given, text=True, stdout=subprocess.PIPE, check=True).stdout)
 
     out: list[dict] = [{} for _ in cases]
@@ -125,6 +125,7 @@ def main() -> None:
     p.add_argument("--projects", type=Path, help="a folder of public projects, one folder each")
     p.add_argument("--changes", type=Path, help="run on what changes.py made from --projects instead, and write what each tool says to --out")
     p.add_argument("--first", type=int, help="only the first N changes of each kind, in the order that they were drawn")
+    p.add_argument("--again", type=Path, help="run only rattle-guard on the changes of such a file, and put what it says in place of what it said")
     p.add_argument("--jobs", type=int, default=1, help="how many containers to run the changes in")
     p.add_argument("--base", help="build on this image instead of the one in the Dockerfile")
     p.add_argument("--build-arg", action="append", default=[], help="more for docker build, such as --build-arg=--network=host")
@@ -134,6 +135,13 @@ def main() -> None:
 
     build(args.base, args.build_arg)
     mount = [f"--mount=type=bind,src={args.projects.resolve()},dst=/projects,readonly"] if args.projects else []
+    if args.again:
+        cases = json.loads(args.again.read_text(encoding="utf-8"))
+        for case, found in zip(cases, run_changes([{k: v for k, v in c.items() if k != "found"} for c in cases], mount, args.jobs, [OURS])):
+            case["found"][OURS] = found[OURS]
+        args.again.write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"wrote {args.again}")
+        return
     if args.changes:
         cases = pick(json.loads(args.changes.read_text(encoding="utf-8")), args.first)
         found = run_changes(cases, mount, args.jobs)

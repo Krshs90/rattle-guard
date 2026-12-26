@@ -25,8 +25,8 @@ use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
-use crate::supply;
 use crate::specs::Specs;
+use crate::supply;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -1885,7 +1885,7 @@ fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
 
 /// Folders with one of these words in their name hold code that is wrong on
 /// purpose, as a lesson, a benchmark or a check of the checker.
-const WRONG_ON_PURPOSE: [&str; 17] = [
+const WRONG_ON_PURPOSE: [&str; 19] = [
     "bad",
     "broken",
     "buggy",
@@ -1893,6 +1893,8 @@ const WRONG_ON_PURPOSE: [&str; 17] = [
     "cheats",
     "counterexample",
     "counterexamples",
+    "exercise",
+    "exercises",
     "exploit",
     "misleading",
     "mutant",
@@ -2768,6 +2770,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             unproved.push(i + 1);
         }
     }
+    let mut said_for_tests = Vec::new();
     for line in unproved {
         let target = targets.at(line);
         let twin = target.and_then(|t| targets.proved_twin(t));
@@ -2789,12 +2792,14 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
                 line,
                 format!("{name} is built without its proofs only under a setting, and with them by default."),
             );
-        } else if let Some(target) = target.filter(|t| t.is_program && bazel::is_for_show(file)) {
+        } else if let Some(target) = target
+            .filter(|t| t.is_program && (bazel::is_for_show(file) || bazel::is_show_name(&t.name)))
+        {
             push(
                 "RG012",
                 line,
                 format!(
-                    "`{}` is an example or a benchmark that is built without its proofs.",
+                    "`{}` only shows or tries something, going by its name, and is built without its proofs.",
                     target.name
                 ),
             );
@@ -2808,6 +2813,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
                 line,
                 format!("{what} disables formal proof checking (`proved = False` / `--unproved`)."),
             );
+            if target
+                .is_some_and(|t| t.is_program && bazel::is_said_for_tests(&raw_lines, t.lines.0))
+            {
+                said_for_tests.push(line);
+            }
         }
     }
 
@@ -2902,6 +2912,10 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     // What a test takes on trust, nothing else does. And a `theorem_test` beside a
     // target checks what its build leaves out.
     for f in &mut findings[from..] {
+        // A comment can say anything, so this stays in the report.
+        if f.rule_id == "RG003" && said_for_tests.contains(&f.line) {
+            f.severity = Severity::Low;
+        }
         let is_checked = f.message.contains("`proves_on_build")
             && targets.at(f.line).is_some_and(|t| targets.is_checked(t));
         let is_trust = matches!(f.rule_id, "RG005" | "RG035");

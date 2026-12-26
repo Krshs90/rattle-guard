@@ -332,6 +332,8 @@ def lay_out_crate(home: Path) -> None:
 def main() -> None:
     os.environ.update(HOME="/tmp", PYTHONPATH=str(TOOLS / "rattle-assure"), PYTHONDONTWRITEBYTECODE="1")
     given = json.load(sys.stdin)
+    for tool in [t for t in RUNS if t not in given.get("only", RUNS)]:
+        del RUNS[tool]
     if "changes" in given:
         json.dump(change(Path("/projects"), given["changes"]), sys.stdout)
         return
