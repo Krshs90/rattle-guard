@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG023 <span class="rule-sev is-warn">medium</span></p>
       <h1>Unscanned Source</h1>
       <div class="rule-body">
-        <p>Flags a source that a build could use and this scan didn't read: a symbolic link that leads out of the scan, a file over 16 MB, or a folder nested more than 64 deep. A link to something else in the same scan is fine, and so are Bazel's own <code>bazel-*</code> links.</p>
+        <p>Flags a source that a build could use and this scan didn't read: a symbolic link that leads out of the scan, a file over 16 MB, or a folder nested more than 64 deep. A link to something else in the same scan is fine, and so are Bazel's own <code>bazel-*</code> links and links to folders that hold no source of yours, such as <code>.cargo</code>.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

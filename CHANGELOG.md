@@ -7,11 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-25
+
+Far fewer false alarms. In [a new audit by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) of public projects that it had never seen, 14 of the 18 findings that could be decided were right. For 0.8.2 it was 6 of 19 on the same projects.
+
+### Added
+- RG039 for an entry of `specs/Allows.antt` that names `main`. Rattle doesn't apply that table to `main`, so such a limit limits nothing.
+- Three more traps from Rattle's threat model: `Some Color::Red` where the result is an `Option<&Color>` (RG021), `--` after a tab or a no-break space, which starts no comment in AnTT (RG024), and equality of two C function pointers (RG027).
+- A badge with your score. [The website](https://krshs90.github.io/rattle-guard/#badge) makes one for a public repository, and `badge: "true"` on the Action keeps it up to date. A click on it runs the check again, so nobody has to take the score on trust. `rattle-guard badge` links there too.
+- A home page on the website, with what it finds, what's new, how to run it, and how it compares. The guide, comparison, audits and versions are now pages there, and `llms.txt` tells AI assistants what the tool does.
+- `fail-on: "none"` on the Action.
+
 ### Changed
 - RG001 and RG002 work out `min`, `max` and division by zero, and know facts such as `x - y ≤ x` and `x < x + 1`. Of the random contracts that AnTT proves to say nothing, in 25 runs, RG001 now finds 87%, up from 66%, and RG002 86%, up from 59%. AnTT still proves every finding: 2,360 of 2,360.
 - RG001 is INFO for a function that returns nothing and can change nothing, such as a hint to the processor. A contract has nothing to say there.
+- RG001 is INFO for a closure, whose caller sees its body.
+- RG036 is LOW for a `safe` foreign function with no contract if it takes no raw pointer. With one, it is still HIGH.
+- The website follows a repository's `rattle-guard.toml` and says what it leaves out, as the command line does. For a repository without any Rattle code it says so, and gives no score or report.
+- RG014 leaves out a clause that names its result, as in `ensures { |r| .. }`, and RG023 links to `.cargo` and other folders that a scan skips.
 - RG032 is LOW for `out_of_memory()` behind a counter's own overflow check. A trick that forces that overflow with a `MAX` is still HIGH.
-- Files that end in `.rt` and are Lean are left out, and the report says how many. A file counts as Lean only if it starts in a way that no Rattle file can.
+- Files that end in `.rt` and are Lean or a web template are left out, and the report says how many. A file counts as one only if it starts in a way that no Rattle file can.
 - [The page on where a rule and AnTT disagree](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) has the share that each rule finds, and one or more contracts for each fix, which the script tests on every run.
 
 ### Fixed

@@ -188,7 +188,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.8.2
+      - uses: Krshs90/rattle-guard@v0.8.3
         with:
           fail-on: "high"
           comment: "true"
@@ -197,6 +197,35 @@ jobs:
 On a pull request, it reports only what the change adds or weakens, so old problems don't bury new ones. That needs `fetch-depth: 0`. Without it, or with `changes-only: "false"`, it reports the whole project.
 
 Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`.
+
+## A badge with your score
+
+[The website makes one](https://krshs90.github.io/rattle-guard/#badge) for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.
+
+- **One that stays up to date.** Set `badge: "true"` on the Action, in a job for pushes with `contents: write`. After each push to the default branch, it saves the score as one small file on a branch of its own, `rattle-guard-badge`, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.
+- **Only today's score.** `rattle-guard badge .` prints it. It doesn't change when your code does.
+- **Whether the last check passed.** `rattle-guard init --badge` adds this one.
+
+```yaml
+name: rattle-guard badge
+on:
+  push:
+permissions:
+  contents: write
+jobs:
+  badge:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Krshs90/rattle-guard@v0.8.3
+        with:
+          badge: "true"
+          min-score: "0"
+          fail-on: "none"
+```
+
+The score is what rattle-guard found, and not a proof that the contracts are right.
 
 ## Written in Rattle too
 

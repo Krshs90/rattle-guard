@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -38,7 +38,7 @@
       <h1>Hidden or Look-alike Text</h1>
       <div class="rule-body">
         <p>Flags text that may not mean what it shows:</p>
-        <ul><li>text-direction marks anywhere, even in comments, since they can reorder what a reader sees</li><li>zero-width and other invisible characters in code</li><li>a name that mixes Latin and Cyrillic letters, such as <code>specs.dоuble</code> with a Cyrillic <code>о</code></li></ul>
+        <ul><li>text-direction marks anywhere, even in comments, since they can reorder what a reader sees</li><li>zero-width and other invisible characters in code</li><li>a name that mixes Latin and Cyrillic letters, such as <code>specs.dоuble</code> with a Cyrillic <code>о</code></li><li><code>--</code> after a tab or a no-break space in AnTT, where AnTT starts no comment, though it looks like one</li></ul>
         <p>Greek letters are normal in AnTT and are fine.</p>
       </div>
       <aside class="rule-try">

@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "rattle-guard-zed"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "zed_extension_api",
 ]

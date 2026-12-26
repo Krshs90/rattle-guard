@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -38,6 +38,7 @@
       <h1>Foreign Function That Says Too Little</h1>
       <div class="rule-body">
         <p>Flags a foreign function that is <code>safe</code> with no contract, so Rattle assumes that any call to it is safe, and one that takes a raw pointer with no starred clause, so Rattle assumes that it touches nothing there. A caller can then prove that memory still holds its old value after foreign code has overwritten it.</p>
+        <p>Without a raw pointer, a <code>safe</code> function with no contract is LOW: a caller learns nothing about it, but can't prove anything wrong with it either.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>unsafe extern &quot;C&quot; {
     safe fn getpid() -&gt; i32;

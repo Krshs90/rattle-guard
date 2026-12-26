@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>How to use rattle-guard: guide</title>
+  <meta name="description" content="Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/guide/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="How to use rattle-guard: guide" />
+  <meta property="og:description" content="Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/guide/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Guide
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="guide">Guide</h1>
+      <p>Everything that rattle-guard does, with the settings. <a href="https://github.com/Krshs90/rattle-guard/blob/main/README.md">The README</a> has the short version.</p>
+      <h2 id="set-up-a-project-in-one-go">Set up a project in one go</h2>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard init --badge          # --dry-run shows what it would write</code></pre>
+      <p>It reads the project and writes:</p>
+      <ul><li>a GitHub workflow that checks each pull request for what it adds or weakens,</li><li><code>rattle-guard.baseline</code> with what is there today, so that only new findings fail, and</li><li>with <code>--badge</code>, a badge under the README's title that shows whether the last check passed.</li></ul>
+      <p>It ends with what to read first. Run it in any folder of a repository, and it puts the workflow at the top, where GitHub looks for it.</p>
+      <h2 id="commands">Commands</h2>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard scan .                                 # find weak contracts and skipped proofs
+rattle-guard scan . --diff origin/main --new-only   # only what this change adds or weakens
+rattle-guard passes . --diff origin/main            # wrong answers that this change lets through
+rattle-guard cheat .                                # wrong code that a contract would accept
+rattle-guard says .                                 # each contract in plain words
+rattle-guard suggest .                              # contracts that leave one answer
+rattle-guard prove . --diff origin/main             # have AnTT prove that a rewrite isn&#x27;t weaker
+rattle-guard deps .                                 # what your crates trust through other crates
+rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
+rattle-guard review .                               # print what a person still has to read
+rattle-guard explain RG021                          # one rule and its fix</code></pre>
+      <p><code>prove</code> needs AnTT and <code>mutate</code> needs your build. The rest need nothing.</p>
+      <p>To gate a build, add <code>--min-score 80</code>, <code>--fail-on high</code> or <code>--strict</code>. Exit code 1 is a failed gate, and 2 means that it couldn't run. <code>--format</code> takes <code>json</code>, <code>sarif</code>, <code>markdown</code> or <code>github</code>, and <code>--html FILE</code> writes a one-file report.</p>
+      <p><code>--diff</code> counts edits that you haven't committed yet.</p>
+      <p><strong>Starting with an old codebase?</strong> Save today's findings, and fail only on new ones:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard scan . --write-baseline rattle-guard.baseline
+rattle-guard scan . --baseline rattle-guard.baseline --fail-on medium</code></pre>
+      <p>Settings can live in <code>rattle-guard.toml</code>:</p>
+      <pre class="rule-code" tabindex="0"><code>ignore = [&quot;vendor/&quot;]
+disable_rules = [&quot;RG010&quot;]
+min_score = 80
+fail_on = &quot;high&quot;</code></pre>
+      <h3 id="a-short-report">A short report</h3>
+      <p>A finding that repeats across a file is shown once, with the functions that it is about. Reports end with up to three findings to read first, and why. <code>--all</code> shows each finding on its own.</p>
+      <p>Findings in tests count for nothing, so the report leaves them out and says how many there were. <code>--all</code> shows them, and <code>--fail-on info</code> still fails on them. <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">Tests</a> has the details, and <a href="../audit/">the audit</a> how often a finding is right.</p>
+      <h2 id="see-what-a-contract-lets-through">See what a contract lets through</h2>
+      <p><code>passes</code> tries small inputs in each contract and shows the answers that fit. If more than one does, wrong code could pass the proof:</p>
+      <pre class="rule-code" tabindex="0"><code>src/lib.rt:3  larger
+  - ensures { result ≡ max x y }
+  + ensures { result ≤ 255 }
+  larger(1, 2) had to return 2, and may now return 0, 1, 3 … 255.</code></pre>
+      <p>It follows definitions in <code>specs/</code> and constants, so a change to one of those counts too, even if the contract's own file stays the same.</p>
+      <p>It evaluates contracts over whole numbers, booleans, <code>Option</code>s and lists of numbers, follows definitions with cases and ones that call themselves, and recognizes contracts that say outright what <code>result</code> equals. It says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add <code>--strict</code> to a <code>--diff</code> to fail when a change lets in new answers.</p>
+      <p>The <a href="https://krshs90.github.io/rattle-guard/?tab=lab">contract lab</a> does the same in your browser:</p>
+      <img src="../lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." loading="lazy" />
+      <h2 id="wrong-code-that-a-contract-accepts">Wrong code that a contract accepts</h2>
+      <p><code>cheat</code> writes the laziest wrong function that still meets a contract. If it finds one, a proof of your code doesn't tell the two apart:</p>
+      <img src="../cheat.gif" alt="A contract says that a sort's result is sorted. cheat finds that returning an empty list meets it. With a full contract, it finds nothing." loading="lazy" />
+      <p>With <code>--prove</code>, AnTT proves that the wrong code meets the contract for every input, for contracts over whole numbers and booleans. It tries short answers only: a constant, a parameter, or two parameters put together. So finding nothing doesn't mean that a contract is strong. <code>--strict</code> exits with 1 if it finds any.</p>
+      <h2 id="say-it-in-plain-words-and-get-a-stronger-one">Say it in plain words, and get a stronger one</h2>
+      <p><code>says</code> puts each contract in plain words and looks up every definition that it cites. <code>suggest</code> writes one that leaves a single answer:</p>
+      <img src="../suggest.gif" alt="says explains that a contract promises only that x is at most result, and that another says nothing when the result is false. suggest gives a full contract for each." loading="lazy" />
+      <p>A suggestion comes from the function's body if that is one plain expression, or else from what the contract already says. For the rest, give it a right answer or two:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard suggest . --example &quot;half(9) = 4&quot; --example &quot;half(20) = 10&quot;</code></pre>
+      <p><code>suggest</code> covers functions of whole numbers and booleans, and tries each suggestion on the same inputs as <code>passes</code>. In 14 public projects it had 45, and AnTT proved that each leaves one answer for every input. One from the body says what the code does, right or wrong, so check that it's what you want. If the body gives an answer that the contract refuses, it says that instead.</p>
+      <h2 id="prove-it-for-every-input">Prove it for every input</h2>
+      <p><code>passes</code> tries small inputs, so it can only show that a contract is loose. <code>prove</code> turns contracts into claims about every input and gives them to AnTT, Rattle's own proof assistant:</p>
+      <img src="../prove.gif" alt="Two contracts are rewritten. AnTT proves that the new contract of larger says the same as the old one. For is_small it doesn't, and is_small(1) may now return false." loading="lazy" />
+      <p>It can prove that:</p>
+      <ul><li>no call has two right answers, so the contract leaves no room for a wrong one,</li><li>a contract says nothing at all, or can't be met, and</li><li>with <code>--diff</code>, a rewritten contract says the same as the old one, or more.</li></ul>
+      <p>It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.</p>
+      <p>It needs the <code>antt</code> program: run <code>cargo build --release</code> in the <code>antt</code> folder of a <a href="https://github.com/anthropics/rattle">Rattle</a> checkout, then pass <code>--antt PATH</code> or set <code>ANTT</code>.</p>
+      <h2 id="what-your-crates-trust">What your crates trust</h2>
+      <p>Rattle won't let a proved crate depend on an unproved one. But a crate below yours can still leave a module out of its proof, state an axiom, or take foreign code at its word. <code>deps</code> finds those and shows the way there:</p>
+      <pre class="rule-code" tabindex="0"><code>//tls/ffi:cascabel_tls_ffi takes foreign code at its word
+  RG004  tls/ffi/src/lib.rt:23
+  4 crates rest on it, as in //tls/client:cascabel_tls_client → //tls:cascabel_tls → //tls/ffi:cascabel_tls_ffi</code></pre>
+      <p>It also lists the modules from outside your folder, and says which of them aren't fixed to a version. Add <code>--outside</code> to look inside those too: local paths, and what Bazel has fetched. A crate that uses Rattle's own <code>std</code> rests on it and on <code>alloc</code>, and both leave a few modules unproved. With <code>--strict</code>, it fails if there is anything to trust.</p>
+      <h2 id="mistakes-that-your-build-accepts">Mistakes that your build accepts</h2>
+      <p><code>mutate</code> makes one small mistake at a time, such as <code>&lt;</code> for <code>&lt;=</code>, and runs your own build on each. If the proofs still pass, either no contract rules that mistake out, or it makes no difference:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate</code></pre>
+      <p>It works in a copy next to your project and removes it at the end. This is the one command that runs your code's build, so use it only on code that you trust.</p>
+      <h2 id="in-your-editor">In your editor</h2>
+      <p>See what each contract lets through as you type, and findings where they are:</p>
+      <img src="../vscode.gif" alt="In VS Code, the line above larger says that larger(1, 2) may return 1, 2, 3 … 255. A quick fix writes the full contract, and then one answer fits each input tried." loading="lazy" />
+      <p>Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as <code>Nome</code> for <code>None</code>. In VS Code, two commands run <code>prove</code> and <code>mutate</code> for you.</p>
+      <p><strong>VS Code</strong>, and editors built on it such as Cursor and Windsurf: download the <code>.vsix</code> from the <a href="https://github.com/Krshs90/rattle-guard/releases/latest">latest release</a>, and choose <strong>Install from VSIX</strong> in the Extensions panel.</p>
+      <p><strong>Neovim, Helix, Emacs</strong> and any other editor that speaks the Language Server Protocol: use <code>rattle-guard lsp</code>. <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/editors.md">docs/editors.md</a> has the settings to copy, and a first extension for <strong>Zed</strong>.</p>
+      <p>Nothing runs or changes until you pick a fix or one of those two commands.</p>
+      <h2 id="for-coding-agents">For coding agents</h2>
+      <p>An agent can make a build pass by weakening the contract. <code>rattle-guard mcp</code> gives it these checks as tools, over the <a href="https://modelcontextprotocol.io">Model Context Protocol</a>. They only read, and only inside the project.</p>
+      <p>In Claude Code, the plugin has the tools and a skill that says when to use them. Install <code>rattle-guard</code> itself first:</p>
+      <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace Krshs90/rattle-guard</code></pre>
+      <p>For another MCP client, add this to its settings:</p>
+      <pre class="rule-code" tabindex="0"><code>{ &quot;mcpServers&quot;: { &quot;rattle-guard&quot;: { &quot;command&quot;: &quot;rattle-guard&quot;, &quot;args&quot;: [&quot;mcp&quot;, &quot;.&quot;] } } }</code></pre>
+      <p>Its name in the MCP Registry is <code>mcp-name: io.github.Krshs90/rattle-guard</code></p>
+      <h2 id="github-action">GitHub Action</h2>
+      <p><code>rattle-guard init</code> writes the workflow for you. To write it by hand:</p>
+      <pre class="rule-code" tabindex="0"><code>name: Rattle contracts
+on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: write        # only for `comment`
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: Krshs90/rattle-guard@v0.8.3
+        with:
+          fail-on: &quot;high&quot;
+          comment: &quot;true&quot;</code></pre>
+      <p>On a pull request, it reports only what the change adds or weakens, so old problems don't bury new ones. That needs <code>fetch-depth: 0</code>. Without it, or with <code>changes-only: &quot;false&quot;</code>, it reports the whole project.</p>
+      <p>Findings show up on the changed lines and in the job's summary. With <code>comment</code>, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For <a href="https://pre-commit.com">pre-commit</a>, use this repo with the hook <code>rattle-guard</code>.</p>
+      <h2 id="a-badge-with-your-score">A badge with your score</h2>
+      <p><a href="https://krshs90.github.io/rattle-guard/#badge">The website makes one</a> for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.</p>
+      <ul><li><strong>One that stays up to date.</strong> Set <code>badge: &quot;true&quot;</code> on the Action, in a job for pushes with <code>contents: write</code>. After each push to the default branch, it saves the score as one small file on a branch of its own, <code>rattle-guard-badge</code>, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.</li><li><strong>Only today's score.</strong> <code>rattle-guard badge .</code> prints it. It doesn't change when your code does.</li><li><strong>Whether the last check passed.</strong> <code>rattle-guard init --badge</code> adds this one.</li></ul>
+      <pre class="rule-code" tabindex="0"><code>name: rattle-guard badge
+on:
+  push:
+permissions:
+  contents: write
+jobs:
+  badge:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Krshs90/rattle-guard@v0.8.3
+        with:
+          badge: &quot;true&quot;
+          min-score: &quot;0&quot;
+          fail-on: &quot;none&quot;</code></pre>
+      <p>The score is what rattle-guard found, and not a proof that the contracts are right.</p>
+      <h2 id="written-in-rattle-too">Written in Rattle too</h2>
+      <p>The tool is Rust, so Rattle can't prove it. Its scoring rule is also written in Rattle, in <a href="https://github.com/Krshs90/rattle-guard/blob/main/proved"><code>proved/score</code></a>, with proofs that:</p>
+      <ul><li>a critical finding always keeps the score at 49 or below,</li><li>more findings never raise a score, and</li><li>the program makes no system calls, doesn't panic, and exits with the score it promises.</li></ul>
+      <p>A test compares that code with the Rust scoring. The <a href="https://github.com/Krshs90/rattle-guard/blob/main/.github/workflows/prove.yml">Prove workflow</a> checks the proofs with Rattle, and <a href="https://github.com/Krshs90/rattle-guard/blob/main/proved/README.md"><code>proved/README.md</code></a> says what they don't cover.</p>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

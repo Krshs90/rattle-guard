@@ -295,10 +295,10 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .then_with(|| a.rule_id.cmp(b.rule_id))
     });
 
-    if metrics.lean_files > 0 {
+    if metrics.foreign_files > 0 {
         notes.push(format!(
-            "{} file(s) that end in `.rt` are Lean, not Rattle, and weren't read.",
-            metrics.lean_files
+            "{} file(s) that end in `.rt` are Lean or a web template, not Rattle, and weren't read.",
+            metrics.foreign_files
         ));
     }
     let counts = SeverityCounts::from_findings(&findings);
@@ -426,9 +426,9 @@ pub fn is_scanned(path: &Path) -> bool {
 /// the scan itself can't see.
 const SAME_IN_TESTS: [&str; 6] = ["RG015", "RG022", "RG023", "RG024", "RG028", "RG029"];
 
-/// Whether a file that ends in `.rt` is Lean, going by how it starts. No Rattle
+/// Whether a file that ends in `.rt` is Lean or a web template, going by how it starts. No Rattle
 /// file can start like this, since it wouldn't compile, so none can hide here.
-fn is_lean(raw: &str) -> bool {
+fn is_foreign(raw: &str) -> bool {
     const FIRST: [&str; 17] = [
         "abbrev",
         "axiom",
@@ -451,6 +451,9 @@ fn is_lean(raw: &str) -> bool {
     let text = raw.trim_start_matches([' ', '\t', '\r', '\n']);
     if ["/-", "--", "@["].iter().any(|s| text.starts_with(s)) {
         return true;
+    }
+    if let Some(tag) = text.strip_prefix('<') {
+        return tag.starts_with(|c: char| c.is_ascii_alphabetic() || c == '!' || c == '?');
     }
     let end = text.find([' ', '\n', '\r']).unwrap_or(0);
     FIRST.contains(&&text[..end])
@@ -479,8 +482,8 @@ fn analyze(
     metrics: &mut CrateMetrics,
     findings: &mut Vec<Finding>,
 ) {
-    if matches!(kind, SourceKind::Rt) && is_lean(raw) {
-        metrics.lean_files += 1;
+    if matches!(kind, SourceKind::Rt) && is_foreign(raw) {
+        metrics.foreign_files += 1;
         return;
     }
     let from = findings.len();

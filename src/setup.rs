@@ -49,6 +49,15 @@ fn slug(url: &str) -> Option<String> {
     (rest.matches('/').count() == 1 && is_safe(rest)).then(|| rest.to_string())
 }
 
+/// Where a reader of a badge can check the repository, or the site itself.
+pub fn audit_link(target: &std::path::Path) -> String {
+    let site = "https://krshs90.github.io/rattle-guard/";
+    match git::origin(target).as_deref().and_then(slug) {
+        Some(slug) => format!("{site}?repo={slug}"),
+        None => site.to_string(),
+    }
+}
+
 fn workflow(branch: &str, path: &str, has_known: bool) -> String {
     let known = if has_known {
         format!("          baseline: \"{KNOWN}\"\n")

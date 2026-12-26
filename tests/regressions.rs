@@ -1852,6 +1852,7 @@ fn what_the_second_audit_found_wrong_counts_no_more() {
         &[
             ("src/lib.rt", code),
             ("lib/Net.rt", lean),
+            ("web/list.rt", "<ul rt-if=\"open\">\n  {it's (open}\n</ul>\n"),
             // This starts as Rattle does, so it hides nothing.
             (
                 "src/b.rt",
@@ -1885,7 +1886,7 @@ fn what_the_second_audit_found_wrong_counts_no_more() {
     );
     assert_eq!(of("RG032"), ["high src/lib.rt:14", "low src/lib.rt:11"]);
     assert!(json.contains("\"not_parsed\": []"), "{json}");
-    assert!(json.contains("1 file(s) that end in `.rt` are Lean, not Rattle, and weren't read."));
+    assert!(json.contains("2 file(s) that end in `.rt` are Lean or a web template, not Rattle, and weren't read."));
 }
 
 /// Four of the traps that Rattle's threat model lists under "Contracts that mislead".

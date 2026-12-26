@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -38,7 +38,7 @@
       <h1>Vacuous Postcondition</h1>
       <div class="rule-body">
         <p>Flags <code>ensures { true }</code>, <code>ensures { ⊤ }</code>, <code>ensures { () ≡ () }</code>, <code>ensures { () == () }</code>, or <code>ensures { () }</code> (including named clauses such as <code>ensures ok { true }</code>).</p>
-        <p>It also flags one that holds whatever the function does, such as <code>0 ≤ result * 2</code>, <code>result % 8 &lt; 8</code> or <code>result ≡ x ⊎ ⊤</code>. For random contracts, <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/../scripts/check_rules_with_antt.py">a script</a> has AnTT prove what this rule and <code>RG002</code> say.</p>
+        <p>It also flags one that holds whatever the function does, such as <code>0 ≤ result * 2</code>, <code>result % 8 &lt; 8</code> or <code>result ≡ x ⊎ ⊤</code>. For random contracts, <a href="https://github.com/Krshs90/rattle-guard/blob/main/scripts/check_rules_with_antt.py">a script</a> has AnTT prove what this rule and <code>RG002</code> say.</p>
         <p>It is INFO for a function that returns nothing and can change nothing, since a contract has nothing to say there. <code>main</code> always counts.</p>
         <p>It also follows simple definitions, so <code>ensures { specs.IsSafe result }</code> is flagged if <code>IsSafe</code> in <code>specs/</code> is always <code>⊤</code>.</p>
         <p><strong>Bad:</strong></p>

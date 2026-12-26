@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes a web page for each rule from `docs/rules.md`, and the sitemap.
+"""Writes a web page for each rule from `docs/rules.md` and for some of the other
+docs, the sitemap, and `llms.txt` for AI assistants.
 
     python3 scripts/rule_pages.py            write them
     python3 scripts/rule_pages.py --check    fail if one is out of date
@@ -23,7 +24,32 @@ POLICY = re.search(r'<meta http-equiv="Content-Security-Policy".*?/>', INDEX)[0]
 SEVERITIES = {"CRITICAL": "crit", "HIGH": "high", "MEDIUM": "warn", "LOW": "clean", "INFO": "clean"}
 
 
-def inline(text: str) -> str:
+# The docs that have a page of their own, with its title and description.
+DOCS = {
+    "guide": ("How to use rattle-guard: guide", "Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting."),
+    "comparison": ("rattle-guard next to six other Rattle checkers", "452 changes to public Rattle projects, given to seven checkers: what each one catches, its false alarms, and what others catch that rattle-guard doesn't."),
+    "audit": ("How often is a rattle-guard finding right?", "Four audits by hand of what rattle-guard reports on public Rattle projects, with a call and a reason for every finding."),
+    "versions": ("rattle-guard from v0.1.1 to v0.8.0", "Every release of rattle-guard, run on the same cases and the same public Rattle code: what got better, and what got slower."),
+}
+
+
+def place(to: str, up: str) -> str:
+    """Where a link in docs/ leads on the site, or on GitHub if it has no page."""
+    if to.startswith("https://"):
+        return to
+    name, _, part = to.partition("#")
+    anchor = f"#{part}" if part else ""
+    if not name:
+        return anchor
+    if name == "rules.md":
+        return f"{up}rules/{part}/" if re.fullmatch(r"rg\d+", part) else f"{REPO}/blob/main/docs/{to}"
+    if name.removesuffix(".md") in DOCS and name.endswith(".md"):
+        return f"{up}{name.removesuffix('.md')}/{anchor}"
+    path = name.removeprefix("../") if name.startswith("../") else f"docs/{name}"
+    return f"{REPO}/blob/main/{path}{anchor}"
+
+
+def inline(text: str, up: str = "../../") -> str:
     """Code, bold and links. Everything else is text."""
     out = []
     for part in re.split(r"(`[^`]+`)", text):
@@ -36,7 +62,7 @@ def inline(text: str) -> str:
     joined = "".join(out)
 
     def link(m: re.Match) -> str:
-        to = m[2] if m[2].startswith("https://") else f"{REPO}/blob/main/docs/{m[2]}"
+        to = place(m[2], up)
         return f'<a href="{html.escape(to)}">{m[1]}</a>'
 
     return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, joined)
@@ -73,10 +99,105 @@ def body(markdown: str) -> str:
     return "\n        ".join(out)
 
 
-def page(title: str, description: str, path: str, content: str) -> str:
+def anchor_of(heading: str, seen: dict[str, int]) -> str:
+    """The id that GitHub gives a heading."""
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", heading).lower()
+    slug = re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+    seen[slug] = seen.get(slug, -1) + 1
+    return f"{slug}-{seen[slug]}" if seen[slug] else slug
+
+
+def table(rows: list[str], up: str) -> str:
+    def cells(row: str) -> list[str]:
+        # A `|` in code or after a backslash is no border.
+        held = re.sub(r"`[^`]*`", lambda m: m[0].replace("|", "\0"), row.replace("\\|", "\0"))
+        return [c.strip().replace("\0", "|") for c in held.strip().strip("|").split("|")]
+
+    head, rule, *rest = map(cells, rows)
+    numeric = [r.endswith(":") and not r.startswith(":") for r in rule]
+    mark = lambda i: ' class="is-num"' if i < len(numeric) and numeric[i] else ""
+    line = lambda row, tag: "<tr>" + "".join(f"<{tag}{mark(i)}>{inline(c, up)}</{tag}>" for i, c in enumerate(row)) + "</tr>"
+    return (
+        '<div class="doc-table" tabindex="0"><table><thead>' + line(head, "th") + "</thead><tbody>"
+        + "".join(line(row, "td") for row in rest) + "</tbody></table></div>"
+    )
+
+
+def picture(block: str, up: str) -> str:
+    name = re.search(r'src="\.\./assets/([^"]+)"', block)[1]
+    alt = re.search(r'alt="([^"]*)"', block)
+    assert (SITE / name).exists(), f"site/{name} is missing"
+    return f'<img src="{up}{name}" alt="{alt[1] if alt else ""}" loading="lazy" />'
+
+
+def doc(name: str) -> str:
+    """The page of one of DOCS."""
+    title, description = DOCS[name]
+    up, seen, out = "../", {}, []
+    for block in blocks((ROOT / f"docs/{name}.md").read_text(encoding="utf-8")):
+        lines = block.split("\n")
+        if m := re.fullmatch(r"(#{1,4}) (.+)", lines[0]):
+            level = len(m[1])
+            out.append(f'<h{level} id="{anchor_of(m[2], seen)}">{inline(m[2], up)}</h{level}>')
+            lines = lines[1:]
+            if not lines:
+                continue
+        if lines[0].startswith("```"):
+            out.append(f'<pre class="rule-code" tabindex="0"><code>{html.escape(chr(10).join(lines[1:-1]))}</code></pre>')
+        elif lines[0].startswith("|"):
+            out.append(table(lines, up))
+        elif lines[0].startswith("<img"):
+            out.append(picture(block, up))
+        elif lines[0].startswith("- "):
+            items = re.split(r"\n- ", "\n".join(lines)[2:])
+            out.append("<ul>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ul>")
+        elif re.match(r"\d+\. ", lines[0]):
+            items = re.split(r"\n\d+\. ", re.sub(r"^\d+\. ", "", "\n".join(lines)))
+            out.append("<ol>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ol>")
+        else:
+            assert not re.match(r"\s*<(?!/?(details|summary))", lines[0]), f"{name}: can't show {lines[0]}"
+            out.append(f"<p>{inline(' '.join(lines), up)}</p>")
+    body_text = "\n      ".join(out)
+    return page(title, description, f"{name}/", f'<article class="doc-page rule-body">\n      {body_text}\n    </article>', name.capitalize())
+
+
+def llms(rules: list[dict]) -> str:
+    """What an AI assistant has to know to answer about this tool. See llmstxt.org."""
+    listed = "\n".join(f"- [{r['id']}: {r['title'].replace('`', '')}]({URL}rules/{r['id'].lower()}/): {plain(r['text'].split(chr(10) * 2)[0])}" for r in rules)
+    return f"""# rattle-guard
+
+> A free, open-source checker for Rattle, Anthropic's verified programming language, and for AnTT, its proof assistant. It finds contracts that say too little, builds that skip their proofs, and the wrong code that would still pass. It is not made by Anthropic.
+
+A Rattle proof shows that code meets its contract, and not that the contract says enough. For example, `ensures {{ Sorted result }}` lets a sort return an empty list. rattle-guard reads `.rt`, `.antt` and Bazel files as text, so a scan with no findings is no proof.
+
+Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHub Action, as a VS Code extension (`krshs90.rattle-guard`), as a language server, and as an MCP server for coding agents.
+
+- `rattle-guard scan .` lists weak contracts and skipped proofs, with what to read first
+- `rattle-guard scan . --diff main --new-only` lists only what a change adds or weakens
+- `rattle-guard cheat .` writes the simplest wrong code that each contract would accept
+- `rattle-guard passes .` lists the answers that a contract lets through
+- `rattle-guard suggest .` offers a stronger contract
+- `rattle-guard prove . --diff main` has AnTT prove that a rewritten contract isn't weaker
+- `rattle-guard init --badge` sets up the check of each pull request on GitHub
+- `rattle-guard mcp .` serves these checks to a coding agent
+
+## Docs
+
+""" + "\n".join(f"- [{name.capitalize()}]({URL}{name}/): {d}" for name, (_, d) in DOCS.items()) + f"""
+- [Source code]({REPO}): MIT license
+- [Changes]({REPO}/blob/main/CHANGELOG.md): what each release added and fixed
+- [Check a repository in the browser]({URL}?tab=auditor): nothing is installed
+
+## Rules
+
+{listed}
+"""
+
+
+def page(title: str, description: str, path: str, content: str, crumb: str = "") -> str:
     up = "../" * (path.count("/"))
     return f"""<!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -101,7 +222,7 @@ def page(title: str, description: str, path: str, content: str) -> str:
   <main class="container rule-page">
     <nav class="rule-crumbs" aria-label="Where you are">
       <a href="{up}">rattle-guard</a> <span aria-hidden="true">/</span>
-      {f'<a href="{up}rules/">Rules</a>' if path != 'rules/' else 'Rules'}
+      {crumb or (f'<a href="{up}rules/">Rules</a>' if path != 'rules/' else 'Rules')}
     </nav>
     {content}
   </main>
@@ -169,7 +290,10 @@ rattle-guard explain {rid}</code></pre>
         f"The {len(rules)} ways that a Rattle contract, spec or build can promise less than it seems to, each with an example and a fix.",
         "rules/", content,
     )
-    places = ["", "?tab=lab", "?tab=reports", "rules/"] + [f"rules/{r['id'].lower()}/" for r in rules]
+    for name in DOCS:
+        out[f"{name}/index.html"] = doc(name)
+    out["llms.txt"] = llms(rules)
+    places = ["", *(f"{name}/" for name in DOCS), "rules/"] + [f"rules/{r['id'].lower()}/" for r in rules]
     out["sitemap.xml"] = (
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"  <url><loc>{URL}{p}</loc></url>\n" for p in places)
@@ -192,7 +316,7 @@ def main() -> int:
     if "--check" in sys.argv and stale:
         print(f"out of date: {', '.join(stale[:5])}. Run python3 scripts/rule_pages.py")
         return 1
-    print(f"{len(pages()) - 2} rule pages")
+    print(f"{len(pages()) - 3 - len(DOCS)} rule pages and {len(DOCS)} others")
     return 0
 
 

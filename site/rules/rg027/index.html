@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/rules.md. -->
+<!-- Written by scripts/rule_pages.py from docs/. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG027: Equality on an Opaque Type in Rattle</title>
-  <meta name="description" content="Flags result ≡ x where both are a Cell, RefCell, Mutex, RwLock, atomic, Weak or the like. Clauses can&#x27;t see inside these, so any two are equal, and a…" />
+  <meta name="description" content="Flags result ≡ x where both are a Cell, RefCell, Mutex, RwLock, atomic, Weak, a C function pointer (extern &quot;C&quot; fn) or the like. Clauses can&#x27;t see inside…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg027/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG027: Equality on an Opaque Type in Rattle" />
-  <meta property="og:description" content="Flags result ≡ x where both are a Cell, RefCell, Mutex, RwLock, atomic, Weak or the like. Clauses can&#x27;t see inside these, so any two are equal, and a…" />
+  <meta property="og:description" content="Flags result ≡ x where both are a Cell, RefCell, Mutex, RwLock, atomic, Weak, a C function pointer (extern &quot;C&quot; fn) or the like. Clauses can&#x27;t see inside…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg027/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG027 <span class="rule-sev is-warn">medium</span></p>
       <h1>Equality on an Opaque Type</h1>
       <div class="rule-body">
-        <p>Flags <code>result ≡ x</code> where both are a <code>Cell</code>, <code>RefCell</code>, <code>Mutex</code>, <code>RwLock</code>, atomic, <code>Weak</code> or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract. Two <code>MaybeUninit</code>s that a clause sees as <code>None</code> are equal too, whatever bytes they hold.</p>
+        <p>Flags <code>result ≡ x</code> where both are a <code>Cell</code>, <code>RefCell</code>, <code>Mutex</code>, <code>RwLock</code>, atomic, <code>Weak</code>, a C function pointer (<code>extern &quot;C&quot; fn</code>) or the like. Clauses can't see inside these, so any two are equal, and a function that returns another one still meets the contract. Two <code>MaybeUninit</code>s that a clause sees as <code>None</code> are equal too, whatever bytes they hold.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

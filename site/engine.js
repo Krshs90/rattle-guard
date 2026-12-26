@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.8.2";
+export const TOOL_VERSION = "0.8.3";
 
 export const RULES = [
   {
@@ -2245,12 +2245,48 @@ export function isScannablePath(path) {
 // As the command line sorts them, whatever the language of the browser.
 const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// Whether a file that ends in `.rt` is Lean, going by how it starts. No Rattle
-// file can start like this, since it wouldn't compile, so none can hide here.
-const isLean = (raw) =>
-  /^[ \t\r\n]*(\/-|--|@\[|(abbrev|axiom|def|import|inductive|instance|lemma|namespace|noncomputable|open|private|section|set_option|structure|theorem|universe|variable)[ \r\n])/.test(raw);
+// The parts of `rattle-guard.toml` that change a scan. Throws where the command
+// line would stop.
+export function readSettings(text) {
+  const settings = { ignore: [], disableRules: [] };
+  text.split("\n").forEach((raw, i) => {
+    let quote = "";
+    let line = "";
+    for (const c of raw) {
+      if (quote ? c === quote : c === '"' || c === "'") quote = quote ? "" : c;
+      if (c === "#" && !quote) break;
+      line += c;
+    }
+    line = line.trim();
+    if (!line || (line.startsWith("[") && line.endsWith("]"))) return;
+    const fail = (why) => { throw new Error(`line ${i + 1}: ${why}`); };
+    const at = line.indexOf("=");
+    if (at < 0) fail("expected `key = value`");
+    const key = line.slice(0, at).trim();
+    const value = line.slice(at + 1).trim();
+    if (key === "min_score" || key === "fail_on") return;
+    if (key !== "ignore" && key !== "disable_rules") fail(`unknown config key '${key}'`);
+    if (!value.startsWith("[") || !value.endsWith("]")) fail(`expected array [...], got '${value}'`);
+    const items = value.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean).map((s) =>
+      /^("[^]*"|'[^]*')$/.test(s) ? s.slice(1, -1) : fail(`expected quoted string, got '${s}'`));
+    if (key === "ignore") settings.ignore = items;
+    else settings.disableRules = items.map((s) => s.toUpperCase());
+  });
+  return settings;
+}
 
-export function auditFiles(filesMap, targetLabel = "sandbox") {
+export const isLeftOut = (settings, path) =>
+  settings.ignore.some((prefix) => {
+    const at = prefix.replace(/\/+$/, "").replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+    return at !== "" && (path === at || path.startsWith(`${at}/`));
+  });
+
+// Whether a file that ends in `.rt` is Lean or a web template, going by how it starts. No Rattle
+// file can start like this, since it wouldn't compile, so none can hide here.
+const isForeign = (raw) =>
+  /^[ \t\r\n]*(\/-|--|@\[|<[A-Za-z!?]|(abbrev|axiom|def|import|inductive|instance|lemma|namespace|noncomputable|open|private|section|set_option|structure|theorem|universe|variable)[ \r\n])/.test(raw);
+
+export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSettings("")) {
   const metrics = {
     rtFiles: 0,
     rtLines: 0,
@@ -2260,7 +2296,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     anttProofLines: 0,
     bazelFiles: 0,
     verdictAxiomFiles: 0,
-    leanFiles: 0,
+    foreignFiles: 0,
     fnCount: 0,
     pubFnCount: 0,
     ensuresCount: 0,
@@ -2271,7 +2307,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     holeCount: 0,
     unprovedTargets: 0,
   };
-  const findings = [];
+  let findings = [];
 
   const specs = readSpecs(Object.fromEntries(Object.entries(filesMap).map(([path, text]) => [path.replace(/\\/g, "/"), text])));
   const entries = Object.entries(filesMap).sort(([a], [b]) => inOrder(a, b));
@@ -2280,8 +2316,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
     // JavaScript and Rust differ on whether these two are white space.
     const text = content.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
     const name = file.split("/").pop() || "";
-    if (name.endsWith(".rt") && isLean(text)) {
-      metrics.leanFiles += 1;
+    if (name.endsWith(".rt") && isForeign(text)) {
+      metrics.foreignFiles += 1;
       continue;
     }
     const begin = findings.length;
@@ -2317,6 +2353,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox") {
       for (const key of PROMISES) metrics[key] = before[key];
     }
   }
+
+  findings = findings.filter((f) => !settings.disableRules.includes(f.ruleId));
 
   // What wasn't read comes before anything that was.
   const isUnread = (f) => f.ruleId === UNREAD && f.severity !== "info";
