@@ -2091,7 +2091,9 @@ pub fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
 
 /// Folders with one of these words in their name hold code that is wrong on
 /// purpose, as a lesson, a benchmark or a check of the checker.
-const WRONG_ON_PURPOSE: [&str; 19] = [
+const WRONG_ON_PURPOSE: [&str; 21] = [
+    "unsound",
+    "weak",
     "bad",
     "broken",
     "buggy",
@@ -2113,9 +2115,6 @@ const WRONG_ON_PURPOSE: [&str; 19] = [
     "wrong",
 ];
 
-/// Whether a file is only for tests or wrong on purpose, going by the folders
-/// that it is in, or for an example by its own name too. What a change does to
-/// one still counts.
 /// The most C files to read, and the most of each.
 const MAX_C_FILES: usize = 2_000;
 const MAX_C_BYTES: u64 = 1 << 20;
@@ -2168,6 +2167,9 @@ fn c_files(
     out
 }
 
+/// Whether a file is only for tests or wrong on purpose, going by the folders
+/// that it is in, or for an example by its own name too. What a change does to
+/// one still counts.
 pub fn is_test_path(file: &str) -> bool {
     let mut folders = file.split('/').collect::<Vec<_>>();
     let name = folders.pop().unwrap_or_default();
@@ -2198,7 +2200,18 @@ fn says_any(name: &str) -> bool {
 
 /// Whether a path names a lesson or a task that somebody is meant to finish.
 fn is_task(file: &str) -> bool {
-    const WORDS: [&str; 12] = [
+    const WORDS: [&str; 23] = [
+        "e2e",
+        "experiment",
+        "experiments",
+        "goal",
+        "goals",
+        "puzzle",
+        "puzzles",
+        "research",
+        "scratch",
+        "tutorial",
+        "tutorials",
         "hole",
         "holes",
         "lesson",
@@ -2499,14 +2512,17 @@ fn analyze_rt(
             // A guard on a counter that can't get that far is no trick, and giving up
             // in one branch is often meant.
             let gives_up = is_branch || line.contains("=> ") || is_end_of_branch(&clean_lines, i);
-            if is_overflow_guard(line) || (gives_up && line.trim_start().contains("out_of_memory"))
-            {
+            // Where nothing is promised, this makes no contract true. A `!` is a promise.
+            let here = decls.iter().rfind(|d| lines.locate(d.offset).0 <= i + 1);
+            let is_free = here.is_some_and(|d| d.clauses.is_empty() && !d.never_returns());
+            let is_meant = (gives_up || is_free) && line.trim_start().contains("out_of_memory");
+            if is_overflow_guard(line) || is_meant {
                 if let Some(last) = findings.last_mut() {
                     last.severity = Severity::Low;
                 }
             }
         }
-        if let Some((col, why)) = traps::trap(line) {
+        if let Some((col, why)) = traps::trap(line, &clean_lines[i..]) {
             push_finding(
                 findings,
                 "RG054",
@@ -2576,7 +2592,8 @@ fn analyze_rt(
             .clauses
             .iter()
             .any(|c| chars.get(c.offset + c.keyword.len()) == Some(&'*'));
-        if decl.params.contains("*mut ") || decl.params.contains("*const ") {
+        let params = foreign::without_functions(&decl.params);
+        if params.contains("*mut ") || params.contains("*const ") {
             if !is_starred && (has_word("safe") || !decl.clauses.is_empty()) {
                 push("RG036", format!("Foreign function `{name}` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there."));
             } else if let Some((buffer, length)) = foreign::loose_length(decl) {

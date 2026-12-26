@@ -64,6 +64,23 @@ pub fn compare(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
     }
 }
 
+/// Parameters without the types of functions among them. What a callback takes isn't
+/// what this takes.
+pub fn without_functions(params: &str) -> String {
+    let mut out = String::new();
+    let mut rest = params;
+    while let Some(at) = rest.find("fn(") {
+        out.push_str(&rest[..at]);
+        let mut depth = 0i32;
+        let end = rest[at + 2..].find(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth == 0
+        });
+        rest = end.map_or("", |end| &rest[at + 2 + end + 1..]);
+    }
+    out + rest
+}
+
 /// The length of a raw buffer that no clause mentions, for a foreign function that
 /// has some. A pointer without a length says nothing of how far the code may go.
 pub fn loose_length(decl: &FnDecl) -> Option<(String, String)> {

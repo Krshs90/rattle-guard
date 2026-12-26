@@ -1852,7 +1852,7 @@ fn what_the_second_audit_found_wrong_counts_no_more() {
                 pub fn sort(items: &mut [u8])\n    ensures { ⊤ }\n{ }\n\
                 pub fn main()\n    ensures { ⊤ }\n{ }\n\
                 pub fn add(&mut self) {\n    let Some(n) = self.count.checked_add(1) else { out_of_memory() };\n}\n\
-                pub fn trick() {\n    let Some(n) = usize::MAX.checked_add(1) else { out_of_memory() };\n}\n";
+                pub fn trick() ensures { ⊥ } {\n    let Some(n) = usize::MAX.checked_add(1) else { out_of_memory() };\n}\n";
     let lean = "/-! # Notes (never closed -/\nnamespace A\ndef f := 1\n";
     let dir = Dir::new(
         "second_audit",
@@ -2626,7 +2626,8 @@ fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
     let text = "#[total]\npub fn a(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ items ≡ 1 | None ↦ ⊤ ] }\n{ None }\n\
                 #[total]\npub fn b(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ ⊤ | None ↦ ⊥ ] }\n{ Some(1) }\n\
                 fn c(n: usize) -> usize {\n    if n == usize::MAX {\n        std::alloc::out_of_memory();\n    }\n    n + 1\n}\n\
-                fn d(n: usize) -> usize {\n    std::alloc::out_of_memory();\n    n\n}\n";
+                fn d(n: usize) -> usize ensures { result ≡ n } {\n    std::alloc::out_of_memory();\n    n\n}\n\
+                fn e(n: usize) -> usize {\n    std::alloc::out_of_memory();\n    n\n}\n";
     let dir = Dir::new("minor", &[("src/lib.rt", text)]);
     let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
     let severity = |rule: &str, line: usize| {
@@ -2642,6 +2643,8 @@ fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
     assert_eq!(severity("RG021", 7), "high");
     assert_eq!(severity("RG032", 11), "low");
     assert_eq!(severity("RG032", 16), "high");
+    // With no contract, there is nothing that this makes true.
+    assert_eq!(severity("RG032", 20), "low");
 }
 
 #[test]
@@ -2721,7 +2724,7 @@ fn minor_forms_of_a_finding_are_low() {
         pub fn step(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ track) }\n{ track }\n\
         pub fn lost(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ 1) }\n{ track }\n\
         fn room(n: Option<u8>) -> u8 {\n    match n {\n        Some(n) => n,\n        None => {\n            let x = 1;\n            std::alloc::out_of_memory()\n        }\n    }\n}\n\
-        fn gone() -> u8 {\n    std::alloc::out_of_memory()\n}\n\
+        fn gone() -> u8 ensures { result ≡ 1 } {\n    std::alloc::out_of_memory()\n}\n\
         #[path = \"../shared/a.rt\"]\nmod a;\n#[path = \"../../shared/b.rt\"]\nmod b;\n\
         pub fn cited(x: u8) -> u8\n    ensures { specs.Fine result }\n{ x }\n";
     let specs = "abbrev pub Fine : ℕ → Type 0\nFine _ = ⊤\n\nabbrev pub Unused : ℕ → Type 0\nUnused _ = ⊤\n\nabbrev pub AnyOutput : ℕ → Type 0\nAnyOutput _ = ⊤\n";

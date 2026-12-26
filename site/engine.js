@@ -1818,6 +1818,26 @@ function variantOfReference(decl, body) {
   return `${ctor} ${arg.replace(/^[(),]+|[(),]+$/g, "")}`;
 }
 
+// Parameters without the types of functions among them. What a callback takes isn't
+// what this takes.
+function withoutFunctions(params) {
+  let out = "";
+  let rest = params;
+  for (;;) {
+    const at = rest.indexOf("fn(");
+    if (at === -1) return out + rest;
+    out += rest.slice(0, at);
+    let depth = 0;
+    let end = at + 2;
+    for (; end < rest.length; end += 1) {
+      if (rest[end] === "(") depth += 1;
+      else if (rest[end] === ")") depth -= 1;
+      if (depth === 0) break;
+    }
+    rest = rest.slice(end + 1);
+  }
+}
+
 const LENGTHS = ["len", "length", "size", "count", "n", "nbytes", "nbyte", "bytes", "num", "cap"];
 const NUMBERS = ["usize", "u32", "u64", "i32", "i64", "size_t", "c_int"];
 
@@ -1944,8 +1964,20 @@ function renamedDerive(line) {
   return null;
 }
 
+// Whether the body of a macro stops the program in some way that a reader can see.
+function stops(name, lines, from) {
+  let depth = 0;
+  for (let i = from; i < lines.length; i += 1) {
+    const line = i === from ? lines[i].slice(lines[i].indexOf(name) + name.length) : lines[i];
+    if (["panic", "assert", "abort", "unreachable", "exit("].some((w) => line.includes(w))) return true;
+    for (const c of line) depth += ("{([".includes(c) ? 1 : 0) - ("})]".includes(c) ? 1 : 0);
+    if ((i > from || line.includes("}")) && depth <= 0) return false;
+  }
+  return false;
+}
+
 // What of Rattle's own list of front-end bugs a line shows, with its place.
-function trap(line) {
+function trap(line, lines, at0) {
   const start = line.length - trimStart(line).length;
   const renamed = renamedDerive(line);
   if (renamed) return [start, `\`${renamed[0]}\` is imported as \`${renamed[1]}\`, so a derive of \`${renamed[1]}\` makes a \`${renamed[0]}\`. Rattle runs that without a word.`];
@@ -1961,7 +1993,7 @@ function trap(line) {
   const at = line.indexOf("macro_rules!");
   if (at === -1) return null;
   const name = /^[\p{L}\p{N}_]*/u.exec(trimStart(line.slice(at + 12)))[0];
-  return CHECKS.includes(name) ? [at, `This is another \`${name}!\` than the library's, for all code that it reaches. One that does less makes a check there say nothing.`] : null;
+  return CHECKS.includes(name) && !stops(name, lines, at0) ? [at, `This is another \`${name}!\` than the library's, for all code that it reaches. One that does less makes a check there say nothing.`] : null;
 }
 
 const LARGE_ARRAY = 2 ** 20;
@@ -2203,6 +2235,7 @@ export function foreignBlocks(chars, raw) {
 // Folders with one of these words in their name hold code that is wrong on
 // purpose, as a lesson, a benchmark or a check of the checker.
 const WRONG_ON_PURPOSE = [
+  "unsound", "weak",
   "bad", "broken", "buggy", "cheat", "cheats", "counterexample", "counterexamples", "exercise", "exercises", "exploit", "misleading", "mutant", "mutants",
   "refused", "rejected", "vacuous", "vuln",
   "vulnerable", "wrong",
@@ -2218,7 +2251,8 @@ const isTestPath = (file) => file.split("/").some((seg, i, all) =>
   || (i === all.length - 1 && all.slice(0, -1).includes("examples") && isWrongOnPurpose(seg.split(".")[0])));
 
 // Whether a path names a lesson or a task that somebody is meant to finish.
-const TASKS = ["hole", "holes", "lesson", "lessons", "quiz", "starter", "stub", "stubs", "task", "tasks", "violation", "violations"];
+const TASKS = ["hole", "holes", "lesson", "lessons", "quiz", "starter", "stub", "stubs", "task", "tasks", "violation", "violations",
+  "e2e", "experiment", "experiments", "goal", "goals", "puzzle", "puzzles", "research", "scratch", "tutorial", "tutorials"];
 const isTask = (file) => file.replace(/\.[^.]*$/, "").split(/[/_-]/).some((w) => TASKS.includes(w));
 
 // What only counts outside of tests.
@@ -2484,12 +2518,15 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (endless !== -1) push("RG032", i + 1, endless + 1, "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.");
     // A guard on a counter that can't get that far is no trick, and giving up in
     // one branch is often meant.
+    // Where nothing is promised, this makes no contract true. A `!` is a promise.
+    const here = decls.findLast((d) => locate(d.offset)[0] <= i + 1);
+    const isFree = endless !== -1 && here !== undefined && !here.clauses.length && here.returnType !== "!";
     const isGuard = guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line);
     const givesUp = endless !== -1 && (inBranch || line.includes("=> ") || isEndOfBranch(cleanLines, i));
-    if (endless !== -1 && (isGuard || (givesUp && line.includes("out_of_memory")))) {
+    if (endless !== -1 && (isGuard || ((givesUp || isFree) && line.includes("out_of_memory")))) {
       findings.at(-1).severity = "low";
     }
-    const known = trap(line);
+    const known = trap(line, cleanLines, i);
     if (known) push("RG054", i + 1, Array.from(line.slice(0, known[0])).length + 1, known[1]);
     const large = largeArray(line);
     if (large) {
@@ -2514,7 +2551,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     if (!foreign.some(([a, b]) => a < decl.offset && decl.offset < b)) continue;
     const isStarred = decl.clauses.some((c) => chars[c.offset + c.keyword.length] === "*");
-    if (decl.params.includes("*mut ") || decl.params.includes("*const ")) {
+    const params = withoutFunctions(decl.params);
+    if (params.includes("*mut ") || params.includes("*const ")) {
       if (!isStarred && (decl.isSafe || decl.clauses.length > 0)) push("RG036", line, column, `Foreign function \`${decl.name}\` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there.`);
       else {
         const loose = looseLength(decl);

@@ -45,9 +45,32 @@ fn renamed_derive(line: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// Whether the body of a macro stops the program in some way that a reader can see.
+fn stops(name: &str, lines: &[&str]) -> bool {
+    let mut depth = 0i32;
+    for (i, line) in lines.iter().enumerate() {
+        let line = if i == 0 {
+            line.split_once(name).map_or(*line, |(_, rest)| rest)
+        } else {
+            line
+        };
+        let says = ["panic", "assert", "abort", "unreachable", "exit("];
+        if says.iter().any(|w| line.contains(w)) {
+            return true;
+        }
+        for c in line.chars() {
+            depth += i32::from("{([".contains(c)) - i32::from("})]".contains(c));
+        }
+        if (i > 0 || line.contains('}')) && depth <= 0 {
+            return false;
+        }
+    }
+    false
+}
+
 /// What is wrong with a line of code without comments: the byte, and what
 /// to say.
-pub fn trap(line: &str) -> Option<(usize, String)> {
+pub fn trap(line: &str, below: &[&str]) -> Option<(usize, String)> {
     let start = line.len() - line.trim_start().len();
     if let Some((is, called)) = renamed_derive(line) {
         return Some((start, format!("`{is}` is imported as `{called}`, so a derive of `{called}` makes a `{is}`. Rattle runs that without a word.")));
@@ -68,7 +91,10 @@ pub fn trap(line: &str) -> Option<(usize, String)> {
     let at = line.find("macro_rules!")?;
     let name = line[at + "macro_rules!".len()..].trim_start();
     let name = name.split(|c| !is_ident_char(c)).next().unwrap_or("");
-    CHECKS.contains(&name).then(|| {
+    if !CHECKS.contains(&name) || stops(name, below) {
+        return None;
+    }
+    Some({
         (at, format!("This is another `{name}!` than the library's, for all code that it reaches. One that does less makes a check there say nothing."))
     })
 }
@@ -86,7 +112,10 @@ mod tests {
             ("pub fn __test_3() {}", "real test"),
             ("macro_rules! assert_eq {", "another `assert_eq!`"),
         ] {
-            assert!(trap(line).is_some_and(|t| t.1.contains(says)), "{line}");
+            assert!(
+                trap(line, &[line]).is_some_and(|t| t.1.contains(says)),
+                "{line}"
+            );
         }
         for line in [
             "use std::fmt::Debug as Show;",
@@ -97,7 +126,26 @@ mod tests {
             "macro_rules! assert_send {",
             "fn f<T: DerefMove>(x: T) {}",
         ] {
-            assert!(trap(line).is_none(), "{line}");
+            assert!(trap(line, &[line]).is_none(), "{line}");
         }
+        // One that stops too does what a reader thinks.
+        let own = [
+            "macro_rules! panic {",
+            "    ($($t:tt)*) => { $crate::go_panic($($t)*) };",
+            "}",
+        ];
+        assert!(trap(own[0], &own).is_none());
+        let idle = [
+            "macro_rules! assert {",
+            "    ($($t:tt)*) => {};",
+            "}",
+            "fn f() { panic!() }",
+        ];
+        assert!(trap(idle[0], &idle).is_some());
+        let short = [
+            "macro_rules! assert { ($($t:tt)*) => {} }",
+            "fn f() { panic!() }",
+        ];
+        assert!(trap(short[0], &short).is_some());
     }
 }
