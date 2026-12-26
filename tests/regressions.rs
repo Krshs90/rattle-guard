@@ -1820,3 +1820,20 @@ fn what_was_not_read_comes_first() {
         assert!(list.unwrap() < score.unwrap(), "{text}");
     }
 }
+
+/// The MCP Registry reads the README as crates.io shows it, without comments.
+#[test]
+fn the_readme_shows_the_name_in_the_mcp_registry() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let server = fs::read_to_string(root.join("server.json")).unwrap();
+    let name = server.split("\"name\": \"").nth(1).unwrap();
+    let name = name.split('"').next().unwrap();
+    let mut shown = String::new();
+    for part in fs::read_to_string(root.join("README.md"))
+        .unwrap()
+        .split("<!--")
+    {
+        shown.push_str(part.split_once("-->").map_or(part, |(_, rest)| rest));
+    }
+    assert!(shown.contains(&format!("`mcp-name: {name}`")), "{name}");
+}

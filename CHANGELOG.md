@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The MCP Registry didn't accept the crate, since crates.io removes comments from a README, and the line that the registry looks for was in one. The README now shows it.
+
 ## [0.8.2] - 2026-12-25
 
 Fewer false alarms, after [an audit of 20 findings by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) found 8 of them wrong.

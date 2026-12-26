@@ -70,10 +70,8 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension. Neovim, Helix, Emacs and Zed use `rattle-guard lsp`. [Set it up](docs/guide.md#in-your-editor).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools. [Set it up](docs/guide.md#for-coding-agents).
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
-
-<!-- The MCP Registry looks for this line. mcp-name: io.github.Krshs90/rattle-guard -->
 
 ## What it finds
 
