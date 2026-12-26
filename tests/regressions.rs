@@ -791,12 +791,12 @@ unsafe extern "Rattle" {
         "RG032(4)",
         "RG036(18)",
         "RG035(3)",
-        "RG035(4)",
         "RG035(7)",
         "RG037(9)",
         "RG037(12)",
         "RG034(8)",
         "RG036(17)",
+        "RG035(4)",
         "RG033(6)",
     ];
     assert_eq!(found, expected);
@@ -2533,5 +2533,59 @@ fn the_map_is_one_safe_page() {
         !page.contains("<b>")
             && page.contains("class=\"node trusts\"")
             && page.contains("class=\"node rests\"")
+    );
+}
+
+#[test]
+fn what_skips_only_the_proofs_of_tests_and_examples_is_not_alarming() {
+    let dir = Dir::new(
+        "for-show",
+        &[
+            (
+                "BUILD.bazel",
+                "rattle_library(\n    name = \"a\",\n    unproved_tests = [\"slow\"],\n)\nrattle_library(\n    name = \"a_fast\",\n    proved = False,\n)\nrattle_library(\n    name = \"b\",\n    proved = False,\n    deps = [\":a\"],\n)\n",
+            ),
+            (
+                "examples/hello/BUILD.bazel",
+                "rattle_binary(\n    name = \"hello\",\n    proved = False,\n)\nrattle_library(\n    name = \"kit\",\n    proved = False,\n)\n",
+            ),
+            (
+                "refused/one/src/lib.rt",
+                "pub fn f() -> u8\n    ensures { true }\n{\n    0\n}\n",
+            ),
+            (
+                "examples/misleading.rt",
+                "pub fn f() -> u8\n    ensures { true }\n{\n    0\n}\n",
+            ),
+            (
+                "src/misleading.rt",
+                "pub fn f() -> u8\n    ensures { true }\n{\n    0\n}\n",
+            ),
+        ],
+    );
+    // Only the first three are more than a note.
+    assert_eq!(
+        rules(&dir.0, &[]),
+        [
+            "RG003(11)",
+            "RG003(7)",
+            "RG001(2)",
+            "RG010(1)",
+            "RG035(3)",
+            "RG012(7)",
+            "RG012(3)"
+        ]
+    );
+}
+
+#[test]
+fn a_function_that_says_it_does_no_io_is_limited() {
+    let text = "#[total]\npub fn a(x: &mut u8)\n    ensures io { io.new ≡ io.old }\n    ensures { x.new ≡ 1 }\n{ }\n\
+                #[total]\npub fn b(x: &mut u8)\n    ensures io { io.new ≡ io.new }\n    ensures { x.new ≡ 1 }\n{ }\n";
+    let dir = Dir::new("silent", &[("src/lib.rt", text)]);
+    let found = rules(&dir.0, &[]);
+    assert!(
+        found.contains(&"RG026(7)".to_string()) && !found.contains(&"RG026(2)".to_string()),
+        "{found:?}"
     );
 }

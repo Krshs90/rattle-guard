@@ -1810,15 +1810,19 @@ fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
 
 /// Folders with one of these words in their name hold code that is wrong on
 /// purpose, as a lesson, a benchmark or a check of the checker.
-const WRONG_ON_PURPOSE: [&str; 13] = [
+const WRONG_ON_PURPOSE: [&str; 17] = [
     "bad",
     "broken",
     "buggy",
+    "cheat",
+    "cheats",
     "counterexample",
     "counterexamples",
+    "exploit",
     "misleading",
     "mutant",
     "mutants",
+    "refused",
     "rejected",
     "vacuous",
     "vuln",
@@ -1827,17 +1831,21 @@ const WRONG_ON_PURPOSE: [&str; 13] = [
 ];
 
 /// Whether a file is only for tests or wrong on purpose, going by the folders
-/// that it is in. What a change does to one still counts.
+/// that it is in, or for an example by its own name too. What a change does to
+/// one still counts.
 pub fn is_test_path(file: &str) -> bool {
     let mut folders = file.split('/').collect::<Vec<_>>();
     let name = folders.pop().unwrap_or_default();
-    folders.iter().any(|seg| {
-        matches!(*seg, "negative" | "negatives" | "negative-control")
-            || seg.split(['_', '-']).any(|w| WRONG_ON_PURPOSE.contains(&w))
-    }) || folders
-        .iter()
-        .chain([&name])
-        .any(|seg| matches!(*seg, "tests" | "test" | "fixtures" | "testdata"))
+    let is_wrong = |seg: &str| seg.split(['_', '-']).any(|w| WRONG_ON_PURPOSE.contains(&w));
+    let stem = name.split('.').next().unwrap_or_default();
+    (folders.contains(&"examples") && is_wrong(stem))
+        || folders.iter().any(|seg| {
+            matches!(*seg, "negative" | "negatives" | "negative-control") || is_wrong(seg)
+        })
+        || folders
+            .iter()
+            .chain([&name])
+            .any(|seg| matches!(*seg, "tests" | "test" | "fixtures" | "testdata"))
 }
 
 fn analyze_rt(
@@ -2184,7 +2192,12 @@ fn analyze_rt(
         }
 
         let free_io = decl.prefix.contains("#[unconfined]") || decl.clauses.iter().any(|c| c.io);
-        if free_io && !decl.has("always") && !decl.never_returns() {
+        // This says that it does none.
+        let is_silent = decl.clauses.iter().any(|c| {
+            let words: Vec<&str> = c.body.split_whitespace().collect();
+            c.io && c.keyword == "ensures" && words == ["io.new", "≡", "io.old"]
+        });
+        if free_io && !is_silent && !decl.has("always") && !decl.never_returns() {
             push_finding(
                 findings,
                 "RG026",
@@ -2620,6 +2633,15 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
                     target.name, twin.name
                 ),
             );
+        } else if let Some(target) = target.filter(|t| t.is_program && bazel::is_for_show(file)) {
+            push(
+                "RG012",
+                line,
+                format!(
+                    "`{}` is an example or a benchmark that is built without its proofs.",
+                    target.name
+                ),
+            );
         } else {
             metrics.unproved_targets += 1;
             let what = target.map_or("Bazel target or flag".to_string(), |t| {
@@ -2709,6 +2731,8 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         let is_checked = f.message.contains("`proves_on_build")
             && targets.at(f.line).is_some_and(|t| targets.is_checked(t));
         let is_trust = matches!(f.rule_id, "RG005" | "RG035");
+        // `unproved_tests` leaves out tests alone, and a test that fails has to panic.
+        let is_checked = is_checked || f.message.contains("`unproved_tests");
         if is_trust && (is_checked || targets.is_for_tests(file, f.line)) {
             f.severity = Severity::Info;
         }

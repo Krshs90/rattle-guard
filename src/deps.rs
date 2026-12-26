@@ -648,7 +648,9 @@ fn read(target: &Path, opts: &ScanOptions) -> io::Result<Deps> {
     };
     for mut f in scan_path_with_options(target, &everything)?.findings {
         // A target that is only called a test can still be under one that isn't.
-        if f.rule_id == "RG012" && f.message == IS_UNPROVED_TEST && !is_test_path(&f.file) {
+        let is_unproved =
+            |m: &str| m == IS_UNPROVED_TEST || m.contains("is an example or a benchmark");
+        if f.rule_id == "RG012" && is_unproved(&f.message) && !is_test_path(&f.file) {
             f.rule_id = "RG003";
         }
         if !TRUST_RULES.contains(&f.rule_id) {

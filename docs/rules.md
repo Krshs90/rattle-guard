@@ -431,7 +431,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, and where a `theorem_test` in the same file checks the target.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
