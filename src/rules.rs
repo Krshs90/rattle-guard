@@ -363,6 +363,33 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
         remediation: "Read it, and then run `rattle-guard review --approve`, or with `--function NAME` for only this one.",
     },
+    RuleDef {
+        id: "RG042",
+        title: "Code Under Other Rules",
+        severity: Severity::Low,
+        category: Category::ProofHygiene,
+        summary: "A module is in the Rust dialect, where overflow and bad indices may panic and code may do IO unless a clause says no, or a function is written in assembly.",
+        threat_model_ref: "REFERENCE.md — 'In a module with `#![dialect(Rust)]`, overflow and bad indices panic'",
+        remediation: "Keep the dialect for code that needs no contract. For an `asm fn`, read its contract with care, since the proof is about its machine code and only the contract ties that to the body.",
+    },
+    RuleDef {
+        id: "RG043",
+        title: "Weaker Check in CI",
+        severity: Severity::Medium,
+        category: Category::BuildVerification,
+        summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
+        threat_model_ref: "THREAT_MODEL.md — 'Given a correct trusted base, Rattle is designed so that you can trust a program without reading its proofs'",
+        remediation: "Put the check back, and fix what it found. If it has to go, let a person say so.",
+    },
+    RuleDef {
+        id: "RG044",
+        title: "Field That Nothing Describes",
+        severity: Severity::Low,
+        category: Category::SpecSoundness,
+        summary: "A `pub fn` takes a `&mut`, and its `ensures` name some of the fields after the call but not the others, so the function may leave any value in those.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Say what happens to the others, as in `cart.new ≡ record cart.old { count = 0; }`, which keeps every field that it doesn't name.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

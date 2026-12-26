@@ -2589,3 +2589,85 @@ fn a_function_that_says_it_does_no_io_is_limited() {
         "{found:?}"
     );
 }
+
+#[test]
+fn fields_that_a_contract_leaves_open_and_code_under_other_rules() {
+    let text = "#![dialect(Rust)]\npub struct Cart<T> {\n    #[allow(x)]\n    pub count: u64,\n    owner: (u8, u8),\n    ghost g: { ⊤ },\n}\n\
+                impl<T: Copy> Cart<T> {\n    #[total]\n    pub fn empty(&mut self)\n        ensures { self.new.count ≡ 0 }\n    { }\n    #[total]\n    pub fn whole(&mut self)\n        ensures { self.new ≡ record self.old { count = 0; } }\n    { }\n    #[total]\n    pub fn both(&mut self)\n        ensures { self.new.count ≡ 0 }\n        ensures { self.new.owner ≡ self.old.owner }\n    { }\n}\n\
+                #[total]\npub fn take(cart: &mut Cart<u8>)\n    ensures { cart.new.owner ≡ cart.old.owner }\n{ }\nasm fn pause() {}\n";
+    let build = "rattle_library(\n    name = \"a\",\n    proved = select({\":fast\": False, \"//conditions:default\": True}),\n)\n";
+    let dir = Dir::new(
+        "fields",
+        &[
+            ("src/lib.rt", text),
+            ("BUILD.bazel", build),
+            (".bazelrc", "build --norun_validations\n"),
+        ],
+    );
+    let found = rules(&dir.0, &["--all"]);
+    let of =
+        |rule: &str| -> Vec<&String> { found.iter().filter(|f| f.starts_with(rule)).collect() };
+    assert_eq!(of("RG044"), ["RG044(10)", "RG044(24)"], "{found:?}");
+    assert_eq!(of("RG042"), ["RG042(1)", "RG042(27)"]);
+    assert_eq!(of("RG035"), ["RG035(1)"]);
+    assert_eq!(of("RG012"), ["RG012(3)"]);
+    assert!(of("RG003").is_empty());
+}
+
+#[test]
+fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
+    let text = "#[total]\npub fn a(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ items ≡ 1 | None ↦ ⊤ ] }\n{ None }\n\
+                #[total]\npub fn b(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ ⊤ | None ↦ ⊥ ] }\n{ Some(1) }\n\
+                fn c(n: usize) -> usize {\n    if n == usize::MAX {\n        std::alloc::out_of_memory();\n    }\n    n + 1\n}\n\
+                fn d(n: usize) -> usize {\n    std::alloc::out_of_memory();\n    n\n}\n";
+    let dir = Dir::new("minor", &[("src/lib.rt", text)]);
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let severity = |rule: &str, line: usize| {
+        let at = json
+            .match_indices(&format!("\"rule_id\": \"{rule}\""))
+            .map(|(at, _)| &json[at..])
+            .find(|t| t[..t.find('}').unwrap()].contains(&format!("\"line\": {line},")))
+            .unwrap_or_else(|| panic!("{rule} {line}: {json}"));
+        let at = &at[at.find("\"severity\": \"").unwrap() + 13..];
+        at[..at.find('"').unwrap()].to_string()
+    };
+    assert_eq!(severity("RG021", 3), "low");
+    assert_eq!(severity("RG021", 7), "high");
+    assert_eq!(severity("RG032", 11), "low");
+    assert_eq!(severity("RG032", 16), "high");
+}
+
+#[test]
+fn a_change_that_weakens_ci_is_found() {
+    let ci = "on: push\njobs:\n  a:\n    steps:\n      - run: bazel build //...\n      - uses: Krshs90/rattle-guard@v0.12.0\n";
+    let dir = Dir::new(
+        "ci",
+        &[(".github/workflows/ci.yml", ci), ("src/lib.rt", "")],
+    );
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args([
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@b",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    let path = dir.0.join(".github/workflows/ci.yml");
+    let diff = ["--diff", "HEAD", "--new-only"];
+    assert!(rules(&dir.0, &diff).is_empty());
+    std::fs::write(&path, ci.replace("//...\n", "//... || true\n")).unwrap();
+    assert_eq!(rules(&dir.0, &diff), ["RG043(5)"]);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(rules(&dir.0, &diff), ["RG043(1)", "RG043(1)"]);
+}

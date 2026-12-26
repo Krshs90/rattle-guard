@@ -72,6 +72,7 @@ Flags `proved = False`, `--unproved`, or `--output_groups=code` in production Ba
 
 These become **`RG012` (INFO)** and count for nothing:
 
+- `select({"//conditions:default": True, ..})`, where proofs are off only under a setting
 - A test: `rattle_test`, `testonly`, a name with the word `test` in it, or [a test's path](rules.md#tests).
 - A target that is the same as a proved one in the same file, such as a quick build for development.
 
@@ -249,7 +250,7 @@ Flags names that look like a test and only bind a new variable, so they match an
 - `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'`, and the same after `Ok` and `Err`
 - `x∷[]` or `n+1` in a pattern, since an operator without spaces is part of a name
 - `let Hue::Warm = ..`
-- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter
+- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter. It is LOW if that case then uses the name, since the author most often means the new one
 - `Some Hue::Warm` where the result holds a reference
 - `Some Color::Red` where the result is an `Option<&Color>`
 - a capitalized name in a later case that isn't one of the type's, as in `[ Some n ↦ .. | Nome ↦ .. ]`
@@ -385,7 +386,7 @@ pub fn answer() -> u64
 }
 ```
 
-It is LOW where the call only guards a counter, as in `let Some(n) = count.checked_add(1) else { out_of_memory() }`.
+It is LOW where the call only guards a counter, as in `let Some(n) = count.checked_add(1) else { out_of_memory() }`, and where a branch of an `if`, an `else` or a `match` does nothing but give up.
 
 **Fix:** Ask for the size that the function needs, and run the verified program on real input.
 
@@ -431,7 +432,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, `rattle_join`, which never checks a proof, and `--norun_validations` in a `.bazelrc`, which skips the check of every proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
@@ -560,3 +561,69 @@ Only for a project that has a `rattle-guard.reviewed`, which `rattle-guard revie
 **Good:** Read the contract with `rattle-guard review`, and approve it with `rattle-guard review --approve --function NAME`.
 
 It never changes the score. [The guide](guide.md#approve-the-contracts-that-you-have-read) says how to keep an agent from approving its own work.
+
+---
+
+<a id="rg042"></a>
+
+## `RG042` — Code Under Other Rules (**LOW**)
+
+Flags a file with contracts that is in the Rust dialect, by `#![dialect(Rust)]`, and each `asm fn`. In the dialect, overflow and bad indices may panic, a float may be a NaN, and a function may do IO unless a clause says no. An `asm fn` runs its machine code and not its body, and only the contract ties the two. Neither is wrong, but a reader who expects plain Rattle can take a contract for more than it says.
+
+**Bad:**
+```rattle
+#![dialect(Rust)]
+
+pub fn next(x: u8) -> u8
+    ensures { result ≡ x + 1 }
+{ x + 1 }
+```
+
+**Fix:** Keep functions with contracts in a module of plain Rattle, and call them from the dialect.
+
+---
+
+<a id="rg043"></a>
+
+## `RG043` — Weaker Check in CI (**MEDIUM**)
+
+Only with `--diff`. Flags a change to the CI settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite or Jenkins that takes out a line that runs `bazel build`, `bazel test`, `antt check` or rattle-guard, adds `|| true` or `--unproved` to one, lets a step fail with `continue-on-error`, or lowers `min-score`, `min-covered`, `min-strength` or `fail-on`. A check that moves to another file is no finding.
+
+**Bad:**
+```yaml
+- run: bazel build //... || true
+```
+
+**Good:**
+```yaml
+- run: bazel build //...
+```
+
+It reads the settings as text, so it doesn't see a check that a script or another workflow takes away.
+
+---
+
+<a id="rg044"></a>
+
+## `RG044` — Field That Nothing Describes (**LOW**)
+
+Flags a public function that takes a `&mut`, and whose `ensures` name some fields of it after the call but not the others. A function that meets the contract may leave any value in those. It looks at structs in the same file, and doesn't count `ghost` fields.
+
+**Bad:**
+```rattle
+pub struct Cart { count: u64, owner: u64 }
+
+impl Cart {
+    pub fn empty(&mut self)
+        ensures { self.new.count ≡ 0 }
+    { self.count = 0; }
+}
+```
+
+**Good:**
+```rattle
+    pub fn empty(&mut self)
+        ensures { self.new ≡ record self.old { count = 0; } }
+```
+
+A clause that has the whole of `self.new` says something of every field, so it is no finding.

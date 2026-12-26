@@ -7,10 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
+It watches the CI that runs the proofs, and says which fields a contract leaves open.
+
+### Added
+- **RG043, a weaker check in CI.** With `--diff`, it finds a change that takes a proof build or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for. It reads the settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite and Jenkins. The hook for Claude Code tells the agent too.
+- **RG044, a field that nothing describes.** A contract that says `self.new.count ≡ 0` says nothing of the other fields, so the function may change them. It names those that are left open.
+- RG042 for contracts in the Rust dialect, and for functions in assembly.
+- RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.
+- [A chart of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on 1,064 changes that none had seen, from v0.1.1 on.
+
+### Changed
+- **Fewer false alarms in whole scans.** These are notes or minor now: `out_of_memory()` in a branch that does nothing but give up, a pattern that takes a parameter's name and then uses it, and proofs that are off only under a setting. `Err(out_of_memory())` is no finding any more.
+- [The comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) has fourteen other tools now, up from six, on newer changes.
+
 ### Documentation
 - `proved/README.md` says how far the proof of the scoring rule reaches, down to the model of x86-64.
-- The 400 contracts behind the AnTT comparison are in a file of their own, with how its SHA-256 is made.
-- The audit shows both ranges, by finding and by project.
+- The 400 contracts behind the AnTT comparison are in a file of their own, with how its SHA-256 is made, the seed and the version of the generator.
+- The audit shows both ranges, by finding and by project or owner, and says what each is computed over.
 
 ## [0.11.0] - 2026-12-26
 

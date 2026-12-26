@@ -42,7 +42,7 @@
       <p>Findings show up on the changed lines of a merge request.</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard:
   image:
-    name: ghcr.io/krshs90/rattle-guard:0.11.0
+    name: ghcr.io/krshs90/rattle-guard:0.12.0
     entrypoint: [&quot;&quot;]
   variables:
     GIT_DEPTH: &quot;0&quot;
@@ -67,7 +67,7 @@
 jobs:
   rattle-guard:
     docker:
-      - image: ghcr.io/krshs90/rattle-guard:0.11.0
+      - image: ghcr.io/krshs90/rattle-guard:0.12.0
     steps:
       - checkout
       - run: rattle-guard scan . --diff origin/main --new-only --fail-on high
@@ -84,7 +84,7 @@ steps:
   - checkout: self
     fetchDepth: 0
   - script: &gt;
-      docker run --rm -v &quot;$(Build.SourcesDirectory):/work&quot; ghcr.io/krshs90/rattle-guard:0.11.0
+      docker run --rm -v &quot;$(Build.SourcesDirectory):/work&quot; ghcr.io/krshs90/rattle-guard:0.12.0
       scan . --diff origin/main --new-only --fail-on high
     displayName: rattle-guard</code></pre>
       <h2 id="bitbucket-pipelines">Bitbucket Pipelines</h2>
@@ -95,7 +95,7 @@ pipelines:
     &quot;**&quot;:
       - step:
           name: rattle-guard
-          image: ghcr.io/krshs90/rattle-guard:0.11.0
+          image: ghcr.io/krshs90/rattle-guard:0.12.0
           script:
             - git fetch origin &quot;$BITBUCKET_PR_DESTINATION_BRANCH&quot;
             - rattle-guard scan . --diff FETCH_HEAD --new-only --fail-on high</code></pre>
@@ -103,7 +103,7 @@ pipelines:
       <pre class="rule-code" tabindex="0"><code>steps:
   - label: rattle-guard
     command: &gt;
-      docker run --rm -v &quot;$$PWD:/work&quot; ghcr.io/krshs90/rattle-guard:0.11.0
+      docker run --rm -v &quot;$$PWD:/work&quot; ghcr.io/krshs90/rattle-guard:0.12.0
       scan . --diff origin/main --new-only --fail-on high</code></pre>
       <h2 id="jenkins">Jenkins</h2>
       <pre class="rule-code" tabindex="0"><code>pipeline {
@@ -111,7 +111,7 @@ pipelines:
   stages {
     stage(&#x27;rattle-guard&#x27;) {
       steps {
-        sh &#x27;docker run --rm -v &quot;$PWD:/work&quot; ghcr.io/krshs90/rattle-guard:0.11.0 scan . --diff origin/main --new-only --fail-on high&#x27;
+        sh &#x27;docker run --rm -v &quot;$PWD:/work&quot; ghcr.io/krshs90/rattle-guard:0.12.0 scan . --diff origin/main --new-only --fail-on high&#x27;
       }
     }
   }

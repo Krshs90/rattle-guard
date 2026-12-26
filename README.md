@@ -96,7 +96,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
 | **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
 
-[Each of the 39 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 42 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 ### The score
 

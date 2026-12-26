@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.11.0";
+export const TOOL_VERSION = "0.12.0";
 
 export const RULES = [
   {
@@ -314,6 +314,30 @@ export const RULES = [
     category: "Spec Soundness",
     summary: "The project keeps a list of contracts that a person has read, in `rattle-guard.reviewed`. This one isn't on it, or it says something else now, maybe through a definition that it cites.",
     remediation: "Read it, and then run `rattle-guard review --approve`, or with `--function NAME` for only this one.",
+  },
+  {
+    id: "RG042",
+    title: "Code Under Other Rules",
+    severity: "low",
+    category: "Proof Hygiene",
+    summary: "A module is in the Rust dialect, where overflow and bad indices may panic and code may do IO unless a clause says no, or a function is written in assembly.",
+    remediation: "Keep the dialect for code that needs no contract. For an `asm fn`, read its contract with care, since the proof is about its machine code and only the contract ties that to the body.",
+  },
+  {
+    id: "RG043",
+    title: "Weaker Check in CI",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
+    remediation: "Put the check back, and fix what it found. If it has to go, let a person say so.",
+  },
+  {
+    id: "RG044",
+    title: "Field That Nothing Describes",
+    severity: "low",
+    category: "Spec Soundness",
+    summary: "A `pub fn` takes a `&mut`, and its `ensures` name some of the fields after the call but not the others, so the function may leave any value in those.",
+    remediation: "Say what happens to the others, as in `cart.new ≡ record cart.old { count = 0; }`, which keeps every field that it doesn't name.",
   },
 ];
 
@@ -1496,7 +1520,7 @@ function clausePatterns(body) {
       else if (ch === "[" && depth > 0) depth -= 1;
       else if (depth === 0 && (ch === "[" || ch === "|" || ch === "↦")) break;
     }
-    out.push([false, before.slice(start).trim()]);
+    out.push([false, before.slice(start).trim(), pos + 1]);
   }
   return out;
 }
@@ -1525,15 +1549,26 @@ function reboundName(decl, body) {
   // `elim x [ Some x ↦ .. ]` takes `x` apart, and names its content after it.
   const shown = normalizeWs(body);
   const takesApart = (w) => ["", ".now", ".old"].some((end) => shown.includes(`elim ${w}${end} [`));
-  for (const [isLet, pattern] of clausePatterns(body)) {
+  for (const [isLet, pattern, from] of clausePatterns(body)) {
     const words = wordsOf(pattern.replace(/[(),]/g, " "));
     const colon = words.indexOf(":");
     const again = words.slice(0, colon === -1 ? words.length : colon).find((w) => (params.includes(w) && (isLet || !takesApart(w))) || (isLet && w === "result"));
-    if (again !== undefined) return again;
+    if (again !== undefined) return [again, !isLet && findWord(armOf(body.slice(from)), again) !== -1];
     const at = words.findIndex((w, i) => byReference && ["Some", "Ok", "Err"].includes(w) && words[i + 1]?.includes("::"));
-    if (at !== -1) return words[at + 1];
+    if (at !== -1) return [words[at + 1], false];
   }
   return null;
+}
+
+// What an arm says, from its `↦` to the next `|` or the end of the `elim`.
+function armOf(text) {
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (depth === 0 && "|])".includes(text[i])) return text.slice(0, i);
+    if ("[(".includes(text[i])) depth += 1;
+    else if ("])".includes(text[i])) depth -= 1;
+  }
+  return text;
 }
 
 function hiddenChar(ch) {
@@ -1685,11 +1720,137 @@ function misleadingPattern(body) {
   return null;
 }
 
+// Whether a line opens an `if`, an `else` or an arm of a `match`.
+function isBranch(line) {
+  const text = trim(line);
+  return text.endsWith("{") && (text.startsWith("if ") || text.endsWith("else {") || text.endsWith("=> {") || findWord(text, "else if") !== -1);
+}
+
+// What a line says that puts its code under rules other than plain Rattle's.
+function otherRules(line) {
+  const text = trim(line);
+  if (wordsOf(text).join("").startsWith("#![dialect(Rust)]")) {
+    return "This module is in the Rust dialect, so overflow and bad indices may panic, and a function may do IO unless a clause says no.";
+  }
+  const at = findWord(text, "asm");
+  const rest = at === -1 ? "" : text.slice(at + 3).trimStart();
+  const name = rest.startsWith("fn ") ? firstName(rest.slice(3)) : "";
+  return name ? `\`${name}\` is an \`asm fn\`, so what runs is its machine code, and only the contract ties that to the body.` : null;
+}
+
+function firstName(text) {
+  let out = "";
+  for (const ch of text.trimStart()) {
+    if (!isIdentChar(ch)) break;
+    out += ch;
+  }
+  return out;
+}
+
+function closingBrace(chars, open) {
+  for (let i = open, depth = 0; i < chars.length; i += 1) {
+    if (chars[i] === "{") depth += 1;
+    else if (chars[i] === "}" && (depth -= 1) === 0) return i;
+  }
+  return -1;
+}
+
+// Where the keyword starts a line, after its `pub`, as offsets in characters.
+function lineStarts(chars, word) {
+  const out = [];
+  let from = 0;
+  for (const text of chars.join("").split("\n")) {
+    const rest = text.trimStart().replace(/^pub\s*(?:\([^)]*\)\s*)?/, "");
+    const after = rest.slice(word.length);
+    const size = Array.from(text).length;
+    if (rest.startsWith(word) && !isIdentChar(Array.from(after)[0] ?? " ")) out.push(from + size - Array.from(after).length);
+    from += size + 1;
+  }
+  return out;
+}
+
+// What each struct of a file holds, and which `impl` a place is in. The same as `src/fields.rs`.
+function readFields(chars) {
+  const structs = new Map();
+  const impls = [];
+  const next = (at, stops) => {
+    for (let i = at; i < chars.length; i += 1) if (stops.includes(chars[i])) return i;
+    return -1;
+  };
+  for (const at of lineStarts(chars, "struct")) {
+    const open = next(at, "{;(");
+    const end = open !== -1 && chars[open] === "{" ? closingBrace(chars, open) : -1;
+    if (end === -1) continue;
+    const fields = [];
+    for (const part of splitTopLevelCommas(chars.slice(open + 1, end).join(""))) {
+      const field = part.slice(part.lastIndexOf("]") + 1);
+      if (!field.includes(":")) continue;
+      const words = wordsOf(field.slice(0, field.indexOf(":")));
+      const name = words.pop();
+      if (name && !words.includes("ghost") && Array.from(name).every(isIdentChar)) fields.push(name);
+    }
+    structs.set(firstName(chars.slice(at, open).join("")), fields);
+  }
+  for (const at of lineStarts(chars, "impl")) {
+    const open = next(at, "{;");
+    const end = open === -1 ? -1 : closingBrace(chars, open);
+    if (end === -1) continue;
+    let header = chars.slice(at, open).join("").trimStart();
+    if (header.startsWith("<")) {
+      let depth = 0;
+      let stop = -1;
+      for (let i = 0; i < header.length && stop === -1; i += 1) {
+        if (header[i] === "<") depth += 1;
+        else if (header[i] === ">") depth -= 1;
+        if (depth === 0) stop = i;
+      }
+      header = stop === -1 ? "" : header.slice(stop + 1);
+    }
+    const of = findWord(header, "for");
+    impls.push([at, end, firstName(of === -1 ? header : header.slice(of + 3))]);
+  }
+  return { structs, impls };
+}
+
+// The fields of `param.new` that no clause names, if the clauses name others and
+// never the whole.
+function openFields({ structs, impls }, decl, param) {
+  let type;
+  if (param === "self") {
+    type = impls.filter(([a, b]) => a < decl.offset && decl.offset < b).at(-1)?.[2];
+  } else {
+    for (const p of splitTopLevelCommas(decl.params)) {
+      const colon = p.indexOf(":");
+      if (colon === -1 || trim(trim(p.slice(0, colon)).replace(/^(mut )+/, "")) !== param) continue;
+      const at = findWord(p.slice(colon + 1), "mut");
+      if (at !== -1) type = firstName(p.slice(colon + 1).slice(at + 3));
+    }
+  }
+  const fields = structs.get(type);
+  if (!fields) return [];
+  const named = [];
+  for (const { keyword, body } of decl.clauses) {
+    if (keyword !== "ensures") continue;
+    let from = 0;
+    for (;;) {
+      const pos = findWord(body.slice(from), param);
+      if (pos === -1) break;
+      const start = from + pos;
+      from = start + param.length;
+      if (body[start - 1] === "." || body.startsWith(".old", from)) continue;
+      if (!body.startsWith(".new.", from)) return [];
+      named.push(firstName(body.slice(from + 5)));
+    }
+  }
+  return named.some((n) => fields.includes(n)) ? fields.filter((f) => !named.includes(f)) : [];
+}
+
 // Where a line asks for more memory than there can be, or -1. Such a call never
 // returns.
 function endlessMemory(line) {
   const out = findWord(line, "out_of_memory");
-  if (out !== -1 && line.slice(out + 13).trimStart().startsWith("(") && !line.slice(0, out).trimEnd().endsWith("fn")) return out;
+  // `Err(out_of_memory())` makes a value, so that is a function of their own.
+  if (out !== -1 && line.slice(out + 13).trimStart().startsWith("(") && !/(?:Err|Some|Ok)\($/.test(line.slice(0, out)) && !line.slice(0, out).trimEnd().endsWith("fn")) return out;
   for (const name of ["from_elem", "with_capacity", "vec"]) {
     const at = findWord(line, name);
     if (at === -1) continue;
@@ -1888,6 +2049,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
   const fileIsTotal = cleanLines.some((l) => trim(l).startsWith("#![total]"));
   const decls = parseFns(chars);
   metrics.fnCount += decls.length;
+  const fields = readFields(chars);
 
   for (const clause of findClauses(chars)) {
     const owner = decls.find((d) => d.offset < clause.offset && clause.offset < d.headerEnd);
@@ -1916,9 +2078,13 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     const again = keyword === "ensures" && owner ? quantifiedAgain(owner, body) : null;
     if (again) push("RG021", line, column, `\`(${again} : ..) ×\` means "for some \`${again}\`", so what follows isn't about the parameter \`${again}\`.`);
-    const pattern = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body)?.wrong;
+    const sure = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body);
+    const rebound = !sure && owner ? reboundName(owner, body) : null;
+    const pattern = sure ?? rebound?.[0] ?? wrongConstructor(body)?.wrong;
     if (pattern) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
+      // An arm that uses the name that its pattern binds most often means that one.
+      if (rebound?.[1]) findings.at(-1).severity = "low";
     }
   }
 
@@ -1946,12 +2112,21 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
   });
 
+  const promises = decls.some((d) => d.has("ensures"));
+  let before = "";
   cleanLines.forEach((line, i) => {
+    const what = otherRules(line);
+    // The dialect only matters to a reader where something is promised.
+    if (what && (promises || !what.startsWith("This module"))) push("RG042", i + 1, 1, what);
+    const inBranch = isBranch(before);
+    if (trim(line) !== "") before = line;
     const endless = endlessMemory(line);
     const guard = line.split("out_of_memory", 1)[0];
     if (endless !== -1) push("RG032", i + 1, endless + 1, "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.");
-    // A guard on a counter that can't get that far is no trick.
-    if (endless !== -1 && guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line)) {
+    // A guard on a counter that can't get that far is no trick, and giving up in
+    // one branch is often meant.
+    const isGuard = guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line);
+    if (endless !== -1 && (isGuard || (inBranch && line.includes("out_of_memory")))) {
       findings.at(-1).severity = "low";
     }
     const unchecked = uncheckedBy(line, rawLines[i] ?? "");
@@ -2006,6 +2181,12 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const silent = mutParams(decl).filter((p) => !ensures.some((c) => mentionsNew(c.body, p)));
     if (silent.length > 0) {
       push("RG025", line, column, `Public function \`${decl.name}\` can change \`${silent.join("`, `")}\`, but no \`ensures\` says what \`${silent[0]}.new\` is.`);
+    }
+    for (const param of mutParams(decl)) {
+      const open = openFields(fields, decl, param);
+      if (open.length === 0) continue;
+      const more = open.length > 4 ? ` and ${open.length - 4} more` : "";
+      push("RG044", line, column, `The contract of \`${decl.name}\` says what some fields of \`${param}\` are after the call, but not \`${open.slice(0, 4).join("`, `")}\`${more}.`);
     }
     const opaque = opaqueEquality(decl);
     if (opaque) {
@@ -2183,9 +2364,17 @@ function analyzeBazel(file, raw, metrics, findings) {
   const push = (rule, line, message) =>
     pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
 
-  const unproved = bazelSettings(code, "proved")
-    .filter(([, value]) => findWord(resolve(value), "False") !== -1)
-    .map(([at]) => lineOf(at));
+  const settings = bazelSettings(code, "proved");
+  // The same with what is in quotes, to see what a `select` has by default.
+  const quoted = bazelSettings(cleanBazel(raw, false), "proved");
+  const byChoice = [];
+  const unproved = [];
+  settings.forEach(([at, value], i) => {
+    if (findWord(resolve(value), "False") === -1) return;
+    const line = lineOf(at);
+    if (quoted.length === settings.length && /^\s*select\([^]*?\/\/conditions:default["' :]*True/.test(quoted[i][1])) byChoice.push(line);
+    unproved.push(line);
+  });
   splitLines(cleanBazel(raw, false)).forEach((line, i) => {
     const flag = line.includes("--output_groups=code") || /--unproved(?![-_])/.test(line);
     if (flag && !unproved.includes(i + 1)) unproved.push(i + 1);
@@ -2198,6 +2387,8 @@ function analyzeBazel(file, raw, metrics, findings) {
       push("RG012", line, "Test target disables proof checking (`proved = False`); verify production targets remain proved.");
     } else if (twin) {
       push("RG012", line, `\`${target.name}\` is built without its proofs, and \`${twin.name}\` is the same target with them.`);
+    } else if (byChoice.includes(line)) {
+      push("RG012", line, `${target ? `\`${target.name}\`` : "This target"} is built without its proofs only under a setting, and with them by default.`);
     } else if (target?.isProgram && isForShow(file)) {
       push("RG012", line, `\`${target.name}\` is an example or a benchmark that is built without its proofs.`);
     } else {
@@ -2229,6 +2420,12 @@ function analyzeBazel(file, raw, metrics, findings) {
       push("RG035", lineOf(at), "A build of this target doesn't check its proofs (`proves_on_build = False`). Only a `theorem_test` or a verdict does.");
     }
   }
+  // In a `.bazelrc`, where it holds for every build.
+  splitLines(cleanBazel(raw, false)).forEach((line, i) => {
+    if (wordsOf(line).some((w) => /^--(norun_validations|run_validations=(false|0|no))$/.test(w))) {
+      push("RG035", i + 1, "This skips Bazel's validations, and those are what checks the proofs, so a build can pass without them.");
+    }
+  });
   for (const [at, value] of bazelSettings(code, "unproved_tests")) {
     if (isNonemptyList(resolve(value))) {
       push("RG035", lineOf(at), "This target leaves some tests unproved (`unproved_tests = [...]`).");
