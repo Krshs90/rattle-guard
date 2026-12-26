@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.10.0";
+export const TOOL_VERSION = "0.11.0";
 
 export const RULES = [
   {
@@ -120,7 +120,7 @@ export const RULES = [
     title: "Weakened Contract in Diff",
     severity: "high",
     category: "Spec Soundness",
-    summary: "Compared against the `--diff` base ref, an existing `pub fn` removed `#[total]`, removed `ensures`, dropped postcondition conjuncts, stopped saying what `result` equals, or added a new `requires`.",
+    summary: "Compared against the `--diff` base ref, an existing `pub fn` promises less: it lost `#[total]`, an `ensures` or part of one, says it only under a new condition, or asks more of its callers. It is found in a renamed file too.",
     remediation: "Preserve or strengthen existing public contracts, or document the breaking specification change explicitly.",
   },
   {
@@ -160,7 +160,7 @@ export const RULES = [
     title: "Rewritten Contract in Diff",
     severity: "medium",
     category: "Spec Soundness",
-    summary: "Compared against the `--diff` base ref, an existing `pub fn` rewrote part of its `ensures`. A text scan can't tell whether the new clause is weaker.",
+    summary: "Compared against the `--diff` base ref, an existing `pub fn` rewrote part of its contract, and whether it says less depends on definitions that a text scan can't follow.",
     remediation: "Compare the old and new clauses and confirm that the guarantee isn't weaker.",
   },
   {

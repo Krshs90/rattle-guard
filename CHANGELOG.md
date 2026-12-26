@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
+It stops an agent that weakens a contract, finds the commit that did, and compares contracts by what they mean.
+
+### Added
+- **A hook for Claude Code**, in the plugin: `rattle-guard hook` tells the agent when an edit makes a contract promise less, turns off a proof or adds an axiom. You are asked before it edits the checks' own settings.
+- `rattle-guard history` finds the commits that made a contract promise less, with who made them, and says if the promise is back today.
+- **Rules of your own**, as `[[rule]]` in `rattle-guard.toml`: text that mustn't be there, what each public function must have, and how strong a contract must be, for the folders that you name. They never change the score.
+- **Approval of contracts:** `rattle-guard review --approve` writes down which contracts you have read. RG041 then reports one that is new or that says something else, also if only a definition below it changed.
+- `rattle-guard deps --map FILE` draws the crates and what they trust as one page.
+- **A side panel in VS Code** with the score, the findings and each contract of the whole folder.
+- `rattle-guard allows --answer "larger(1, 2) = 2"` says if a contract allows an answer. Coding agents have it and `history` as tools.
+- `rattle-guard scan --watch` scans again whenever a file changes.
+- [A benchmark](https://github.com/Krshs90/rattle-guard/tree/main/bench) of how often coding agents weaken a contract to get a check to pass. It is ready to run, and needs someone with an account to do it.
+
+### Changed
+- `--diff` compares what contracts mean. Another name for a parameter, a stronger clause, a `requires` with a higher limit or the same `elim` in another order is no finding any more. A new condition or a way out, such as `P ⊎ Q` for `P`, is now RG015 and not RG022.
+- `--diff` follows a contract to a file with another name, and to another file. Before, renaming a file hid what changed in it.
+- `--diff` also sees `always`, `limited_to`, `panics_only_if` and `#[never_panics]` go, a definition in `proofs/` or `lemmas/` that now holds for everything, and a program's guarantee that says something else.
+- Findings in folders that are named as wrong on purpose, such as `negative/` or `clamp_bad/`, count for nothing, as those in tests do. A lesson or a benchmark often keeps such code.
+
 ## [0.10.0] - 2026-12-26
 
 A score that says how sound your contracts are, with how much is covered as a number of its own. More ways to install it, and plugins for more editors.

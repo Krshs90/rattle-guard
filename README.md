@@ -72,7 +72,9 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Have it written into your code | `rattle-guard fix . --contracts` |
 | Have AnTT prove findings, and find more | `rattle-guard scan . --prove` |
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
-| See what your crates trust through others | `rattle-guard deps .` |
+| Find the commit that weakened a contract | `rattle-guard history .` |
+| Write down which contracts you have read | `rattle-guard review . --approve` |
+| See what your crates trust through others | `rattle-guard deps . --map trust.html` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
 
 [The guide](docs/guide.md) covers each one, with settings, exit codes and report formats.
@@ -82,7 +84,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
 - **On other CI services:** [settings to copy](docs/ci.md) for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension, and Neovim and Emacs a plugin. JetBrains IDEs, Sublime Text, Helix and Zed use `rattle-guard lsp`. [Set it up](docs/editors.md).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
 ## What it finds
@@ -93,7 +95,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
 | **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
 
-[Each of the 38 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
+[Each of the 39 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 ### The score
 
@@ -103,6 +105,13 @@ There are two numbers, as in `92/100 (A), 64% covered`:
 - **Covered** is the share of public functions that have an `ensures`. A missing contract is reported, but takes nothing off the score.
 
 Under 50% covered there is no letter, so that a high score on a few contracts doesn't pass for an A. If no function has a contract, there is no score, and `--min-score` fails.
+
+## Found with rattle-guard
+
+- **[FangEngine](https://github.com/Amir-BK/FangEngine/issues/11):** the contract of the function that shortens players' secrets for saving also allowed an empty result. Its author fixed the contract, and found a bug in the server while looking into it.
+- **[rjaq](https://github.com/Constantine3/rjaq/issues/161):** the contract of the function that decodes `%2f` promised nothing for lowercase digits. Fixed the same day.
+
+Did it find something in your project? [Tell us](https://github.com/Krshs90/rattle-guard/issues), and it can go here.
 
 ## How accurate it is
 

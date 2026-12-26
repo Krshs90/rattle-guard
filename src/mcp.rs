@@ -15,7 +15,7 @@ use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::rules::RULES;
 use crate::scanner::{plain, scan_path_with_options, TOOL_VERSION};
-use crate::{deps, passes, review, says, suggest, ScanArgs};
+use crate::{allows, deps, history, passes, review, says, suggest, ScanArgs};
 
 /// The versions that this speaks. The messages it uses are the same in each.
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -49,7 +49,7 @@ const DIFF: (&str, &str) = (
     "A git ref, such as origin/main. Reports only what changed since then.",
 );
 
-const TOOLS: [Tool; 9] = [
+const TOOLS: [Tool; 11] = [
     Tool {
         name: "scan",
         title: "Scan Rattle contracts",
@@ -84,6 +84,28 @@ const TOOLS: [Tool; 9] = [
                 "examples",
                 "Right answers, separated by semicolons, as in: larger(1, 2) = 2; larger(5, 3) = 5",
             ),
+        ],
+    },
+    Tool {
+        name: "allows",
+        title: "Ask if a contract allows an answer",
+        description: "Says for each call with an answer whether the contract allows it. Give it answers that you know to be right, and some that are wrong, to see if the contract says what the user wants.",
+        arguments: &[
+            PATH,
+            (
+                "answers",
+                "Calls with answers, separated by semicolons, as in: larger(1, 2) = 2; larger(1, 2) = 1",
+            ),
+        ],
+    },
+    Tool {
+        name: "history",
+        title: "Find the commit that weakened a contract",
+        description: "Lists the commits that made a contract promise less or turned off a proof, with who made them and whether the promise is back today.",
+        arguments: &[
+            PATH,
+            ("function", "Only this function."),
+            ("since", "Only commits after this git ref, such as v1.0."),
         ],
     },
     Tool {
@@ -247,6 +269,28 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
                 &suggest::run(&target, &opts, &examples).map_err(failed)?,
                 argument("path").unwrap_or("the project"),
             )
+        }
+        "allows" => {
+            let asked: Result<Vec<_>, _> = argument("answers")
+                .unwrap_or("")
+                .split(';')
+                .filter(|t| !t.trim().is_empty())
+                .map(allows::Asked::read)
+                .collect();
+            let asked = asked?;
+            if asked.is_empty() {
+                return Err("allows needs answers, such as larger(1, 2) = 2".into());
+            }
+            allows::run(&target, &opts, &asked)?.text()
+        }
+        "history" => {
+            let asked = history::Asked {
+                since: argument("since"),
+                most: 1_000,
+                function: argument("function"),
+                all: false,
+            };
+            history::run(&target, &opts, &asked)?.text(argument("path").unwrap_or("the project"))
         }
         _ => review::render(&target, &opts).map_err(failed)?,
     };
