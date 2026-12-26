@@ -23,12 +23,25 @@
     "virtualWorkspaces": { "supported": "limited", "description": "The two commands that run a program need the files on this computer." }
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "rattleGuard", "title": "Rattle Guard", "icon": "panel.svg" }]
+    },
+    "views": {
+      "rattleGuard": [
+        { "id": "rattleGuard.findings", "name": "Findings" },
+        { "id": "rattleGuard.contracts", "name": "Contracts" }
+      ]
+    },
     "commands": [
+      { "command": "rattleGuard.refresh", "title": "Look Again", "category": "Rattle Guard", "icon": "$(refresh)" },
       { "command": "rattleGuard.openLab", "title": "Open This Contract in the Lab", "category": "Rattle Guard" },
       { "command": "rattleGuard.prove", "title": "Prove This Crate's Contracts with AnTT", "category": "Rattle Guard" },
       { "command": "rattleGuard.mutate", "title": "Test This File's Proofs with Mistakes", "category": "Rattle Guard" }
     ],
     "menus": {
+      "view/title": [
+        { "command": "rattleGuard.refresh", "when": "view == rattleGuard.findings", "group": "navigation" }
+      ],
       "commandPalette": [
         { "command": "rattleGuard.openLab", "when": "resourceExtname == .rt" },
         { "command": "rattleGuard.prove", "when": "resourceExtname == .rt && isWorkspaceTrusted" },

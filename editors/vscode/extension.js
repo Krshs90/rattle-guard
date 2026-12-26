@@ -4,6 +4,7 @@
 const { statSync } = require("node:fs");
 const { delimiter, isAbsolute, join, relative } = require("node:path");
 const vscode = require("vscode");
+const { addPanel } = require("./panel.js");
 
 const RULES = "https://krshs90.github.io/rattle-guard/rules/";
 const DELAY = 250;
@@ -150,7 +151,9 @@ async function activate(context) {
   const changed = (uri) => {
     texts.delete(uri.toString());
     all();
+    panel.soon();
   };
+  const panel = addPanel(context, engine, read);
   const watcher = vscode.workspace.createFileSystemWatcher("**/{*.rt,*.antt,rattle-guard.toml}");
 
   context.subscriptions.push(
