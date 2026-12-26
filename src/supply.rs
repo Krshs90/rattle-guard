@@ -133,7 +133,7 @@ fn given<'a>(names: &Names<'a>, call: &'a str, argument: &str) -> Vec<&'a str> {
 }
 
 /// Whether a path leaves the folder of the scan, from the file that names it.
-fn leaves(file: &str, path: &str) -> bool {
+pub fn leaves(file: &str, path: &str) -> bool {
     if path.starts_with(['/', '~', '$', '%']) || path.contains(':') {
         return !path.starts_with("%workspace%");
     }

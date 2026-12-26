@@ -1,5 +1,5 @@
-import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
-import { checkOptions, checkSetup, setupKind } from "./supply.js";
+import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
+import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
 
 export const TOOL_VERSION = "0.12.0";
 
@@ -1706,7 +1706,7 @@ function quantifiedAgain(decl, body) {
       const name = open.pop();
       let next = at + 1;
       while (name !== undefined && isSpace(body[next])) next += 1;
-      if (name !== undefined && body[next] === "×") return name;
+      if (name !== undefined && body[next] === "×") return [name, findWord(body.slice(at + 1), name) !== -1];
     }
   }
   return null;
@@ -1751,6 +1751,36 @@ function misleadingPattern(body) {
     }
   }
   return null;
+}
+
+// Lowers the finding that was just added.
+function lower(findings) {
+  const last = findings.at(-1);
+  if (SEV_ORDER[last.severity] > SEV_ORDER.low) last.severity = "low";
+}
+
+// Whether a function that gives nothing back panics by a line of its own, or is
+// named as an assertion.
+function isThereToPanic(chars, decl) {
+  if (decl.name.startsWith("assert")) return true;
+  let depth = 0;
+  let end = decl.headerEnd;
+  for (; end < chars.length; end += 1) {
+    if (chars[end] === "{") depth += 1;
+    else if (chars[end] === "}") depth -= 1;
+    if (depth <= 0) break;
+  }
+  return Array.from(chars.slice(decl.headerEnd, end)).join("").includes("panic!");
+}
+
+// Whether a line is the last one of a branch.
+function isEndOfBranch(lines, at) {
+  const indent = (l) => /^[ \t]*/.exec(l)[0].length;
+  const isBlank = (l) => trim(l) === "";
+  const next = lines.slice(at + 1).find((l) => !isBlank(l));
+  if (next === undefined || !trim(next).startsWith("}")) return false;
+  for (let i = at - 1; i >= 0; i -= 1) if (!isBlank(lines[i]) && indent(lines[i]) < indent(lines[at])) return isBranch(lines[i]);
+  return false;
 }
 
 // Whether a line opens an `if`, an `else` or an arm of a `match`.
@@ -1904,12 +1934,12 @@ function endlessMemory(line) {
 }
 
 // Whether an attribute turns its item off for good, or takes it from elsewhere.
-function uncheckedBy(clean, raw) {
+function uncheckedBy(file, clean, raw) {
   const line = clean.replace(/\s/g, "");
   if (/^#\[cfg\((any\(\)|false|not\(all\(\)\))\)\]/.test(line)) return "off";
   if (!line.startsWith("#[path=")) return null;
   const path = /"([^"]*)"/.exec(raw)?.[1] ?? "";
-  return path.startsWith("/") || path.split("/").includes("..") ? "elsewhere" : null;
+  return leaves(file, path) ? "elsewhere" : null;
 }
 
 // The text inside each foreign block, as [start, end] offsets.
@@ -1949,6 +1979,10 @@ const isTestPath = (file) => file.split("/").some((seg, i, all) =>
   ["tests", "test", "fixtures", "testdata"].includes(seg)
   || (i < all.length - 1 && (["negative", "negatives", "negative-control"].includes(seg) || isWrongOnPurpose(seg)))
   || (i === all.length - 1 && all.slice(0, -1).includes("examples") && isWrongOnPurpose(seg.split(".")[0])));
+
+// Whether a path names a lesson or a task that somebody is meant to finish.
+const TASKS = ["hole", "holes", "lesson", "lessons", "quiz", "starter", "stub", "stubs", "task", "tasks", "violation", "violations"];
+const isTask = (file) => file.replace(/\.[^.]*$/, "").split(/[/_-]/).some((w) => TASKS.includes(w));
 
 // What only counts outside of tests.
 const PROMISES = [
@@ -2101,6 +2135,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       // A closure keeps its crate's `#![never_panics]` unless it says this, and a
       // test has to be able to fail. A private function promises nothing.
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
+      // It is there to panic, as `assert_eq` is, and gives nothing back.
+      if (owner.returnType === null && isThereToPanic(chars, owner)) lower(findings);
     }
     if (findings[from]?.ruleId === "RG001" && (owner ? hasNoEffect(owner) : isClosureClause(chars, clause.offset))) findings[from].severity = "info";
     const counts = clause.io && ["bytes_in", "bytes_out"].find((w) => findWord(body, w) !== -1);
@@ -2110,7 +2146,12 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG030", line, column, `\`requires { ${body} }\` is about \`${later}.new\`, the value after the call. No caller can promise that, and the proof may assume it.`);
     }
     const again = keyword === "ensures" && owner ? quantifiedAgain(owner, body) : null;
-    if (again) push("RG021", line, column, `\`(${again} : ..) ×\` means "for some \`${again}\`", so what follows isn't about the parameter \`${again}\`.`);
+    if (again) {
+      const [name, isUsed] = again;
+      push("RG021", line, column, `\`(${name} : ..) ×\` means "for some \`${name}\`", so what follows isn't about the parameter \`${name}\`.`);
+      // A clause that uses the new one most often means it.
+      if (isUsed) lower(findings);
+    }
     const sure = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body);
     const rebound = !sure && owner ? reboundName(owner, body) : null;
     const pattern = sure ?? rebound?.[0] ?? wrongConstructor(body)?.wrong;
@@ -2159,12 +2200,13 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     // A guard on a counter that can't get that far is no trick, and giving up in
     // one branch is often meant.
     const isGuard = guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line);
-    if (endless !== -1 && (isGuard || (inBranch && line.includes("out_of_memory")))) {
+    const givesUp = inBranch || line.includes("=> ") || isEndOfBranch(cleanLines, i);
+    if (endless !== -1 && (isGuard || (givesUp && line.includes("out_of_memory")))) {
       findings.at(-1).severity = "low";
     }
-    const unchecked = uncheckedBy(line, rawLines[i] ?? "");
+    const unchecked = uncheckedBy(file, line, rawLines[i] ?? "");
     if (unchecked === "off") push("RG037", i + 1, 1, "This `cfg` is never true, so nothing checks or proves the item under it.");
-    if (unchecked === "elsewhere") push("RG037", i + 1, 1, "This module is a file outside of the crate's folder, which this scan doesn't read.");
+    if (unchecked === "elsewhere") push("RG037", i + 1, 1, "This module is a file outside of the folder of this scan, which doesn't read it.");
   });
 
   const foreign = foreignBlocks(chars, raw);
@@ -2243,10 +2285,14 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG031", l, c, `The contract of \`${decl.name}\` describes \`result\` without a word about its input, so an answer that ignores the input can pass.`);
     }
     if (!ret) continue;
+    const isRedundant = (clause) => isRedundantUnsignedBound(clause.body, "result", ret.max);
+    const hasMore = solid.some((c) => !isRedundant(c) && findWord(c.body, "result") !== -1);
     for (const clause of solid) {
-      if (isRedundantUnsignedBound(clause.body, "result", ret.max)) {
+      if (isRedundant(clause)) {
         const [l, c] = locate(clause.offset);
         push("RG016", l, c, `Postcondition \`ensures { ${clause.body} }\` only states bounds already guaranteed by unsigned return type.`);
+        // Another clause says what the answer is.
+        if (hasMore) lower(findings);
       }
     }
   }
@@ -2300,6 +2346,9 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
       if (specs && isOnlyPassed(specs, name)) continue;
       pushFinding(findings, "RG020", file, line, 1, rawLines[line - 1] ?? "",
         `Spec \`${name}\` is always \`⊤\`, so a contract that cites it says nothing.`);
+      // No contract does today, as with a case for a type that has no limits.
+      // And one that is named `Any` or `AnyOutput` says so to its reader.
+      if (/^[Aa]ny(thing|where)?(?![a-z])/.test(name) || (specs && !isInAClause(specs, name))) lower(findings);
     }
   }
 }
@@ -2309,7 +2358,7 @@ const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", 
 const namesATest = (name) => name.split(/[^A-Za-z0-9]/).some((word) => word === "test" || word === "tests");
 
 const FOR_SHOW = [
-  "bench", "benches", "benchmark", "benchmarks", "corpus", "demo", "demos", "example", "examples", "experiment",
+  "bench", "benches", "benchmark", "benchmarks", "corpus", "demo", "demos", "example", "examples", "experiment", "experimental",
   "experiments", "fixture", "fixtures", "fuzz", "harness", "interop", "parity", "probe", "probes", "smoke",
 ];
 // Whether the comment right above a target says that it is for tests.
@@ -2493,7 +2542,8 @@ function analyzeBazel(file, raw, metrics, findings) {
   }
 
   splitLines(code).forEach((line, i) => {
-    if (!isForTests(i + 1) && /^\s*rattle_join\s*\(/.test(line)) {
+    const isShown = isForShow(file) || isShowName(targets.at(i + 1)?.name ?? "");
+    if (!isShown && !isForTests(i + 1) && /^\s*rattle_join\s*\(/.test(line)) {
       push("RG035", i + 1, "`rattle_join` checks no proof, so what it builds has no guarantee.");
     }
     if (line.includes("prechecked_proofs")) {
@@ -2671,6 +2721,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
         checkUnread("bazel", file, content, findings);
       }
     }
+    // A task for the reader has its holes on purpose.
+    if (isTask(file)) for (const f of findings.slice(begin)) if (f.ruleId === "RG006") f.severity = "info";
     // Nobody relies on what a test promises, and a parser's tests are often
     // broken on purpose. These stay in the report, and count for nothing.
     if (isTestPath(file)) {

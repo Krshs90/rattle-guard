@@ -318,7 +318,7 @@ fn what_is_only_for_tests_or_harmless_counts_for_nothing() {
     assert_eq!(of("RG005"), ["info BUILD.bazel:2"]);
     assert_eq!(
         of("RG020"),
-        ["medium specs/Lib.antt:4", "medium specs/Lib.antt:6"]
+        ["medium specs/Lib.antt:6", "low specs/Lib.antt:4"]
     );
     assert_eq!(
         of("RG007"),
@@ -2702,6 +2702,44 @@ fn a_program_that_only_tries_something_is_a_note() {
         rules(&dir.0, &[]),
         ["RG003(3)", "RG003(4)", "RG003(3)", "RG003(4)", "RG012(3)", "RG012(3)"]
     );
+}
+
+/// What is true and not worth a stop: each line here is low, and its neighbour isn't.
+#[test]
+fn minor_forms_of_a_finding_are_low() {
+    let code = "#[partial]\npub const fn no_such_route()\n    panics_only_if { ⊤ }\n{\n    panic!(\"no\")\n}\n\
+        pub fn all() -> u8\n    panics_only_if { ⊤ }\n    ensures { result ≡ 1 }\n{ 1 }\n\
+        pub fn both(x: u8) -> u8\n    ensures { result ≡ x }\n    ensures { result ≤ 255 }\n{ x }\n\
+        pub fn one(x: u8) -> u8\n    ensures { result ≤ 255 }\n{ x }\n\
+        pub fn step(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ track) }\n{ track }\n\
+        pub fn lost(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ 1) }\n{ track }\n\
+        fn room(n: Option<u8>) -> u8 {\n    match n {\n        Some(n) => n,\n        None => {\n            let x = 1;\n            std::alloc::out_of_memory()\n        }\n    }\n}\n\
+        fn gone() -> u8 {\n    std::alloc::out_of_memory()\n}\n\
+        #[path = \"../shared/a.rt\"]\nmod a;\n#[path = \"../../shared/b.rt\"]\nmod b;\n\
+        pub fn cited(x: u8) -> u8\n    ensures { specs.Fine result }\n{ x }\n";
+    let specs = "abbrev pub Fine : ℕ → Type 0\nFine _ = ⊤\n\nabbrev pub Unused : ℕ → Type 0\nUnused _ = ⊤\n\nabbrev pub AnyOutput : ℕ → Type 0\nAnyOutput _ = ⊤\n";
+    let dir = Dir::new("minor2", &[("src/lib.rt", code), ("specs/Lib.antt", specs)]);
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<(usize, bool)> {
+        let mut all: Vec<(usize, bool)> = json
+            .split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let line = f.split_once("\"line\": ").unwrap().1;
+                let line = line[..line.find(',').unwrap()].parse().unwrap();
+                (line, f.contains("\"severity\": \"low\""))
+            })
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(of("RG013"), [(3, true), (8, false)]);
+    assert_eq!(of("RG016"), [(13, true), (16, false)]);
+    assert_eq!(of("RG021"), [(19, true), (22, false)]);
+    assert_eq!(of("RG032"), [(29, true), (34, false)]);
+    assert_eq!(of("RG037"), [(38, false)]);
+    assert_eq!(of("RG020"), [(2, false), (5, true), (8, true)]);
 }
 
 /// Each file of `tests/supply` with one thing about what checks the proofs.

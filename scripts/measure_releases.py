@@ -95,8 +95,13 @@ def main() -> None:
 
     with ThreadPoolExecutor(2) as pool:
         rows = list(pool.map(one, sys.argv[3:]))
+    # The releases that this run leaves out keep what an earlier one found.
+    path = ROOT / "accuracy/releases.json"
+    known = json.loads(path.read_text(encoding="utf-8"))["releases"] if path.exists() else []
+    rows += [r for r in known if r["version"] not in {row["version"] for row in rows}]
+    rows.sort(key=lambda r: [int(n) for n in r["version"].split(".")], reverse=True)
     out = {"weaker": total[True], "harmless": total[False], "releases": rows}
-    (ROOT / "accuracy/releases.json").write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

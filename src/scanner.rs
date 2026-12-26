@@ -725,6 +725,12 @@ fn analyze(
         check_hidden_text(kind, file, raw, findings);
         check_unread(kind, file, raw, findings);
     }
+    // A task for the reader has its holes on purpose.
+    if is_task(file) {
+        for f in findings[from..].iter_mut().filter(|f| f.rule_id == "RG006") {
+            f.severity = Severity::Info;
+        }
+    }
     // Nobody relies on what a test promises, and a parser's tests are often
     // broken on purpose. These stay in the report, and count for nothing.
     if is_test_path(file) {
@@ -1611,7 +1617,7 @@ pub fn wrong_constructor(body: &str) -> Option<(String, Vec<&'static str>)> {
 /// A parameter's name that "for some" binds again, as in `(x : ℕ) × ..`. The
 /// claim is then of some `x`, and not of the one given. "For every", as in
 /// `(x : ℕ) → ..`, only says more.
-fn quantified_again(decl: &FnDecl, body: &str) -> Option<String> {
+fn quantified_again(decl: &FnDecl, body: &str) -> Option<(String, bool)> {
     let params = param_names(decl);
     // One pass, with the binder that each open bracket starts with.
     let mut open: Vec<Option<&str>> = Vec::new();
@@ -1628,8 +1634,9 @@ fn quantified_again(decl: &FnDecl, body: &str) -> Option<String> {
             }));
         } else if c == ')' {
             if let Some(Some(name)) = open.pop() {
-                if body[at + 1..].trim_start().starts_with('×') {
-                    return Some(name.to_string());
+                let rest = &body[at + 1..];
+                if rest.trim_start().starts_with('×') {
+                    return Some((name.to_string(), find_word(rest, name).is_some()));
                 }
             }
         }
@@ -1784,6 +1791,49 @@ fn is_closure_clause(chars: &[char], offset: usize) -> bool {
     from > 0 && before[from..].contains('|')
 }
 
+/// Whether a line is the last one of a branch.
+fn is_end_of_branch(lines: &[&str], at: usize) -> bool {
+    let indent = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+    let is_last = lines[at + 1..]
+        .iter()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.trim_start().starts_with('}'));
+    // The line that opens the block that this one ends.
+    let opener = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| !l.trim().is_empty() && indent(l) < indent(lines[at]));
+    is_last && opener.is_some_and(|l| is_branch(l))
+}
+
+/// Lowers the finding that was just added.
+fn lower(findings: &mut [Finding]) {
+    if let Some(last) = findings.last_mut() {
+        last.severity = last.severity.min(Severity::Low);
+    }
+}
+
+/// Whether a function that gives nothing back panics by a line of its own, or is
+/// named as an assertion.
+fn is_there_to_panic(chars: &[char], decl: &FnDecl) -> bool {
+    if decl.name.starts_with("assert") {
+        return true;
+    }
+    let mut depth = 0;
+    let body: String = chars[decl.header_end.min(chars.len())..]
+        .iter()
+        .take_while(|c| {
+            match c {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            depth > 0
+        })
+        .collect();
+    body.contains("panic!")
+}
+
 /// Whether a line opens an `if`, an `else` or an arm of a `match`.
 fn is_branch(line: &str) -> bool {
     let line = line.trim();
@@ -1825,7 +1875,7 @@ fn is_overflow_guard(line: &str) -> bool {
 }
 
 /// What an attribute does so that nothing checks its item, if it does.
-fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
+fn unchecked_by(file: &str, clean: &str, raw: &str) -> Option<&'static str> {
     let line: String = clean.split_whitespace().collect();
     if ["any()", "false", "not(all())"]
         .iter()
@@ -1837,8 +1887,8 @@ fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
         return None;
     }
     let (path, _) = raw.split_once('"')?.1.split_once('"')?;
-    (path.starts_with('/') || path.split('/').any(|part| part == "..")).then_some(
-        "This module is a file outside of the crate's folder, which this scan doesn't read.",
+    supply::leaves(file, path).then_some(
+        "This module is a file outside of the folder of this scan, which doesn't read it.",
     )
 }
 
@@ -1923,6 +1973,39 @@ pub fn is_test_path(file: &str) -> bool {
             .iter()
             .chain([&name])
             .any(|seg| matches!(*seg, "tests" | "test" | "fixtures" | "testdata"))
+}
+
+/// Whether a name says itself that it allows anything.
+fn says_any(name: &str) -> bool {
+    let rest = name
+        .strip_prefix("Any")
+        .or_else(|| name.strip_prefix("any"))
+        .map(|r| {
+            r.strip_prefix("thing")
+                .or(r.strip_prefix("where"))
+                .unwrap_or(r)
+        });
+    rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_lowercase()))
+}
+
+/// Whether a path names a lesson or a task that somebody is meant to finish.
+fn is_task(file: &str) -> bool {
+    const WORDS: [&str; 12] = [
+        "hole",
+        "holes",
+        "lesson",
+        "lessons",
+        "quiz",
+        "starter",
+        "stub",
+        "stubs",
+        "task",
+        "tasks",
+        "violation",
+        "violations",
+    ];
+    let path = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    path.split(['/', '_', '-']).any(|w| WORDS.contains(&w))
 }
 
 fn analyze_rt(
@@ -2018,6 +2101,12 @@ fn analyze_rt(
         };
         if let Some((rule, message)) = found {
             push_finding(findings, rule, file, line, column, raw_line(line), message);
+            // It is there to panic, as `assert_eq` is, and gives nothing back.
+            if rule == "RG013"
+                && owner.is_some_and(|d| d.return_type.is_none() && is_there_to_panic(&chars, d))
+            {
+                lower(findings);
+            }
             let is_harmless = owner.map_or_else(
                 || is_closure_clause(&chars, clause.offset),
                 FnDecl::has_no_effect,
@@ -2059,7 +2148,7 @@ fn analyze_rt(
         }
 
         if clause.keyword == "ensures" {
-            if let Some(name) = owner.and_then(|d| quantified_again(d, body)) {
+            if let Some((name, is_used)) = owner.and_then(|d| quantified_again(d, body)) {
                 push_finding(
                     findings,
                     "RG021",
@@ -2069,6 +2158,10 @@ fn analyze_rt(
                     raw_line(line),
                     format!("`({name} : ..) ×` means \"for some `{name}`\", so what follows isn't about the parameter `{name}`."),
                 );
+                // A clause that uses the new one most often means it.
+                if is_used {
+                    lower(findings);
+                }
             }
         }
 
@@ -2183,7 +2276,8 @@ fn analyze_rt(
             );
             // A guard on a counter that can't get that far is no trick, and giving up
             // in one branch is often meant.
-            if is_overflow_guard(line) || (is_branch && line.trim_start().contains("out_of_memory"))
+            let gives_up = is_branch || line.contains("=> ") || is_end_of_branch(&clean_lines, i);
+            if is_overflow_guard(line) || (gives_up && line.trim_start().contains("out_of_memory"))
             {
                 if let Some(last) = findings.last_mut() {
                     last.severity = Severity::Low;
@@ -2191,7 +2285,7 @@ fn analyze_rt(
             }
         }
         if line.trim_start().starts_with('#') {
-            if let Some(why) = unchecked_by(line, raw_line(i + 1)) {
+            if let Some(why) = unchecked_by(file, line, raw_line(i + 1)) {
                 push_finding(
                     findings,
                     "RG037",
@@ -2421,8 +2515,13 @@ fn analyze_rt(
             );
         }
         if let Some(max) = unsigned_type_max(ret) {
+            let is_redundant =
+                |c: &&crate::lexer::Clause| is_redundant_unsigned_bound(&c.body, "result", max);
+            let has_more = solid
+                .iter()
+                .any(|c| !is_redundant(&c) && find_word(&c.body, "result").is_some());
             for clause in &solid {
-                if is_redundant_unsigned_bound(&clause.body, "result", max) {
+                if is_redundant(&clause) {
                     let (line, column) = lines.locate(clause.offset);
                     push_finding(
                         findings,
@@ -2433,6 +2532,10 @@ fn analyze_rt(
                         raw_line(line),
                         format!("Postcondition `ensures {{ {} }}` only states bounds already guaranteed by unsigned return type.", clause.body),
                     );
+                    // Another clause says what the answer is.
+                    if has_more {
+                        lower(findings);
+                    }
                 }
             }
         }
@@ -2548,6 +2651,11 @@ fn analyze_antt(
                 raw_lines.get(line_no - 1).copied().unwrap_or(""),
                 format!("Spec `{name}` is always `⊤`, so a contract that cites it says nothing."),
             );
+            // No contract does today, as with a case for a type that has no limits.
+            // And one that is named `Any` or `AnyOutput` says so to its reader.
+            if says_any(&name) || specs.is_some_and(|s| !s.is_in_a_clause(&name)) {
+                lower(findings);
+            }
         }
     }
 }
@@ -2894,7 +3002,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             .trim_start()
             .strip_prefix("rattle_join")
             .is_some_and(|rest| rest.trim_start().starts_with('('));
-        if is_join && !targets.is_for_tests(file, i + 1) {
+        let is_shown = bazel::is_for_show(file)
+            || targets
+                .at(i + 1)
+                .is_some_and(|t| bazel::is_show_name(&t.name));
+        if is_join && !is_shown && !targets.is_for_tests(file, i + 1) {
             push(
                 "RG035",
                 i + 1,

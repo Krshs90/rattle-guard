@@ -42,7 +42,7 @@ function strings(value) {
 }
 
 // Whether a path leaves the folder of the scan, from the file that names it.
-function leaves(file, path) {
+export function leaves(file, path) {
   if (/^[/~$%]/.test(path) || path.includes(":")) return !path.startsWith("%workspace%");
   let depth = file.split("/").length - 1;
   for (const part of path.split("/")) {

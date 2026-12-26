@@ -91,7 +91,7 @@ pub fn is_for_show(file: &str) -> bool {
 
 /// Words in the name of a folder or a program that shows or tries something out.
 /// Nobody ships what these build, and what they try has proofs of its own.
-const FOR_SHOW: [&str; 20] = [
+const FOR_SHOW: [&str; 21] = [
     "bench",
     "benches",
     "benchmark",
@@ -102,6 +102,7 @@ const FOR_SHOW: [&str; 20] = [
     "example",
     "examples",
     "experiment",
+    "experimental",
     "experiments",
     "fixture",
     "fixtures",
