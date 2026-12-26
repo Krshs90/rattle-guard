@@ -291,6 +291,14 @@ export const RULES = [
     summary: "A comment, string or bracket never closes, so what comes after it was skipped or may be read wrong. The scan gives no score, and fails if it has a gate.",
     remediation: "Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.",
   },
+  {
+    id: "RG039",
+    title: "Limit That Doesn't Bind",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "An entry of `specs/Allows.antt` names `main`. Such an entry limits nothing, so the program may do more than the table says.",
+    remediation: "Say it in `main`'s own contract, with a `spec` that has `limited_to`, or `always io`.",
+  },
 ];
 
 // The rule for a file that wasn't read to its end.
@@ -1398,7 +1406,13 @@ const OPAQUE_TYPES = [
   "TakeOnce", "Weak", "Waker", "AtomicBool", "AtomicU8", "AtomicU16", "AtomicU32", "AtomicU64",
   "AtomicUsize", "AtomicI32", "AtomicI64", "AtomicPtr", "MaybeUninit",
 ];
-export const opaqueType = (ty) => OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
+export const opaqueType = (ty) => {
+  const cell = OPAQUE_TYPES.find((t) => findWord(ty, t) !== -1);
+  if (cell) return cell;
+  // Any two C function pointers are equal in a clause.
+  const at = findWord(ty, "extern");
+  return at !== -1 && findWord(ty.slice(at), "fn") !== -1 ? "extern fn" : undefined;
+};
 
 function opaqueEquality(decl) {
   const cell = decl.returnType && opaqueType(decl.returnType);
@@ -1494,7 +1508,7 @@ const isCyrillic = (ch) => ch >= "\u0400" && ch <= "\u052f";
 
 function checkHiddenText(kind, file, text, findings) {
   const raw = text.startsWith("\ufeff") ? text.slice(1) : text;
-  if (!/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u0400-\u052f]|[\u{e0000}-\u{e007f}]/u.test(raw)) return;
+  if (!/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u0400-\u052f]|[\u{e0000}-\u{e007f}]|[\t\u00a0]-- /u.test(raw)) return;
   const clean = kind === "rt" ? cleanRt(raw).join("") : kind === "antt" ? cleanAntt(raw).join("") : cleanBazel(raw, true);
   const lines = splitLines(raw);
   splitLines(clean).forEach((code, i) => {
@@ -1506,8 +1520,9 @@ function checkHiddenText(kind, file, text, findings) {
     else {
       const words = code.match(/[\p{Alphabetic}\p{N}_]+/gu) ?? [];
       const word = words.find((w) => Array.from(w).some(isCyrillic) && /[A-Za-z]/.test(w));
-      if (!word) return;
-      message = `The name \`${word}\` mixes Latin and Cyrillic letters, so it can pass for another name.`;
+      if (word) message = `The name \`${word}\` mixes Latin and Cyrillic letters, so it can pass for another name.`;
+      else if (/[\t\u00a0]-- /.test(code)) message = "This `--` comes after a tab or a no-break space, so it starts no comment, and what follows it is code.";
+      else return;
     }
     pushFinding(findings, "RG024", file, i + 1, 1, line, message);
   });
@@ -1603,6 +1618,16 @@ function ignoresInput(decl, clauses) {
     clauses.every((c) => !c.io && findWord(c.body, "result") !== -1 &&
       !splitConjuncts(c.body).some((x) => findWord(x, "result") !== -1 && (x.includes("≡") || x.includes("=="))) &&
       !names.some((n) => n !== "" && findWord(c.body, n) !== -1));
+}
+
+// `Some Color::Red`, of an `Option<&Color>`. A variant's name only tests the enum
+// itself, and binds a variable where the value is a reference to one.
+function variantOfReference(decl, body) {
+  const at = decl.returnType?.includes("<&") ? body.indexOf("result ≡ ") : -1;
+  if (at === -1) return null;
+  const [ctor, arg] = wordsOf(body.slice(at + "result ≡ ".length));
+  if (!["Some", "Ok", "Err"].includes(ctor) || !arg?.includes("::") || !/^[A-Z]/.test(arg)) return null;
+  return `${ctor} ${arg.replace(/^[(),]+|[(),]+$/g, "")}`;
 }
 
 function misleadingPattern(body) {
@@ -1835,7 +1860,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
     const again = keyword === "ensures" && owner ? quantifiedAgain(owner, body) : null;
     if (again) push("RG021", line, column, `\`(${again} : ..) ×\` means "for some \`${again}\`", so what follows isn't about the parameter \`${again}\`.`);
-    const pattern = misleadingPattern(body) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body)?.wrong;
+    const pattern = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body) ?? (owner ? reboundName(owner, body) : null) ?? wrongConstructor(body)?.wrong;
     if (pattern) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
     }
@@ -1960,7 +1985,13 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
   metrics[isSpec ? "anttSpecLines" : "anttProofLines"] += rawLines.length;
 
   const cleanLines = splitLines(cleanAntt(raw).join(""));
+  const limits = (isSpec && file.endsWith("/Allows.antt")) || file === "Allows.antt";
   cleanLines.forEach((line, i) => {
+    const entry = limits && trim(line).startsWith("(") ? trim(rawLines[i] ?? "") : "";
+    if (entry.startsWith('("main",') && !trim(entry.slice(8)).startsWith("unrestricted")) {
+      const indent = Array.from(rawLines[i]).findIndex((c) => !isSpace(c));
+      pushFinding(findings, "RG039", file, i + 1, indent + 1, rawLines[i], "This entry doesn't limit `main`, so the program may make other calls too.");
+    }
     const first = wordsOf(line).find((w) => w !== "pub");
     if (first === "axiom" || first === "postulate") {
       metrics.axiomCount += 1;

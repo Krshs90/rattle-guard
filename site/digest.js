@@ -68,6 +68,7 @@ const ORDER = [
   ["RG035", "these proofs may never run"],
   ["RG028", "contracts mean something else now, with no edit to them"],
   ["RG027", "two different values count as equal here"],
+  ["RG039", "this limit on `main` limits nothing"],
   ["RG016", "this contract only repeats the type"],
   ["RG025", "the function can change this and nobody would know"],
   ["RG004", "one false contract on foreign code would undo every proof"],

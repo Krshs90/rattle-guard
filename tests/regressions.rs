@@ -1887,3 +1887,29 @@ fn what_the_second_audit_found_wrong_counts_no_more() {
     assert!(json.contains("\"not_parsed\": []"), "{json}");
     assert!(json.contains("1 file(s) that end in `.rt` are Lean, not Rattle, and weren't read."));
 }
+
+/// Four of the traps that Rattle's threat model lists under "Contracts that mislead".
+#[test]
+fn traps_from_the_threat_model_are_found() {
+    let code = "pub fn first(x: &u8) -> Option<&Color>\n    ensures { result ≡ Some Color::Red }\n{ x }\n\
+                pub fn own(x: u8) -> Option<Color>\n    ensures { result ≡ Some Color::Red }\n{ x }\n\
+                pub fn pick(x: extern \"C\" fn(), y: extern \"C\" fn()) -> extern \"C\" fn()\n    ensures { result ≡ x }\n{ y }\n";
+    let dir = Dir::new(
+        "traps",
+        &[
+            ("src/lib.rt", code),
+            ("specs/Lib.antt", "pub k : ℕ\nk = 1\t-- code\npub l : ℕ\nl = 1 -- a comment\n"),
+            (
+                "specs/Allows.antt",
+                "allowances = [\n  (\"main\", calls_named [ \"read\" ]),\n  -- (\"main\", no_more),\n  (\"mainly\", no_more),\n  (\"main\", unrestricted) ]\n",
+            ),
+        ],
+    );
+    let found = rules(&dir.0, &[]);
+    let of = |rule: &str| found.iter().filter(|f| f.starts_with(rule)).count();
+    assert_eq!(
+        (of("RG021"), of("RG024"), of("RG027"), of("RG039")),
+        (1, 1, 1, 1),
+        "{found:?}"
+    );
+}

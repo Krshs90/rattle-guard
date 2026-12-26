@@ -628,11 +628,15 @@ fn is_cyrillic(ch: char) -> bool {
     matches!(ch, '\u{0400}'..='\u{052F}')
 }
 
+/// What looks like the start of an AnTT comment, and starts none.
+const DASHES: [&str; 2] = ["\t-- ", "\u{a0}-- "];
+
 fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     if !raw
         .chars()
         .any(|c| hidden_char(c).is_some() || is_cyrillic(c))
+        && !DASHES.iter().any(|d| raw.contains(d))
     {
         return;
     }
@@ -655,6 +659,8 @@ fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec
             .find(|w| w.chars().any(is_cyrillic) && w.chars().any(|c| c.is_ascii_alphabetic()))
         {
             format!("The name `{word}` mixes Latin and Cyrillic letters, so it can pass for another name.")
+        } else if DASHES.iter().any(|d| code.contains(d)) {
+            "This `--` comes after a tab or a no-break space, so it starts no comment, and what follows it is code.".to_string()
         } else {
             continue;
         };
@@ -851,6 +857,11 @@ pub fn opaque_type(ty: &str) -> Option<&'static str> {
     ]
     .into_iter()
     .find(|t| find_word(ty, t).is_some())
+    // Any two C function pointers are equal in a clause.
+    .or_else(|| {
+        let at = find_word(ty, "extern")?;
+        find_word(&ty[at..], "fn").map(|_| "extern fn")
+    })
 }
 
 fn file_is_total(clean: &str) -> bool {
@@ -1371,6 +1382,20 @@ fn ignores_input(decl: &FnDecl, clauses: &[&crate::lexer::Clause]) -> bool {
         })
 }
 
+/// `Some Color::Red`, of an `Option<&Color>`. A variant's name only tests the
+/// enum itself, and binds a variable where the value is a reference to one.
+fn variant_of_reference(decl: &FnDecl, body: &str) -> Option<String> {
+    if !decl.return_type.as_deref()?.contains("<&") {
+        return None;
+    }
+    let at = body.find("result ≡ ")? + "result ≡ ".len();
+    let mut words = body[at..].split_whitespace();
+    let (ctor, arg) = (words.next()?, words.next()?);
+    let is_variant = arg.contains("::") && arg.starts_with(|c: char| c.is_ascii_uppercase());
+    (matches!(ctor, "Some" | "Ok" | "Err") && is_variant)
+        .then(|| format!("{ctor} {}", arg.trim_matches(['(', ')', ','])))
+}
+
 /// A pattern that binds a variable where it looks like a constant. See
 /// "Contracts that mislead" in Rattle's THREAT_MODEL_DETAILS.md.
 fn misleading_pattern(body: &str) -> Option<String> {
@@ -1663,6 +1688,7 @@ fn analyze_rt(
         }
 
         if let Some(pattern) = misleading_pattern(body)
+            .or_else(|| owner.and_then(|d| variant_of_reference(d, body)))
             .or_else(|| disguised_variable(body))
             .or_else(|| rebound_name(owner?, body))
             .or_else(|| wrong_constructor(body).map(|(name, _)| name))
@@ -1987,9 +2013,25 @@ fn analyze_antt(
     }
 
     let clean = clean_antt(raw);
+    let limits = is_spec && file.ends_with("/Allows.antt") || file == "Allows.antt";
     for (i, line) in clean.lines().enumerate() {
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
+        if limits && line.trim_start().starts_with('(') {
+            let entry = raw_line.trim_start().strip_prefix("(\"main\",");
+            if entry.is_some_and(|rest| !rest.trim_start().starts_with("unrestricted")) {
+                push_finding(
+                    findings,
+                    "RG039",
+                    file,
+                    line_no,
+                    raw_line.chars().take_while(|c| c.is_whitespace()).count() + 1,
+                    raw_line,
+                    "This entry doesn't limit `main`, so the program may make other calls too."
+                        .to_string(),
+                );
+            }
+        }
 
         let first = line
             .split_whitespace()

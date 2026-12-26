@@ -336,6 +336,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "A limit of rattle-guard, and not of Rattle: a file that can't be read isn't a clean one",
         remediation: "Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.",
     },
+    RuleDef {
+        id: "RG039",
+        title: "Limit That Doesn't Bind",
+        severity: Severity::Medium,
+        category: Category::SpecSoundness,
+        summary: "An entry of `specs/Allows.antt` names `main`. Such an entry limits nothing, so the program may do more than the table says.",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'An entry of `specs/Allows.antt` doesn't limit `main`, .. even if it names one. Give `main` a `limited_to`'",
+        remediation: "Say it in `main`'s own contract, with a `spec` that has `limited_to`, or `always io`.",
+    },
 ];
 
 /// Where each rule has a page, at its id in lowercase.
