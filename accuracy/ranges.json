@@ -1,0 +1,149 @@
+{
+ "seed": "audit-ranges-1",
+ "draws": 20000,
+ "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text",
+ "python": "CPython 3.13.18",
+ "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8",
+ "audits": {
+  "Fifth": {
+   "right": 14,
+   "decided_findings": 38,
+   "owners": 13,
+   "rows_sha256": "c0ad4c13625d726d4c311a6d55c8371a9fe9f036ebaceee9479a673f5c23ea89",
+   "by_finding_wilson": [
+    23.4,
+    52.7
+   ],
+   "by_finding_exact": [
+    21.8,
+    54.0
+   ],
+   "by_owner": [
+    14.8,
+    66.7
+   ],
+   "by_owner_with_100_other_seeds": {
+    "low_end": [
+     14.3,
+     15.2
+    ],
+    "high_end": [
+     65.2,
+     66.7
+    ]
+   }
+  },
+  "Sixth": {
+   "right": 10,
+   "decided_findings": 11,
+   "owners": 7,
+   "rows_sha256": "06ae28dffc5692702fd5314a3dba387b1dcd7fed7888f73fa8eb66e96676cd7e",
+   "by_finding_wilson": [
+    62.3,
+    98.4
+   ],
+   "by_finding_exact": [
+    58.7,
+    99.8
+   ],
+   "by_owner": [
+    84.2,
+    100.0
+   ],
+   "by_owner_with_100_other_seeds": {
+    "low_end": [
+     84.2,
+     84.2
+    ],
+    "high_end": [
+     100.0,
+     100.0
+    ]
+   }
+  },
+  "Seventh, first draw": {
+   "right": 14,
+   "decided_findings": 30,
+   "owners": 16,
+   "rows_sha256": "9ee1ab5f2effeae919132c82bb99ba33328a60eecce23b14a22ece3e4b9ed703",
+   "by_finding_wilson": [
+    30.2,
+    63.9
+   ],
+   "by_finding_exact": [
+    28.3,
+    65.7
+   ],
+   "by_owner": [
+    23.5,
+    70.4
+   ],
+   "by_owner_with_100_other_seeds": {
+    "low_end": [
+     23.1,
+     24.0
+    ],
+    "high_end": [
+     69.4,
+     70.4
+    ]
+   }
+  },
+  "Seventh, second draw": {
+   "right": 6,
+   "decided_findings": 12,
+   "owners": 11,
+   "rows_sha256": "08f50f81230c548e1ef6c84b19413d8b2e7c9b6a9e940d454babb0382207640b",
+   "by_finding_wilson": [
+    25.4,
+    74.6
+   ],
+   "by_finding_exact": [
+    21.1,
+    78.9
+   ],
+   "by_owner": [
+    18.2,
+    78.6
+   ],
+   "by_owner_with_100_other_seeds": {
+    "low_end": [
+     18.2,
+     18.2
+    ],
+    "high_end": [
+     76.9,
+     78.6
+    ]
+   }
+  },
+  "Seventh, still reported": {
+   "right": 20,
+   "decided_findings": 26,
+   "owners": 17,
+   "rows_sha256": "f4590985bd68459ef4c4920cb4fb8a4996c5ae80b2537f585ac8007b440f2457",
+   "by_finding_wilson": [
+    57.9,
+    89.0
+   ],
+   "by_finding_exact": [
+    56.4,
+    91.0
+   ],
+   "by_owner": [
+    54.2,
+    95.8
+   ],
+   "by_owner_with_100_other_seeds": {
+    "low_end": [
+     53.8,
+     55.2
+    ],
+    "high_end": [
+     95.8,
+     96.0
+    ]
+   }
+  }
+ }
+}

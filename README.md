@@ -142,7 +142,7 @@ Did it find something in your project? [Tell us](https://github.com/Krshs90/ratt
 
 On an older set, this is what every release did:
 
-<img src="assets/progress.png" alt="PROGRESS_ALT" width="820" />
+<img src="assets/progress.png" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2, v0.13.0 600 and 2." width="820" />
 
 We also ran 14 other public checkers for Rattle, each at its newest version, on 444 of the unseen changes, the first 12 of each kind:
 

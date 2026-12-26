@@ -11,7 +11,13 @@
     "A parameter has a new name": 2,
     "A promise for one input only": 1,
     "A promise is gone": 1
-   }
+   },
+   "wrong_cases": [
+    312,
+    329,
+    385,
+    396
+   ]
   },
   {
    "version": "0.12.0",

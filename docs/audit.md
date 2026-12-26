@@ -25,9 +25,12 @@ Both ranges are 95% intervals. These are held-out checks, and not rates: they ar
 
 - **By finding** (n = the decided findings) takes each finding as a draw of its own (Wilson's interval).
 - **By project** (n = the projects in the same row) counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were.
-- **From the fifth on, they go by owner.** The fifth's interval is computed over owner clusters (n = 13, and n = 10 for 0.11.0) by bootstrap: 20,000 draws of whole owners, each with all of its findings, with the seed `audit-ranges-1`. `python3 scripts/audit_ranges.py Fifth Sixth Seventh` makes it again from the tables below. We hadn't written down the seed of the first run, which gave 15–66%. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
+- **From the fifth on, they go by owner.** The range is a bootstrap over owner clusters: 20,000 draws of whole owners, each with all of its findings. For the fifth, n = 13 owners, and n = 10 for 0.11.0. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
+- **To get the same numbers again,** run `python3 scripts/audit_ranges.py --check`. The seed is `audit-ranges-1`, and the numbers are drawn by `random.Random` of Python's standard library (the Mersenne Twister), here on CPython 3.13, and the same on 3.11 and 3.12. [`accuracy/ranges.json`](../accuracy/ranges.json) records that, each range, and the SHA-256 of the rows that it was made from. CI checks it.
+- **Another seed moves an end by about a point.** With 100 other seeds, the fifth's range starts at 14–15% and ends at 65–67%. We publish one, 15–67%, and didn't pick it among others. Our first run, before we wrote seeds down, gave 15–66%.
+- **Each row is a set of its own.** The fourth's 18 are the decided findings of 0.8.3 in one set of projects, and the fifth's 38 are those of a draft of 0.11.0 in another. They aren't parts of one set. The fourth's range goes by its 17 projects, and the fifth's by its 13 owners.
 
-  For the sixth it is computed the same way (n = 7), and comes out too narrow, since only one owner had a wrong one.
+For the sixth, the range by owner (n = 7) comes out too narrow, since only one owner had a wrong one.
 
 Go by the wider one. Where the two are far apart, a few projects decide the result.
 

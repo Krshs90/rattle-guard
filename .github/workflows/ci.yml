@@ -54,7 +54,9 @@ jobs:
           node scripts/fuzz.mjs 15 "$GITHUB_RUN_NUMBER"
 
       - name: Check that the accuracy page is up to date
-        run: python3 scripts/accuracy.py --check
+        run: |
+          python3 scripts/accuracy.py --check
+          python3 scripts/audit_ranges.py --check
 
       - name: Check that the rule pages are up to date
         run: python3 scripts/rule_pages.py --check

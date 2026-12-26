@@ -302,7 +302,7 @@ def progress_page() -> str:
 
     panels = panel("Weaker contracts caught", f"Of {data['weaker']}. More is better", "caught", data["weaker"], "#38bdf8")
     panels += panel("False alarms on harmless changes", f"Of {data['harmless']}. Fewer is better", "false", data["harmless"], "#a1a1aa")
-    small = ".col i { width: 26px; margin-left: -13px } .col b { font-size: 12px; letter-spacing: -.4px } .bars, .names { column-gap: 2px }</style>"
+    small = ".col i { width: 26px; margin-left: -13px } .col b { font-size: 10.5px; letter-spacing: -.4px } .names { font-size: 11.5px } .bars, .names { column-gap: 2px }</style>"
     title = f"Every release on the same {data['weaker'] + data['harmless']:,} changes"
     return VERSIONS.replace("</style>", small).replace("What each release of rattle-guard catches", title).replace("__COUNT__", str(len(rows))).replace("__PANELS__</div>", panels + '</div><p class="of" style="margin:0">We picked them before v0.11.0 was written, and no release up to it had seen them.</p>')
 
