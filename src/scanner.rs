@@ -2516,12 +2516,12 @@ fn analyze_rt(
         }
         if let Some(max) = unsigned_type_max(ret) {
             let is_redundant =
-                |c: &&crate::lexer::Clause| is_redundant_unsigned_bound(&c.body, "result", max);
+                |c: &crate::lexer::Clause| is_redundant_unsigned_bound(&c.body, "result", max);
             let has_more = solid
                 .iter()
-                .any(|c| !is_redundant(&c) && find_word(&c.body, "result").is_some());
+                .any(|c| !is_redundant(c) && find_word(&c.body, "result").is_some());
             for clause in &solid {
-                if is_redundant(&clause) {
+                if is_redundant(clause) {
                     let (line, column) = lines.locate(clause.offset);
                     push_finding(
                         findings,

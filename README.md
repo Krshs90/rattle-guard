@@ -126,7 +126,7 @@ A script made 452 small changes to contracts and builds in 51 public projects th
 
 We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
-**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), only 14 of 38 findings were right and worth telling. Most of the others were in examples, benchmarks and code that is wrong on purpose. v0.11.0 leaves those out, which makes it 14 of 19, but the same findings led to that fix. So take a first scan as a list to look through, and let the check on changes block a merge.
+**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
