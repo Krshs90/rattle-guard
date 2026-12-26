@@ -2700,6 +2700,7 @@ const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", 
 const namesATest = (name) => name.split(/[^A-Za-z0-9]/).some((word) => word === "test" || word === "tests");
 
 const FOR_SHOW = [
+  "trial", "trials",
   "bench", "benches", "benchmark", "benchmarks", "corpus", "demo", "demos", "example", "examples", "experiment", "experimental",
   "experiments", "fixture", "fixtures", "fuzz", "harness", "interop", "parity", "probe", "probes", "smoke",
 ];

@@ -31,8 +31,8 @@ fn meant(name: &str, inputs: &[Value]) -> Option<Value> {
         .unwrap_or(name);
     let held = |n: Option<u128>| n.map_or(Nothing, SomeNum);
     Some(match (name, inputs) {
-        ("max" | "maximum" | "larger", [Num(a), Num(b)]) => Num(*a.max(b)),
-        ("min" | "minimum" | "smaller", [Num(a), Num(b)]) => Num(*a.min(b)),
+        ("max" | "larger", [Num(a), Num(b)]) => Num(*a.max(b)),
+        ("min" | "smaller", [Num(a), Num(b)]) => Num(*a.min(b)),
         ("max3", [Num(a), Num(b), Num(c)]) => Num(*a.max(b).max(c)),
         ("min3", [Num(a), Num(b), Num(c)]) => Num(*a.min(b).min(c)),
         ("abs_diff", [Num(a), Num(b)]) => Num(a.abs_diff(*b)),

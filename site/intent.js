@@ -17,7 +17,7 @@ const OF_NUMBERS = {
   add: (a, b) => num(a + b), mul: (a, b) => num(a * b), gcd: (a, b) => num(gcd(a, b)),
 };
 Object.assign(OF_NUMBERS, {
-  maximum: OF_NUMBERS.max, larger: OF_NUMBERS.max, minimum: OF_NUMBERS.min, smaller: OF_NUMBERS.min, multiply: OF_NUMBERS.mul,
+  larger: OF_NUMBERS.max, smaller: OF_NUMBERS.min, multiply: OF_NUMBERS.mul,
 });
 const OF_NUMBER = {
   double: (a) => num(a * 2n), square: (a) => num(a * a),
