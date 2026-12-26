@@ -122,7 +122,7 @@ rattle-guard suggest . --example "half(9) = 4" --example "half(20) = 10"
 
 `fix` shows a patch and changes nothing:
 
-<img src="../assets/fix.gif" alt="strength rates a contract at a few percent. fix --contracts shows a patch that adds what the code returns and keeps the old clause. After fix --write, strength says that every contract leaves one answer." width="820" />
+<img src="../assets/fix.gif" alt="strength gives a contract 15%, since it only bounds the answer. fix --contracts shows a patch that adds what the code returns and keeps the old clause. After fix --write, strength says that every contract leaves one answer." width="820" />
 
 On its own, it only makes changes that need no judgement: a slip in a constructor's name, such as `Nome` for `None`, and characters that nobody can see. With `--contracts`, it also writes a full contract wherever the code is one plain expression of numbers and booleans.
 
@@ -224,7 +224,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.8.3
+      - uses: Krshs90/rattle-guard@v0.9.0
         with:
           fail-on: "high"
           comment: "true"
@@ -240,7 +240,7 @@ Findings show up on the changed lines and in the job's summary. With `comment`, 
 
 - **Every change is checked.** `rattle-guard init --badge` sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.
 - **One that stays up to date with your score.** Set `badge: "true"` on the Action, in a job for pushes with `contents: write`. After each push to the default branch, it saves the score as one small file on a branch of its own, `rattle-guard-badge`, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.
-- **Only today's score.** `rattle-guard badge .` prints it. It doesn't change when your code does.
+- **The score of one day.** `rattle-guard badge .` prints it, with its date, since it doesn't change when your code does.
 
 ```yaml
 name: rattle-guard badge
@@ -254,7 +254,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.8.3
+      - uses: Krshs90/rattle-guard@v0.9.0
         with:
           badge: "true"
           min-score: "0"
@@ -262,6 +262,15 @@ jobs:
 ```
 
 The score is what rattle-guard found, and not a proof that the contracts are right.
+
+### Can a badge be faked?
+
+Yes. It's a picture in a README, so anyone can write one by hand, or keep an old one. Nothing that runs in their own repository can stop that. So don't go by the picture:
+
+- **Click it.** That checks the code as it is now, on [the website](https://krshs90.github.io/rattle-guard/). If the badge in the README says something else, the report says so at the top.
+- **See what was left out.** A project can leave out files and turn off rules in its `rattle-guard.toml`. The badge that the Action keeps says so, and so does the report.
+- **Check that the link is right.** It should lead to `krshs90.github.io/rattle-guard` with the name of the repository that you're looking at.
+- **Or run it yourself:** `rattle-guard scan .` in a copy of the code.
 
 ## Written in Rattle too
 

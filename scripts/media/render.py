@@ -429,16 +429,15 @@ def main() -> None:
         encode(film_terminal(browser, tmp_path / "cheat", 420, scenes, "sorting"), assets / "cheat.gif", 64)
         repo = tmp_path / "fix"
         change(repo, *[{"src/lib.rt": BOUND}] * 2)
-        first = lambda text, n: "\n".join(text.split("\n")[:n])
         scenes = [
-            {"note": "How much of what is wrong does this contract refuse?", "cmd": "rattle-guard strength .", "out": first(show(repo, STRENGTH), 9), "pace": 0.09, "hold": 4.0},
+            {"note": "How much of what is wrong does this contract refuse?", "cmd": "rattle-guard strength .", "out": show(repo, STRENGTH)[:6], "pace": 0.09, "hold": 4.0},
             {"note": "Show a patch that says it all", "cmd": "rattle-guard fix . --contracts", "out": show(repo, PATCH), "pace": 0.06, "hold": 6.0},
         ]
         scenes += [
             {"note": "Make the change", "cmd": "rattle-guard fix . --contracts --write", "out": show(repo, WRITE), "pace": 0.09, "hold": 3.5},
-            {"note": "And now?", "cmd": "rattle-guard strength .", "out": first(show(repo, STRENGTH), 7), "pace": 0.09, "hold": 5.0, "last": True},
+            {"note": "And now?", "cmd": "rattle-guard strength .", "out": show(repo, STRENGTH)[:3], "pace": 0.09, "hold": 5.0, "last": True},
         ]
-        encode(film_terminal(browser, tmp_path / "fix-film", 470, scenes, "bytes"), assets / "fix.gif", 64)
+        encode(film_terminal(browser, tmp_path / "fix-film", 400, scenes, "bytes"), assets / "fix.gif", 64)
         if os.environ.get("ANTT"):
             repo = tmp_path / "rewrite"
             change(repo, {"src/lib.rt": OLD}, {"src/lib.rt": NEW})
@@ -447,9 +446,10 @@ def main() -> None:
                 {"note": "Ask AnTT, for every input", "cmd": PROVE, "out": show(repo, PROVE), "pace": 0.09, "hold": 7.0, "last": True},
             ]
             encode(film_terminal(browser, tmp_path / "prove", 470, scenes), assets / "prove.gif", 64)
-        for name in ("prove.gif", "vscode.gif"):
+        for name in ("cheat.gif", "fix.gif", "prove.gif", "suggest.gif", "vscode.gif"):
             shutil.copy(assets / name, ROOT / "site" / name)
         film_lab(browser, tmp_path / "lab", assets / "lab.gif")
+        shutil.copy(assets / "lab.gif", ROOT / "site/lab.gif")
 
         card = browser.new_page(viewport={"width": 1200, "height": 630})
         card.set_content(CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")))

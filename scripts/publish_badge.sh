@@ -18,10 +18,13 @@ fi
 scan() {
   "$BIN" scan "${args[@]}" -- "${INPUT_PATH:-.}" || [ "$?" -eq 1 ]
 }
-badge="$(scan | jq -c '{
+# What the settings leave out is part of what the score means.
+badge="$(scan | jq -c '
+  ([.notes[] | capture("^The settings leave out (?<n>[0-9]+) file").n | "\(.) files left out"] +
+   [.notes[] | select(startswith("The settings turn off ")) | "rules turned off"]) as $less | {
   schemaVersion: 1,
   label: "rattle-guard",
-  message: (if .trust_score == null then "not scored" else "\(.trust_score)/100 (\(.grade))" end),
+  message: (if .trust_score == null then "not scored" else "\(.trust_score)/100 (\(.grade))" end) + ($less | map(", " + .) | join("")),
   color: ({
     NO_FINDINGS: "brightgreen", MINOR_FINDINGS: "green", REVIEW_REQUIRED: "yellow", NOT_ENOUGH_DATA: "lightgrey"
   }[.tcb_status] // "red")

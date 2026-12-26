@@ -20,6 +20,7 @@ Findings with a proof, a number for how strong each contract is, and changes tha
 
 ### Changed
 - With `--diff`, a change that drops or replaces a clause that said nothing, such as `⊤`, is no longer reported if the contract still has another.
+- A badge is harder to pass off. When you check a repository on the website, and its badge says something else than the check, the report says so. A badge that nothing keeps up to date has its date, and the badge that the Action keeps says if files or rules are left out.
 - The badge maker is at the top of the website's home page.
 
 ## [0.8.3] - 2026-12-25

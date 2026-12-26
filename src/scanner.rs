@@ -55,10 +55,6 @@ impl ScanOptions {
     }
 }
 
-pub fn scan_path(target: &Path) -> io::Result<AuditReport> {
-    scan_path_with_options(target, &ScanOptions::default())
-}
-
 pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<AuditReport> {
     if !target.exists() {
         return Err(io::Error::new(

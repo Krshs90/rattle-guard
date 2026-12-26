@@ -39,7 +39,7 @@ use model::Severity;
 use output::text::visible;
 use review::write_file;
 use rules::{RULES, RULES_URL};
-use scanner::{scan_path, scan_path_with_options, ScanOptions};
+use scanner::{scan_path_with_options, ScanOptions};
 
 fn main() -> ExitCode {
     // Windows gives the main thread 1 MB, which a long clause could use up.
@@ -538,7 +538,8 @@ fn cmd_fix(args: &[String]) -> ExitCode {
                     } else {
                         target.parent().unwrap_or(target)
                     };
-                    emit(&found.patch(&git::prefix(dir), std::io::stdout().is_terminal()));
+                    let is_terminal = std::io::stdout().is_terminal();
+                    emit(&found.patch(&git::prefix(dir), is_terminal, !args.no_color));
                 }
                 eprint!("{}", found.summary(args.write));
             }
@@ -848,7 +849,12 @@ fn cmd_badge(args: &[String]) -> ExitCode {
         }
     }
 
-    let report = match scan_path(Path::new(&target)) {
+    let report = ScanArgs::parse(&["--".to_string(), target.clone()])
+        .and_then(|mut args| args.options())
+        .and_then(|opts| {
+            scan_path_with_options(Path::new(&target), &opts).map_err(|e| visible(&e.to_string()))
+        });
+    let report = match report {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
@@ -859,7 +865,7 @@ fn cmd_badge(args: &[String]) -> ExitCode {
     if svg {
         println!("{}", output::markdown::render_svg_badge(&report));
     } else {
-        let url = output::markdown::badge_url(&report);
+        let url = output::markdown::dated_badge_url(&report);
         let link = setup::audit_link(Path::new(&target));
         println!("[![rattle-guard]({url})]({link})");
     }

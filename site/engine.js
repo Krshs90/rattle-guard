@@ -1,6 +1,6 @@
 import { alwaysTrue, crateOf, isOnlyPassed, readSpecs } from "./specs.js";
 
-export const TOOL_VERSION = "0.8.3";
+export const TOOL_VERSION = "0.9.0";
 
 export const RULES = [
   {
@@ -2446,7 +2446,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   };
 }
 
-export function badgeMarkdown(report) {
+// It has its date, since nothing keeps it up to date.
+export function badgeMarkdown(report, day = new Date().toISOString().slice(0, 10)) {
   const color =
     report.tcbStatus === "NO_FINDINGS" ? "brightgreen" :
     report.tcbStatus === "MINOR_FINDINGS" ? "green" :
@@ -2455,6 +2456,7 @@ export function badgeMarkdown(report) {
   const score = report.trustScore === null
     ? "not%20scored"
     : `${report.trustScore}%2F100%20(${report.grade.replace("+", "%2B")})`;
+  const less = report.isLess ? ",%20some%20left%20out" : "";
   const target = report.target || "";
   const link =
     target === "examples/verified_bytes" ? "https://krshs90.github.io/rattle-guard/?demo=clean" :
@@ -2462,7 +2464,7 @@ export function badgeMarkdown(report) {
     /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target)
       ? `https://krshs90.github.io/rattle-guard/?repo=${encodeURIComponent(target).replace(/%2F/g, "/")}`
       : "https://krshs90.github.io/rattle-guard/";
-  const img = `https://img.shields.io/badge/rattle--guard-${score}-${color}?style=flat-square`;
+  const img = `https://img.shields.io/badge/rattle--guard-${score}${less}%20on%20${day.replaceAll("-", "--")}-${color}?style=flat-square`;
   return `[![rattle-guard](${img})](${link})`;
 }
 

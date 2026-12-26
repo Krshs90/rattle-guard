@@ -239,7 +239,7 @@ pub fn find(target: &Path, opts: &ScanOptions, with_contracts: bool) -> io::Resu
 
 /// A patch that `git apply` takes. With `is_safe`, for a terminal instead, where
 /// what a file holds could move the cursor or hide a line.
-fn patch(file: &File, prefix: &str, is_safe: bool) -> String {
+fn patch(file: &File, prefix: &str, is_safe: bool, use_color: bool) -> String {
     let old: Vec<&str> = file.old.split_inclusive('\n').collect();
     let new: Vec<&str> = file.new.split_inclusive('\n').collect();
     // The lines that each change touches, before and after it.
@@ -280,7 +280,12 @@ fn patch(file: &File, prefix: &str, is_safe: bool) -> String {
             "\n\\ No newline at end of file\n"
         };
         if is_safe {
-            return format!("{sign}{}\n", visible(text.trim_end_matches(['\r', '\n'])));
+            let text = visible(text.trim_end_matches(['\r', '\n']));
+            return match (sign, use_color) {
+                ('+', true) => format!("\x1b[32m+{text}\x1b[0m\n"),
+                ('-', true) => format!("\x1b[31m-{text}\x1b[0m\n"),
+                _ => format!("{sign}{text}\n"),
+            };
         }
         format!("{sign}{text}{end}")
     };
@@ -323,10 +328,10 @@ impl Fixes {
     }
 
     /// The patch alone, for `git apply` or, with `is_safe`, for a terminal.
-    pub fn patch(&self, prefix: &str, is_safe: bool) -> String {
+    pub fn patch(&self, prefix: &str, is_safe: bool, use_color: bool) -> String {
         self.files
             .iter()
-            .map(|f| patch(f, prefix, is_safe))
+            .map(|f| patch(f, prefix, is_safe, use_color))
             .collect()
     }
 

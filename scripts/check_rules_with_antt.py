@@ -190,6 +190,15 @@ def main() -> None:
     print(f"seed {seed}: AnTT proved all {sum(fires)} findings. Of the claims that it proves, {counts}")
 
 
+# What earlier releases had with `400 1`: the release, the rule, how often it
+# fired, how often of those without a proof, and how often AnTT has a proof. The
+# contracts were the same.
+EARLIER = [
+    ("v0.8.2", "RG001", 42, 0, 56), ("v0.8.2", "RG002", 24, 0, 47),
+    ("v0.8.3", "RG001", 51, 0, 56), ("v0.8.3", "RG002", 38, 0, 47),
+]
+
+
 def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, why) -> str:
     clause = lambda i: f"`{'ensures' if cases[i][0] == 'RG001' else 'requires'} {{ {cases[i][1]} }}`"
     says = {"RG001": "always holds", "RG002": "never holds"}
@@ -198,8 +207,12 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
     rules = sorted({cases[i][0] for i in silent})
     proved = Counter(rule for i, (rule, _, _) in enumerate(cases) if i not in unproved)
     silent_in, wrong_in = (Counter(cases[i][0] for i in which) for which in (silent, wrong))
-    rows = [f"| {cases[i][0]} | {clause(i)} | {'false' if i in refuted else 'not decided'} | {says[cases[i][0]]} | wrong, or not known |" for i in wrong]
-    rows += [f"| {cases[i][0]} | {clause(i)} | {says[cases[i][0]]} | no finding | {WHY[k][0]} |" for i, k in sorted(zip(silent, why), key=lambda t: (kinds.index(t[1]), t[0]))]
+    release = "v" + re.search(r'^version = "(.+)"', (Path(__file__).resolve().parents[1] / "Cargo.toml").read_text(encoding="utf-8"), re.M)[1]
+    history = [e for e in EARLIER if (count, seed) == (400, 1) and e[0] != release]
+    history += [(release, rule, p - silent_in[rule] + wrong_in[rule], wrong_in[rule], p) for rule, p in sorted(proved.items())]
+    history.sort(key=lambda e: e[1])
+    rows = [f"| {release} | {seed} | {cases[i][0]} | {clause(i)} | {'false' if i in refuted else 'not decided'} | {says[cases[i][0]]} | wrong, or not known |" for i in wrong]
+    rows += [f"| {release} | {seed} | {cases[i][0]} | {clause(i)} | {says[cases[i][0]]} | no finding | {WHY[k][0]} |" for i, k in sorted(zip(silent, why), key=lambda t: (kinds.index(t[1]), t[0]))]
     out = [
         "# Where a rule and AnTT disagree", "",
         f"RG001 says that a postcondition always holds, and RG002 that a precondition never does. This is how often that is right on {count} random contracts, going by AnTT, Rattle's own proof assistant.", "",
@@ -208,8 +221,9 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         f"| The rule is silent, and AnTT has a proof | {len(silent)} of {count - len(unproved)} |", "",
         f"The first row is the one that must stay at zero, and the script fails if it doesn't. The second is what the rules miss. It is out of the {count - len(unproved)} contracts that say nothing, going by AnTT. The other {len(unproved)} aren't for these rules to find, so {len(silent)} of {count} is no error rate.", "",
         "For each rule, to compare between releases:", "",
-        "| Rule | Fires | AnTT has a proof | Found |", "| :--- | ---: | ---: | ---: |",
-        *(f"| {rule} | {p - silent_in[rule] + wrong_in[rule]} | {p} | {round(100 * (p - silent_in[rule]) / p)}% |" for rule, p in sorted(proved.items())), "",
+        "| Rule | Release | Seed | Fires | Fires with no proof | AnTT has a proof | Found |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+        *(f"| {rule} | {of} | {seed} | {fired} | {bad} | {p} | {round(100 * (fired - bad) / p)}% |" for of, rule, fired, bad, p in history), "",
+        "Read each rule on its own. The contracts come from the seed and from the script of that release, so the release and the seed together say which ones they were. The fixes in v0.8.3 went out together. Of the contracts that they had to find, the ones with `min` or `max` of two plain numbers are 1 of 56 for RG001 and 3 of 47 for RG002. That is the expected size of that one fix. Nobody measured it as a step.", "",
         "Why the rules miss the rest:", "",
         f"| Why the rule is silent | {' | '.join(rules)} | Meant to see it? | What to do |",
         f"| :--- |{' ---: |' * len(rules)} :--- | :--- |",
@@ -229,7 +243,7 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         f"- **AnTT gives up on some.** It shows that {len(refuted)} of the {len(unproved)} without a proof don't follow, and leaves {len(unproved - refuted)} undecided.",
         "- **Not covered:** definitions, lists, options, `elim`, quantifiers, and signs that the rules also read and AnTT may not, such as `==` and `&&`.", "",
         "## Every disagreement", "",
-        "| Rule | Contract | AnTT says | The rule says | Why |", "| :--- | :--- | :--- | :--- | :--- |", *rows, "",
+        "| Release | Seed | Rule | Contract | AnTT says | The rule says | Why |", "| :--- | ---: | :--- | :--- | :--- | :--- | :--- |", *rows, "",
     ]
     return "\n".join(out)
 

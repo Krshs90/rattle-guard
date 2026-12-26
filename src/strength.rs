@@ -101,18 +101,26 @@ impl Strengths<'_> {
             out.push('\n');
         }
         for (level, says) in [
-            (Level::Exact, "leave one answer to each call: 100%"),
-            (Level::Some, "refuse only some wrong answers"),
-            (Level::WayOut, "can always give up with None or an Err: –"),
-            (Level::Nothing, "refuse none of the answers tried: 0%"),
+            (Level::Exact, "with one answer for each call: 100%"),
+            (Level::Some, "with some wrong answers left"),
+            (Level::WayOut, "with a way out, None or an Err: –"),
+            (Level::Nothing, "that refuse no answer tried: 0%"),
         ] {
-            let _ = writeln!(out, "{:>5} {says}", self.count(level));
+            if self.count(level) > 0 {
+                let _ = writeln!(out, "{:>5} {says}", self.count(level));
+            }
         }
-        let _ = writeln!(
-            out,
-            "{:>5} not rated, since this can't work them out\n",
-            self.undecided
-        );
+        if self.undecided > 0 {
+            let _ = writeln!(
+                out,
+                "{:>5} not rated, since this can't work them out",
+                self.undecided
+            );
+        }
+        if self.rated.is_empty() && self.undecided == 0 {
+            out.push_str("  No public function here has an ensures.\n");
+        }
+        out.push('\n');
         out.push_str(
             "70% means that of 100 wrong answers tried, the contract refuses 70. It tries small inputs, and\n\
              answers near those that the contract names, so compare a contract with itself and not with another.\n\

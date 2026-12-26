@@ -77,6 +77,15 @@ fail_on = &quot;high&quot;</code></pre>
       <p>It evaluates contracts over whole numbers, booleans, <code>Option</code>s and lists of numbers, follows definitions with cases and ones that call themselves, and recognizes contracts that say outright what <code>result</code> equals. It says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add <code>--strict</code> to a <code>--diff</code> to fail when a change lets in new answers.</p>
       <p>The <a href="https://krshs90.github.io/rattle-guard/?tab=lab">contract lab</a> does the same in your browser:</p>
       <img src="../lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." loading="lazy" />
+      <h2 id="how-strong-each-contract-is">How strong each contract is</h2>
+      <p><code>strength</code> puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:</p>
+      <pre class="rule-code" tabindex="0"><code>    0%  up_to_32  src/island.rt:424
+        up_to_32([2, 1]) may return [], [0], [1] … [2, 1, 0], of the answers tried
+   64%  clamp_u32  src/fixed.rt:50
+        clamp_u32(1, 2, 3) may return 2 or 3, of the answers tried</code></pre>
+      <p>100% means one answer for each call. A dash means that the contract accepts <code>None</code> or an <code>Err</code> for any input, which can be fine, so it has no number.</p>
+      <p>It tries the same small inputs as <code>passes</code>, and the answers near what the contract names. So the number depends on those: use it to compare a contract with an older version of itself, and not with another function's. A promise that only starts at large inputs may show 0%. What it can't work out is counted and not rated, and that is often more than half.</p>
+      <p><code>--min-strength 50</code> fails if a contract that it could rate refuses less than that. With <code>--diff main</code>, it only looks at files that changed.</p>
       <h2 id="wrong-code-that-a-contract-accepts">Wrong code that a contract accepts</h2>
       <p><code>cheat</code> writes the laziest wrong function that still meets a contract. If it finds one, a proof of your code doesn't tell the two apart:</p>
       <img src="../cheat.gif" alt="A contract says that a sort's result is sorted. cheat finds that returning an empty list meets it. With a full contract, it finds nothing." loading="lazy" />
@@ -87,12 +96,20 @@ fail_on = &quot;high&quot;</code></pre>
       <p>A suggestion comes from the function's body if that is one plain expression, or else from what the contract already says. For the rest, give it a right answer or two:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard suggest . --example &quot;half(9) = 4&quot; --example &quot;half(20) = 10&quot;</code></pre>
       <p><code>suggest</code> covers functions of whole numbers and booleans, and tries each suggestion on the same inputs as <code>passes</code>. In 14 public projects it had 45, and AnTT proved that each leaves one answer for every input. One from the body says what the code does, right or wrong, so check that it's what you want. If the body gives an answer that the contract refuses, it says that instead.</p>
+      <h2 id="have-it-write-the-change">Have it write the change</h2>
+      <p><code>fix</code> shows a patch and changes nothing:</p>
+      <img src="../fix.gif" alt="strength gives a contract 15%, since it only bounds the answer. fix --contracts shows a patch that adds what the code returns and keeps the old clause. After fix --write, strength says that every contract leaves one answer." loading="lazy" />
+      <p>On its own, it only makes changes that need no judgement: a slip in a constructor's name, such as <code>Nome</code> for <code>None</code>, and characters that nobody can see. With <code>--contracts</code>, it also writes a full contract wherever the code is one plain expression of numbers and booleans.</p>
+      <ul><li><strong>It never weakens a contract.</strong> A clause that says something stays, and the new one goes beside it, as <code>ensures exact { .. }</code>. Only a clause that says nothing is replaced.</li><li><strong>It says what the code does, right or wrong.</strong> So read each new contract. If the code has a mistake, the contract has it too.</li><li><strong>Build after it.</strong> A contract that says more can need more of a proof, and rattle-guard doesn't run that.</li><li><strong>You can undo it.</strong> <code>--write</code> refuses to touch a file with changes that git doesn't have yet, unless you add <code>--allow-dirty</code>. It leaves out tests, and never follows a link.</li></ul>
+      <p><code>rattle-guard fix . --contracts &gt; contracts.patch</code> saves the patch for <code>git apply</code>. <code>--strict</code> exits with 1 if there is anything to fix.</p>
+      <p>On 171 public projects, it had 180 contracts to write. Where there was one before, AnTT proved for 110 of 111 that the new contract says all that the old one did. It found no proof for the last, where the old clause is still there.</p>
       <h2 id="prove-it-for-every-input">Prove it for every input</h2>
       <p><code>passes</code> tries small inputs, so it can only show that a contract is loose. <code>prove</code> turns contracts into claims about every input and gives them to AnTT, Rattle's own proof assistant:</p>
       <img src="../prove.gif" alt="Two contracts are rewritten. AnTT proves that the new contract of larger says the same as the old one. For is_small it doesn't, and is_small(1) may now return false." loading="lazy" />
       <p>It can prove that:</p>
       <ul><li>no call has two right answers, so the contract leaves no room for a wrong one,</li><li>a contract says nothing at all, or can't be met, and</li><li>with <code>--diff</code>, a rewritten contract says the same as the old one, or more.</li></ul>
       <p>It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.</p>
+      <p><code>scan --prove</code> does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as <code>ensures { (result ≡ true) ⊎ (result ≡ false) }</code>, and contracts that no answer meets, which is <a href="../rules/rg040/">RG040</a>. JSON has <code>&quot;proved&quot;: true</code> for these, and <code>false</code> where AnTT found no proof or the contract can't be stated for it. In 908 public projects it proved 57 findings, and most of the new ones are in examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.</p>
       <p>It needs the <code>antt</code> program: run <code>cargo build --release</code> in the <code>antt</code> folder of a <a href="https://github.com/anthropics/rattle">Rattle</a> checkout, then pass <code>--antt PATH</code> or set <code>ANTT</code>.</p>
       <h2 id="what-your-crates-trust">What your crates trust</h2>
       <p>Rattle won't let a proved crate depend on an unproved one. But a crate below yours can still leave a module out of its proof, state an axiom, or take foreign code at its word. <code>deps</code> finds those and shows the way there:</p>
@@ -132,7 +149,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.8.3
+      - uses: Krshs90/rattle-guard@v0.9.0
         with:
           fail-on: &quot;high&quot;
           comment: &quot;true&quot;</code></pre>
@@ -140,7 +157,7 @@ jobs:
       <p>Findings show up on the changed lines and in the job's summary. With <code>comment</code>, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For <a href="https://pre-commit.com">pre-commit</a>, use this repo with the hook <code>rattle-guard</code>.</p>
       <h2 id="a-badge-with-your-score">A badge with your score</h2>
       <p><a href="https://krshs90.github.io/rattle-guard/#badge">The website makes one</a> for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.</p>
-      <ul><li><strong>Every change is checked.</strong> <code>rattle-guard init --badge</code> sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.</li><li><strong>One that stays up to date with your score.</strong> Set <code>badge: &quot;true&quot;</code> on the Action, in a job for pushes with <code>contents: write</code>. After each push to the default branch, it saves the score as one small file on a branch of its own, <code>rattle-guard-badge</code>, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.</li><li><strong>Only today's score.</strong> <code>rattle-guard badge .</code> prints it. It doesn't change when your code does.</li></ul>
+      <ul><li><strong>Every change is checked.</strong> <code>rattle-guard init --badge</code> sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.</li><li><strong>One that stays up to date with your score.</strong> Set <code>badge: &quot;true&quot;</code> on the Action, in a job for pushes with <code>contents: write</code>. After each push to the default branch, it saves the score as one small file on a branch of its own, <code>rattle-guard-badge</code>, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.</li><li><strong>The score of one day.</strong> <code>rattle-guard badge .</code> prints it, with its date, since it doesn't change when your code does.</li></ul>
       <pre class="rule-code" tabindex="0"><code>name: rattle-guard badge
 on:
   push:
@@ -152,12 +169,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.8.3
+      - uses: Krshs90/rattle-guard@v0.9.0
         with:
           badge: &quot;true&quot;
           min-score: &quot;0&quot;
           fail-on: &quot;none&quot;</code></pre>
       <p>The score is what rattle-guard found, and not a proof that the contracts are right.</p>
+      <h3 id="can-a-badge-be-faked">Can a badge be faked?</h3>
+      <p>Yes. It's a picture in a README, so anyone can write one by hand, or keep an old one. Nothing that runs in their own repository can stop that. So don't go by the picture:</p>
+      <ul><li><strong>Click it.</strong> That checks the code as it is now, on <a href="https://krshs90.github.io/rattle-guard/">the website</a>. If the badge in the README says something else, the report says so at the top.</li><li><strong>See what was left out.</strong> A project can leave out files and turn off rules in its <code>rattle-guard.toml</code>. The badge that the Action keeps says so, and so does the report.</li><li><strong>Check that the link is right.</strong> It should lead to <code>krshs90.github.io/rattle-guard</code> with the name of the repository that you're looking at.</li><li><strong>Or run it yourself:</strong> <code>rattle-guard scan .</code> in a copy of the code.</li></ul>
       <h2 id="written-in-rattle-too">Written in Rattle too</h2>
       <p>The tool is Rust, so Rattle can't prove it. Its scoring rule is also written in Rattle, in <a href="https://github.com/Krshs90/rattle-guard/blob/main/proved"><code>proved/score</code></a>, with proofs that:</p>
       <ul><li>a critical finding always keeps the score at 49 or below,</li><li>more findings never raise a score, and</li><li>the program makes no system calls, doesn't panic, and exits with the score it promises.</li></ul>
