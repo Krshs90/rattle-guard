@@ -1275,6 +1275,15 @@ function evalTruthNode(e, unsignedSet) {
   return "unknown";
 }
 
+// Whether the clause at `offset` belongs to a closure: a `|` comes after the last
+// `fn`. What a closure doesn't say, the proof around it can't use.
+function isClosureClause(chars, offset) {
+  const before = chars.slice(Math.max(0, offset - 2000), offset).join("");
+  let from = 0;
+  for (let at; (at = findWord(before.slice(from), "fn")) !== -1;) from += at + 2;
+  return from > 0 && before.slice(from).includes("|");
+}
+
 // Whether there is nothing for a contract to say: it returns nothing, and has
 // nothing in hand that it could change. `main` still does IO.
 const CHANGES = ["&mut", "&pin", "*mut", "*const", "Cell", "Lock", "Mutex", "Atomic", "dyn", "Fn", "File"];
@@ -1483,10 +1492,13 @@ function reboundName(decl, body) {
     .filter((p) => p.includes(":"))
     .map((p) => trim(trim(p.slice(0, p.indexOf(":"))).replace(/^(mut )+/, "")));
   const byReference = decl.returnType?.includes("&");
+  // `elim x [ Some x ↦ .. ]` takes `x` apart, and names its content after it.
+  const shown = normalizeWs(body);
+  const takesApart = (w) => ["", ".now", ".old"].some((end) => shown.includes(`elim ${w}${end} [`));
   for (const [isLet, pattern] of clausePatterns(body)) {
     const words = wordsOf(pattern.replace(/[(),]/g, " "));
     const colon = words.indexOf(":");
-    const again = words.slice(0, colon === -1 ? words.length : colon).find((w) => params.includes(w) || (isLet && w === "result"));
+    const again = words.slice(0, colon === -1 ? words.length : colon).find((w) => (params.includes(w) && (isLet || !takesApart(w))) || (isLet && w === "result"));
     if (again !== undefined) return again;
     const at = words.findIndex((w, i) => byReference && ["Some", "Ok", "Err"].includes(w) && words[i + 1]?.includes("::"));
     if (at !== -1) return words[at + 1];
@@ -1851,7 +1863,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       // test has to be able to fail. A private function promises nothing.
       push("RG013", line, column, `Vacuous \`panics_only_if { ${body} }\` effectively waives panic freedom.`);
     }
-    if (findings[from]?.ruleId === "RG001" && owner && hasNoEffect(owner)) findings[from].severity = "info";
+    if (findings[from]?.ruleId === "RG001" && (owner ? hasNoEffect(owner) : isClosureClause(chars, clause.offset))) findings[from].severity = "info";
     const counts = clause.io && ["bytes_in", "bytes_out"].find((w) => findWord(body, w) !== -1);
     if (counts) push("RG034", line, column, `\`${counts}\` misses calls such as \`pwrite64\` and a file that is opened again, so this clause may allow more than it seems to.`);
     const later = keyword === "requires" && owner ? asksForLater(owner, body) : undefined;
@@ -1915,6 +1927,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       if (!isStarred && (decl.isSafe || decl.clauses.length > 0)) push("RG036", line, column, `Foreign function \`${decl.name}\` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there.`);
     } else if (decl.isSafe && decl.clauses.length === 0) {
       push("RG036", line, column, `Foreign function \`${decl.name}\` is \`safe\` with no contract, so Rattle assumes that any call to it is safe.`);
+      // With numbers and references alone, that is mostly true.
+      findings.at(-1).severity = "low";
     }
   }
 
@@ -1959,7 +1973,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (solid.length === 0) continue;
     // `ensures*` describes memory, and can say more than its text shows.
     const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");
-    if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1)) {
+    if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1 || trim(c.body).startsWith("|"))) {
       const [l, c] = locate(solid[0].offset);
       push("RG014", l, c, `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
     }

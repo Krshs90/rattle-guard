@@ -195,6 +195,13 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     let scanned = fs::canonicalize(&base_dir)?;
     for (path, why) in &found.skipped {
+        // A folder of tools or settings isn't read when it's no link either.
+        if path
+            .file_name()
+            .is_some_and(|n| SKIP_DIRS.iter().any(|d| n == *d))
+        {
+            continue;
+        }
         // A link to something else in this scan hides nothing.
         let is_covered = fs::canonicalize(path).is_ok_and(|real| {
             let is_link = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
@@ -1222,14 +1229,22 @@ fn rebound_name(decl: &FnDecl, body: &str) -> Option<String> {
         .map(|(name, _)| name.trim().trim_start_matches("mut ").trim())
         .collect();
     let by_reference = decl.return_type.as_deref().is_some_and(|t| t.contains('&'));
+    let shown = body.split_whitespace().collect::<Vec<_>>().join(" ");
     patterns(body).into_iter().find_map(|(is_let, pattern)| {
         let spaced = pattern.replace(['(', ')', ','], " ");
         let words: Vec<&str> = spaced.split_whitespace().collect();
         // After a colon there is a type, as in `let n : ℕ = ..`.
         let names = words.split(|w| *w == ":").next().unwrap_or(&[]);
+        // `elim x [ Some x ↦ .. ]` takes `x` apart, and names its content after it.
+        let takes_apart = |w: &str| {
+            !is_let
+                && ["", ".now", ".old"]
+                    .iter()
+                    .any(|end| shown.contains(&format!("elim {w}{end} [")))
+        };
         let again = names
             .iter()
-            .find(|w| params.contains(w) || (is_let && **w == "result"));
+            .find(|w| (params.contains(w) && !takes_apart(w)) || (is_let && **w == "result"));
         let variant = words.windows(2).find(|pair| {
             by_reference && matches!(pair[0], "Some" | "Ok" | "Err") && pair[1].contains("::")
         });
@@ -1467,6 +1482,17 @@ fn endless_memory(line: &str) -> Option<usize> {
     None
 }
 
+/// Whether the clause at `offset` belongs to a closure: a `|` comes after the last
+/// `fn`. What a closure doesn't say, the proof around it can't use.
+fn is_closure_clause(chars: &[char], offset: usize) -> bool {
+    let before: String = chars[offset.saturating_sub(2000)..offset].iter().collect();
+    let mut from = 0;
+    while let Some(at) = find_word(&before[from..], "fn") {
+        from += at + 2;
+    }
+    from > 0 && before[from..].contains('|')
+}
+
 /// `let Some(n) = count.checked_add(1) else { out_of_memory() };`
 fn is_overflow_guard(line: &str) -> bool {
     let Some((before, _)) = line.split_once("out_of_memory") else {
@@ -1637,7 +1663,11 @@ fn analyze_rt(
         };
         if let Some((rule, message)) = found {
             push_finding(findings, rule, file, line, column, raw_line(line), message);
-            if rule == "RG001" && owner.is_some_and(FnDecl::has_no_effect) {
+            let is_harmless = owner.map_or_else(
+                || is_closure_clause(&chars, clause.offset),
+                FnDecl::has_no_effect,
+            );
+            if rule == "RG001" && is_harmless {
                 if let Some(last) = findings.last_mut() {
                     last.severity = Severity::Info;
                 }
@@ -1823,6 +1853,10 @@ fn analyze_rt(
             }
         } else if has_word("safe") && decl.clauses.is_empty() {
             push("RG036", format!("Foreign function `{name}` is `safe` with no contract, so Rattle assumes that any call to it is safe."));
+            // With numbers and references alone, that is mostly true.
+            if let Some(last) = findings.last_mut() {
+                last.severity = Severity::Low;
+            }
         }
     }
 
@@ -1941,7 +1975,10 @@ fn analyze_rt(
         let (Some(first), Some(ret)) = (solid.first(), decl.return_type.as_deref()) else {
             continue;
         };
-        let mentions_result = solid.iter().any(|c| find_word(&c.body, "result").is_some());
+        // `{ |r| .. }` names the result itself.
+        let mentions_result = solid
+            .iter()
+            .any(|c| find_word(&c.body, "result").is_some() || c.body.trim().starts_with('|'));
         // `ensures*` describes memory, and can say more than its text shows.
         let is_plain = !solid
             .iter()

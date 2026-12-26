@@ -26,7 +26,7 @@ export function groupFindings(findings) {
   const groups = new Map();
   for (const f of findings) {
     const subject = GROUPED[f.ruleId] ? subjectOf(f) : null;
-    const key = `${f.ruleId} ${f.file}`;
+    const key = `${f.ruleId} ${f.severity} ${f.file}`;
     if (subject === null) out.push({ ...f, count: 1 });
     else if (groups.has(key)) groups.get(key).subjects.push(subject);
     else {

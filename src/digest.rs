@@ -54,14 +54,14 @@ pub fn group(report: &mut AuditReport) {
     }
     let mut out: Vec<Finding> = Vec::new();
     let mut subjects: Vec<Vec<String>> = Vec::new();
-    let mut groups: HashMap<(&str, String), usize> = HashMap::new();
+    let mut groups: HashMap<(&str, Severity, String), usize> = HashMap::new();
     for f in report.findings.drain(..) {
         let subject = GROUPED
             .iter()
             .any(|(rule, _)| *rule == f.rule_id)
             .then(|| subject(&f))
             .flatten();
-        let key = (f.rule_id, f.file.clone());
+        let key = (f.rule_id, f.severity, f.file.clone());
         let known = subject.as_ref().and_then(|_| groups.get(&key).copied());
         match (known, subject) {
             (Some(at), Some(subject)) => subjects[at].push(subject),

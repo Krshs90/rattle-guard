@@ -789,7 +789,6 @@ unsafe extern "Rattle" {
         "RG021(2)",
         "RG032(3)",
         "RG032(4)",
-        "RG036(17)",
         "RG036(18)",
         "RG035(3)",
         "RG035(4)",
@@ -797,6 +796,7 @@ unsafe extern "Rattle" {
         "RG037(9)",
         "RG037(12)",
         "RG034(8)",
+        "RG036(17)",
         "RG033(6)",
     ];
     assert_eq!(found, expected);
@@ -1912,4 +1912,34 @@ fn traps_from_the_threat_model_are_found() {
         (1, 1, 1, 1),
         "{found:?}"
     );
+}
+
+/// What the third audit by hand found wrong.
+#[test]
+fn what_the_third_audit_found_wrong_counts_no_more() {
+    let code = "fn seed_of(value: Option<&Json>) -> u8\n    ensures { result ≡ seed (elim value [ Some value ↦ Some value.now | None ↦ None ]) }\n{ 0 }\n\
+                fn trap(limit: u8, x: Option<u8>) -> u8\n    ensures { elim x [ Some limit ↦ result ≡ 1 | None ↦ result ≡ 0 ] }\n{ 0 }\n\
+                pub fn area(w: f64) -> f64\n    ensures { |a: f64| a == w }\n{ w }\n\
+                pub fn go(x: u8) -> u8\n    ensures { result ≡ x }\n{\n    join(move ||\n        ensures { ⊤ }\n    { work() });\n    x\n}\n\
+                unsafe extern \"C\" {\n    safe fn beep(tone: u32) -> i32;\n    safe fn copy(to: *mut u8);\n}\n";
+    let dir = Dir::new("third_audit", &[("src/lib.rt", code)]);
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<String> {
+        json.split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let get = |key: &str| {
+                    let rest = f.split_once(&format!("\"{key}\": ")).unwrap().1;
+                    let value = rest.lines().next().unwrap();
+                    value.trim_matches([',', '"']).to_string()
+                };
+                format!("{} {}", get("severity"), get("line"))
+            })
+            .collect()
+    };
+    assert_eq!(of("RG021"), ["high 5"]);
+    assert_eq!(of("RG014"), Vec::<String>::new());
+    assert_eq!(of("RG001"), ["info 14"]);
+    assert_eq!(of("RG036"), ["high 20", "low 19"]);
 }
