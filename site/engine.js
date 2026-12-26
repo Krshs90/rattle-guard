@@ -2521,8 +2521,8 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     // A guard on a counter that can't get that far is no trick, and giving up in
     // one branch is often meant.
     // Where nothing is promised, this makes no contract true. A `!` is a promise.
-    const here = decls.findLast((d) => locate(d.offset)[0] <= i + 1);
-    const isFree = endless !== -1 && here !== undefined && !here.clauses.length && here.returnType !== "!";
+    const here = endless === -1 ? undefined : decls.findLast((d) => locate(d.offset)[0] <= i + 1);
+    const isFree = here !== undefined && !here.clauses.length && here.returnType !== "!";
     const isGuard = guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line);
     const givesUp = endless !== -1 && (inBranch || line.includes("=> ") || isEndOfBranch(cleanLines, i));
     if (endless !== -1 && (isGuard || ((givesUp || isFree) && line.includes("out_of_memory")))) {

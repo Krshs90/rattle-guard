@@ -149,6 +149,8 @@ A change can also stop the proofs from running, with no edit to a contract. We m
 
 {builds}
 
+Some tools stop with an error on code like this, and those count as not noticed: {builds_failed} of the changes.
+
 **This is our home ground.** Most of these tools don't look at such files, and don't claim to. We wrote the changes and the rules. [The page about these changes](builds.md) has each kind, on more projects.
 
 ## The first set, from 0.8.0

@@ -131,6 +131,7 @@ def main() -> None:
     text["builds"] = table(
         ["Tool", f"Noticed, of {builds['weaker']} that weaken the check", f"False alarms, of {builds['harmless']} harmless"],
         [[names[t], share(builds["tools"][t]["caught"], builds["weaker"]), share(builds["tools"][t]["false"], builds["harmless"])] for t in order])
+    text["builds_failed"] = "; ".join(f"{letter[t]} on {builds['tools'][t]['failed']}" for t in others if builds["tools"][t]["failed"])
     text["build_each"] = builds["each"]
 
     page = (Path(__file__).with_name("report.md")).read_text(encoding="utf-8").format(

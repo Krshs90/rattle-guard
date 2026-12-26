@@ -144,11 +144,11 @@ On an older set, this is what every release did:
 
 <img src="assets/progress.png" alt="PROGRESS_ALT" width="820" />
 
-We also ran 14 other public checkers for Rattle, each at its newest version, on 438 of these changes:
+We also ran 14 other public checkers for Rattle, each at its newest version, on 444 of the unseen changes, the first 12 of each kind:
 
-<img src="assets/comparison.png" alt="rattle-guard: 245 of 246 caught, 0 of 192 false alarms. Tool A: 246 of 246 caught, 108 of 192 false alarms. Tool B: 222 of 246 caught, 109 of 192 false alarms. Tool C: 210 of 246 caught, 70 of 192 false alarms. Tool D: 209 of 246 caught, 82 of 192 false alarms. Tool E: 205 of 246 caught, 136 of 192 false alarms. Tool F: 185 of 246 caught, 88 of 192 false alarms. Tool G: 174 of 246 caught, 108 of 192 false alarms. Tool H: 171 of 246 caught, 33 of 192 false alarms. Tool I: 168 of 246 caught, 78 of 192 false alarms. Tool J: 157 of 246 caught, 89 of 192 false alarms. Tool K: 138 of 246 caught, 44 of 192 false alarms. Tool L: 47 of 246 caught, 0 of 192 false alarms. Tool M: 32 of 246 caught, 0 of 192 false alarms. Tool N: 24 of 246 caught, 0 of 192 false alarms" width="820" />
+<img src="assets/comparison.png" alt="rattle-guard: 252 of 252 caught, 0 of 192 false alarms. Tool A: 252 of 252 caught, 109 of 192 false alarms. Tool B: 228 of 252 caught, 106 of 192 false alarms. Tool C: 216 of 252 caught, 71 of 192 false alarms. Tool D: 216 of 252 caught, 83 of 192 false alarms. Tool E: 214 of 252 caught, 147 of 192 false alarms. Tool F: 190 of 252 caught, 99 of 192 false alarms. Tool G: 180 of 252 caught, 109 of 192 false alarms. Tool H: 171 of 252 caught, 74 of 192 false alarms. Tool I: 170 of 252 caught, 33 of 192 false alarms. Tool J: 157 of 252 caught, 94 of 192 false alarms. Tool K: 155 of 252 caught, 42 of 192 false alarms. Tool L: 47 of 252 caught, 0 of 192 false alarms. Tool M: 29 of 252 caught, 0 of 192 false alarms. Tool N: 24 of 252 caught, 0 of 192 false alarms" width="820" />
 
-One of them caught the one change that rattle-guard missed, and flagged more than half of the harmless ones too. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
+Tool A caught all of them too, and flagged more than half of the harmless ones. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
 A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 24 ways to do that on public projects: 865 of 867 were noticed, with no alarm on 579 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
 

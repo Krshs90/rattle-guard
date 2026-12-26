@@ -1086,7 +1086,9 @@ fn diff_mode_sees_edits_that_are_not_committed() {
 #[test]
 fn a_contract_that_got_one_answer_is_no_medium_finding() {
     let pages = |clause: &str| {
-        format!("#![total]\npub fn pages(lines: u8) -> u8\n    ensures {{ {clause} }}\n{{ todo() }}\n")
+        format!(
+            "#![total]\npub fn pages(lines: u8) -> u8\n    ensures {{ {clause} }}\n{{ todo() }}\n"
+        )
     };
     let dir = Dir::new("tighter", &[("src/lib.rt", &pages("lines ≤ result * 10"))]);
     dir.git(&["init", "-q", "-b", "main"]);
