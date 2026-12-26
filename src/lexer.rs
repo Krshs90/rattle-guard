@@ -484,6 +484,24 @@ fn read_block(chars: &[char], i: usize) -> Option<(String, usize)> {
     None
 }
 
+/// Whether the word at `i` is a variable, as in `for spec in all {` or `match spec {`.
+/// A clause comes after a type or a list of parameters, and none ends like this.
+fn is_variable(chars: &[char], i: usize) -> bool {
+    let Some(end) = chars[..i].iter().rposition(|c| !c.is_whitespace()) else {
+        return false;
+    };
+    let len = chars[..=end]
+        .iter()
+        .rev()
+        .take_while(|c| is_ident_char(**c))
+        .count();
+    let word = &chars[end + 1 - len..=end];
+    matches!(chars[end], '=' | '&' | '.' | '<')
+        || ["for", "in", "match", "if", "while", "let", "return"]
+            .iter()
+            .any(|w| spells(word, w))
+}
+
 /// The clause whose keyword starts at `i`, with the offset just past it.
 fn clause_at(chars: &[char], i: usize) -> Option<(Clause, usize)> {
     let first = *chars.get(i)?;
@@ -494,6 +512,9 @@ fn clause_at(chars: &[char], i: usize) -> Option<(Clause, usize)> {
     }
     let word = word_at(chars, i)?;
     let keyword = CLAUSE_KEYWORDS.iter().copied().find(|k| spells(word, k))?;
+    if is_variable(chars, i) {
+        return None;
+    }
     let (j, io) = clause_block(chars, i + word.len());
     let (body, end) = read_block(chars, j)?;
     Some((
