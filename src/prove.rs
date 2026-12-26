@@ -268,9 +268,10 @@ fn questions(pair: &Pair, is_diff: bool) -> Vec<(Question, String)> {
 /// What AnTT proved of a contract, for a scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
-    /// Every answer meets a clause, and `is_all` if every clause is like that.
+    /// Every answer meets a clause. `is_new` if that is worth a finding of its
+    /// own: every clause is like that, and other code can see the function.
     AnyAnswer {
-        is_all: bool,
+        is_new: bool,
     },
     NoCall,
     NoAnswer,
@@ -356,10 +357,16 @@ pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<F
                     _ => false,
                 };
                 if is_open {
-                    ask(Said::AnyAnswer { is_all: false }, Some(nth), holds(&one));
+                    ask(Said::AnyAnswer { is_new: false }, Some(nth), holds(&one));
                 }
             }
-            about.push((rel.clone(), f.decl.name.clone(), asks, says));
+            about.push((
+                rel.clone(),
+                f.decl.name.clone(),
+                f.decl.is_shared(),
+                asks,
+                says,
+            ));
         }
     }
     let mut proved: Vec<Vec<(Said, Option<usize>)>> = vec![Vec::new(); about.len()];
@@ -368,7 +375,7 @@ pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<F
         proved[at].push((said, nth));
     }
     let mut out = Vec::new();
-    for ((file, name, asks, says), found) in about.into_iter().zip(proved) {
+    for ((file, name, is_shared, asks, says), found) in about.into_iter().zip(proved) {
         let mut add = |lines: RangeInclusive<usize>, said| {
             out.push(Fact {
                 file: file.clone(),
@@ -389,10 +396,10 @@ pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<F
         }
         let open: Vec<usize> = found.iter().filter_map(|(_, nth)| *nth).collect();
         if open.len() == says.len() {
-            add(span(&says), Said::AnyAnswer { is_all: true });
+            add(span(&says), Said::AnyAnswer { is_new: is_shared });
         } else {
             for nth in open {
-                add(says[nth]..=says[nth], Said::AnyAnswer { is_all: false });
+                add(says[nth]..=says[nth], Said::AnyAnswer { is_new: false });
             }
         }
     }

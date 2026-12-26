@@ -122,6 +122,10 @@ fn contracts(file: &str, raw: &str, specs: &Specs) -> Vec<Change> {
         let Some(decl) = decls.iter().find(at) else {
             continue;
         };
+        // What it returns isn't all that one of these does.
+        if decl.prefix.contains("unconfined") {
+            continue;
+        }
         let first = decl
             .clauses
             .iter()

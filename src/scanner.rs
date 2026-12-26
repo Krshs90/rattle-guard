@@ -749,8 +749,9 @@ fn add_facts(
                 is_known = true;
             }
         }
-        // One clause that says nothing does no harm beside one that says it all.
-        if is_known || matches!(fact.said, Said::AnyAnswer { is_all: false }) {
+        // One clause that says nothing does no harm beside one that says it all, and
+        // nobody outside relies on a private function.
+        if is_known || matches!(fact.said, Said::AnyAnswer { is_new: false }) {
             continue;
         }
         let (rule, message) = match fact.said {
@@ -954,6 +955,8 @@ fn file_is_total(clean: &str) -> bool {
 }
 
 struct FnContract {
+    /// The keys of `ensures` that always hold, so they say nothing.
+    empty: Vec<String>,
     name: String,
     line: usize,
     is_total: bool,
@@ -986,6 +989,12 @@ fn shared_contracts(raw: &str) -> Vec<FnContract> {
             line: lines.locate(decl.offset).0,
             is_total: decl.is_total || (all_total && !decl.is_partial()),
             requires: parts(&decl, "requires"),
+            empty: {
+                let vars = unsigned_vars(&decl);
+                let mut keys = parts(&decl, "ensures");
+                keys.retain(|(_, shown)| eval_truth(shown, &vars) == Truth::AlwaysTrue);
+                keys.into_iter().map(|(key, _)| key).collect()
+            },
             ensures: parts(&decl, "ensures"),
             name: decl.name,
         })
@@ -1036,6 +1045,8 @@ fn check_contract_regressions(
             .ensures
             .iter()
             .filter(|(key, _)| !has(&new_fn.ensures, key))
+            // Nothing is lost with one that said nothing, if another is there.
+            .filter(|(key, _)| new_fn.ensures.is_empty() || !old_fn.empty.contains(key))
             .map(|(_, shown)| shown.as_str())
             .collect();
         let added = new_fn
