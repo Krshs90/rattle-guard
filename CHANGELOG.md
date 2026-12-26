@@ -18,6 +18,7 @@ It watches the CI that runs the proofs, and says which fields a contract leaves 
 - **RG046, proofs from a shared cache.** A `.bazelrc` with a remote cache or remote machines can count a proof as checked that never was.
 - **RG047, a function that may do more.** With `--diff`, it works out what `specs/Allows.antt` allows each function before and after, and names those that gained a system call or the heap.
 - **RG048, new code that no proof covers.** With `--diff`, it names each Bazel module and each C or Rust library that a change adds.
+- **RG049, a weaker test.** With `--diff`, it names each test that a change takes out, ignores, or leaves with fewer assertions.
 - RG005 reads the `axioms` of an `antt-project.json`.
 - RG042 for contracts in the Rust dialect, and for functions in assembly.
 - RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.

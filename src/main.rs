@@ -37,6 +37,7 @@ mod specs;
 mod strength;
 mod suggest;
 mod supply;
+mod tested;
 
 use std::env;
 use std::fs;

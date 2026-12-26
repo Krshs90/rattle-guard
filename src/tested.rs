@@ -1,0 +1,213 @@
+//! What a change does to tests: one that is gone, that is turned off, or that
+//! checks less than it did. A contract says what holds for every input, but the
+//! code that no contract covers may have only its tests.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::lexer::{clean_rt, find_word, is_ident_char};
+use crate::model::Finding;
+use crate::scanner::push_finding;
+
+struct Test {
+    name: String,
+    line: usize,
+    is_off: bool,
+    checks: usize,
+    /// The words of its body.
+    words: HashSet<String>,
+}
+
+/// A file before and after a change, by its path today, or its last one.
+pub struct Edit {
+    pub file: String,
+    pub old: String,
+    pub new: String,
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !is_ident_char(c))
+        .filter(|w| !w.is_empty())
+}
+
+/// The name after `fn` on a line, if there is one.
+fn name_of(line: &str) -> Option<&str> {
+    let at = find_word(line, "fn")?;
+    words(&line[at + 2..]).next()
+}
+
+fn tests(raw: &str) -> Vec<Test> {
+    let clean = clean_rt(raw);
+    let lines: Vec<&str> = clean.lines().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if !lines[i].trim_start().starts_with("#[test]") {
+            i += 1;
+            continue;
+        }
+        // Its other attributes come before or after, with no blank line between.
+        let first = (0..i)
+            .rev()
+            .take_while(|k| lines[*k].trim_start().starts_with("#["))
+            .last()
+            .unwrap_or(i);
+        let Some(at) = (i..lines.len().min(i + 12)).find(|k| name_of(lines[*k]).is_some()) else {
+            i += 1;
+            continue;
+        };
+        let mut depth = 0i32;
+        let mut last = at;
+        for (k, line) in lines.iter().enumerate().skip(at) {
+            last = k;
+            depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+            if depth <= 0 && line.contains('}') {
+                break;
+            }
+        }
+        let body = lines[at..=last].join("\n");
+        out.push(Test {
+            name: name_of(lines[at]).unwrap_or_default().to_string(),
+            line: at + 1,
+            is_off: lines[first..at]
+                .iter()
+                .any(|l| l.trim_start().starts_with("#[ignore")),
+            checks: words(&body).filter(|w| w.starts_with("assert")).count(),
+            words: words(&body).map(str::to_string).collect(),
+        });
+        i = last.max(i) + 1;
+    }
+    out
+}
+
+/// The functions that a file defines.
+fn functions(raw: &str) -> HashSet<String> {
+    clean_rt(raw)
+        .lines()
+        .filter_map(name_of)
+        .map(str::to_string)
+        .collect()
+}
+
+/// What a change makes weaker, over all of its files at once, since a test may
+/// only have moved.
+pub fn check(edits: &[Edit], findings: &mut Vec<Finding>) {
+    if !edits.iter().any(|e| e.old.contains("#[test]")) {
+        return;
+    }
+    let mut now: HashMap<String, Vec<(&str, Test)>> = HashMap::new();
+    let (mut had, mut has) = (HashSet::new(), HashSet::new());
+    for e in edits {
+        had.extend(functions(&e.old));
+        has.extend(functions(&e.new));
+        for test in tests(&e.new) {
+            now.entry(test.name.clone())
+                .or_default()
+                .push((&e.file, test));
+        }
+    }
+    for e in edits {
+        for old in tests(&e.old) {
+            let same = now.get_mut(&old.name).and_then(|all| {
+                let at = all.iter().position(|(file, _)| *file == e.file);
+                (!all.is_empty()).then(|| all.remove(at.unwrap_or(0)))
+            });
+            let (file, line, message) = match same {
+                // A test of a function that is gone too has nothing left to test.
+                None if old
+                    .words
+                    .iter()
+                    .any(|w| *w != old.name && had.contains(w) && !has.contains(w)) =>
+                {
+                    continue;
+                }
+                None => (
+                    e.file.as_str(),
+                    old.line.min(e.new.lines().count().max(1)),
+                    format!("This change takes out the test `{}`.", old.name),
+                ),
+                Some((file, new)) if new.is_off && !old.is_off => (
+                    file,
+                    new.line,
+                    format!("This change turns off the test `{}`.", new.name),
+                ),
+                Some((file, new)) if new.checks < old.checks => (
+                    file,
+                    new.line,
+                    format!(
+                        "The test `{}` has {} assertion(s) now, and it had {}.",
+                        new.name, new.checks, old.checks
+                    ),
+                ),
+                Some(_) => continue,
+            };
+            let shown = edits.iter().find(|e| e.file == file);
+            let shown = shown.and_then(|e| e.new.lines().nth(line - 1));
+            push_finding(
+                findings,
+                "RG049",
+                file,
+                line,
+                1,
+                shown.unwrap_or_default(),
+                message,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    fn said(edits: &[(&str, &str, &str)]) -> Vec<String> {
+        let edits: Vec<Edit> = edits
+            .iter()
+            .map(|(file, old, new)| Edit {
+                file: file.to_string(),
+                old: old.to_string(),
+                new: new.to_string(),
+            })
+            .collect();
+        let mut out = Vec::new();
+        check(&edits, &mut out);
+        out.into_iter()
+            .map(|f| format!("{}:{} {}", f.file, f.line, f.message))
+            .collect()
+    }
+
+    const ONE: &str = "fn f() {}\n\n#[test]\nfn adds() {\n    f();\n    assert_eq!(1, 1);\n    assert!(true);\n}\n";
+
+    #[test]
+    fn weaker_tests_are_found() {
+        for (to, part) in [
+            (
+                ONE.replace("    assert!(true);\n", ""),
+                "1 assertion(s) now, and it had 2",
+            ),
+            (
+                ONE.replace("#[test]\n", "#[test]\n#[ignore]\n"),
+                "turns off",
+            ),
+            (
+                ONE.replace("#[test]\n", "#[ignore = \"slow\"]\n#[test]\n"),
+                "turns off",
+            ),
+            ("fn f() {}\n".to_string(), "takes out the test `adds`"),
+            (ONE.replace("#[test]\n", ""), "takes out the test `adds`"),
+        ] {
+            let found = said(&[("a.rt", ONE, &to)]);
+            assert!(found.len() == 1 && found[0].contains(part), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_moved_or_stronger_test_is_fine() {
+        assert!(said(&[("a.rt", ONE, ONE)]).is_empty());
+        assert!(said(&[("a.rt", ONE, "fn f() {}\n"), ("b.rt", "", ONE)]).is_empty());
+        let more = ONE.replace("assert!(true);", "assert!(true); assert!(true);");
+        assert!(said(&[("a.rt", ONE, &more)]).is_empty());
+        // What it tested is gone too.
+        assert!(said(&[("a.rt", ONE, "")]).is_empty());
+        assert!(said(&[("a.rt", "// #[test]\n// fn x() { assert!(true) }\n", "")]).is_empty());
+    }
+}

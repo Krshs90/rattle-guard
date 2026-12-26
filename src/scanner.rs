@@ -27,6 +27,7 @@ use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
 use crate::specs::Specs;
 use crate::supply;
+use crate::tested;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -243,6 +244,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let (Some(base), true) = (&merge_base, target.is_dir()) {
         findings.extend(ci::check(&base_dir, base, opts));
+        tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
     }
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
@@ -470,6 +472,31 @@ impl Strays {
             renamed: None,
         }
     }
+}
+
+/// The Rattle files that a change touches, before and after.
+fn edits_of(
+    context: &passes::Context,
+    gone: &[(String, String)],
+    is_wanted: impl Fn(&str) -> bool,
+) -> Vec<tested::Edit> {
+    let edit = |file: &str, old: &str, new: &str| tested::Edit {
+        file: file.to_string(),
+        old: old.to_string(),
+        new: new.to_string(),
+    };
+    let mut out: Vec<tested::Edit> = context
+        .files
+        .iter()
+        .filter(|(rel, _)| rel.ends_with(".rt") && is_wanted(rel))
+        .filter_map(|(rel, new)| {
+            let old = context.old_files.get(rel).map_or("", String::as_str);
+            (old != new).then(|| edit(rel, old, new))
+        })
+        .collect();
+    let left = gone.iter().filter(|(rel, _)| rel.ends_with(".rt"));
+    out.extend(left.map(|(rel, old)| edit(rel, old, "")));
+    out
 }
 
 /// Compares a function that left a file with the one of its name and types

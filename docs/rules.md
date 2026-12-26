@@ -722,3 +722,22 @@ bazel_dep(name = "handy_rules", version = "0.1")
 **Good:** a copy of the files that you need, under a build file of your own, so that a reviewer sees them.
 
 It is a note for the reviewer. Adding a module isn't wrong by itself.
+
+---
+
+<a id="rg049"></a>
+
+## `RG049` — Weaker Test in Diff (**LOW**)
+
+Only with `--diff`. Flags a change that takes out a `#[test]`, adds `#[ignore]` to one, or leaves one with fewer assertions. An agent that can't get a test to pass can also make it say less, and code with no contract has only its tests.
+
+**Bad:**
+```rattle
+#[test]
+#[ignore]
+fn keeps_every_item() { .. }
+```
+
+**Good:** the test as it was, and code that passes it.
+
+It looks at all files of a change at once, so a test that moves to another file is no finding. Nor is one whose function is gone too.

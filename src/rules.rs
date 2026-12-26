@@ -426,6 +426,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL_DETAILS.md — 'A hostile Bazel module. Any module that you depend on can run code that changes our rules or the checked results'",
         remediation: "Read what it adds, or let a person approve it. Copy an untrusted library's files under a build file of your own instead.",
     },
+    RuleDef {
+        id: "RG049",
+        title: "Weaker Test in Diff",
+        severity: Severity::Low,
+        category: Category::ProofHygiene,
+        summary: "Compared against the `--diff` base ref, a `#[test]` is gone, is ignored now, or has fewer assertions than before.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Put the test back, or say in the change why it isn't needed. A test that moved to another file is no finding.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

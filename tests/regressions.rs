@@ -2742,6 +2742,45 @@ fn minor_forms_of_a_finding_are_low() {
     assert_eq!(of("RG020"), [(2, false), (5, true), (8, true)]);
 }
 
+#[test]
+fn a_change_that_weakens_a_test_is_found() {
+    let code = "#[total]\npub fn one() -> u8\n    ensures { result ≡ 1 }\n{ 1 }\n";
+    let test = "#[test]\nfn is_one() {\n    assert_eq!(one(), 1);\n    assert!(one() < 2);\n}\n";
+    let both = format!("{code}\n{test}");
+    let dir = Dir::new("tested", &[("src/lib.rt", &both), ("src/other.rt", code)]);
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    let found = || {
+        let mut all = rules(&dir.0, &["--diff", "HEAD", "--new-only"]);
+        all.retain(|r| r.starts_with("RG049"));
+        all
+    };
+    let write = |file: &str, text: &str| std::fs::write(dir.0.join(file), text).unwrap();
+    assert!(found().is_empty());
+    write("src/lib.rt", &both.replace("    assert!(one() < 2);\n", ""));
+    assert_eq!(found(), ["RG049(7)"]);
+    write(
+        "src/lib.rt",
+        &both.replace("#[test]\n", "#[test]\n#[ignore]\n"),
+    );
+    assert_eq!(found(), ["RG049(8)"]);
+    write("src/lib.rt", code);
+    assert_eq!(found(), ["RG049(4)"]);
+    // It moved to a file that git doesn't know yet.
+    write("src/tests.rt", test);
+    assert!(found().is_empty());
+}
+
 /// Each file of `tests/supply` with one thing about what checks the proofs.
 #[test]
 fn a_compiler_from_elsewhere_is_found() {

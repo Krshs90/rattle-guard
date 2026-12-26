@@ -372,6 +372,14 @@ export const RULES = [
     summary: "Compared against the `--diff` base ref, a build adds a Bazel module, or C or Rust code that a target is linked with.",
     remediation: "Read what it adds, or let a person approve it. Copy an untrusted library's files under a build file of your own instead.",
   },
+  {
+    id: "RG049",
+    title: "Weaker Test in Diff",
+    severity: "low",
+    category: "Proof Hygiene",
+    summary: "Compared against the `--diff` base ref, a `#[test]` is gone, is ignored now, or has fewer assertions than before.",
+    remediation: "Put the test back, or say in the change why it isn't needed. A test that moved to another file is no finding.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];

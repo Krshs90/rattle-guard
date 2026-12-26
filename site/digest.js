@@ -80,6 +80,7 @@ const ORDER = [
   ["RG004", "one false contract on foreign code would undo every proof"],
   ["RG007", "the verdict rests on these axioms"],
   ["RG022", "this contract was rewritten, so check it says as much"],
+  ["RG049", "a test says less than it did"],
   ["RG048", "no proof covers what this change adds"],
 ];
 // An example or a test can be wrong on purpose.

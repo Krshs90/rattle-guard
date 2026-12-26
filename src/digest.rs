@@ -96,7 +96,7 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 34] = [
+const ORDER: [(&str, &str); 35] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
     ("RG015", "this change lets the function do more than before"),
@@ -151,6 +151,7 @@ const ORDER: [(&str, &str); 34] = [
         "RG022",
         "this contract was rewritten, so check it says as much",
     ),
+    ("RG049", "a test says less than it did"),
     ("RG048", "no proof covers what this change adds"),
 ];
 
