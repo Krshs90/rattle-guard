@@ -33,22 +33,28 @@ fn close(chars: &[char], open: usize) -> Option<usize> {
 
 /// Where the keyword starts a line, after its `pub`, with the offset behind it.
 fn starts(chars: &[char], word: &str) -> Vec<usize> {
+    // This runs on each line of each file, so it copies none of them.
+    let blanks =
+        |at: usize, line: &[char]| at + line[at..].iter().take_while(|c| c.is_whitespace()).count();
+    let has = |at: usize, line: &[char], word: &str| {
+        let mut rest = line[at..].iter();
+        word.chars().all(|c| rest.next() == Some(&c))
+    };
     let mut out = Vec::new();
     let mut from = 0;
     for line in chars.split(|c| *c == '\n') {
-        let text: String = line.iter().collect();
-        let trimmed = text.trim_start();
-        let mut rest = trimmed.strip_prefix("pub").map_or(trimmed, |r| {
-            let r = r.trim_start();
-            match r.strip_prefix('(') {
-                Some(r) => r.split_once(')').map_or(r, |(_, r)| r).trim_start(),
-                None => r,
+        let mut at = blanks(0, line);
+        if has(at, line, "pub") {
+            at = blanks(at + 3, line);
+            if line.get(at) == Some(&'(') {
+                let close = line[at..].iter().position(|c| *c == ')');
+                at = blanks(close.map_or(at + 1, |n| at + n + 1), line);
             }
-        });
-        if let Some(after) = rest.strip_prefix(word) {
-            if !after.starts_with(is_ident_char) {
-                rest = after;
-                out.push(from + text.chars().count() - rest.chars().count());
+        }
+        if has(at, line, word) {
+            let end = at + word.chars().count();
+            if !line.get(end).is_some_and(|c| is_ident_char(*c)) {
+                out.push(from + end);
             }
         }
         from += line.len() + 1;

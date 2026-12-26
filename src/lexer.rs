@@ -11,12 +11,16 @@ pub fn is_ident_char(c: char) -> bool {
 pub fn find_word(haystack: &str, word: &str) -> Option<usize> {
     // As the name of a parameter that is still being typed. It is found
     // everywhere, so the search below would never move on.
-    if word.is_empty() {
-        return None;
-    }
+    let first = *word.as_bytes().first()?;
+    let bytes = haystack.as_bytes();
     let mut offset = 0usize;
-    while let Some(pos) = haystack[offset..].find(word) {
+    // `str::find` sets up a search that costs more than most of these lines.
+    while let Some(pos) = bytes[offset..].iter().position(|b| *b == first) {
         let abs = offset + pos;
+        if !bytes[abs..].starts_with(word.as_bytes()) {
+            offset = abs + 1;
+            continue;
+        }
         let end = abs + word.len();
         let before_ok = !haystack[..abs]
             .chars()

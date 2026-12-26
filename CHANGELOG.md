@@ -22,7 +22,7 @@ It asks who checks the proofs: which compiler, which cache and which CI. And it 
 - **RG048, new code that no proof covers.** With `--diff`, it names each Bazel module and each C or Rust library that a change adds.
 - **RG049, a weaker test.** With `--diff`, it names each test that a change takes out, ignores, or leaves with fewer assertions.
 - **RG050, a target that the build no longer sees.** With `--diff`, it finds a Rattle target that a change hides from `bazel build //...`, with a tag, `.bazelignore` or an option in `.bazelrc`.
-- `scripts/build_changes.py` weakens build files, CI settings and tests of public projects in 22 ways, and counts which of them rattle-guard notices.
+- [A test of changes to builds, CI and tests](https://github.com/Krshs90/rattle-guard/blob/main/docs/builds.md), in 19 ways that weaken what checks a proof and 11 harmless ones. All 633 that weaken it are noticed, and none of the 500 harmless ones is flagged.
 - RG005 reads the `axioms` of an `antt-project.json`.
 - RG042 for contracts in the Rust dialect, and for functions in assembly.
 - RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.
@@ -34,7 +34,11 @@ It asks who checks the proofs: which compiler, which cache and which CI. And it 
 - **Fewer false alarms in whole scans.** These are notes or minor now: `out_of_memory()` in a branch that does nothing but give up, a pattern that takes a parameter's name and then uses it, and proofs that are off only under a setting. `Err(out_of_memory())` is no finding any more.
 - [The comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) has fourteen other tools now, up from six, on newer changes.
 
+### Fixed
+- `label`, `badge` and `init` took the last of two paths without a word. They refuse now, as `scan` does.
+
 ### Documentation
+- [The report on public projects](https://github.com/Krshs90/rattle-guard/blob/main/docs/report-latest.md) has 200 of them now, up from 100.
 - `proved/README.md` says how far the proof of the scoring rule reaches, down to the model of x86-64.
 - The 400 contracts behind the AnTT comparison are in a file of their own, with how its SHA-256 is made, the seed and the version of the generator.
 - The audit shows both ranges, by finding and by project or owner, and says what each is computed over.

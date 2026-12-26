@@ -140,6 +140,8 @@ We also ran 14 other public checkers for Rattle, each at its newest version, on 
 
 One of them caught the one change that rattle-guard missed, and flagged more than half of the harmless ones too. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
+A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 19 ways to do that on public projects: 633 of 633 were noticed, with no alarm on 500 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
+
 **A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
@@ -155,7 +157,7 @@ Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/
 
 ## The ecosystem
 
-On 2026-12-25, v0.7.0 scanned 100 public Rattle repos (13,360 files) in 2.8 seconds. 21 had a target built without proofs, 12 had foreign code, and 7 had no findings. Only 26% of their public functions have an `ensures`. Some of these repos are tutorials or test suites that contain bad contracts on purpose. The [full report](docs/report-latest.md) has every number and how to reproduce it.
+On 2026-12-26, v0.12.0 scanned 200 public Rattle repos (25,973 files) in 16 seconds. 16 had a target built without proofs, 16 had foreign code, and 78 don't pin Anthropic's compiler at a version. Only 36% of their public functions have an `ensures`. Some of these repos are tutorials or test suites that contain bad contracts on purpose. The [full report](docs/report-latest.md) has every number and how to reproduce it.
 
 ## Safe on code you don't trust
 

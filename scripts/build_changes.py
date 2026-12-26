@@ -194,7 +194,7 @@ A script makes one small change to a file of a public project, and rattle-guard 
 ## What this is worth
 
 - **We wrote both the changes and the rules**, so these are the ways to cheat that we thought of. Each kind is easy to see once a rule looks for it. A person who wants to get past rattle-guard would try others.
-- **The first run found one mistake of ours.** We wrote the rules with 158 other projects. On these {projects}, the first run flagged one harmless change of 501: a test of one line that got a new name. That is fixed, and the table is from after. In that run the script had also changed the settings of another module 3 times where it meant Rattle's, and rattle-guard rightly said nothing. The script is fixed too.
+- **The first run found one mistake of ours.** We tuned the rules and this script on such changes to 158 other projects. We had scanned these before, but never with such changes. On these {projects}, the first run flagged one harmless change of 501: a test of one line that got a new name. That is fixed, and the table is from after. In that run the script had also changed the settings of another module 3 times where it meant Rattle's, and rattle-guard rightly said nothing. The script is fixed too.
 - **It counts any finding of the rules for builds, CI and tests** ({", ".join(sorted(RULES))}), but not whether its text is any good.
 - **Each owner has 3 changes of a kind at most**, so that no one fills the table.
 

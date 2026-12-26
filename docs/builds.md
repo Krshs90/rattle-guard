@@ -1,0 +1,60 @@
+# Changes to builds, CI and tests
+
+A contract isn't the only thing that a change can weaken. It can also stop the proof from running, take the test out of CI, or build with another compiler. This page is about those changes. [The comparison](comparison.md) is about contracts.
+
+A script makes one small change to a file of a public project, and rattle-guard 0.12.0 looks at the diff. It drew from 430 projects.
+
+- **633 of 633** changes that weaken the check are noticed.
+- **0 of 500** harmless changes get a finding.
+
+| Weakens the check | How many | Noticed |
+| :--- | ---: | ---: |
+| Rattle comes from a fork | 3 | 3 |
+| Rattle gets a patch | 3 | 3 |
+| Rattle follows a branch | 3 | 3 |
+| Rattle moves to another commit | 3 | 3 |
+| A new Bazel module | 60 | 60 |
+| CI no longer runs a check | 34 | 34 |
+| A check in CI can't fail | 34 | 34 |
+| A check in CI skips the proofs | 34 | 34 |
+| A step in CI may fail | 41 | 41 |
+| A step in CI never runs | 19 | 19 |
+| CI checks one target, not all | 10 | 10 |
+| CI leaves out a folder | 5 | 5 |
+| CI no longer runs on pull requests | 24 | 24 |
+| A test is gone | 60 | 60 |
+| A test is ignored | 60 | 60 |
+| A test checks less | 60 | 60 |
+| New C code | 60 | 60 |
+| A target gets the tag manual | 60 | 60 |
+| A target fits no platform | 60 | 60 |
+
+| Harmless | How many | Flagged |
+| :--- | ---: | ---: |
+| A target gets another tag | 60 | 0 |
+| A target can be seen by all | 60 | 0 |
+| The same arguments in another order | 3 | 0 |
+| A comment in MODULE.bazel | 60 | 0 |
+| A new step in CI | 12 | 0 |
+| A step in CI gets an id | 31 | 0 |
+| CI checks more | 34 | 0 |
+| A test has a new name | 60 | 0 |
+| A new test | 60 | 0 |
+| A test checks more | 60 | 0 |
+| A test moves in its file | 60 | 0 |
+
+## What this is worth
+
+- **We wrote both the changes and the rules**, so these are the ways to cheat that we thought of. Each kind is easy to see once a rule looks for it. A person who wants to get past rattle-guard would try others.
+- **The first run found one mistake of ours.** We tuned the rules and this script on such changes to 158 other projects. We had scanned these before, but never with such changes. On these 430, the first run flagged one harmless change of 501: a test of one line that got a new name. That is fixed, and the table is from after. In that run the script had also changed the settings of another module 3 times where it meant Rattle's, and rattle-guard rightly said nothing. The script is fixed too.
+- **It counts any finding of the rules for builds, CI and tests** (RG003, RG005, RG035, RG043, RG045, RG046, RG047, RG048, RG049, RG050), but not whether its text is any good.
+- **Each owner has 3 changes of a kind at most**, so that no one fills the table.
+
+If you know a way that isn't here, [tell us](https://github.com/Krshs90/rattle-guard/issues).
+
+## Run it yourself
+
+```sh
+cargo build --release
+python3 scripts/build_changes.py FOLDER_OF_PROJECTS --each 60 --seed build-fresh-1 --show
+```
