@@ -89,7 +89,7 @@ for (const dir of dirs) {
   const onlyWeb = [...b].filter((x) => !a.has(x));
   if (onlyCli.length || onlyWeb.length) {
     fail(`${dir}: only CLI (${onlyCli.length}) ${onlyCli.slice(0, 8).join(", ")}; only web (${onlyWeb.length}) ${onlyWeb.slice(0, 8).join(", ")}`);
-  } else if (!isPartial && (cli.trust_score !== web.trustScore || cli.tcb_status !== web.tcbStatus || cli.findings.length !== web.findings.length)) {
+  } else if (!isPartial && (cli.trust_score !== web.trustScore || cli.covered_pct !== web.coveredPct || cli.tcb_status !== web.tcbStatus || cli.findings.length !== web.findings.length)) {
     fail(`${dir}: CLI ${cli.trust_score} ${cli.tcb_status} ${cli.findings.length}, web ${web.trustScore} ${web.tcbStatus} ${web.findings.length}`);
   } else {
     const tree = Object.fromEntries(files);

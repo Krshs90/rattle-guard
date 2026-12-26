@@ -10,11 +10,12 @@ const MAX_ROWS: usize = 1000;
 pub fn badge_url(report: &AuditReport) -> String {
     let label = "rattle--guard";
     let message = report
-        .score_text()
+        .full_text()
+        .replace('%', "%25")
         .replace(' ', "%20")
         .replace('+', "%2B")
         .replace('/', "%2F");
-    let color = report.tcb_status.badge_color();
+    let color = report.badge_color();
     format!("https://img.shields.io/badge/{label}-{message}-{color}")
 }
 
@@ -22,7 +23,7 @@ pub fn badge_url(report: &AuditReport) -> String {
 pub fn dated_badge_url(report: &AuditReport) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let day = day_of(now.map_or(0, |d| d.as_secs()) / 86_400);
-    let color = report.tcb_status.badge_color();
+    let color = report.badge_color();
     let url = badge_url(report);
     let is_partial = report.notes.iter().any(|n| n.starts_with("The settings "));
     let less = if is_partial {
@@ -71,7 +72,7 @@ pub fn render(report: &AuditReport) -> String {
     let _ = writeln!(out, "![rattle-guard score]({})", badge_url(report));
     let _ = writeln!(out);
     let _ = writeln!(out, "- **Target:** {}", markdown_code(&report.target));
-    let _ = writeln!(out, "- **Trust Score:** **{}**", report.score_text());
+    let _ = writeln!(out, "- **Score:** **{}**", report.full_text());
     let _ = writeln!(out, "- **TCB Verdict:** `{}`", report.tcb_status);
     let _ = writeln!(out);
     let _ = writeln!(out, "### Telemetry");
@@ -166,23 +167,23 @@ pub fn render(report: &AuditReport) -> String {
 
 pub fn render_svg_badge(report: &AuditReport) -> String {
     let label = "rattle-guard";
-    let value = report.score_text();
-    let hex_color = report.tcb_status.hex_color();
+    let value = report.full_text();
+    let hex_color = report.hex_color();
     format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="196" height="20" role="img" aria-label="{label}: {value}">
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="264" height="20" role="img" aria-label="{label}: {value}">
   <linearGradient id="s" x2="0" y2="100%">
     <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
     <stop offset="1" stop-opacity=".1"/>
   </linearGradient>
-  <clipPath id="r"><rect width="196" height="20" rx="3" fill="#fff"/></clipPath>
+  <clipPath id="r"><rect width="264" height="20" rx="3" fill="#fff"/></clipPath>
   <g clip-path="url(#r)">
     <rect width="92" height="20" fill="#1e293b"/>
-    <rect x="92" width="104" height="20" fill="{hex_color}"/>
-    <rect width="196" height="20" fill="url(#s)"/>
+    <rect x="92" width="172" height="20" fill="{hex_color}"/>
+    <rect width="264" height="20" fill="url(#s)"/>
   </g>
   <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
     <text x="46" y="14">{label}</text>
-    <text x="144" y="14">{value}</text>
+    <text x="178" y="14">{value}</text>
   </g>
 </svg>"##
     )

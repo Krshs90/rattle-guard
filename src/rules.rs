@@ -356,6 +356,10 @@ pub const RULES: &[RuleDef] = &[
     },
 ];
 
+/// These say that something is there or missing, and not that it is wrong. So they
+/// don't lower the score. How much is covered is a number of its own.
+pub const ONLY_COVERAGE: [&str; 3] = ["RG008", "RG009", "RG010"];
+
 /// Where each rule has a page, at its id in lowercase.
 pub const RULES_URL: &str = "https://krshs90.github.io/rattle-guard/rules/";
 

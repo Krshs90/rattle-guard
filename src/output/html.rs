@@ -12,7 +12,7 @@ fn escape_html(s: &str) -> String {
 }
 
 pub fn render(report: &AuditReport) -> String {
-    let accent = report.tcb_status.hex_color();
+    let accent = report.hex_color();
 
     let circumference = 2.0 * std::f64::consts::PI * 52.0;
     let dash_offset = circumference * (1.0 - (report.trust_score as f64 / 100.0));

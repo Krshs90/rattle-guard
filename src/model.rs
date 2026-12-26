@@ -187,6 +187,18 @@ impl CrateMetrics {
             + self.verdict_axiom_files
     }
 
+    /// Of 100 public functions, how many have a contract. `None` without any.
+    pub fn covered(&self) -> Option<u32> {
+        let all = self.pub_fn_count;
+        (all > 0).then(|| (self.ensures_count * 100 / all) as u32)
+    }
+
+    /// Whether there is code that others see, or a `main`, and no contract on any.
+    pub fn promises_nothing(&self, findings: &[Finding]) -> bool {
+        let is_seen = self.pub_fn_count > 0 || findings.iter().any(|f| f.rule_id == "RG009");
+        is_seen && self.ensures_count == 0
+    }
+
     pub fn contract_coverage_pct(&self) -> f64 {
         if self.pub_fn_count == 0 {
             return 100.0;
@@ -339,10 +351,43 @@ impl Finding {
 
 impl AuditReport {
     pub fn score_text(&self) -> String {
-        if self.scored {
+        if self.scored && self.grade == "N/A" {
+            format!("{}/100", self.trust_score)
+        } else if self.scored {
             format!("{}/100 ({})", self.trust_score, self.grade)
         } else {
             "not scored".to_string()
+        }
+    }
+
+    /// Green is for a whole. A sound part of something is only blue.
+    pub fn badge_color(&self) -> &'static str {
+        if self.is_sound_part() {
+            "blue"
+        } else {
+            self.tcb_status.badge_color()
+        }
+    }
+
+    pub fn hex_color(&self) -> &'static str {
+        if self.is_sound_part() {
+            "#3b82f6"
+        } else {
+            self.tcb_status.hex_color()
+        }
+    }
+
+    fn is_sound_part(&self) -> bool {
+        use TcbStatus::{MinorFindings, NoFindings};
+        let is_sound = matches!(self.tcb_status, NoFindings | MinorFindings);
+        self.scored && self.grade == "N/A" && is_sound
+    }
+
+    /// The score, and how much of the code it is about. Neither says much alone.
+    pub fn full_text(&self) -> String {
+        match self.metrics.covered() {
+            Some(covered) => format!("{}, {covered}% covered", self.score_text()),
+            None => self.score_text(),
         }
     }
 
@@ -387,6 +432,10 @@ impl AuditReport {
             return None;
         }
         Some(match self.not_parsed().len() {
+            0 if self.metrics.promises_nothing(&self.findings) => {
+                "Not scored: no public function here has a contract, so there is nothing to judge."
+                    .to_string()
+            }
             0 => "Not scored: no Rattle functions were found to check.".to_string(),
             1 => "Not scored: 1 file wasn't read to its end, so anything could be in the rest of it."
                 .to_string(),

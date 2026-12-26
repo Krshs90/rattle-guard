@@ -28,7 +28,7 @@ pub fn render(report: &AuditReport) -> String {
     let _ = writeln!(
         out,
         "rattle-guard: {}, {}, {} finding(s)",
-        report.score_text(),
+        report.full_text(),
         report.tcb_status,
         report.counts.total()
     );

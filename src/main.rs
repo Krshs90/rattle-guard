@@ -156,6 +156,7 @@ struct ScanArgs {
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
+    min_covered: Option<u32>,
     min_strength: Option<u32>,
     fail_on: Option<Severity>,
     write: bool,
@@ -186,6 +187,7 @@ impl ScanArgs {
             baseline: None,
             write_baseline: None,
             min_score: None,
+            min_covered: None,
             min_strength: None,
             fail_on: None,
             write: false,
@@ -274,6 +276,18 @@ impl ScanArgs {
                         }
                     };
                 }
+                "--min-covered" => {
+                    let text = value("a number between 0 and 100")?;
+                    out.min_covered = match text.parse::<u32>() {
+                        Ok(v) if v <= 100 => Some(v),
+                        _ => {
+                            return Err(format!(
+                                "invalid --min-covered '{}'; expected 0..=100",
+                                visible(&text)
+                            ))
+                        }
+                    };
+                }
                 "--min-strength" => {
                     let text = value("a number between 1 and 100")?;
                     out.min_strength = match text.parse::<u32>() {
@@ -336,6 +350,7 @@ impl ScanArgs {
             }
         };
         self.min_score = self.min_score.or(cfg.min_score);
+        self.min_covered = self.min_covered.or(cfg.min_covered);
         self.fail_on = self.fail_on.or(cfg.fail_on);
         let only_files = match &self.diff {
             Some(base) => Some(git::changed_files(target, base, scanner::is_scanned)?),
@@ -442,7 +457,8 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
     let not_parsed = report.not_parsed().len();
     if not_parsed > 0 {
         // What wasn't read can't pass, whatever the gate asks for.
-        if args.strict || args.fail_on.is_some() || args.min_score.is_some() {
+        let has_gate = args.min_score.is_some() || args.min_covered.is_some();
+        if args.strict || args.fail_on.is_some() || has_gate {
             eprintln!(
                 "error: {} (RG038)",
                 report
@@ -460,9 +476,16 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         } else if args.diff.is_none() {
             // An empty scan must not pass a gate. A diff with no Rattle code may.
             eprintln!(
-                "error: no Rattle functions found to score in '{}'",
+                "error: nothing to score in '{}': no function here has a contract",
                 visible(&args.target)
             );
+            failed = true;
+        }
+    }
+    // Without a public function, there is nothing that has to be covered.
+    if let (Some(min), Some(covered)) = (args.min_covered, report.metrics.covered()) {
+        if covered < min {
+            eprintln!("error: {covered}% of the public functions have a contract, and --min-covered asks for {min}%");
             failed = true;
         }
     }
@@ -945,6 +968,7 @@ SCAN OPTIONS:
         --write-baseline <FILE>  Save today's findings as known
         --baseline <FILE>        Leave out known findings
         --min-score <N>          Exit 1 if the score is below N (0..=100)
+        --min-covered <N>        Exit 1 if under N of 100 public functions have a contract
         --fail-on <SEV>          Exit 1 at SEV or worse (critical|high|medium|low|info)
         --strict                 Exit 1 on any finding of low or worse
         --prove                  Have AnTT prove findings about what contracts mean, and

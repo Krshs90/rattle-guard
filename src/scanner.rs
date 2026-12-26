@@ -305,7 +305,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         ));
     }
     let counts = SeverityCounts::from_findings(&findings);
-    let score = compute_score(&findings, &counts, metrics.fn_count);
+    let score = compute_score(&findings, &metrics);
 
     Ok(AuditReport {
         target: target.display().to_string(),

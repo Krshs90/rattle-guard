@@ -309,6 +309,8 @@ export const RULES = [
   },
 ];
 
+const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
+
 // The rule for a file that wasn't read to its end.
 const UNREAD = "RG038";
 
@@ -2284,7 +2286,7 @@ export function readSettings(text) {
     if (at < 0) fail("expected `key = value`");
     const key = line.slice(0, at).trim();
     const value = line.slice(at + 1).trim();
-    if (key === "min_score" || key === "fail_on") return;
+    if (["min_score", "min_covered", "fail_on"].includes(key)) return;
     if (key !== "ignore" && key !== "disable_rules") fail(`unknown config key '${key}'`);
     if (!value.startsWith("[") || !value.endsWith("]")) fail(`expected array [...], got '${value}'`);
     const items = value.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean).map((s) =>
@@ -2391,23 +2393,33 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   let critHighPenalty = 0;
   let medPenalty = 0;
   let lowPenalty = 0;
+  // These say that something is there or missing, and not that it is wrong. How
+  // much is covered is a number of its own.
+  const wrong = { critical: 0, high: 0, medium: 0 };
   for (const f of findings) {
     counts[f.severity] += 1;
+    if (ONLY_COVERAGE.includes(f.ruleId)) continue;
+    if (f.severity in wrong) wrong[f.severity] += 1;
     if (f.severity === "critical" || f.severity === "high") critHighPenalty += SEV_PENALTY[f.severity];
     else if (f.severity === "medium") medPenalty = Math.min(MAX_MEDIUM_PENALTY, medPenalty + SEV_PENALTY.medium);
     else if (f.severity === "low") lowPenalty = Math.min(MAX_LOW_PENALTY, lowPenalty + SEV_PENALTY.low);
   }
 
   let trustScore = Math.max(0, 100 - (critHighPenalty + medPenalty + lowPenalty));
-  if (counts.critical > 0 && trustScore > 49) trustScore = 49;
+  if (wrong.critical > 0 && trustScore > 49) trustScore = 49;
 
   // With no function to check, or a file that was only read in part, a score would mean nothing.
   const notParsed = findings.filter(isUnread).map((f) => f.file);
-  const scored = notParsed.length === 0 && (metrics.fnCount > 0 || counts.critical + counts.high + counts.medium > 0);
+  // Code that promises nothing would get full marks for it.
+  const isSilent = metrics.fnCount === 0 || (metrics.ensuresCount === 0 && (metrics.pubFnCount > 0 || findings.some((f) => f.ruleId === "RG009")));
+  const scored = notParsed.length === 0 && (!isSilent || wrong.critical + wrong.high + wrong.medium > 0);
   if (!scored) trustScore = null;
 
+  const coveredPct = metrics.pubFnCount === 0 ? null : Math.floor((metrics.ensuresCount * 100) / metrics.pubFnCount);
+  // A grade is for a whole, so there is none if most of it promises nothing.
+  const isGraded = scored && (coveredPct === null || coveredPct >= 50);
   const grade =
-    !scored ? "N/A" :
+    !isGraded ? "N/A" :
     trustScore >= 97 ? "A+" :
     trustScore >= 90 ? "A" :
     trustScore >= 80 ? "B" :
@@ -2417,8 +2429,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   const tcbStatus =
     notParsed.length ? "NOT_PARSED" :
     !scored ? "NOT_ENOUGH_DATA" :
-    counts.critical > 0 ? "UNVERIFIED_OR_COMPROMISED" :
-    counts.high > 0 || counts.medium > 0 ? "REVIEW_REQUIRED" :
+    wrong.critical > 0 ? "UNVERIFIED_OR_COMPROMISED" :
+    wrong.high > 0 || wrong.medium > 0 ? "REVIEW_REQUIRED" :
     findings.length > 0 ? "MINOR_FINDINGS" : "NO_FINDINGS";
 
   const totalFiles =
@@ -2432,6 +2444,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     target: targetLabel,
     version: TOOL_VERSION,
     trustScore,
+    coveredPct,
     grade,
     tcbStatus,
     notParsed,
@@ -2448,14 +2461,17 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
 
 // It has its date, since nothing keeps it up to date.
 export function badgeMarkdown(report, day = new Date().toISOString().slice(0, 10)) {
+  const isPart = report.trustScore !== null && report.grade === "N/A";
   const color =
+    isPart && ["NO_FINDINGS", "MINOR_FINDINGS"].includes(report.tcbStatus) ? "blue" :
     report.tcbStatus === "NO_FINDINGS" ? "brightgreen" :
     report.tcbStatus === "MINOR_FINDINGS" ? "green" :
     report.tcbStatus === "NOT_ENOUGH_DATA" ? "lightgrey" :
     report.tcbStatus === "REVIEW_REQUIRED" ? "yellow" : "red";
   const score = report.trustScore === null
     ? "not%20scored"
-    : `${report.trustScore}%2F100%20(${report.grade.replace("+", "%2B")})`;
+    : `${report.trustScore}%2F100${isPart ? "" : `%20(${report.grade.replace("+", "%2B")})`}`;
+  const covered = report.coveredPct === null ? "" : `,%20${report.coveredPct}%25%20covered`;
   const less = report.isLess ? ",%20some%20left%20out" : "";
   const target = report.target || "";
   const link =
@@ -2464,7 +2480,7 @@ export function badgeMarkdown(report, day = new Date().toISOString().slice(0, 10
     /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target)
       ? `https://krshs90.github.io/rattle-guard/?repo=${encodeURIComponent(target).replace(/%2F/g, "/")}`
       : "https://krshs90.github.io/rattle-guard/";
-  const img = `https://img.shields.io/badge/rattle--guard-${score}${less}%20on%20${day.replaceAll("-", "--")}-${color}?style=flat-square`;
+  const img = `https://img.shields.io/badge/rattle--guard-${score}${covered}${less}%20on%20${day.replaceAll("-", "--")}-${color}?style=flat-square`;
   return `[![rattle-guard](${img})](${link})`;
 }
 

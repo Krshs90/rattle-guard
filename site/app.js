@@ -65,7 +65,7 @@ function buildGauge(score, grade, statusClass) {
   ring.setAttribute("cy", "40");
   ring.setAttribute("r", String(r));
   ring.setAttribute("fill", "none");
-  ring.setAttribute("stroke", statusClass === "clean" ? "var(--clean)" : statusClass === "review" ? "var(--warn)" : "var(--crit)");
+  ring.setAttribute("stroke", statusClass === "clean" ? "var(--clean)" : statusClass === "part" ? "var(--accent)" : statusClass === "review" ? "var(--warn)" : "var(--crit)");
   ring.setAttribute("stroke-width", "7");
   ring.setAttribute("stroke-linecap", "round");
   ring.setAttribute("stroke-dasharray", circ.toFixed(2));
@@ -73,11 +73,11 @@ function buildGauge(score, grade, statusClass) {
 
   svg.append(track, ring);
 
-  return el("div", { className: "gauge", "aria-label": score === null ? "Not scored" : `Trust score ${score} out of 100, grade ${grade}` }, [
+  return el("div", { className: "gauge", "aria-label": score === null ? "Not scored" : `Score ${score} out of 100, ${grade === "N/A" ? "for the part with contracts" : `grade ${grade}`}` }, [
     svg,
     el("div", { className: "gauge-center" }, [
       el("span", { className: `gauge-num ${statusClass}`, textContent: score === null ? "–" : String(score) }),
-      el("span", { className: "gauge-grade", textContent: grade }),
+      el("span", { className: "gauge-grade", textContent: statusClass === "part" || (score !== null && grade === "N/A") ? "part" : grade }),
     ]),
   ]);
 }
@@ -194,7 +194,7 @@ function renderReport(mount, fullReport, state) {
       el("p", { className: "report-target", textContent: report.target }),
       el("span", { className: `badge badge-${statusClass}`, textContent: report.tcbStatus }),
     ]),
-    buildGauge(report.trustScore, report.grade, statusClass),
+    buildGauge(report.trustScore, report.grade, report.trustScore !== null && report.grade === "N/A" && statusClass === "clean" ? "part" : statusClass),
   ]);
 
   const m = report.metrics;
@@ -203,7 +203,7 @@ function renderReport(mount, fullReport, state) {
     { className: "kpi-grid" },
     [
       ["Files", String(m.totalFiles)],
-      ["ensures", `${m.contractCoveragePct.toFixed(0)}%`],
+      ["Covered", report.coveredPct === null ? "–" : `${report.coveredPct}%`],
       ["#[total]", `${m.totalCoveragePct.toFixed(0)}%`],
       ["unsafe", String(m.unsafeCount)],
       ["axioms", String(m.axiomCount)],
@@ -310,8 +310,11 @@ function renderReport(mount, fullReport, state) {
       ]))),
   ]);
 
+  const coverNote = report.trustScore !== null && report.coveredPct !== null && report.coveredPct < 50
+    ? `The score is about the ${report.coveredPct}% of public functions that have a contract. The rest promise nothing, so there is no grade.`
+    : report.trustScore === null && !report.notParsed.length ? "There is no score, since no public function here has a contract." : null;
   const badgeNote = report.badgeNote ? el("p", { className: "badge-warning", role: "alert", textContent: report.badgeNote }) : null;
-  const card = el("div", { className: "report-card" }, [badgeNote, header, kpiGrid, readFirstList, toolbar].filter(Boolean));
+  const card = el("div", { className: "report-card" }, [badgeNote, header, kpiGrid, coverNote && el("p", { className: "status-line", textContent: coverNote }), readFirstList, toolbar].filter(Boolean));
 
   const visible =
     state.filter === "all"
@@ -612,9 +615,11 @@ function copyBlock(title, note, text) {
 
 // What the badge will look like. The real one is an image from shields.io.
 function badgePreview(report) {
-  const message = report.trustScore === null ? "not scored" : `${report.trustScore}/100 (${report.grade})`;
+  const isPart = report.trustScore !== null && report.grade === "N/A";
+  let message = report.trustScore === null ? "not scored" : `${report.trustScore}/100${isPart ? "" : ` (${report.grade})`}`;
+  if (report.coveredPct !== null) message += `, ${report.coveredPct}% covered`;
   const value = el("span", { textContent: message });
-  value.style.background = BADGE_COLORS[report.tcbStatus] ?? "#e05d44";
+  value.style.background = isPart && isClean(report.tcbStatus) ? "#007ec6" : BADGE_COLORS[report.tcbStatus] ?? "#e05d44";
   return el("p", { className: "badge-preview", role: "img", "aria-label": `rattle-guard: ${message}` }, [
     el("span", { textContent: "rattle-guard" }), value,
   ]);
