@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- RG001 and RG002 work out `min`, `max` and division by zero, and know facts such as `x - y ≤ x` and `x < x + 1`. Of the random contracts that AnTT proves to say nothing, in 25 runs, RG001 now finds 87%, up from 66%, and RG002 86%, up from 59%. AnTT still proves every finding: 2,360 of 2,360.
+- RG001 is INFO for a function that returns nothing and can change nothing, such as a hint to the processor. A contract has nothing to say there.
+- RG032 is LOW for `out_of_memory()` behind a counter's own overflow check. A trick that forces that overflow with a `MAX` is still HIGH.
+- Files that end in `.rt` and are Lean are left out, and the report says how many. A file counts as Lean only if it starts in a way that no Rattle file can.
+- [The page on where a rule and AnTT disagree](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md) has the share that each rule finds, and one or more contracts for each fix, which the script tests on every run.
+
 ### Fixed
 - The MCP Registry didn't accept the crate, since crates.io removes comments from a README, and the line that the registry looks for was in one. The README now shows it.
 

@@ -46,7 +46,7 @@
 pub fn larger(x: u8, y: u8) -&gt; u8
     ensures { ⊤ }
 { x }</code></pre>
-        <p>In <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a> it is INFO, and the rest of the project still gets a score.</p>
+        <p>In <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a> it is INFO, and the rest of the project still gets a score. Lean files, which may end in <code>.rt</code> too, are left out.</p>
         <p><strong>Fix:</strong> Close it. If it's meant to be broken or is a piece of another file, leave it out with <code>ignore</code> in <code>rattle-guard.toml</code>. If it builds as it is, rattle-guard misreads it, so please report that.</p>
       </div>
       <aside class="rule-try">

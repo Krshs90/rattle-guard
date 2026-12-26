@@ -19,6 +19,8 @@ Flags `ensures { true }`, `ensures { ⊤ }`, `ensures { () ≡ () }`, `ensures {
 
 It also flags one that holds whatever the function does, such as `0 ≤ result * 2`, `result % 8 < 8` or `result ≡ x ⊎ ⊤`. For random contracts, [a script](../scripts/check_rules_with_antt.py) has AnTT prove what this rule and `RG002` say.
 
+It is INFO for a function that returns nothing and can change nothing, since a contract has nothing to say there. `main` always counts.
+
 It also follows simple definitions, so `ensures { specs.IsSafe result }` is flagged if `IsSafe` in `specs/` is always `⊤`.
 
 **Bad:**
@@ -375,6 +377,8 @@ pub fn answer() -> u64
 }
 ```
 
+It is LOW where the call only guards a counter, as in `let Some(n) = count.checked_add(1) else { out_of_memory() }`.
+
 **Fix:** Ask for the size that the function needs, and run the verified program on real input.
 
 ---
@@ -494,6 +498,6 @@ pub fn larger(x: u8, y: u8) -> u8
 { x }
 ```
 
-In [a test's path](rules.md#tests) it is INFO, and the rest of the project still gets a score.
+In [a test's path](rules.md#tests) it is INFO, and the rest of the project still gets a score. Lean files, which may end in `.rt` too, are left out.
 
 **Fix:** Close it. If it's meant to be broken or is a piece of another file, leave it out with `ignore` in `rattle-guard.toml`. If it builds as it is, rattle-guard misreads it, so please report that.

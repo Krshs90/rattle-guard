@@ -312,6 +312,12 @@ function renderReport(mount, fullReport, state) {
       ? report.findings
       : report.findings.filter((f) => f.severity === state.filter);
 
+  if (report.metrics.leanFiles > 0) {
+    card.append(el("p", {
+      className: "status-line",
+      textContent: `${report.metrics.leanFiles} file(s) that end in .rt are Lean, not Rattle, and weren't read.`,
+    }));
+  }
   if (report.inTests > 0) {
     card.append(el("p", {
       className: "status-line",

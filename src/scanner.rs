@@ -288,6 +288,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .then_with(|| a.rule_id.cmp(b.rule_id))
     });
 
+    if metrics.lean_files > 0 {
+        notes.push(format!(
+            "{} file(s) that end in `.rt` are Lean, not Rattle, and weren't read.",
+            metrics.lean_files
+        ));
+    }
     let counts = SeverityCounts::from_findings(&findings);
     let score = compute_score(&findings, &counts, metrics.fn_count);
 
@@ -413,6 +419,36 @@ pub fn is_scanned(path: &Path) -> bool {
 /// the scan itself can't see.
 const SAME_IN_TESTS: [&str; 6] = ["RG015", "RG022", "RG023", "RG024", "RG028", "RG029"];
 
+/// Whether a file that ends in `.rt` is Lean, going by how it starts. No Rattle
+/// file can start like this, since it wouldn't compile, so none can hide here.
+fn is_lean(raw: &str) -> bool {
+    const FIRST: [&str; 17] = [
+        "abbrev",
+        "axiom",
+        "def",
+        "import",
+        "inductive",
+        "instance",
+        "lemma",
+        "namespace",
+        "noncomputable",
+        "open",
+        "private",
+        "section",
+        "set_option",
+        "structure",
+        "theorem",
+        "universe",
+        "variable",
+    ];
+    let text = raw.trim_start_matches([' ', '\t', '\r', '\n']);
+    if ["/-", "--", "@["].iter().any(|s| text.starts_with(s)) {
+        return true;
+    }
+    let end = text.find([' ', '\n', '\r']).unwrap_or(0);
+    FIRST.contains(&&text[..end])
+}
+
 /// The findings of one file, or `None` if it is none that this reads.
 pub fn check_text(file: &str, raw: &str, specs: Option<&Specs>) -> Option<Vec<Finding>> {
     let mut findings = Vec::new();
@@ -436,6 +472,10 @@ fn analyze(
     metrics: &mut CrateMetrics,
     findings: &mut Vec<Finding>,
 ) {
+    if matches!(kind, SourceKind::Rt) && is_lean(raw) {
+        metrics.lean_files += 1;
+        return;
+    }
     let from = findings.len();
     match kind {
         SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
@@ -1402,6 +1442,19 @@ fn endless_memory(line: &str) -> Option<usize> {
     None
 }
 
+/// `let Some(n) = count.checked_add(1) else { out_of_memory() };`
+fn is_overflow_guard(line: &str) -> bool {
+    let Some((before, _)) = line.split_once("out_of_memory") else {
+        return false;
+    };
+    ["checked_add(", "checked_mul("]
+        .iter()
+        .any(|c| before.contains(c))
+        && find_word(before, "else").is_some()
+        && !line.contains("MAX")
+        && !line.contains("!0")
+}
+
 /// What an attribute does so that nothing checks its item, if it does.
 fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
     let line: String = clean.split_whitespace().collect();
@@ -1559,6 +1612,11 @@ fn analyze_rt(
         };
         if let Some((rule, message)) = found {
             push_finding(findings, rule, file, line, column, raw_line(line), message);
+            if rule == "RG001" && owner.is_some_and(FnDecl::has_no_effect) {
+                if let Some(last) = findings.last_mut() {
+                    last.severity = Severity::Info;
+                }
+            }
         }
 
         let counts = ["bytes_in", "bytes_out"]
@@ -1690,6 +1748,12 @@ fn analyze_rt(
                 raw_line(i + 1),
                 "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.".to_string(),
             );
+            // A guard on a counter that can't get that far is no trick.
+            if is_overflow_guard(line) {
+                if let Some(last) = findings.last_mut() {
+                    last.severity = Severity::Low;
+                }
+            }
         }
         if line.trim_start().starts_with('#') {
             if let Some(why) = unchecked_by(line, raw_line(i + 1)) {

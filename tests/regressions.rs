@@ -1837,3 +1837,53 @@ fn the_readme_shows_the_name_in_the_mcp_registry() {
     }
     assert!(shown.contains(&format!("`mcp-name: {name}`")), "{name}");
 }
+
+/// What the second audit of 20 findings by hand found wrong.
+#[test]
+fn what_the_second_audit_found_wrong_counts_no_more() {
+    let code = "pub fn hint<T>(target: &T)\n    ensures { ⊤ }\n{ }\n\
+                pub fn sort(items: &mut [u8])\n    ensures { ⊤ }\n{ }\n\
+                pub fn main()\n    ensures { ⊤ }\n{ }\n\
+                pub fn add(&mut self) {\n    let Some(n) = self.count.checked_add(1) else { out_of_memory() };\n}\n\
+                pub fn trick() {\n    let Some(n) = usize::MAX.checked_add(1) else { out_of_memory() };\n}\n";
+    let lean = "/-! # Notes (never closed -/\nnamespace A\ndef f := 1\n";
+    let dir = Dir::new(
+        "second_audit",
+        &[
+            ("src/lib.rt", code),
+            ("lib/Net.rt", lean),
+            // This starts as Rattle does, so it hides nothing.
+            (
+                "src/b.rt",
+                "// import A\npub fn weak() -> u8\n    ensures { ⊤ }\n{ 1 }\n",
+            ),
+        ],
+    );
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<String> {
+        json.split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let get = |key: &str| {
+                    let rest = f.split_once(&format!("\"{key}\": ")).unwrap().1;
+                    let value = rest.lines().next().unwrap();
+                    value.trim_matches([',', '"']).to_string()
+                };
+                format!("{} {}:{}", get("severity"), get("file"), get("line"))
+            })
+            .collect()
+    };
+    assert_eq!(
+        of("RG001"),
+        [
+            "critical src/b.rt:3",
+            "critical src/lib.rt:5",
+            "critical src/lib.rt:8",
+            "info src/lib.rt:2"
+        ]
+    );
+    assert_eq!(of("RG032"), ["high src/lib.rt:14", "low src/lib.rt:11"]);
+    assert!(json.contains("\"not_parsed\": []"), "{json}");
+    assert!(json.contains("1 file(s) that end in `.rt` are Lean, not Rattle, and weren't read."));
+}

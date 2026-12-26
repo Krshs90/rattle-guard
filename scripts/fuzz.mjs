@@ -54,7 +54,7 @@ const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
 const TOKENS = [
   "specs.", "types.", "specs.larger x y", "specs.IsOk result", "\nfrom Rattle.passes.specs use ", "\nLIMIT = 3\n", " as min", "= ⊤\n",
   '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
-  "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≢", "↔", "^", "≤",
+  "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≢", "↔", "^", "≤", "min", "max", "/ 0", "% 1", "/-", "namespace ",
   "≢", "→", "↦", "⊤", "⊥", "∷", "λ", "result", "x.new", "x.old", "fn ", "pub ", "unsafe ", "extern ", "const ",
   "requires { ", "ensures { ", "ensures io { ", "always io { ", "panics_only_if { ", "spec { ", "ghost g: { ", "elim ",
   "let ", " in ", "Some ", "1u8", "-1", "LIMIT", "#[total]\n", "#[partial]\n", "#[unconfined]\n", "&mut ", "&'a mut ",

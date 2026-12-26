@@ -124,6 +124,8 @@ pub struct CrateMetrics {
     pub antt_proof_lines: usize,
     pub bazel_files: usize,
     pub verdict_axiom_files: usize,
+    /// Files that end in `.rt` and are Lean, which this doesn't read.
+    pub lean_files: usize,
     /// All functions, public or not.
     pub fn_count: usize,
     pub pub_fn_count: usize,
@@ -148,6 +150,7 @@ impl CrateMetrics {
             antt_proof_lines: self.antt_proof_lines,
             bazel_files: self.bazel_files,
             verdict_axiom_files: self.verdict_axiom_files,
+            lean_files: self.lean_files,
             ..CrateMetrics::default()
         }
     }
@@ -161,6 +164,7 @@ impl CrateMetrics {
         self.antt_proof_lines += other.antt_proof_lines;
         self.bazel_files += other.bazel_files;
         self.verdict_axiom_files += other.verdict_axiom_files;
+        self.lean_files += other.lean_files;
         self.fn_count += other.fn_count;
         self.pub_fn_count += other.pub_fn_count;
         self.ensures_count += other.ensures_count;
