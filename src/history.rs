@@ -176,11 +176,11 @@ impl History {
                 let state = match w.is_back {
                     Some(true) => {
                         back += 1;
-                        "  It is back today."
+                        " It is back today."
                     }
                     Some(false) => {
                         open += 1;
-                        "  It is still so today."
+                        " It is still so today."
                     }
                     None => "",
                 };

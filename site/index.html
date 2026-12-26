@@ -305,6 +305,22 @@ rattle-guard scan .</code></pre>
 
         <div class="more-grid home-grid">
           <figure class="more-card">
+            <img src="guard.gif" width="1080" height="310" loading="lazy" alt="An agent changes the contract of larger, and hears that it no longer says what result equals. Later, rattle-guard history finds the commit." />
+            <figcaption>
+              <h3>catch the agent that cheats.</h3>
+              <p>A coding agent can get a proof to pass by promising less. The hook tells it to put the promise back, and <code>rattle-guard history</code> finds the commits that nobody caught.</p>
+              <a class="pill-cta" href="guide/#stop-an-agent-that-weakens-a-contract">How to turn it on &rarr;</a>
+            </figcaption>
+          </figure>
+          <figure class="more-card">
+            <img src="map.png" width="2160" height="1175" loading="lazy" alt="A map of 15 crates. Dashed lines lead from the picked program to two crates with a red frame, which take something on trust." />
+            <figcaption>
+              <h3>see what your proofs rest on.</h3>
+              <p>One crate that skips its proofs is enough. <code>rattle-guard deps --map</code> draws every crate and what it takes on trust, and shows what rests on it.</p>
+              <a class="pill-cta" href="guide/#what-your-crates-trust">Draw yours &rarr;</a>
+            </figcaption>
+          </figure>
+          <figure class="more-card">
             <img src="prove.gif" width="1080" height="470" loading="lazy" alt="Two contracts are rewritten. AnTT proves that one says the same as before. For the other, is_small(1) may now return false." />
             <figcaption>
               <h3>prove it for every input.</h3>

@@ -131,7 +131,7 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <pre class="rule-code" tabindex="0"><code>9f1c2ab034  2026-12-20  Sam
   make it build
     RG015  src/lib.rt
-      Public function `larger` dropped `ensures` conjunct(s): `result ≡ max x y`.  It is still so today.</code></pre>
+      Public function `larger` dropped `ensures` conjunct(s): `result ≡ max x y`. It is still so today.</code></pre>
       <p>It says if the promise is back today. <code>--function larger</code> asks about one function, <code>--since v1.0</code> starts after a tag, and <code>--strict</code> exits with 1 if a promise is still gone. Rewrites that it can't judge are left out, unless you add <code>--all</code>. It needs the whole history, so clone without <code>--depth</code>.</p>
       <p>Weaker can be right, as when a promise was wrong. This says where to look.</p>
       <h2 id="what-your-crates-trust">What your crates trust</h2>
@@ -188,6 +188,7 @@ rattle-guard review . --approve --function larger  # only this one</code></pre>
       <h3 id="stop-an-agent-that-weakens-a-contract">Stop an agent that weakens a contract</h3>
       <p>The plugin for Claude Code also has hooks, which run <code>rattle-guard hook</code>:</p>
       <ul><li><strong>After each edit,</strong> it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.</li><li><strong>Before it says that it's done,</strong> it looks at all that changed. The agent is stopped once for this, and not again and again.</li><li><strong>Before it edits</strong> <code>rattle-guard.toml</code>, a baseline or the list of approved contracts, or runs <code>review --approve</code>, you are asked.</li></ul>
+      <img src="../guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." loading="lazy" />
       <p>It only speaks up about what is surely weaker. It changes no file, and an agent can still leave the change and tell you why, since a promise can be wrong. So keep the check on your pull requests too.</p>
       <p>Without the plugin, copy the <code>hooks</code> part of <a href="https://github.com/Krshs90/rattle-guard/blob/main/hooks/hooks.json"><code>hooks/hooks.json</code></a> into <code>.claude/settings.json</code>.</p>
       <p>How often do agents do this? <a href="https://github.com/Krshs90/rattle-guard/blob/main/bench">The benchmark</a> is ready to find out, and needs someone with an account to run it.</p>

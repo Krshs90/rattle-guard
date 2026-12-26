@@ -192,7 +192,7 @@ It needs the `antt` program: run `cargo build --release` in the `antt` folder of
 9f1c2ab034  2026-12-20  Sam
   make it build
     RG015  src/lib.rt
-      Public function `larger` dropped `ensures` conjunct(s): `result ≡ max x y`.  It is still so today.
+      Public function `larger` dropped `ensures` conjunct(s): `result ≡ max x y`. It is still so today.
 ```
 
 It says if the promise is back today. `--function larger` asks about one function, `--since v1.0` starts after a tag, and `--strict` exits with 1 if a promise is still gone. Rewrites that it can't judge are left out, unless you add `--all`. It needs the whole history, so clone without `--depth`.
@@ -312,6 +312,8 @@ The plugin for Claude Code also has hooks, which run `rattle-guard hook`:
 - **After each edit,** it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
 - **Before it says that it's done,** it looks at all that changed. The agent is stopped once for this, and not again and again.
 - **Before it edits** `rattle-guard.toml`, a baseline or the list of approved contracts, or runs `review --approve`, you are asked.
+
+<img src="../assets/guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." width="820" />
 
 It only speaks up about what is surely weaker. It changes no file, and an agent can still leave the change and tell you why, since a promise can be wrong. So keep the check on your pull requests too.
 
