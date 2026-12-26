@@ -2130,24 +2130,27 @@ fn the_score_and_what_is_covered_are_two_numbers() {
 
 #[test]
 fn reports_for_gitlab_and_editors_keep_odd_names_in_place() {
+    // Windows allows no quotes in a name.
+    let (file, in_json) = if cfg!(windows) {
+        ("src/a 'b'.rt", "src/a 'b'.rt")
+    } else {
+        ("src/a \"b\".rt", "src/a \\\"b\\\".rt")
+    };
     let dir = Dir::new(
         "short",
-        &[(
-            "src/a \"b\".rt",
-            "pub fn f(x: u32) -> u32\n    ensures { ⊤ }\n{ x }\n",
-        )],
+        &[(file, "pub fn f(x: u32) -> u32\n    ensures { ⊤ }\n{ x }\n")],
     );
     let path = dir.0.to_str().unwrap();
     let (_, short, _) = run(&["scan", path, "--format", "short"]);
     assert!(
         short
             .lines()
-            .any(|l| l.starts_with("src/a \"b\".rt:2:5: critical: RG001: ")),
+            .any(|l| l.starts_with(&format!("{file}:2:5: critical: RG001: "))),
         "{short}"
     );
     let (_, gitlab, _) = run(&["scan", path, "--format", "gitlab"]);
     assert!(
-        gitlab.contains("\"path\": \"src/a \\\"b\\\".rt\""),
+        gitlab.contains(&format!("\"path\": \"{in_json}\"")),
         "{gitlab}"
     );
     assert!(gitlab.contains("\"severity\": \"blocker\""), "{gitlab}");
