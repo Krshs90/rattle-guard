@@ -1,5 +1,6 @@
 mod baseline;
 mod bazel;
+mod changes;
 mod cheat;
 mod config;
 mod deps;
@@ -8,6 +9,7 @@ mod eval;
 mod expr;
 mod fix;
 mod git;
+mod implies;
 mod json;
 mod lexer;
 mod lsp;

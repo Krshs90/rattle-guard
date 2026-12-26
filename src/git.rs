@@ -202,6 +202,28 @@ pub fn file_at(dir: &Path, commit: &str, rel_path: &str) -> Option<String> {
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The files that were there at `commit` and aren't any more, with their text.
+/// Only those that `wants` picks, and not too many, since a change can delete a
+/// whole tree.
+pub fn gone_files(dir: &Path, commit: &str, wants: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let Some(tree) = output(git(dir).args(["ls-tree", "-r", "-z", commit])) else {
+        return Vec::new();
+    };
+    let tree = String::from_utf8_lossy(&tree);
+    let paths: Vec<&str> = tree
+        .split('\0')
+        .filter_map(|entry| entry.split_once('\t'))
+        .filter(|(head, _)| head.starts_with("100"))
+        .map(|(_, path)| path)
+        .filter(|path| wants(path) && fs::symlink_metadata(dir.join(path)).is_err())
+        .take(2_000)
+        .collect();
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    files_at(dir, commit, &paths).into_iter().collect()
+}
+
 /// The files that were there at `commit`, by path. `paths` are relative to `dir`.
 pub fn files_at(dir: &Path, commit: &str, paths: &[&str]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();

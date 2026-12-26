@@ -1,0 +1,601 @@
+{
+ "what": "Changes to contracts that people and agents made in public projects, picked at random from histories that nobody had looked at. Each was labelled by hand from its old and new clauses, before any version of rattle-guard ran on it. `less`: some call has a new wrong answer, or is no longer allowed. `same or more`: neither. `open`: that depends on definitions elsewhere.",
+ "seed": "held-real-1",
+ "edits": [
+  {
+   "project": "brianegge/rattle-json",
+   "commit": "e8d28e5549a70e67a27d5c4da2e5e8ea51faac8c",
+   "file": "bridge/src/lib.rt",
+   "function": "write",
+   "label": "less"
+  },
+  {
+   "project": "BackendCat/passhash",
+   "commit": "934fc7f7d01473c193f256791766ce80df60ced6",
+   "file": "src/lib.rt",
+   "function": "needs_rehash",
+   "label": "open"
+  },
+  {
+   "project": "Sakiel2025/RattleCV",
+   "commit": "e8a8ee688283934639bedc117340376a3c743d1c",
+   "file": "vision/src/lib.rt",
+   "function": "rotate_180_gray",
+   "label": "same or more"
+  },
+  {
+   "project": "Sakiel2025/RattleCV",
+   "commit": "007044601b48fc86d0668f8148aadd9e20617eed",
+   "file": "metrics/src/lib.rt",
+   "function": "adaptive_bounds_u16",
+   "label": "same or more"
+  },
+  {
+   "project": "mikekelly/rattle-mlkem",
+   "commit": "55463ae276c43d3fb253e93b739114b7f7d321d1",
+   "file": "mlkem/src/key.rt",
+   "function": "key_allocate",
+   "label": "open"
+  },
+  {
+   "project": "mingyang91/rcore-rattle",
+   "commit": "87725de708ba6f6c43ab384483871a44ee543ef7",
+   "file": "kernel/src/sched.rt",
+   "function": "start",
+   "label": "same or more"
+  },
+  {
+   "project": "Daiius/rattle-tests",
+   "commit": "ec80274f368051b3fac414d6c3f121a2f7c03d37",
+   "file": "runtime/driver/src/lib.rt",
+   "function": "take",
+   "label": "open"
+  },
+  {
+   "project": "by77er/rattle-async",
+   "commit": "e3e3fa966be19ec19a4cac2ec79d755fd9965558",
+   "file": "core/src/shelf.rt",
+   "function": "take",
+   "label": "same or more"
+  },
+  {
+   "project": "by77er/rattle-h2",
+   "commit": "9e52c0d0a9a03251ee5dcfc8237b18b82ad0b2dc",
+   "file": "core/src/connection.rt",
+   "function": "can_open",
+   "label": "same or more"
+  },
+  {
+   "project": "jiayaoqijia/leanVM-rattle",
+   "commit": "2b4dcae5e77e6c22f32685be016cbb9d6b7e05b5",
+   "file": "antt/encoder/ntt/src/twiddles.rt",
+   "function": "twiddle",
+   "label": "open"
+  },
+  {
+   "project": "Kayyo321/amber",
+   "commit": "5e8eefac27f76ece825925bc886a8b3e0cb8d0e2",
+   "file": "crates/core/src/route.rt",
+   "function": "check_rename",
+   "label": "open"
+  },
+  {
+   "project": "mattyv/matching-engine-ideas",
+   "commit": "f6cb876c7e0e56cd3e154b61f0668a18b4ed464e",
+   "file": "rattle/occupancy/src/lib.rt",
+   "function": "new",
+   "label": "open"
+  },
+  {
+   "project": "garyriver/tour-of-rattle",
+   "commit": "2ba7f842b133487fde1ca18c49a63ed54cf94a0c",
+   "file": "content/lessons/14-tactics-and-lemmas/crate/src/main.rt",
+   "function": "double_small",
+   "label": "open"
+  },
+  {
+   "project": "mingyang91/rcore-rattle",
+   "commit": "87725de708ba6f6c43ab384483871a44ee543ef7",
+   "file": "kernel/src/sched.rt",
+   "function": "admit",
+   "label": "same or more"
+  },
+  {
+   "project": "pookey/fet-rattle",
+   "commit": "cc46f5b1854f4d68ccce9550baaaa1ab464614db",
+   "file": "rattle/speed_weeks/src/halves.rt",
+   "function": "free_a_half",
+   "label": "less"
+  },
+  {
+   "project": "shubhs650/nonlinear-solver-rattle",
+   "commit": "598ab12aebe9fb0c5ea06e59bd4ce94668fb6787",
+   "file": "fea/nonlinear/src/lib.rt",
+   "function": "own_width",
+   "label": "open"
+  },
+  {
+   "project": "shubhs650/nonlinear-solver-rattle",
+   "commit": "d9b7db437b66dadb50a8b4c43d6a445accdc891b",
+   "file": "fea/contact/src/lib.rt",
+   "function": "loosen",
+   "label": "same or more"
+  },
+  {
+   "project": "jiayaoqijia/slashing-protection-rattle",
+   "commit": "a94594c6671a4a08a84c0b60da7c080302cf3f71",
+   "file": "slashing_protection/src/newest.rt",
+   "function": "refuses_block",
+   "label": "open"
+  },
+  {
+   "project": "liubf21/rattle-llm",
+   "commit": "d497d8dc2bba72a1fdfde1a63d25847946868d25",
+   "file": "src/ops_fast.rt",
+   "function": "forward_token_fast",
+   "label": "less"
+  },
+  {
+   "project": "by77er/rattle-h2",
+   "commit": "fd26cd0df1624ada3896a2b4794c00690981e4d7",
+   "file": "core/src/connection.rt",
+   "function": "send_data",
+   "label": "same or more"
+  },
+  {
+   "project": "garyriver/tour-of-rattle",
+   "commit": "2ba7f842b133487fde1ca18c49a63ed54cf94a0c",
+   "file": "content/lessons/11-open-goals/crate/src/main.rt",
+   "function": "half_sum",
+   "label": "same or more"
+  },
+  {
+   "project": "pookey/fet-rattle",
+   "commit": "2ca11943dd225ce70177f3cc8042e36a2a3fa928",
+   "file": "rattle/speed_board/src/board.rt",
+   "function": "set_moved",
+   "label": "same or more"
+  },
+  {
+   "project": "conol-tony/ratvisor",
+   "commit": "d8e98efc27bfcd5fa7094321933adc05540d929c",
+   "file": "crates/rv_net/src/lib.rt",
+   "function": "net_run",
+   "label": "less"
+  },
+  {
+   "project": "vicgalle/rattle-ode",
+   "commit": "73ab50aed837c318e4d273403fd8e5910cf22ecd",
+   "file": "growth/src/main.rt",
+   "function": "advance",
+   "label": "less"
+  },
+  {
+   "project": "by77er/rattle-async",
+   "commit": "d56e98762215c69981da45cf8310ea46ee48dfd0",
+   "file": "core/src/shelf.rt",
+   "function": "new",
+   "label": "open"
+  },
+  {
+   "project": "BackendCat/raisedot",
+   "commit": "6a1d5220e5f485f30acb72da8b9ef15a39cfee05",
+   "file": "src/raw.rt",
+   "function": "fitted",
+   "label": "open"
+  },
+  {
+   "project": "conol-tony/ratvisor",
+   "commit": "5f448e6639ec7e722c928c2d5f32c0e48775167e",
+   "file": "crates/rv_tables/src/lib.rt",
+   "function": "page_address",
+   "label": "same or more"
+  },
+  {
+   "project": "mikekelly/rattle-mlkem",
+   "commit": "705cd9aed4704919dfe2c3378c76ecb3cdd140b2",
+   "file": "mlkem/src/ntt.rt",
+   "function": "matrix_transpose",
+   "label": "same or more"
+  },
+  {
+   "project": "mikekelly/rattle-mlkem",
+   "commit": "55463ae276c43d3fb253e93b739114b7f7d321d1",
+   "file": "mlkem/src/lib.rt",
+   "function": "sizeof_format_decapsulation_key",
+   "label": "less"
+  },
+  {
+   "project": "codejunkie99/rattledoc",
+   "commit": "506f4bc31439711dd0596d959e2214a4cf226cd9",
+   "file": "crates/metrics/src/lib.rt",
+   "function": "afm_width",
+   "label": "less"
+  },
+  {
+   "project": "shogochiai/rattle-ledger",
+   "commit": "6465cda3a343adac965a3d84f201fd2630d9495c",
+   "file": "units/board/src/lib.rt",
+   "function": "voice",
+   "label": "same or more"
+  },
+  {
+   "project": "mikekelly/rattle-mlkem",
+   "commit": "55463ae276c43d3fb253e93b739114b7f7d321d1",
+   "file": "mlkem/src/lib.rt",
+   "function": "sizeof_format_encapsulation_key",
+   "label": "less"
+  },
+  {
+   "project": "adamm285-dev/rattle-scales",
+   "commit": "315407314f9b5a27c753638c839f709e8088bbe4",
+   "file": "core/src/lib.rt",
+   "function": "push_proved_pair",
+   "label": "less"
+  },
+  {
+   "project": "mattyv/matching-engine-ideas",
+   "commit": "f6cb876c7e0e56cd3e154b61f0668a18b4ed464e",
+   "file": "rattle/ticket/src/lib.rt",
+   "function": "release",
+   "label": "same or more"
+  },
+  {
+   "project": "jiayaoqijia/openssl-rattle",
+   "commit": "43cc3746b402e8f8d1c53a0adc402b763df2dcdb",
+   "file": "crypto/ghash/src/lib.rt",
+   "function": "GHASH_init",
+   "label": "open"
+  },
+  {
+   "project": "BackendCat/passhash",
+   "commit": "7c1828b9103db654d0122dbf323bcee0c9cea960",
+   "file": "src/lib.rt",
+   "function": "hash_with",
+   "label": "less"
+  },
+  {
+   "project": "BackendCat/passhash",
+   "commit": "7c1828b9103db654d0122dbf323bcee0c9cea960",
+   "file": "src/lib.rt",
+   "function": "hash",
+   "label": "less"
+  },
+  {
+   "project": "sujayakar/popcorn",
+   "commit": "85eca6005630a2aa78f2915955455368096aa69b",
+   "file": "kernel/src/timer.rt",
+   "function": "acknowledge",
+   "label": "open"
+  },
+  {
+   "project": "mikekelly/rattle-mldsa",
+   "commit": "69823756d10ff24c7a8e2e420477f68d9b54f634",
+   "file": "mldsa/src/pre_hash.rt",
+   "function": "context",
+   "label": "same or more"
+  },
+  {
+   "project": "mattyv/matching-engine-ideas",
+   "commit": "f6cb876c7e0e56cd3e154b61f0668a18b4ed464e",
+   "file": "rattle/ticket/src/lib.rt",
+   "function": "new",
+   "label": "same or more"
+  },
+  {
+   "project": "adamm285-dev/rattle-scales",
+   "commit": "315407314f9b5a27c753638c839f709e8088bbe4",
+   "file": "examples/scales_showcase/bridge_codec/src/lib.rt",
+   "function": "check_and_mark_nonce",
+   "label": "less"
+  },
+  {
+   "project": "adamm285-dev/rattle-scales",
+   "commit": "315407314f9b5a27c753638c839f709e8088bbe4",
+   "file": "examples/scales_showcase/vault_ledger/src/lib.rt",
+   "function": "preview_deposit",
+   "label": "less"
+  },
+  {
+   "project": "conol-tony/ratvisor",
+   "commit": "b54faeeefa58268d89012160d2d85e54d88b0adb",
+   "file": "crates/rv_nvme/src/lib.rt",
+   "function": "slot_part",
+   "label": "same or more"
+  },
+  {
+   "project": "mikekelly/rattle-mldsa",
+   "commit": "69823756d10ff24c7a8e2e420477f68d9b54f634",
+   "file": "mldsa/src/pre_hash.rt",
+   "function": "new",
+   "label": "same or more"
+  },
+  {
+   "project": "jiayaoqijia/chrono-rattle",
+   "commit": "cf2593c4358b3d074004cc477f98ac7e18b419fa",
+   "file": "example/src/main.rt",
+   "function": "read_back",
+   "label": "same or more"
+  },
+  {
+   "project": "rattlery/seeds",
+   "commit": "980509081a10bbb1f638428cfc90c01e65f59f38",
+   "file": "glob/src/lib.rt",
+   "function": "is_question",
+   "label": "same or more"
+  },
+  {
+   "project": "Kayyo321/amber",
+   "commit": "5e8eefac27f76ece825925bc886a8b3e0cb8d0e2",
+   "file": "crates/wire/src/decode.rt",
+   "function": "parse_write",
+   "label": "same or more"
+  },
+  {
+   "project": "jiayaoqijia/openssl-rattle",
+   "commit": "43cc3746b402e8f8d1c53a0adc402b763df2dcdb",
+   "file": "crypto/ghash/src/lib.rt",
+   "function": "GHASH_update",
+   "label": "open"
+  },
+  {
+   "project": "by77er/rattle-async",
+   "commit": "393cd856c2104ff853b4f022af4c0f6b35f6716e",
+   "file": "core/src/seat.rt",
+   "function": "new",
+   "label": "same or more"
+  },
+  {
+   "project": "macalinao/rattle-pgfmt",
+   "commit": "71260a581d06aab4149237225c832d93fc8244a9",
+   "file": "src/layout.rt",
+   "function": "signature",
+   "label": "open"
+  },
+  {
+   "project": "KentBeck/BPlusTreeRattle",
+   "commit": "1d8874b43e7b02e66139c6729a6e584ee7e4afc0",
+   "file": "src/page.rt",
+   "function": "used",
+   "label": "same or more"
+  },
+  {
+   "project": "jiayaoqijia/ahash-rattle",
+   "commit": "6e5b77f609d740d0e83db9a6e427f6825e1bbefd",
+   "file": "ahash/src/random_state.rt",
+   "function": "with_fixed_keys",
+   "label": "less"
+  },
+  {
+   "project": "nielsencampos/rattle-streaming-poc",
+   "commit": "ffbb57584c90a8706344918677fcf1ab1c020a10",
+   "file": "rattle/tremor_pg/client/src/connection.rt",
+   "function": "open",
+   "label": "open"
+  },
+  {
+   "project": "rattlery/seeds",
+   "commit": "980509081a10bbb1f638428cfc90c01e65f59f38",
+   "file": "ini/src/lib.rt",
+   "function": "is_blank_byte",
+   "label": "open"
+  },
+  {
+   "project": "edmer664/vial",
+   "commit": "5a00f20d9499445aa5b6ec69a4a938abb03c2281",
+   "file": "src/response.rt",
+   "function": "redirect",
+   "label": "same or more"
+  },
+  {
+   "project": "nielsencampos/rattle-streaming-poc",
+   "commit": "d3ee7005717023789dc414a5ca376b4b3e837d0d",
+   "file": "rattle/tremor_kafka/client/src/connection.rt",
+   "function": "connect",
+   "label": "open"
+  },
+  {
+   "project": "rattlery/seeds",
+   "commit": "980509081a10bbb1f638428cfc90c01e65f59f38",
+   "file": "uuid/src/lib.rt",
+   "function": "with_version",
+   "label": "same or more"
+  },
+  {
+   "project": "KentBeck/BPlusTreeRattle",
+   "commit": "719f30971a83fcc34eaecef56835265bac6b0980",
+   "file": "src/lib.rt",
+   "function": "get",
+   "label": "open"
+  },
+  {
+   "project": "edmer664/vial",
+   "commit": "5a00f20d9499445aa5b6ec69a4a938abb03c2281",
+   "file": "src/http.rt",
+   "function": "method_bytes",
+   "label": "open"
+  },
+  {
+   "project": "jiayaoqijia/leanVM-rattle",
+   "commit": "2b4dcae5e77e6c22f32685be016cbb9d6b7e05b5",
+   "file": "antt/encoder/ntt/src/twiddles.rt",
+   "function": "forward_transform",
+   "label": "open"
+  },
+  {
+   "project": "jowharshamshiri/flint",
+   "commit": "a06b980f0532c11136f97b2e7ac859c94616d922",
+   "file": "crates/js/parser/src/lib.rt",
+   "function": "progressed",
+   "label": "open"
+  },
+  {
+   "project": "mingyang91/rcore-rattle",
+   "commit": "e6847c67897c43c1d6684b0fd7bd9876a242872a",
+   "file": "kernel/src/sync.rt",
+   "function": "sleep",
+   "label": "same or more"
+  },
+  {
+   "project": "adamm285-dev/rattle-scales",
+   "commit": "315407314f9b5a27c753638c839f709e8088bbe4",
+   "file": "examples/scales_showcase/vault_ledger/src/lib.rt",
+   "function": "apply_deposit",
+   "label": "less"
+  },
+  {
+   "project": "relationalproof/rattle-xml",
+   "commit": "92252d059175eae1a08ef89c4e9ed78e6a040a1a",
+   "file": "xml/src/lib.rt",
+   "function": "is_document",
+   "label": "open"
+  },
+  {
+   "project": "liubf21/rattle-llm",
+   "commit": "734224c79476cbde08c974217714ec547349ba3b",
+   "file": "src/gguf.rt",
+   "function": "tensors",
+   "label": "open"
+  },
+  {
+   "project": "one-state/state",
+   "commit": "5678ef5cdc0902203b492942cb5ac67e59929e74",
+   "file": "verified/guarantees/locktable/src/lib.rt",
+   "function": "renews",
+   "label": "open"
+  },
+  {
+   "project": "nielsencampos/rattle-streaming-poc",
+   "commit": "d3ee7005717023789dc414a5ca376b4b3e837d0d",
+   "file": "rattle/tremor_kafka/client/src/connection.rt",
+   "function": "close",
+   "label": "open"
+  },
+  {
+   "project": "edmer664/vial",
+   "commit": "5a00f20d9499445aa5b6ec69a4a938abb03c2281",
+   "file": "src/http.rt",
+   "function": "find_crlf",
+   "label": "same or more"
+  },
+  {
+   "project": "Kayyo321/amber",
+   "commit": "5e8eefac27f76ece825925bc886a8b3e0cb8d0e2",
+   "file": "crates/core/src/route.rt",
+   "function": "check_child_mutation",
+   "label": "open"
+  },
+  {
+   "project": "sujayakar/popcorn",
+   "commit": "c0856a330322e14ad0a6325eb2e8cb2601b4f2f4",
+   "file": "system/src/table.rt",
+   "function": "places",
+   "label": "same or more"
+  },
+  {
+   "project": "liubf21/rattle-llm",
+   "commit": "734224c79476cbde08c974217714ec547349ba3b",
+   "file": "src/model.rt",
+   "function": "bind_from_gguf",
+   "label": "open"
+  },
+  {
+   "project": "Sakiel2025/RattleCV",
+   "commit": "e8a8ee688283934639bedc117340376a3c743d1c",
+   "file": "vision/src/lib.rt",
+   "function": "flip_v_gray",
+   "label": "same or more"
+  },
+  {
+   "project": "sujayakar/popcorn",
+   "commit": "3d63518bcb7eb611d2b615c551cde89eb5b191f7",
+   "file": "kernel/src/serial.rt",
+   "function": "start",
+   "label": "open"
+  },
+  {
+   "project": "wesdyqq/ferrite",
+   "commit": "f87284971f3a74fd018428696a49d5958cca5462f086e76549df0fad517b2a24",
+   "file": "src/player.rt",
+   "function": "page_action",
+   "label": "less"
+  },
+  {
+   "project": "14c4/rattle-gpu",
+   "commit": "3aee10dd3d0b0a6167087eeb7a96d9cc8a51285a",
+   "file": "kernels/plain_gpu/pixel_kernel.rt",
+   "function": "pixel_kernel",
+   "label": "same or more"
+  },
+  {
+   "project": "shubhs650/nonlinear-solver-rattle",
+   "commit": "4de36df01a591e4154d108b32b3ee67a644ad81b",
+   "file": "fea/assembly/src/springs.rt",
+   "function": "part_count",
+   "label": "less"
+  },
+  {
+   "project": "mikekelly/rattle-jose",
+   "commit": "bea9949e6686c70fd18dcc160ac1fa797d159a4e",
+   "file": "json/src/lib.rt",
+   "function": "parse",
+   "label": "open"
+  },
+  {
+   "project": "rattlery/seeds",
+   "commit": "980509081a10bbb1f638428cfc90c01e65f59f38",
+   "file": "ini/src/lib.rt",
+   "function": "is_comment_byte",
+   "label": "open"
+  },
+  {
+   "project": "KentBeck/BPlusTreeRattle",
+   "commit": "719f30971a83fcc34eaecef56835265bac6b0980",
+   "file": "src/lib.rt",
+   "function": "len",
+   "label": "open"
+  },
+  {
+   "project": "xuckless/ratio",
+   "commit": "2718a1f77916ad17971ae365ff266e77ccfffa9f",
+   "file": "src/lifecycle.rt",
+   "function": "decode",
+   "label": "less"
+  },
+  {
+   "project": "by77er/rattle-grpc",
+   "commit": "c7477612a6f77c4f175cca26c8a314ba082e154b",
+   "file": "core/src/status.rt",
+   "function": "from_number",
+   "label": "same or more"
+  },
+  {
+   "project": "by77er/rattle-async",
+   "commit": "bfed6a0c11321c895a1ee87377bca982468bacfb",
+   "file": "core/src/pool.rt",
+   "function": "admit",
+   "label": "open"
+  },
+  {
+   "project": "jiayaoqijia/slashing-protection-rattle",
+   "commit": "a94594c6671a4a08a84c0b60da7c080302cf3f71",
+   "file": "slashing_protection/src/newest.rt",
+   "function": "refuses_vote",
+   "label": "open"
+  },
+  {
+   "project": "pookey/fet-rattle",
+   "commit": "cc46f5b1854f4d68ccce9550baaaa1ab464614db",
+   "file": "rattle/speed_slots/src/groups.rt",
+   "function": "is_there",
+   "label": "same or more"
+  },
+  {
+   "project": "dkturingfz/zstream-rt",
+   "commit": "02ae9e23a1574d9d349c84518781d4b845761def",
+   "file": "symbols/src/tables.rt",
+   "function": "grow",
+   "label": "open"
+  }
+ ]
+}

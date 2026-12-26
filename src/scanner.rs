@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,7 @@ use std::thread;
 
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
+use crate::changes;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::git;
 use crate::lexer::{
@@ -15,7 +16,7 @@ use crate::lexer::{
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
-use crate::passes::{self, specs_of, Opened};
+use crate::passes::{self, specs_of};
 use crate::prove::{Fact, Said};
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
@@ -111,6 +112,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             wanted.push((path, rel, kind));
         }
     }
+    // A file with another name still has the contracts that it had.
+    let gone = merge_base.as_ref().map_or_else(Vec::new, |base| {
+        git::gone_files(&base_dir, base, |rel| {
+            is_scanned(Path::new(rel)) && !opts.is_ignored(rel)
+        })
+    });
     let each = in_parallel(&wanted, |(path, rel, kind)| -> io::Result<_> {
         let kind = *kind;
         let read;
@@ -132,10 +139,19 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let old = merge_base
             .as_ref()
             .and_then(|base| git::file_at(&base_dir, base, rel));
-        let Some(old) = old else {
-            return Ok((metrics, findings));
+        let (old, is_new_file) = match old {
+            Some(old) => (old, false),
+            None => match same_file(&gone, rel, content) {
+                Some(old) => (old.to_string(), false),
+                // Everything here is new, but a contract may come from elsewhere.
+                None => (String::new(), true),
+            },
         };
-        if opts.new_only {
+        if is_new_file && (merge_base.is_none() || kind != SourceKind::Rt) {
+            return Ok((metrics, findings, Strays::default()));
+        }
+        let mut strays = Strays::default();
+        if opts.new_only && !is_new_file {
             let mut before = Vec::new();
             let specs = specs_of(&context.old_specs, rel);
             let ignored = &mut CrateMetrics::default();
@@ -158,19 +174,43 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         }
         match kind {
             SourceKind::Rt => {
-                check_contract_regressions(rel, &old, content, &context.opened, &mut findings);
                 check_constant_changes(rel, &old, content, &mut findings);
+                let old = changes::shared_contracts(&old);
+                let new = changes::shared_contracts(content);
+                let lines: Vec<&str> = content.lines().collect();
+                let (pairs, gone, came) = changes::pair(&old, &new);
+                for (i, j) in pairs {
+                    changes::check(
+                        rel,
+                        (&old[i], &new[j]),
+                        &lines,
+                        &context.opened,
+                        &mut findings,
+                    );
+                }
+                strays = Strays::pick(old, new, &gone, &came);
             }
             SourceKind::Antt => check_spec_changes(rel, &old, content, &mut findings),
             SourceKind::Bazel => check_target_changes(&old, content, &mut findings),
             _ => {}
         }
-        Ok((metrics, findings))
+        Ok((metrics, findings, strays))
     });
-    for one in each {
-        let (more, mut new) = one?;
+    let mut strays = Vec::new();
+    for (one, (_, rel, _)) in each.into_iter().zip(&wanted) {
+        let (more, mut new, stray) = one?;
         metrics.add(&more);
         findings.append(&mut new);
+        strays.push((rel.as_str(), stray));
+    }
+    if !gone.is_empty() || strays.iter().any(|(_, s)| !s.gone.is_empty()) {
+        // Files that went away for good, whose functions may be elsewhere now.
+        for (rel, raw) in &gone {
+            if rel.ends_with(".rt") {
+                strays.push(("", Strays::gone(changes::shared_contracts(raw))));
+            }
+        }
+        check_moved(&strays, &context.files, &context.opened, &mut findings);
     }
 
     if let Some(facts) = &opts.facts {
@@ -320,6 +360,100 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         notes,
         repo_prefix: git::prefix(&base_dir),
     })
+}
+
+/// Contracts without a partner in the other version of their file.
+#[derive(Default)]
+struct Strays {
+    gone: Vec<changes::Shared>,
+    came: Vec<changes::Shared>,
+}
+
+impl Strays {
+    fn gone(gone: Vec<changes::Shared>) -> Self {
+        Strays {
+            gone,
+            came: Vec::new(),
+        }
+    }
+
+    fn pick(
+        old: Vec<changes::Shared>,
+        new: Vec<changes::Shared>,
+        gone: &[usize],
+        came: &[usize],
+    ) -> Self {
+        let at = |all: Vec<changes::Shared>, places: &[usize]| {
+            all.into_iter()
+                .enumerate()
+                .filter(|(i, _)| places.contains(i))
+                .map(|(_, one)| one)
+                .collect()
+        };
+        Strays {
+            gone: at(old, gone),
+            came: at(new, came),
+        }
+    }
+}
+
+/// Compares a function that left a file with the one of its name and types
+/// that turned up in another, if there is only one of each.
+fn check_moved(
+    strays: &[(&str, Strays)],
+    files: &BTreeMap<String, String>,
+    opened: &[passes::Opened],
+    findings: &mut Vec<Finding>,
+) {
+    let gone: Vec<_> = strays.iter().flat_map(|(_, s)| &s.gone).collect();
+    let came: Vec<_> = strays
+        .iter()
+        .flat_map(|(rel, s)| s.came.iter().map(move |c| (*rel, c)))
+        .collect();
+    let mut by_name: HashMap<&str, Vec<_>> = HashMap::new();
+    for (rel, new) in came {
+        by_name.entry(new.name()).or_default().push((rel, new));
+    }
+    for old in gone.iter().filter(|o| o.has_contract()) {
+        let Some(new) = by_name.get(old.name()) else {
+            continue;
+        };
+        let mut fits = new.iter().filter(|(_, n)| old.looks_like(n));
+        let (Some((rel, new)), None) = (fits.next(), fits.next()) else {
+            continue;
+        };
+        if gone.iter().filter(|o| o.looks_like(old)).count() != 1 {
+            continue;
+        }
+        let lines: Vec<&str> = files.get(*rel).map_or("", String::as_str).lines().collect();
+        changes::check(rel, (old, new), &lines, opened, findings);
+    }
+}
+
+/// What a new file was before, if one that went away has most of its lines.
+fn same_file<'a>(gone: &'a [(String, String)], rel: &str, content: &str) -> Option<&'a str> {
+    let kind = |rel: &str| Path::new(rel).extension().map(|e| e.to_os_string());
+    let lines = |text: &str| -> HashSet<u64> {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| l.len() > 3)
+            .map(|l| {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                std::hash::Hash::hash(l, &mut hasher);
+                std::hash::Hasher::finish(&hasher)
+            })
+            .collect()
+    };
+    let new = lines(content);
+    gone.iter()
+        .filter(|(old, _)| kind(old) == kind(rel))
+        .filter_map(|(_, text)| {
+            let old = lines(text);
+            let both = old.intersection(&new).count();
+            (both * 2 > old.len().max(new.len()) || text == content).then_some((both, text))
+        })
+        .max_by_key(|(both, _)| *both)
+        .map(|(_, text)| text.as_str())
 }
 
 /// Runs `work` on each item, on several threads, and gives the results in order.
@@ -693,7 +827,7 @@ fn display_relative(base: &Path, full: &Path) -> String {
     }
 }
 
-fn push_finding(
+pub fn push_finding(
     findings: &mut Vec<Finding>,
     rule_id: &'static str,
     file: &str,
@@ -787,7 +921,7 @@ fn add_facts(
     }
 }
 
-fn unsigned_type_max(ty: &str) -> Option<Option<u128>> {
+pub fn unsigned_type_max(ty: &str) -> Option<Option<u128>> {
     match ty.trim() {
         "u8" => Some(Some(u8::MAX as u128)),
         "u16" => Some(Some(u16::MAX as u128)),
@@ -821,7 +955,7 @@ pub fn split_top_level_commas(s: &str) -> Vec<&str> {
 }
 
 /// The parameters, and `result`, whose types are unsigned integers.
-fn unsigned_vars(decl: &FnDecl) -> UnsignedVars {
+pub fn unsigned_vars(decl: &FnDecl) -> UnsignedVars {
     let mut vars = Vec::new();
     for param in split_top_level_commas(&decl.params) {
         let Some((lhs, rhs)) = param.split_once(':') else {
@@ -946,159 +1080,12 @@ pub fn opaque_type(ty: &str) -> Option<&'static str> {
     })
 }
 
-fn file_is_total(clean: &str) -> bool {
+pub fn file_is_total(clean: &str) -> bool {
     clean.contains("#![total]") && clean.lines().any(|l| l.trim().starts_with("#![total]"))
-}
-
-struct FnContract {
-    /// The keys of `ensures` that always hold, so they say nothing.
-    empty: Vec<String>,
-    name: String,
-    line: usize,
-    is_total: bool,
-    who: &'static str,
-    /// Each part of its clauses, as a key to compare and as written.
-    requires: Vec<(String, String)>,
-    ensures: Vec<(String, String)>,
-}
-
-fn shared_contracts(raw: &str) -> Vec<FnContract> {
-    let clean = clean_rt(raw);
-    let chars: Vec<char> = clean.chars().collect();
-    let lines = LineIndex::new(&chars);
-    let all_total = file_is_total(&clean);
-    let parts = |decl: &FnDecl, keyword: &str| -> Vec<(String, String)> {
-        decl.bodies(keyword)
-            .iter()
-            .flat_map(|c| claims(&c.body))
-            .collect()
-    };
-    parse_fns(&chars)
-        .into_iter()
-        .filter(FnDecl::is_shared)
-        .map(|decl| FnContract {
-            who: if decl.is_pub {
-                "Public function"
-            } else {
-                "Function"
-            },
-            line: lines.locate(decl.offset).0,
-            is_total: decl.is_total || (all_total && !decl.is_partial()),
-            requires: parts(&decl, "requires"),
-            empty: {
-                let vars = unsigned_vars(&decl);
-                let mut keys = parts(&decl, "ensures");
-                keys.retain(|(_, shown)| eval_truth(shown, &vars) == Truth::AlwaysTrue);
-                keys.into_iter().map(|(key, _)| key).collect()
-            },
-            ensures: parts(&decl, "ensures"),
-            name: decl.name,
-        })
-        .collect()
 }
 
 fn pins_result(conjunct: &str) -> bool {
     find_word(conjunct, "result").is_some() && (conjunct.contains('≡') || conjunct.contains("=="))
-}
-
-fn check_contract_regressions(
-    file: &str,
-    old_raw: &str,
-    new_raw: &str,
-    all_opened: &[Opened],
-    findings: &mut Vec<Finding>,
-) {
-    let old_fns = shared_contracts(old_raw);
-    let new_fns = shared_contracts(new_raw);
-    let new_lines: Vec<&str> = new_raw.lines().collect();
-    let has = |all: &[(String, String)], key: &String| all.iter().any(|(k, _)| k == key);
-
-    for (idx, old_fn) in old_fns.iter().enumerate() {
-        let name = &old_fn.name;
-        let who = old_fn.who;
-        // A file may have several `new`s, one for each impl: pair them in order.
-        let nth = old_fns[..idx].iter().filter(|f| f.name == *name).count();
-        let Some(new_fn) = new_fns.iter().filter(|n| n.name == *name).nth(nth) else {
-            continue;
-        };
-        let snippet = new_lines.get(new_fn.line - 1).copied().unwrap_or("");
-        let mut report = |rule: &'static str, message: String| {
-            push_finding(findings, rule, file, new_fn.line, 1, snippet, message);
-        };
-
-        if old_fn.is_total && !new_fn.is_total {
-            report(
-                "RG015",
-                format!("{who} `{name}` removed `#[total]` compared to diff base."),
-            );
-        }
-
-        let example = all_opened
-            .iter()
-            .find(|o| o.file == file && o.line == new_fn.line && o.before != o.after);
-        let shown = example.map_or(String::new(), |o| format!(" For example, {}", o.sentence()));
-        let removed: Vec<&str> = old_fn
-            .ensures
-            .iter()
-            .filter(|(key, _)| !has(&new_fn.ensures, key))
-            // Nothing is lost with one that said nothing, if another is there.
-            .filter(|(key, _)| new_fn.ensures.is_empty() || !old_fn.empty.contains(key))
-            .map(|(_, shown)| shown.as_str())
-            .collect();
-        let added = new_fn
-            .ensures
-            .iter()
-            .any(|(key, _)| !has(&old_fn.ensures, key));
-        if !removed.is_empty() {
-            let list = removed.join("`, `");
-            if new_fn.ensures.is_empty() {
-                report(
-                    "RG015",
-                    format!(
-                        "{who} `{name}` removed its `ensures` postcondition compared to diff base."
-                    ),
-                );
-            } else if !added {
-                report(
-                    "RG015",
-                    format!("{who} `{name}` dropped `ensures` conjunct(s) compared to diff base: `{list}`.{shown}"),
-                );
-            } else if removed.iter().any(|c| pins_result(c))
-                && !new_fn.ensures.iter().any(|(_, c)| pins_result(c))
-            {
-                report(
-                    "RG015",
-                    format!("{who} `{name}` no longer says what `result` equals. Removed: `{list}`.{shown}"),
-                );
-            } else if example.is_some() {
-                report(
-                    "RG015",
-                    format!("{who} `{name}` may return answers that it couldn't before. Removed: `{list}`.{shown}"),
-                );
-            } else {
-                report(
-                    "RG022",
-                    format!("{who} `{name}` rewrote part of its `ensures`: `{list}`. Check that the new clause isn't weaker."),
-                );
-            }
-        }
-
-        let added_reqs: Vec<&str> = new_fn
-            .requires
-            .iter()
-            .filter(|(key, _)| !has(&old_fn.requires, key))
-            .map(|(_, shown)| shown.as_str())
-            .collect();
-        if !added_reqs.is_empty() {
-            report(
-                "RG015",
-                format!(
-                    "{who} `{name}` strengthened precondition (`requires`) compared to diff base: `{}`.",
-                    added_reqs.join("`, `")
-                ),
-            );
-        }
-    }
 }
 
 /// Top-level definitions, as (name, line, text without comments). The text has
@@ -1162,6 +1149,7 @@ fn says(text: &str) -> Vec<Vec<String>> {
 
 fn check_spec_changes(file: &str, old_raw: &str, new_raw: &str, findings: &mut Vec<Finding>) {
     if !file.split('/').any(|seg| seg == "specs") {
+        check_other_definitions(file, old_raw, new_raw, findings);
         return;
     }
     let old: HashMap<_, _> = spec_definitions(old_raw)
@@ -1181,6 +1169,50 @@ fn check_spec_changes(file: &str, old_raw: &str, new_raw: &str, findings: &mut V
                 format!("Spec `{name}` has a new definition, so each contract that cites it means something else, with no edit to that contract."),
             );
         }
+    }
+}
+
+/// Outside of `specs/`, most definitions only help a proof, and change a lot. But
+/// one that now holds for everything makes each statement that uses it say less.
+/// And a statement about `main-guarantee` is what a program claims as a whole.
+fn check_other_definitions(file: &str, old_raw: &str, new_raw: &str, findings: &mut Vec<Finding>) {
+    let old: HashMap<_, _> = spec_definitions(old_raw)
+        .into_iter()
+        .map(|(name, _, text)| (name, text))
+        .collect();
+    let lines: Vec<&str> = new_raw.lines().collect();
+    let bodies = |text: &str| -> Vec<bool> {
+        text.lines()
+            .filter_map(|l| l.split_once(" = "))
+            .map(|(_, body)| matches!(body.trim(), "⊤" | "Unit" | "Unit {0}"))
+            .collect()
+    };
+    let empty = |text: &str| bodies(text).into_iter().filter(|is| *is).count();
+    for (name, line, text) in spec_definitions(new_raw) {
+        let Some(before) = old.get(&name).filter(|before| **before != text) else {
+            continue;
+        };
+        let message = if empty(&text) > empty(before) {
+            format!("`{name}` now holds for everything, or for one more case, so each statement that uses it says less.")
+        } else if text
+            .lines()
+            .next()
+            .is_some_and(|head| head.contains("-guarantee"))
+            && text.lines().next() != before.lines().next()
+        {
+            format!("`{name}` states what the program guarantees, and it says something else now.")
+        } else {
+            continue;
+        };
+        push_finding(
+            findings,
+            "RG028",
+            file,
+            line,
+            1,
+            lines.get(line - 1).copied().unwrap_or(""),
+            message,
+        );
     }
 }
 
