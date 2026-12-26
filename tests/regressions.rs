@@ -2066,3 +2066,43 @@ fn a_gate_on_strength_fails_for_a_weak_contract() {
         Some(2)
     );
 }
+
+/// Needs AnTT, as above.
+#[test]
+fn a_scan_with_proofs_marks_and_finds() {
+    if std::env::var_os("ANTT").is_none() {
+        return;
+    }
+    let code = "pub fn known(x: u8) -> u8\n    ensures { \u{22a4} }\n{ x }\n\
+                pub fn either(x: u8) -> bool\n    ensures { result \u{2261} true \u{228e} result \u{2261} false }\n{ true }\n\
+                fn private(x: u8) -> bool\n    ensures { result \u{2261} true \u{228e} result \u{2261} false }\n{ true }\n\
+                pub fn uncalled(x: u32) -> u32\n    requires { x * 2 \u{2261} 3 }\n    ensures { result \u{2261} x }\n{ x }\n\
+                pub fn unmet(x: u32) -> u32\n    ensures { result * 2 \u{2261} x * 2 + 1 }\n{ x }\n\
+                pub fn both(x: u32) -> u32\n    ensures { result * x \u{2261} x * result }\n    ensures { result \u{2261} x }\n{ x }\n";
+    let dir = Dir::new("scan_prove", &[("src/lib.rt", code)]);
+    let path = dir.0.to_str().unwrap();
+    let proved = |args: &[&str]| -> Vec<String> {
+        let (_, out, err) = run(&[&["scan", path, "--format", "json"], args].concat());
+        assert_eq!(err, "");
+        let part = |f: &str, key: &str| {
+            f.split(key)
+                .nth(1)
+                .unwrap()
+                .split(',')
+                .next()
+                .unwrap()
+                .trim_matches('"')
+                .to_string()
+        };
+        out.split("\"rule_id\": ")
+            .skip(1)
+            .filter(|f| f.contains("\"proved\": true"))
+            .map(|f| format!("{} {}", f.split('"').nth(1).unwrap(), part(f, "\"line\": ")))
+            .collect()
+    };
+    assert_eq!(proved(&[]), Vec::<String>::new());
+    assert_eq!(
+        proved(&["--prove"]),
+        ["RG001 2", "RG001 5", "RG002 11", "RG040 15"]
+    );
+}

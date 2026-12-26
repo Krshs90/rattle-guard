@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+Findings with a proof, a number for how strong each contract is, and changes that it makes for you.
+
+### Added
+- `rattle-guard scan --prove` has AnTT prove what findings say about contracts, and marks those that it proved. It also finds contracts that no rule sees through. It needs AnTT, as `prove` does.
+- RG040 for a contract that no answer meets, so the function can only loop or panic. Only `scan --prove` reports it.
+- `rattle-guard strength` rates each contract by how many of 100 wrong answers it refuses, weakest first. `--min-strength N` fails if one refuses less. The website's contract lab shows the number too.
+- `rattle-guard fix` shows a patch for slips in constructor names and for characters that nobody can see, and `--write` makes the changes. With `--contracts`, it also writes a full contract where the code is one plain expression. It never weakens a contract, and it won't write to a file with changes that git doesn't have.
+- `passes --format json` has a `strength` for each contract that lets several answers through.
+
+### Changed
+- With `--diff`, a change that drops or replaces a clause that said nothing, such as `⊤`, is no longer reported if the contract still has another.
+- The badge maker is at the top of the website's home page.
+
 ## [0.8.3] - 2026-12-25
 
 Far fewer false alarms. In [a new audit by hand](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md) of public projects that it had never seen, 14 of the 18 findings that could be decided were right. For 0.8.2 it was 6 of 19 on the same projects.

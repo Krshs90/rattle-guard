@@ -49,8 +49,13 @@ PROVE = "rattle-guard prove . --diff main"
 SAYS = "rattle-guard says ."
 SUGGEST = "rattle-guard suggest ."
 CHEAT = "rattle-guard cheat ."
+STRENGTH = "rattle-guard strength . --all"
+PATCH = "rattle-guard fix . --contracts 2>&1"
+WRITE = "rattle-guard fix . --contracts --write 2>&1"
 SHOW = "cat src/lib.rt"
 FIX = "git diff src/lib.rt"
+
+BOUND = BEFORE.replace("result ≡ max x y", "x ≤ result")
 
 SORT = """/// The same items, smallest first.
 #[total]
@@ -422,6 +427,18 @@ def main() -> None:
             {"note": "Now that code doesn't pass", "cmd": CHEAT, "out": show(repo, CHEAT), "pace": 0.09, "hold": 5.0, "last": True},
         ]
         encode(film_terminal(browser, tmp_path / "cheat", 420, scenes, "sorting"), assets / "cheat.gif", 64)
+        repo = tmp_path / "fix"
+        change(repo, *[{"src/lib.rt": BOUND}] * 2)
+        first = lambda text, n: "\n".join(text.split("\n")[:n])
+        scenes = [
+            {"note": "How much of what is wrong does this contract refuse?", "cmd": "rattle-guard strength .", "out": first(show(repo, STRENGTH), 9), "pace": 0.09, "hold": 4.0},
+            {"note": "Show a patch that says it all", "cmd": "rattle-guard fix . --contracts", "out": show(repo, PATCH), "pace": 0.06, "hold": 6.0},
+        ]
+        scenes += [
+            {"note": "Make the change", "cmd": "rattle-guard fix . --contracts --write", "out": show(repo, WRITE), "pace": 0.09, "hold": 3.5},
+            {"note": "And now?", "cmd": "rattle-guard strength .", "out": first(show(repo, STRENGTH), 7), "pace": 0.09, "hold": 5.0, "last": True},
+        ]
+        encode(film_terminal(browser, tmp_path / "fix-film", 470, scenes, "bytes"), assets / "fix.gif", 64)
         if os.environ.get("ANTT"):
             repo = tmp_path / "rewrite"
             change(repo, {"src/lib.rt": OLD}, {"src/lib.rt": NEW})

@@ -61,7 +61,7 @@ export function startLab(el) {
     else if (fits.length > 4) says.textContent = `${call} may return any of ${fits.length}${some || " answers"}.`;
     else says.textContent = `${call} may return ${fits.slice(0, -1).map((a) => a.value).join(", ")} or ${fits.at(-1).value}${some && ","}${some}.`;
     detail.textContent = {
-      several: "Wrong code could meet this contract, unless every one of these answers is right.",
+      several: `Wrong code could meet this contract, unless every one of these answers is right. Over all calls tried, it refuses ${found.verdict.strength} of 100 wrong answers.`,
       one: `One answer fits each of the ${found.verdict.inputs_tried} inputs tried.`,
       nothing: `No answer fits ${found.verdict.call}, so the function can't return there.`,
       unknown: "Some of the numbers get too big to check here.",

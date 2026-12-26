@@ -79,6 +79,23 @@ The [contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) does the sam
 
 <img src="../assets/lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." width="820" />
 
+## How strong each contract is
+
+`strength` puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:
+
+```text
+    0%  up_to_32  src/island.rt:424
+        up_to_32([2, 1]) may return [], [0], [1] … [2, 1, 0], of the answers tried
+   64%  clamp_u32  src/fixed.rt:50
+        clamp_u32(1, 2, 3) may return 2 or 3, of the answers tried
+```
+
+100% means one answer for each call. A dash means that the contract accepts `None` or an `Err` for any input, which can be fine, so it has no number.
+
+It tries the same small inputs as `passes`, and the answers near what the contract names. So the number depends on those: use it to compare a contract with an older version of itself, and not with another function's. A promise that only starts at large inputs may show 0%. What it can't work out is counted and not rated, and that is often more than half.
+
+`--min-strength 50` fails if a contract that it could rate refuses less than that. With `--diff main`, it only looks at files that changed.
+
 ## Wrong code that a contract accepts
 
 `cheat` writes the laziest wrong function that still meets a contract. If it finds one, a proof of your code doesn't tell the two apart:
@@ -101,6 +118,23 @@ rattle-guard suggest . --example "half(9) = 4" --example "half(20) = 10"
 
 `suggest` covers functions of whole numbers and booleans, and tries each suggestion on the same inputs as `passes`. In 14 public projects it had 45, and AnTT proved that each leaves one answer for every input. One from the body says what the code does, right or wrong, so check that it's what you want. If the body gives an answer that the contract refuses, it says that instead.
 
+## Have it write the change
+
+`fix` shows a patch and changes nothing:
+
+<img src="../assets/fix.gif" alt="strength rates a contract at a few percent. fix --contracts shows a patch that adds what the code returns and keeps the old clause. After fix --write, strength says that every contract leaves one answer." width="820" />
+
+On its own, it only makes changes that need no judgement: a slip in a constructor's name, such as `Nome` for `None`, and characters that nobody can see. With `--contracts`, it also writes a full contract wherever the code is one plain expression of numbers and booleans.
+
+- **It never weakens a contract.** A clause that says something stays, and the new one goes beside it, as `ensures exact { .. }`. Only a clause that says nothing is replaced.
+- **It says what the code does, right or wrong.** So read each new contract. If the code has a mistake, the contract has it too.
+- **Build after it.** A contract that says more can need more of a proof, and rattle-guard doesn't run that.
+- **You can undo it.** `--write` refuses to touch a file with changes that git doesn't have yet, unless you add `--allow-dirty`. It leaves out tests, and never follows a link.
+
+`rattle-guard fix . --contracts > contracts.patch` saves the patch for `git apply`. `--strict` exits with 1 if there is anything to fix.
+
+On 171 public projects, it had 180 contracts to write. Where there was one before, AnTT proved for 110 of 111 that the new contract says all that the old one did. It found no proof for the last, where the old clause is still there.
+
 ## Prove it for every input
 
 `passes` tries small inputs, so it can only show that a contract is loose. `prove` turns contracts into claims about every input and gives them to AnTT, Rattle's own proof assistant:
@@ -114,6 +148,8 @@ It can prove that:
 - with `--diff`, a rewritten contract says the same as the old one, or more.
 
 It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.
+
+`scan --prove` does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as `ensures { (result ≡ true) ⊎ (result ≡ false) }`, and contracts that no answer meets, which is [RG040](rules.md#rg040). JSON has `"proved": true` for these, and `false` where AnTT found no proof or the contract can't be stated for it. In 908 public projects it proved 57 findings, and most of the new ones are in examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.
 
 It needs the `antt` program: run `cargo build --release` in the `antt` folder of a [Rattle](https://github.com/anthropics/rattle) checkout, then pass `--antt PATH` or set `ANTT`.
 

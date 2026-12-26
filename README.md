@@ -59,7 +59,10 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | See only what a change adds or weakens | `rattle-guard scan . --diff main --new-only` |
 | See which answers a contract lets through | `rattle-guard passes .` |
 | Read each contract in plain words | `rattle-guard says .` |
+| See how much of what is wrong each contract refuses | `rattle-guard strength .` |
 | Get a stronger contract | `rattle-guard suggest .` |
+| Have it written into your code | `rattle-guard fix . --contracts` |
+| Have AnTT prove findings, and find more | `rattle-guard scan . --prove` |
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
 | See what your crates trust through others | `rattle-guard deps .` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
@@ -81,7 +84,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
 | **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
 
-[Each of the 37 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
+[Each of the 38 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding.
 
 ### The score
 
