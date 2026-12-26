@@ -2,18 +2,18 @@
 
 [The comparison](comparison.md) tests whether rattle-guard notices a contract that got weaker. This page asks the other question: of what it reports on real projects, how much is right?
 
-**In 0.8.3, 14 of 18 findings that could be decided were right, or 78%.** In 0.8.2 it was 6 of 19, on the same projects. None of these projects had been scanned when the rules were fixed.
+**In a held-out check of 0.8.3, 14 of 18 findings that could be decided were right.** They come from 17 projects. For 0.8.2 it was 6 of 19, from the same set of projects. None of these projects had been scanned when the rules were fixed.
 
-| Audit | Version | Findings | True | False | Undecidable | True, of those decided | Could be |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| First | 0.8.1 | 20 | 9 | 8 | 3 | 53% | 31–74% |
-| Second | 0.8.1 | 20 | 7 | 10 | 3 | 41% | 22–64% |
-| Second | 0.8.2 | 20 | 10 | 9 | 1 | 53% | 32–73% |
-| Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 46% | 31–62% |
-| Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 32% | 15–54% |
-| Fourth | **0.8.3** | 20 | 14 | 4 | 2 | 78% | 55–91% |
+| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Could be |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: |
+| First | 0.8.1 | 20 | 9 | 8 | 3 | 17, in 13 projects | 53% | 30–75% |
+| Second | 0.8.1 | 20 | 7 | 10 | 3 | 17, in 14 projects | 41% | 19–68% |
+| Second | 0.8.2 | 20 | 10 | 9 | 1 | 19, in 16 projects | 53% | 30–74% |
+| Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 37, in 23 projects | 46% | 27–66% |
+| Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% |
+| Fourth | **0.8.3** | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 54–91% |
 
-"Could be" is the 95% interval. 20 is few, so a real share anywhere in it would fit.
+"Could be" is the 95% interval. These are held-out checks, and not rates: 18 is few, so a real share anywhere in it would fit. Two findings of one project may be right or wrong for the same reason, so the interval counts them for less than two, going by how alike the ones in each project were. That matters most for the third audit, where one project gave four.
 
 ## What changed
 

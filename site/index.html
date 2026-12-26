@@ -101,7 +101,7 @@
           "name": "How often is it right?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "We publish that. In our last audit by hand, on projects it had never seen, 14 of 18 findings were right. That is a held-out check of 18 findings and not a rate: the true share could be from 55% to 91%. On 452 changes to public projects, it caught 227 of the 232 that weaken a contract, with 1 false alarm in 220."
+            "text": "We publish that. In our last audit by hand, on projects it had never seen, 14 of 18 findings were right. That is a held-out check of 18 findings in 17 projects, and not a rate: the true share could be from 54% to 91%. On 452 changes to public projects, it caught 227 of the 232 that weaken a contract, with 1 false alarm in 220."
           }
         },
         {
@@ -222,7 +222,7 @@
         <ul class="facts" aria-label="How good it is">
           <li><strong>227 of 232</strong><span>weaker contracts caught, in <a href="comparison/">a test next to six other checkers</a></span></li>
           <li><strong>1 of 220</strong><span>harmless changes flagged by mistake</span></li>
-          <li><strong>14 of 18</strong><span>findings right, in <a href="audit/">an audit by hand</a> on new projects</span></li>
+          <li><strong>14 of 18</strong><span>findings right, in <a href="audit/">an audit by hand</a> of 17 new projects</span></li>
         </ul>
 
         <div class="section-head" id="what-it-finds">
@@ -344,7 +344,7 @@ rattle-guard scan .</code></pre>
           <details><summary>What is rattle-guard?</summary><p>A free, open-source checker for Rattle, Anthropic’s verified programming language. It reads your contracts, specs, proofs and Bazel files, and reports contracts that say too little and builds that skip their proofs. It is not made by Anthropic.</p></details>
           <details><summary>Rattle already proves my code. Why check it?</summary><p>A proof shows that code does what its contract says. It doesn’t show that the contract says enough. A sort that returns an empty list meets “the result is sorted”, and the proof passes. Rattle’s own threat model says that someone still has to review the contracts.</p></details>
           <details><summary>Does it prove anything itself?</summary><p>No. It reads text, so a scan with no findings is no proof. With AnTT, Rattle’s proof assistant, installed, rattle-guard prove can have AnTT check that a rewritten contract isn’t weaker.</p></details>
-          <details><summary>How often is it right?</summary><p>We publish that. In our last audit by hand, on projects it had never seen, 14 of 18 findings were right. That is a held-out check of 18 findings and not a rate: the true share could be from 55% to 91%. On 452 changes to public projects, it caught 227 of the 232 that weaken a contract, with 1 false alarm in 220.</p></details>
+          <details><summary>How often is it right?</summary><p>We publish that. In our last audit by hand, on projects it had never seen, 14 of 18 findings were right. That is a held-out check of 18 findings in 17 projects, and not a rate: the true share could be from 54% to 91%. On 452 changes to public projects, it caught 227 of the 232 that weaken a contract, with 1 false alarm in 220.</p></details>
           <details><summary>Does my code leave my computer?</summary><p>No. The command line, the VS Code extension and the GitHub Action run where your code is. On this site the check runs in your browser, which downloads a public repository’s files from GitHub.</p></details>
           <details><summary>Can an AI coding agent use it?</summary><p>Yes. rattle-guard mcp is a server for the Model Context Protocol, so Claude Code and other agents can check a contract while they write it. rattle-guard cheat shows an agent, or you, the laziest wrong code that a contract would accept.</p></details>
         </div>
