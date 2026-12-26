@@ -6,7 +6,7 @@ rattle-guard 0.8.0 and six other public checkers for Rattle, run on the same cod
 
 ## rattle-guard 0.11.0, on changes it had never seen
 
-The table below is for 0.8.0, and other tools ran on the same changes. This part is about rattle-guard alone. For 0.11.0 we locked a second set, with more kinds of change in it, and ran it once at the end. It has 1,064 changes to 191 other projects.
+This part is about rattle-guard alone. [The part below](#does-it-notice-when-a-contract-gets-weaker) has the other tools, on the first set of changes. For 0.11.0 we locked a second set, with more kinds of change in it, and ran it once at the end. It has 1,064 changes to 191 other projects.
 
 | | Caught, of 602 that weaken | 95% range | False alarms, of 462 harmless | 95% range |
 | :--- | ---: | ---: | ---: | ---: |
@@ -87,11 +87,12 @@ One more that promises as much couldn't be run. The numbers are from the first r
 
 This is the question that a check on pull requests has to answer. A script made 452 small changes at random to 51 public projects that no test of rattle-guard had used. 232 of them weaken what is promised, such as a dropped clause or proofs that are turned off. 220 don't, such as two clauses that change places.
 
-<img src="../assets/comparison.png" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
+<img src="../assets/comparison.png" alt="rattle-guard 0.11.0: 225 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
 
 | Tool | Caught, of 232 that weaken | 95% range | False alarms, of 220 harmless | 95% range |
 | :--- | ---: | ---: | ---: | ---: |
-| **rattle-guard** | 227 (98%) | 95–99% | 1 (0.5%) | 0–3% |
+| **rattle-guard 0.8.0**, the first time that it saw them | 227 (98%) | 95–99% | 1 (0.5%) | 0–3% |
+| **rattle-guard 0.11.0** | 225 (97%) | 94–99% | 1 (0.5%) | 0–3% |
 | Tool A | 212 (91%) | 87–94% | 82 (37%) | 31–44% |
 | Tool B | 211 (91%) | 87–94% | 80 (36%) | 30–43% |
 | Tool C | 189 (81%) | 76–86% | 80 (36%) | 30–43% |
@@ -102,6 +103,8 @@ This is the question that a check on pull requests has to answer. A script made 
 
 The range is where the true share would be with 95% confidence, if each change were a separate draw. Many come from the same project, so the real range is somewhat wider.
 
+- **The other tools are up to date.** On 2026-12-26, each of the six was still at the version that we ran. There are newer tools too, which aren't in here yet.
+- **0.11.0 catches two fewer than 0.8.0, and that is right.** It compares what contracts mean, so it leaves out changes that weaken nothing, such as dropping `result ≤ 65535` from a `u16`. The script counts those by their text. All 7 that it doesn't flag are of that kind. By now we had also seen this set, so it is no blind test for 0.11.0. The second set was.
 - Tool D couldn't run on 18 of the 452 changes. Those count as not caught, and as no false alarm.
 
 ### The changes that weaken

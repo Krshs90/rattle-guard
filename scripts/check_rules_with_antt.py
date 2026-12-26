@@ -207,6 +207,9 @@ EXPECTED = {
 }
 
 
+# Goes up with any change to what a seed makes, or to its order.
+GENERATOR = 1
+
 # All contracts of the page, beside it.
 LISTED = "antt-contracts.txt"
 
@@ -252,8 +255,8 @@ def page(count, seed, version, cases, fires, wrong, refuted, unproved, silent, w
         *(f"| {rule} | `{'ensures' if rule == 'RG001' else 'requires'} {{ {c} }}` | {what[0].upper() + what[1:]} |" for rule, c, what in FIXED), "",
         "## Run it again", "", "```sh", f"python3 scripts/check_rules_with_antt.py {count} {seed} --table FILE", "```", "",
         f"- **Seed:** {seed}. The same seed gives the same contracts.",
-        f"- **Contracts:** `sha256:{hashlib.sha256(contracts(cases)).hexdigest()}`, of all {count}. If the generator changes, so does this, whatever the release is called.",
-        f"- **What is hashed:** the bytes of [`{LISTED}`]({LISTED}), so `sha256sum accuracy/{LISTED}` gives the same. It is UTF-8 text with one contract on each line, as `RULE CONTRACT` with one space between. The lines are in the order that the seed makes them, with LF between two lines and nothing after the last. There are no keys to sort.",
+        f"- **Contracts:** `sha256:{hashlib.sha256(contracts(cases)).hexdigest()}`, {count} contracts on {count} lines, seed {seed}, generator v{GENERATOR}. Another seed or generator changes the digest and this line with it.",
+        f"- **What is hashed:** the bytes of [`{LISTED}`]({LISTED}), so `sha256sum accuracy/{LISTED}` gives the same. It is UTF-8 text with one contract on each line, as `RULE CONTRACT` with one space between. The lines are in the order that the seed makes them, with LF between two lines and nothing after the last, so `wc -l` says {count - 1}. There are no keys to sort. To see if only the order changed, compare the digests of both files after `LC_ALL=C sort`.",
         f"- **AnTT:** `{version}`", "",
         "## What the contracts are", "",
         "- **None is malformed.** A grammar builds them, AnTT reads and types every one, and the script fails if it can't.",
