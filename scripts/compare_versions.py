@@ -3,6 +3,11 @@
     cargo build --release
     python3 scripts/compare_versions.py CODE_FOLDER [CODE_FOLDER..]
 
+What each release catches on changes that it had never seen comes from
+`accuracy/releases.json`, which `scripts/measure_releases.py` writes. With
+PROGRAMS=FOLDER, it takes the releases that are in there, each named by its
+version, and builds only the others.
+
 It needs the release tags (`git fetch --tags`). Each folder holds code to scan,
 such as a few cloned projects. The page names the commits it was made from.
 """
@@ -20,7 +25,7 @@ from pathlib import Path
 import accuracy
 
 ROOT = accuracy.ROOT
-PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0"]
+PAST = ["0.1.1", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0"]
 GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
 
 
@@ -29,6 +34,9 @@ def run(*args, cwd: Path = ROOT) -> subprocess.CompletedProcess:
 
 
 def build(version: str, folder: Path) -> Path:
+    ready = Path(os.environ.get("PROGRAMS", "")) / version
+    if os.environ.get("PROGRAMS") and ready.is_file():
+        return ready
     tree = folder / version
     run("git", "worktree", "prune")
     if run("git", "worktree", "add", "--detach", tree, f"v{version}").returncode:
@@ -154,7 +162,39 @@ FEATURES = [
     ("Tries values in lists, options and definitions with cases", "0.8.0"),
     ("Says what to read first, and groups what repeats", "0.8.0"),
     ("Sets up a repository in one command (`init`)", "0.8.0"),
+    ("Has AnTT prove its findings (`scan --prove`)", "0.9.0"),
+    ("Rates how strong each contract is (`strength`)", "0.9.0"),
+    ("Makes the changes for you (`fix`)", "0.9.0"),
+    ("Says how much is covered, apart from the score", "0.10.0"),
+    ("npm, Python and Docker packages, settings for six other CI services", "0.10.0"),
+    ("Compares contracts by what they mean, also after a move or a rename", "0.11.0"),
+    ("Tells a coding agent when an edit weakens a contract (`hook`)", "0.11.0"),
+    ("Finds the commit that weakened a contract (`history`)", "0.11.0"),
+    ("Rules of your own, and approval of contracts", "0.11.0"),
+    ("A map of what the proofs trust, and a side panel in VS Code", "0.11.0"),
 ]
+
+
+def unseen_changes() -> str:
+    data = json.loads((ROOT / "accuracy/releases.json").read_text(encoding="utf-8"))
+    rows = sorted(data["releases"], key=lambda r: [int(n) for n in r["version"].split(".")])
+    share = lambda n, of: f"{n} ({n / of * 100:.1f}%)"
+    alt = ", ".join(f"v{r['version']} {r['caught']} and {r['false']}" for r in rows)
+    out = f"""<img src="../assets/progress.png" alt="Weaker contracts caught of {data['weaker']}, and false alarms of {data['harmless']}, by release: {alt}." width="820" />
+
+A script made {data['weaker'] + data['harmless']:,} small changes to 191 public projects. {data['weaker']} weaken a promise and {data['harmless']} don't. No release had seen these changes, and the rules of v{rows[-1]['version']} were frozen before the first run. [The comparison](comparison.md) says how they were made and what they don't cover.
+
+| Release | Caught, of {data['weaker']} | False alarms, of {data['harmless']} |
+| :--- | ---: | ---: |
+"""
+    out += "".join(f"| v{r['version']} | {share(r['caught'], data['weaker'])} | {share(r['false'], data['harmless'])} |\n" for r in rows)
+    failed = [f"v{r['version']} on {r['failed']}" for r in rows if r["failed"]]
+    if failed:
+        out += f"\nSome couldn't run on every change: {', '.join(failed)}. Those count as not caught, and as no false alarm.\n"
+    out += """
+- **A release before v0.2.0 couldn't compare two versions**, so there it counts if a scan of the new version finds more than a scan of the old one.
+- **Few false alarms alone say little.** A release that reports nothing has none."""
+    return out
 
 
 def main() -> None:
@@ -183,9 +223,16 @@ def main() -> None:
     grew = (new["tried"] / last["tried"] - 1) * 100
     more = f", up from {last['tried']:,}" if grew > 0.5 else ""
     since = next(v for v, r in zip(versions, rows) if r["tried"])
+    unseen = unseen_changes()
     out = f"""# From v{old['version']} to v{now}
 
 Each release was built from its tag and run on the same cases and the same code. `scripts/compare_versions.py` writes this page.
+
+## On changes that they had never seen
+
+{unseen}
+
+## On our own cases
 
 <img src="../assets/versions.png" alt="Cases caught by each release, out of {n}: {', '.join(f"{v} {total(r, 'one')}" for v, r in zip(versions, rows))}. Cases that span files, out of {m}: {', '.join(f"{v} {total(r, 'two')}" for v, r in zip(versions, rows))}." width="820" />
 

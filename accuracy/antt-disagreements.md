@@ -51,8 +51,8 @@ python3 scripts/check_rules_with_antt.py 400 1 --table FILE
 ```
 
 - **Seed:** 1. The same seed gives the same contracts.
-- **Contracts:** `sha256:03694d106745bb67208b00423e481cd201571288e8d36ab6d1067c0c6f86edab`, of all 400. If the generator changes, so does this, whatever the release is called.
-- **What is hashed:** the bytes of [`antt-contracts.txt`](antt-contracts.txt), so `sha256sum accuracy/antt-contracts.txt` gives the same. It is UTF-8 text with one contract on each line, as `RULE CONTRACT` with one space between. The lines are in the order that the seed makes them, with LF between two lines and nothing after the last. There are no keys to sort.
+- **Contracts:** `sha256:03694d106745bb67208b00423e481cd201571288e8d36ab6d1067c0c6f86edab`, 400 contracts on 400 lines, seed 1, generator v1. Another seed or generator changes the digest and this line with it.
+- **What is hashed:** the bytes of [`antt-contracts.txt`](antt-contracts.txt), so `sha256sum accuracy/antt-contracts.txt` gives the same. It is UTF-8 text with one contract on each line, as `RULE CONTRACT` with one space between. The lines are in the order that the seed makes them, with LF between two lines and nothing after the last, so `wc -l` says 399. There are no keys to sort. To see if only the order changed, compare the digests of both files after `LC_ALL=C sort`.
 - **AnTT:** `antt 0.0.0 (build src-11fdca45bc2d75a2233dd26fe760d6c604b2dfcb9729c7ab63c1e4a4672b0cfc.bid-8e56699eed850715b9aa9d20efc6702d938f3f3c)`
 
 ## What the contracts are

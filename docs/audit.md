@@ -4,7 +4,7 @@
 
 **It depends a lot on the projects.** In the latest check, on projects that rattle-guard had never seen, only 14 of the 38 findings that could be decided were right. Most of the wrong ones were examples, benchmarks, tests and code that is broken on purpose. Those are fixed in 0.11.0, which still reports 19 of the 38, and 14 of these are right. That second number isn't held out, since the same findings led to the fixes. In the check before, 0.8.3 had 14 of 18.
 
-| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project |
+| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project or owner |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
 | First | 0.8.1 | 20 | 9 | 8 | 3 | 17, in 13 projects | 53% | 31–74% | 30–75% |
 | Second | 0.8.1 | 20 | 7 | 10 | 3 | 17, in 14 projects | 41% | 22–64% | 19–68% |
@@ -17,10 +17,11 @@
 
 Both ranges are 95% intervals. These are held-out checks, and not rates: they are few, so a real share anywhere in the range would fit.
 
-- **By finding** takes each finding as a draw of its own (Wilson's interval).
-- **By project** counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were. The fifth goes by owner, since a few owners gave most of it, and is a bootstrap that draws owners again.
+- **By finding** (n = the decided findings) takes each finding as a draw of its own (Wilson's interval).
+- **By project** (n = the projects in the same row) counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were.
+- **The fifth goes by owner.** Its interval is computed over owner clusters (n = 13, and n = 10 for 0.11.0) by bootstrap: 20,000 draws of whole owners, each with all of its findings. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
 
-Go by the second one. Where the two are far apart, a few projects decide the result.
+Go by the wider one. Where the two are far apart, a few projects decide the result.
 
 ## What changed
 

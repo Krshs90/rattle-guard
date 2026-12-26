@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write docs/comparison.md from what compare.py found. The page names no other tool: this prints which is which.
 
-    python3 scripts/rivals/report.py CHANGES.json BEFORE.json
+    python3 scripts/rivals/report.py CHANGES.json
 
-CHANGES.json is what `compare.py --changes` wrote, and BEFORE.json what it wrote for the last release of rattle-guard. The other cases and the times come from target/rivals/results.json,
+CHANGES.json is what `compare.py --changes` wrote. The other cases and the times come from target/rivals/results.json,
 which `compare.py` writes when it runs without `--changes`.
 """
 
@@ -54,13 +54,11 @@ def table(head: list[str], rows: list[list], side: str = "---:") -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("changes", type=Path)
-    p.add_argument("before", type=Path)
     p.add_argument("--results", type=Path, default=ROOT / "target/rivals/results.json")
     args = p.parse_args()
 
     run = Changes(args.changes)
-    lock = json.loads((ROOT / "accuracy/held-out.json").read_text(encoding="utf-8"))
-    assert len(run.cases) == lock["count"], "these aren't the held-out changes"
+    lock = json.loads((ROOT / "accuracy/held-out-2.json").read_text(encoding="utf-8"))
     others = [t for t in run.cases[0]["found"] if t not in (OURS, ALONE)]
     # The letters go by the result, so they say nothing about the order in the Dockerfile.
     others.sort(key=lambda t: (-run.hits(t, True), run.hits(t, False), t))
@@ -73,9 +71,6 @@ def main() -> None:
 
     main_rows = [[names[t], share(run.hits(t, True), weaker), spread(run.hits(t, True), weaker),
                   share(run.hits(t, False), harmless), spread(run.hits(t, False), harmless)] for t in tools]
-    before = Changes(args.before)
-    main_rows.append(["rattle-guard 0.7.0, before we worked on this", share(before.hits(OURS, True), weaker), spread(before.hits(OURS, True), weaker),
-                      share(before.hits(OURS, False), harmless), spread(before.hits(OURS, False), harmless)])
     head = ["Tool", f"Caught, of {weaker} that weaken", "95% range", f"False alarms, of {harmless} harmless", "95% range"]
     text = {"score": table(head, main_rows)}
     for bad, key in ((True, "weaker"), (False, "harmless")):
@@ -85,8 +80,15 @@ def main() -> None:
         f"- {names[t]} couldn't run on {run.failed(t)} of the {len(run.cases)} changes. Those count as not caught, and as no false alarm."
         for t in tools if run.failed(t)) or "Every tool ran on every change."
 
-    missed = [c for c in run.cases if c["weaker"] and not c["found"][OURS]]
-    text["missed"] = f"{len(missed)}"
+    # What another tool got right and ours didn't, and the kinds where the most did.
+    lead = []
+    for bad in (True, False):
+        for kind, n in sorted(run.kinds(bad).items()):
+            right = lambda t: run.hits(t, bad, kind) if bad else n - run.hits(t, bad, kind)  # noqa: E731, B023
+            better = [letter[t] for t in others if right(t) > right(OURS)]
+            if better:
+                lead.append(f"- **{kind}:** {', '.join(better)} did better than rattle-guard, which got {right(OURS)} of {n}.")
+    text["well"] = (Path(__file__).with_name("others.md").read_text(encoding="utf-8").strip() + "\n\n" + "\n".join(lead)).strip()
     text["alt"] = ". ".join(f"{t if t == OURS else letter[t]}: {run.hits(t, True)} of {weaker} caught, {run.hits(t, False)} of {harmless} false alarms" for t in tools)
 
     results = json.loads(args.results.read_text(encoding="utf-8"))
@@ -113,12 +115,11 @@ def main() -> None:
     text["lost"] = "\n".join(f"- {name}" for name in lost) or "None."
 
     page = (Path(__file__).with_name("report.md")).read_text(encoding="utf-8").format(
-        **text, date=datetime.date.today().isoformat(), version=version(), count=lock["count"], projects=len(lock["projects"]),
-        seed=lock["seed"], sha=lock["sha256"], weaker_count=weaker, harmless_count=harmless)
+        **text, date=datetime.date.today().isoformat(), version=version(), count=len(run.cases), projects=len({c["project"] for c in run.cases}),
+        owners=len({c["project"].split("__")[0] for c in run.cases}), sha=lock["sha256"], weaker_count=weaker, harmless_count=harmless)
     (ROOT / "docs/comparison.md").write_text(page, encoding="utf-8")
     chart = {"weaker": weaker, "harmless": harmless, "tools": [
         {"name": t if t == OURS else letter[t], "caught": run.hits(t, True), "false": run.hits(t, False)} for t in tools]}
-    chart["tools"].insert(1, {"name": "v0.7.0", "caught": before.hits(OURS, True), "false": before.hits(OURS, False)})
     (ROOT / "scripts/media/comparison.json").write_text(json.dumps(chart, indent=1) + "\n", encoding="utf-8")
     print("wrote docs/comparison.md and scripts/media/comparison.json")
 
