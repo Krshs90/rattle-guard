@@ -14,6 +14,8 @@ pub struct Target {
     pub lines: (usize, usize),
     pub is_test: bool,
     pub is_unproved: bool,
+    /// Why `bazel build //...` skips it, if it does, and the line that says so.
+    hidden: Option<(usize, &'static str)>,
     /// Whether it makes a program, and not a library.
     pub is_program: bool,
     /// The target whose proofs this one checks, for a `theorem_test`.
@@ -85,14 +87,51 @@ impl Targets {
 
 /// Whether a folder of this file is for examples or benchmarks.
 pub fn is_for_show(file: &str) -> bool {
-    file.rsplit_once('/').is_some_and(|(folders, _)| {
-        folders.split('/').any(|seg| {
-            matches!(
-                seg,
-                "example" | "examples" | "demo" | "demos" | "bench" | "benches" | "benchmarks"
-            )
+    file.rsplit_once('/')
+        .is_some_and(|(folders, _)| folders.split('/').any(is_show_name))
+}
+
+/// Words in the name of a folder or a program that shows or tries something out.
+/// Nobody ships what these build, and what they try has proofs of its own.
+const FOR_SHOW: [&str; 21] = [
+    "bench",
+    "benches",
+    "benchmark",
+    "benchmarks",
+    "corpus",
+    "demo",
+    "demos",
+    "example",
+    "examples",
+    "experiment",
+    "experimental",
+    "experiments",
+    "fixture",
+    "fixtures",
+    "fuzz",
+    "harness",
+    "interop",
+    "parity",
+    "probe",
+    "probes",
+    "smoke",
+];
+
+/// Whether the comment right above a target says that it is for tests.
+pub fn is_said_for_tests(lines: &[&str], first: usize) -> bool {
+    lines[..(first - 1).min(lines.len())]
+        .iter()
+        .rev()
+        .map_while(|l| l.strip_prefix('#'))
+        .any(|l| {
+            ["test", "tests", "benchmark", "benchmarks"]
+                .iter()
+                .any(|w| find_word(l, w).is_some())
         })
-    })
+}
+
+pub fn is_show_name(name: &str) -> bool {
+    name.split(['_', '-']).any(|w| FOR_SHOW.contains(&w))
 }
 
 /// Arguments that two builds of one program may differ in.
@@ -177,6 +216,7 @@ fn target(
     let mut name = None;
     let mut of = None;
     let (mut is_test, mut is_unproved) = (false, false);
+    let mut hidden = None;
     let mut depth = 0i32;
     let mut start = from;
     for i in from..=to {
@@ -189,6 +229,7 @@ fn target(
             continue;
         }
         let plain: String = text[start..i].iter().collect();
+        let at = start;
         start = i + 1;
         let Some((key, value)) = plain.split_once('=') else {
             continue;
@@ -209,6 +250,20 @@ fn target(
             }
             "testonly" => is_test |= matches!(value, "True" | "1"),
             "proved" => is_unproved = value == "False",
+            "tags" | "target_compatible_with" => {
+                let has = |what: &str| value.split(['"', '\'']).any(|word| word == what);
+                let why = if key == "tags" && has("manual") {
+                    Some("it has the tag `manual`")
+                } else if key != "tags" && has("@platforms//:incompatible") {
+                    Some("it says that it fits no platform")
+                } else {
+                    None
+                };
+                let above = text[from..at].iter().filter(|c| **c == '\n').count();
+                let blank = plain.chars().take_while(|c| c.is_whitespace());
+                let line = lines.0 + above + blank.filter(|c| *c == '\n').count();
+                hidden = why.map(|why| (line, why)).or(hidden);
+            }
             _ => {}
         }
         if !FREE.contains(&key) {
@@ -224,10 +279,57 @@ fn target(
         lines,
         is_test,
         is_unproved,
+        hidden,
         is_program: last.ends_with("_binary"),
         checks: of.filter(|_| last == "theorem_test"),
         same,
     })
+}
+
+/// The Rattle targets that `bazel build //...` skips since a change, each with a
+/// line and with why.
+pub fn newly_hidden(old: &str, new: &str) -> Vec<(usize, String, &'static str)> {
+    let is_ours = |t: &Target| {
+        let rule = t.same[0].rsplit('.').next().unwrap_or_default();
+        rule.starts_with("rattle_") || rule == "theorem_test"
+    };
+    let seen: HashSet<String> = targets(old)
+        .into_iter()
+        .filter(|t| t.hidden.is_none() && !t.is_unproved)
+        .map(|t| t.name)
+        .collect();
+    targets(new)
+        .into_iter()
+        .filter(|t| is_ours(t) && !t.is_unproved && seen.contains(&t.name))
+        .filter_map(|t| t.hidden.map(|(line, why)| (line, t.name, why)))
+        .collect()
+}
+
+/// The targets of a file that run tests or check a theorem, each with its rule,
+/// its line and the file or the target that it is about.
+pub fn checking_targets(raw: &str) -> Vec<(String, String, usize, String)> {
+    let about = |t: &Target| {
+        let of = ["root=", "crate=", "crate_root="]
+            .iter()
+            .find_map(|key| t.same.iter().find_map(|s| s.strip_prefix(key)));
+        of.unwrap_or_default()
+            .trim_matches(['"', '\''])
+            .trim_start_matches(':')
+            .to_string()
+    };
+    targets(raw)
+        .into_iter()
+        .filter_map(|t| {
+            let rule = t.same[0].rsplit('.').next().unwrap_or_default().to_string();
+            let is_ours = matches!(rule.as_str(), "rattle_test" | "theorem_test");
+            is_ours.then(|| (rule, t.name.clone(), t.lines.0, about(&t)))
+        })
+        .collect()
+}
+
+/// Whether a file has a target of this name.
+pub fn has_target(raw: &str, name: &str) -> bool {
+    targets(raw).iter().any(|t| t.name == name)
 }
 
 /// The lines where a change makes a target that was there promise less.

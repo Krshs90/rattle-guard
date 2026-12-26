@@ -13,7 +13,7 @@ Findings show up on the changed lines of a merge request.
 ```yaml
 rattle-guard:
   image:
-    name: ghcr.io/krshs90/rattle-guard:0.11.0
+    name: ghcr.io/krshs90/rattle-guard:0.12.0
     entrypoint: [""]
   variables:
     GIT_DEPTH: "0"
@@ -42,7 +42,7 @@ version: 2.1
 jobs:
   rattle-guard:
     docker:
-      - image: ghcr.io/krshs90/rattle-guard:0.11.0
+      - image: ghcr.io/krshs90/rattle-guard:0.12.0
     steps:
       - checkout
       - run: rattle-guard scan . --diff origin/main --new-only --fail-on high
@@ -63,7 +63,7 @@ steps:
   - checkout: self
     fetchDepth: 0
   - script: >
-      docker run --rm -v "$(Build.SourcesDirectory):/work" ghcr.io/krshs90/rattle-guard:0.11.0
+      docker run --rm -v "$(Build.SourcesDirectory):/work" ghcr.io/krshs90/rattle-guard:0.12.0
       scan . --diff origin/main --new-only --fail-on high
     displayName: rattle-guard
 ```
@@ -78,7 +78,7 @@ pipelines:
     "**":
       - step:
           name: rattle-guard
-          image: ghcr.io/krshs90/rattle-guard:0.11.0
+          image: ghcr.io/krshs90/rattle-guard:0.12.0
           script:
             - git fetch origin "$BITBUCKET_PR_DESTINATION_BRANCH"
             - rattle-guard scan . --diff FETCH_HEAD --new-only --fail-on high
@@ -90,7 +90,7 @@ pipelines:
 steps:
   - label: rattle-guard
     command: >
-      docker run --rm -v "$$PWD:/work" ghcr.io/krshs90/rattle-guard:0.11.0
+      docker run --rm -v "$$PWD:/work" ghcr.io/krshs90/rattle-guard:0.12.0
       scan . --diff origin/main --new-only --fail-on high
 ```
 
@@ -102,7 +102,7 @@ pipeline {
   stages {
     stage('rattle-guard') {
       steps {
-        sh 'docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard:0.11.0 scan . --diff origin/main --new-only --fail-on high'
+        sh 'docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard:0.12.0 scan . --diff origin/main --new-only --fail-on high'
       }
     }
   }

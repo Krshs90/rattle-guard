@@ -200,6 +200,7 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 - [Source code]({REPO}): MIT license
 - [Changes]({REPO}/blob/main/CHANGELOG.md): what each release added and fixed
 - [Check a repository in the browser]({URL}?tab=auditor): nothing is installed
+- [Fool the proof]({URL}play/): a short game that shows how a proved contract can accept wrong answers
 
 ## Rules
 
@@ -207,10 +208,10 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 """
 
 
-def page(title: str, description: str, path: str, content: str, crumb: str = "") -> str:
+def page(title: str, description: str, path: str, content: str, crumb: str = "", image: str = "og-image.png", source: str = "docs/") -> str:
     up = "../" * (path.count("/"))
     return f"""<!DOCTYPE html>
-<!-- Written by scripts/rule_pages.py from docs/. -->
+<!-- Written by scripts/rule_pages.py from {source}. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -226,7 +227,7 @@ def page(title: str, description: str, path: str, content: str, crumb: str = "")
   <meta property="og:title" content="{html.escape(title)}" />
   <meta property="og:description" content="{html.escape(description)}" />
   <meta property="og:url" content="{URL}{path}" />
-  <meta property="og:image" content="{URL}og-image.png" />
+  <meta property="og:image" content="{URL}{image}" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="{up}logo.png" />
   <link rel="stylesheet" href="{up}styles.css" />
@@ -248,6 +249,19 @@ def page(title: str, description: str, path: str, content: str, crumb: str = "")
 </body>
 </html>
 """
+
+
+GAME = "Rattle proves that code meets its contract. In each level, find a wrong answer that the contract still accepts. A free game in the browser."
+
+
+def game() -> str:
+    content = f"""<article class="play">
+      <h1>Fool the proof</h1>
+      <p class="play-lead">A proof shows that code does what its contract says. If the contract says too little, wrong code passes too. Each function below would be proved, so find an answer that is wrong and still fits. Then fix the contracts yourself.</p>
+      <div id="play"><noscript><p>The game needs JavaScript. It runs in your browser and sends nothing.</p></noscript></div>
+    </article>
+    <script type="module" src="play.js"></script>"""
+    return page("Fool the proof: a game about weak contracts", GAME, "play/", content, "Game", "play/card.png", "this script")
 
 
 def plain(markdown: str) -> str:
@@ -305,8 +319,9 @@ rattle-guard explain {rid}</code></pre>
     )
     for name in DOCS:
         out[f"{name}/index.html"] = doc(name)
+    out["play/index.html"] = game()
     out["llms.txt"] = llms(rules)
-    places = ["", *(f"{name}/" for name in DOCS), "rules/"] + [f"rules/{r['id'].lower()}/" for r in rules]
+    places = ["", *(f"{name}/" for name in DOCS), "play/", "rules/"] + [f"rules/{r['id'].lower()}/" for r in rules]
     out["sitemap.xml"] = (
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"  <url><loc>{URL}{p}</loc></url>\n" for p in places)

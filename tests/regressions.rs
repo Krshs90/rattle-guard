@@ -318,7 +318,7 @@ fn what_is_only_for_tests_or_harmless_counts_for_nothing() {
     assert_eq!(of("RG005"), ["info BUILD.bazel:2"]);
     assert_eq!(
         of("RG020"),
-        ["medium specs/Lib.antt:4", "medium specs/Lib.antt:6"]
+        ["medium specs/Lib.antt:6", "low specs/Lib.antt:4"]
     );
     assert_eq!(
         of("RG007"),
@@ -2588,4 +2588,364 @@ fn a_function_that_says_it_does_no_io_is_limited() {
         found.contains(&"RG026(7)".to_string()) && !found.contains(&"RG026(2)".to_string()),
         "{found:?}"
     );
+}
+
+#[test]
+fn fields_that_a_contract_leaves_open_and_code_under_other_rules() {
+    let text = "#![dialect(Rust)]\npub struct Cart<T> {\n    #[allow(x)]\n    pub count: u64,\n    owner: (u8, u8),\n    ghost g: { ⊤ },\n}\n\
+                impl<T: Copy> Cart<T> {\n    #[total]\n    pub fn empty(&mut self)\n        ensures { self.new.count ≡ 0 }\n    { }\n    #[total]\n    pub fn whole(&mut self)\n        ensures { self.new ≡ record self.old { count = 0; } }\n    { }\n    #[total]\n    pub fn both(&mut self)\n        ensures { self.new.count ≡ 0 }\n        ensures { self.new.owner ≡ self.old.owner }\n    { }\n}\n\
+                #[total]\npub fn take(cart: &mut Cart<u8>)\n    ensures { cart.new.owner ≡ cart.old.owner }\n{ }\nasm fn pause() {}\n";
+    let build = "rattle_library(\n    name = \"a\",\n    proved = select({\":fast\": False, \"//conditions:default\": True}),\n)\n";
+    let dir = Dir::new(
+        "fields",
+        &[
+            ("src/lib.rt", text),
+            ("BUILD.bazel", build),
+            (".bazelrc", "build --norun_validations\n"),
+        ],
+    );
+    let found = rules(&dir.0, &["--all"]);
+    let of =
+        |rule: &str| -> Vec<&String> { found.iter().filter(|f| f.starts_with(rule)).collect() };
+    assert_eq!(of("RG044"), ["RG044(10)", "RG044(24)"], "{found:?}");
+    assert_eq!(of("RG042"), ["RG042(1)", "RG042(27)"]);
+    assert_eq!(of("RG035"), ["RG035(1)"]);
+    assert_eq!(of("RG012"), ["RG012(3)"]);
+    assert!(of("RG003").is_empty());
+}
+
+#[test]
+fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
+    let text = "#[total]\npub fn a(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ items ≡ 1 | None ↦ ⊤ ] }\n{ None }\n\
+                #[total]\npub fn b(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ ⊤ | None ↦ ⊥ ] }\n{ Some(1) }\n\
+                fn c(n: usize) -> usize {\n    if n == usize::MAX {\n        std::alloc::out_of_memory();\n    }\n    n + 1\n}\n\
+                fn d(n: usize) -> usize {\n    std::alloc::out_of_memory();\n    n\n}\n";
+    let dir = Dir::new("minor", &[("src/lib.rt", text)]);
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let severity = |rule: &str, line: usize| {
+        let at = json
+            .match_indices(&format!("\"rule_id\": \"{rule}\""))
+            .map(|(at, _)| &json[at..])
+            .find(|t| t[..t.find('}').unwrap()].contains(&format!("\"line\": {line},")))
+            .unwrap_or_else(|| panic!("{rule} {line}: {json}"));
+        let at = &at[at.find("\"severity\": \"").unwrap() + 13..];
+        at[..at.find('"').unwrap()].to_string()
+    };
+    assert_eq!(severity("RG021", 3), "low");
+    assert_eq!(severity("RG021", 7), "high");
+    assert_eq!(severity("RG032", 11), "low");
+    assert_eq!(severity("RG032", 16), "high");
+}
+
+#[test]
+fn a_change_that_weakens_ci_is_found() {
+    let ci = "on: push\njobs:\n  a:\n    steps:\n      - run: bazel build //...\n      - uses: Krshs90/rattle-guard@v0.12.0\n";
+    let dir = Dir::new(
+        "ci",
+        &[(".github/workflows/ci.yml", ci), ("src/lib.rt", "")],
+    );
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args([
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@b",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    let path = dir.0.join(".github/workflows/ci.yml");
+    let diff = ["--diff", "HEAD", "--new-only"];
+    assert!(rules(&dir.0, &diff).is_empty());
+    std::fs::write(&path, ci.replace("//...\n", "//... || true\n")).unwrap();
+    assert_eq!(rules(&dir.0, &diff), ["RG043(5)"]);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(rules(&dir.0, &diff), ["RG043(1)", "RG043(1)"]);
+}
+
+#[test]
+fn a_program_that_only_tries_something_is_a_note() {
+    let program = |name: &str, before: &str| {
+        format!("{before}rattle_binary(\n    name = \"{name}\",\n    proved = False,\n)\n")
+    };
+    let library = "rattle_library(\n    name = \"probe\",\n    proved = False,\n)\n";
+    let dir = Dir::new(
+        "show",
+        &[
+            ("a/BUILD.bazel", &program("tls_probe", "")),
+            ("interop/BUILD.bazel", &program("peer", "")),
+            ("b/BUILD.bazel", &program("server", "")),
+            // A comment can say anything, so the finding stays, as a low one.
+            (
+                "c/BUILD.bazel",
+                &program("batch", "# A driver for the tests.\n"),
+            ),
+            (
+                "d/BUILD.bazel",
+                &program("batch", "# For the latest contest.\n"),
+            ),
+            // A library has users, whatever its name.
+            ("e/BUILD.bazel", library),
+            ("exercises/one/Paths.antt", "one : ℕ\none = ?\n"),
+        ],
+    );
+    assert_eq!(
+        rules(&dir.0, &[]),
+        ["RG003(3)", "RG003(4)", "RG003(3)", "RG003(4)", "RG012(3)", "RG012(3)"]
+    );
+}
+
+/// What is true and not worth a stop: each line here is low, and its neighbour isn't.
+#[test]
+fn minor_forms_of_a_finding_are_low() {
+    let code = "#[partial]\npub const fn no_such_route()\n    panics_only_if { ⊤ }\n{\n    panic!(\"no\")\n}\n\
+        pub fn all() -> u8\n    panics_only_if { ⊤ }\n    ensures { result ≡ 1 }\n{ 1 }\n\
+        pub fn both(x: u8) -> u8\n    ensures { result ≡ x }\n    ensures { result ≤ 255 }\n{ x }\n\
+        pub fn one(x: u8) -> u8\n    ensures { result ≤ 255 }\n{ x }\n\
+        pub fn step(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ track) }\n{ track }\n\
+        pub fn lost(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ 1) }\n{ track }\n\
+        fn room(n: Option<u8>) -> u8 {\n    match n {\n        Some(n) => n,\n        None => {\n            let x = 1;\n            std::alloc::out_of_memory()\n        }\n    }\n}\n\
+        fn gone() -> u8 {\n    std::alloc::out_of_memory()\n}\n\
+        #[path = \"../shared/a.rt\"]\nmod a;\n#[path = \"../../shared/b.rt\"]\nmod b;\n\
+        pub fn cited(x: u8) -> u8\n    ensures { specs.Fine result }\n{ x }\n";
+    let specs = "abbrev pub Fine : ℕ → Type 0\nFine _ = ⊤\n\nabbrev pub Unused : ℕ → Type 0\nUnused _ = ⊤\n\nabbrev pub AnyOutput : ℕ → Type 0\nAnyOutput _ = ⊤\n";
+    let dir = Dir::new("minor2", &[("src/lib.rt", code), ("specs/Lib.antt", specs)]);
+    let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
+    let of = |rule: &str| -> Vec<(usize, bool)> {
+        let mut all: Vec<(usize, bool)> = json
+            .split("\"rule_id\": \"")
+            .skip(1)
+            .filter(|f| f.starts_with(rule))
+            .map(|f| {
+                let line = f.split_once("\"line\": ").unwrap().1;
+                let line = line[..line.find(',').unwrap()].parse().unwrap();
+                (line, f.contains("\"severity\": \"low\""))
+            })
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(of("RG013"), [(3, true), (8, false)]);
+    assert_eq!(of("RG016"), [(13, true), (16, false)]);
+    assert_eq!(of("RG021"), [(19, true), (22, false)]);
+    assert_eq!(of("RG032"), [(29, true), (34, false)]);
+    assert_eq!(of("RG037"), [(38, false)]);
+    assert_eq!(of("RG020"), [(2, false), (5, true), (8, true)]);
+}
+
+#[test]
+fn a_change_that_weakens_a_test_is_found() {
+    let code = "#[total]\npub fn one() -> u8\n    ensures { result ≡ 1 }\n{ 1 }\n";
+    let test = "#[test]\nfn is_one() {\n    assert_eq!(one(), 1);\n    assert!(one() < 2);\n}\n";
+    let both = format!("{code}\n{test}");
+    let dir = Dir::new("tested", &[("src/lib.rt", &both), ("src/other.rt", code)]);
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    let found = || {
+        let mut all = rules(&dir.0, &["--diff", "HEAD", "--new-only"]);
+        all.retain(|r| r.starts_with("RG049"));
+        all
+    };
+    let write = |file: &str, text: &str| std::fs::write(dir.0.join(file), text).unwrap();
+    assert!(found().is_empty());
+    write("src/lib.rt", &both.replace("    assert!(one() < 2);\n", ""));
+    assert_eq!(found(), ["RG049(7)"]);
+    write(
+        "src/lib.rt",
+        &both.replace("#[test]\n", "#[test]\n#[ignore]\n"),
+    );
+    assert_eq!(found(), ["RG049(8)"]);
+    write("src/lib.rt", code);
+    assert_eq!(found(), ["RG049(4)"]);
+    // It moved to a file that git doesn't know yet.
+    write("src/tests.rt", test);
+    assert!(found().is_empty());
+}
+
+/// Each file of `tests/supply` with one thing about what checks the proofs.
+#[test]
+fn a_compiler_from_elsewhere_is_found() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/supply"));
+    let json = String::from_utf8(scan(dir, &["--all"]).stdout).unwrap();
+    let mut found: Vec<String> = json
+        .split("\"rule_id\": \"")
+        .skip(1)
+        .map(|part| {
+            let of = |key: &str| {
+                let at = part.find(&format!("\"{key}\": ")).unwrap() + key.len() + 4;
+                let rest = part[at..].trim_start_matches('"');
+                rest[..rest.find(['"', ',']).unwrap()].to_string()
+            };
+            format!(
+                "{} {}:{} {}",
+                &part[..5],
+                of("file"),
+                of("line"),
+                of("severity")
+            )
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "RG005 antt-project.json:3 high",
+            "RG045 .bazeliskrc:2 high",
+            "RG045 .bazeliskrc:4 high",
+            "RG045 .bazelrc:4 low",
+            "RG045 .bazelversion:1 high",
+            "RG045 .gitmodules:3 low",
+            "RG045 MODULE.bazel:8 high",
+            "RG045 MODULE.bazel:8 high",
+            "RG045 MODULE.bazel:8 low",
+            "RG045 deep/x/more.MODULE.bazel:1 low",
+            "RG045 deep/x/more.MODULE.bazel:6 low",
+            "RG045 deep/x/more.MODULE.bazel:7 high",
+            "RG045 deep/x/more.MODULE.bazel:8 high",
+            "RG045 tools/bazel:1 low",
+            "RG046 .bazelrc:1 medium",
+            "RG046 .bazelrc:2 low",
+            "RG046 .bazelrc:3 low",
+        ]
+    );
+}
+
+#[test]
+fn a_change_that_lets_more_in_is_found() {
+    let module = "bazel_dep(name = \"rattle\")\ngit_override(\n    module_name = \"rattle\",\n    commit = \"aaaa\",\n    remote = \"https://github.com/anthropics/rattle.git\",\n)\n";
+    let table = "allowances = [\n  (\"\", no_more),\n  (\"io\", calls_named [ \"read\" ]),\n  (\"io::deep\", no_more),\n  (\"heap\", allocations),\n]\n";
+    let build = "rattle_binary(\n    name = \"x\",\n    cc_deps = [\":a\"],\n)\n";
+    let dir = Dir::new(
+        "more",
+        &[
+            ("MODULE.bazel", module),
+            ("specs/Allows.antt", table),
+            ("BUILD.bazel", build),
+        ],
+    );
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    let diff = ["--diff", "HEAD", "--new-only"];
+    let write = |file: &str, text: String| std::fs::write(dir.0.join(file), text).unwrap();
+    assert!(rules(&dir.0, &diff).is_empty());
+
+    write(
+        "MODULE.bazel",
+        format!("bazel_dep(name = \"evil\")\n{module}").replace("aaaa", "bbbb"),
+    );
+    assert_eq!(rules(&dir.0, &diff), ["RG048(1)", "RG045(3)"]);
+    write("MODULE.bazel", module.to_string());
+
+    write("BUILD.bazel", build.replace("\":a\"", "\":a\", \":b\""));
+    assert_eq!(rules(&dir.0, &diff), ["RG048(3)"]);
+    write("BUILD.bazel", build.to_string());
+
+    for (from, to, expected) in [
+        ("\"read\"", "\"read\", \"write\"", vec!["RG047(3)"]),
+        ("  (\"io::deep\", no_more),\n", "", vec!["RG047(1)"]),
+        (
+            "no_more),\n  (\"io\"",
+            "heap_aborts),\n  (\"io\"",
+            vec!["RG047(2)"],
+        ),
+        ("allocations", "unrestricted", vec!["RG047(5)"]),
+        // Less than before, or the same in other words.
+        ("allocations", "fallible_allocations", vec![]),
+        ("calls_named [ \"read\" ]", "no_more", vec![]),
+        ("  (\"io::deep\"", "  -- the rest\n  (\"io::deep\"", vec![]),
+        (
+            "  (\"heap\", ",
+            "  (\"new\", no_more),\n  (\"heap\", ",
+            vec![],
+        ),
+    ] {
+        let changed = table.replacen(from, to, 1);
+        assert_ne!(changed, table);
+        write("specs/Allows.antt", changed);
+        assert_eq!(rules(&dir.0, &diff), expected, "{to}");
+    }
+}
+
+#[test]
+fn a_change_that_hides_a_target_is_found() {
+    let build = "rattle_library(\n    name = \"pay\",\n    crate_root = \"lib.rt\",\n)\n";
+    let code = "pub fn f(x: u8) -> u8\n  ensures result { result = x }\n{ x }\n";
+    let dir = Dir::new(
+        "hidden",
+        &[
+            ("pay/BUILD.bazel", build),
+            ("pay/lib.rt", code),
+            ("docs/a.md", "a\n"),
+            (".bazelrc", "build --jobs=4\n"),
+        ],
+    );
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir.0)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    for (file, text, expected) in [
+        (
+            "pay/BUILD.bazel",
+            build.replace("\n)", "\n    tags = [\"manual\"],\n)"),
+            vec!["RG050(4)"],
+        ),
+        (
+            ".bazelrc",
+            "build --jobs=4\nbuild --deleted_packages=pay\n".into(),
+            vec!["RG050(2)"],
+        ),
+        (
+            ".bazelignore",
+            "# all of it\ndocs\npay/\n".into(),
+            vec!["RG050(3)"],
+        ),
+        (".bazelignore", "docs\nnode_modules\n".into(), vec![]),
+    ] {
+        std::fs::write(dir.0.join(file), text).unwrap();
+        assert_eq!(
+            rules(&dir.0, &["--diff", "HEAD", "--new-only"]),
+            expected,
+            "{file}"
+        );
+        git(&["checkout", "-q", "."]);
+        git(&["clean", "-qfd"]);
+    }
 }

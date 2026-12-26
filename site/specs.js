@@ -50,15 +50,16 @@ export function readSpecs(filesMap) {
   }
   // With both a `lib.rt` and a `main.rt`, `types` could be either's.
   for (const [home, count] of roots) if (count > 1) of(home).constants.clear();
-  const passed = onlyPassed(filesMap);
-  for (const specs of out.values()) specs.passed = passed;
+  const [passed, inClauses] = trivialUses(filesMap);
+  for (const specs of out.values()) Object.assign(specs, { passed, inClauses });
   return out;
 }
 
 // The definitions that are always true, that no clause cites, and that specs only
 // hand to another definition, as `default` in `Reads run default`. In a clause,
-// even one that is handed on can empty it, as in `Own anything io.log`.
-function onlyPassed(filesMap) {
+// even one that is handed on can empty it, as in `Own anything io.log`. The second
+// has those that a clause names.
+function trivialUses(filesMap) {
   const isSpec = (path) => path.endsWith(".antt") && splitAt(path, "specs/") !== null;
   const names = new Set();
   for (const [path, raw] of Object.entries(filesMap)) {
@@ -67,7 +68,8 @@ function onlyPassed(filesMap) {
   }
   const claimed = new Set();
   const passed = new Set();
-  if (!names.size) return passed;
+  const inClauses = new Set();
+  if (!names.size) return [passed, inClauses];
   for (const [path, raw] of Object.entries(filesMap)) {
     const isCode = path.endsWith(".rt");
     if (!(isCode || isSpec(path)) || ![...names].some((n) => raw.includes(n))) continue;
@@ -81,11 +83,12 @@ function onlyPassed(filesMap) {
         while (k >= 0 && all[k] === "(") k -= 1;
         const isClaim = k < 0 || all[k].endsWith(".") || all[k] === "in" || /^[×⊎→↔↦∧∨¬=:,;{[|]+$/.test(all[k]);
         (isCode || isClaim ? claimed : passed).add(name);
+        if (isCode) inClauses.add(name);
       });
     }
   }
   for (const name of claimed) passed.delete(name);
-  return passed;
+  return [passed, inClauses];
 }
 
 // The clauses of a Rattle file, or the types and bodies of a spec's definitions.
@@ -102,6 +105,7 @@ function claimTexts(raw, isCode) {
   });
 }
 
+export const isInAClause = (specs, name) => Boolean(specs.inClauses?.has(name));
 export const isOnlyPassed = (specs, name) => Boolean(specs.passed?.has(name));
 
 // The whole numbers that a crate's root names, as in `const LIMIT: u8 = 10;`.

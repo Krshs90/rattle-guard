@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run rattle-guard and six other tools for Rattle on the same cases. report.py makes docs/comparison.md of it.
+"""Run rattle-guard and fourteen other tools for Rattle on the same cases. report.py makes docs/comparison.md of it.
 
-    python3 scripts/rivals/compare.py [--projects DIR] [--changes FILE] [--base IMAGE]
+    python3 scripts/rivals/compare.py [--projects DIR] [--changes FILE [--first N]] [--base IMAGE]
 
 Needs Docker. The other tools are other people's code, so they are built and run only in a container. While they run
 it has no network, no rights and a read-only disk, and it sees nothing of yours but the cases and DIR, read-only.
@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +73,39 @@ def build(base: str | None, more: list[str]) -> None:
         subprocess.run(["docker", "build", "-t", IMAGE, *([f"--build-arg=BASE={base}"] if base else []), *more, folder], check=True)
 
 
+def pick(given: dict, first: int | None) -> list[dict]:
+    """The changes to run: without those that weaken nothing after all, and the first few of each kind."""
+    out = set()
+    for lock in (ROOT / "accuracy").glob("held-out*.json"):
+        text = json.loads(lock.read_text(encoding="utf-8"))
+        if text["sha256"] == given["sha256"]:
+            out = {c["case"] for c in text.get("left_out", [])}
+    seen: collections.Counter = collections.Counter()
+    kept = []
+    for i, case in enumerate(given["cases"]):
+        if i not in out and (first is None or seen[case["kind"]] < first):
+            seen[case["kind"]] += 1
+            kept.append(case)
+    return kept
+
+
+def run_changes(cases: list[dict], mount: list[str], jobs: int, only: list[str] | None = None) -> list[dict]:
+    """All changes of a crate go to one container, so that each sets it up once."""
+    crates = sorted({c["crate"] for c in cases}, key=lambda name: (-sum(c["crate"] == name for c in cases), name))
+    parts = [[i for i, c in enumerate(cases) if crates.index(c["crate"]) % jobs == n] for n in range(jobs)]
+
+    def one(part: list[int]) -> list[dict]:
+        given = json.dumps({"changes": [cases[i] for i in part], **({"only": only} if only else {})})
+        return json.loads(subprocess.run(["docker", "run", *LOCK_DOWN, *mount, IMAGE], input=given, text=True, stdout=subprocess.PIPE, check=True).stdout)
+
+    out: list[dict] = [{} for _ in cases]
+    with ThreadPoolExecutor(jobs) as pool:
+        for part, found in zip(parts, pool.map(one, parts)):
+            for i, f in zip(part, found):
+                out[i] = f
+    return out
+
+
 def score(bad: list, good: list) -> tuple[bool, bool]:
     """Caught: some rule finds more in the misleading version. New on the fix: some rule finds more in the fixed one."""
     a, b = (collections.Counter(f[0] for f in found) for found in (bad, good))
@@ -90,6 +124,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--projects", type=Path, help="a folder of public projects, one folder each")
     p.add_argument("--changes", type=Path, help="run on what changes.py made from --projects instead, and write what each tool says to --out")
+    p.add_argument("--first", type=int, help="only the first N changes of each kind, in the order that they were drawn")
+    p.add_argument("--again", type=Path, help="run only rattle-guard on the changes of such a file, and put what it says in place of what it said")
+    p.add_argument("--jobs", type=int, default=1, help="how many containers to run the changes in")
     p.add_argument("--base", help="build on this image instead of the one in the Dockerfile")
     p.add_argument("--build-arg", action="append", default=[], help="more for docker build, such as --build-arg=--network=host")
     p.add_argument("--sample", type=int, default=50, help="how many findings of each tool to write out for you to judge")
@@ -98,10 +135,18 @@ def main() -> None:
 
     build(args.base, args.build_arg)
     mount = [f"--mount=type=bind,src={args.projects.resolve()},dst=/projects,readonly"] if args.projects else []
+    if args.again:
+        cases = json.loads(args.again.read_text(encoding="utf-8"))
+        for case, found in zip(cases, run_changes([{k: v for k, v in c.items() if k != "found"} for c in cases], mount, args.jobs, [OURS])):
+            case["found"][OURS] = found[OURS]
+        args.again.write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"wrote {args.again}")
+        return
     if args.changes:
-        cases = json.loads(args.changes.read_text(encoding="utf-8"))["cases"]
-        done = subprocess.run(["docker", "run", *LOCK_DOWN, *mount, IMAGE], input=json.dumps({"changes": cases}), text=True, stdout=subprocess.PIPE, check=True)
-        args.out.write_text(json.dumps([{**c, "found": f} for c, f in zip(cases, json.loads(done.stdout))], ensure_ascii=False, indent=1), encoding="utf-8")
+        cases = pick(json.loads(args.changes.read_text(encoding="utf-8")), args.first)
+        found = run_changes(cases, mount, args.jobs)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps([{**c, "found": f} for c, f in zip(cases, found)], ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"wrote {args.out}")
         return
     given = json.dumps({"cases": [c for _, cases in groups() for c in cases], "sample": args.sample})

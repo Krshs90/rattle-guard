@@ -96,12 +96,15 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 29] = [
+const ORDER: [(&str, &str); 36] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
     ("RG015", "this change lets the function do more than before"),
     ("RG041", "nobody has approved this contract as it is now"),
+    ("RG043", "this change lets CI pass without the check"),
     ("RG003", "nothing that this target builds is proved"),
+    ("RG050", "no build asks for this proof any more"),
+    ("RG045", "a verdict is worth what its compiler is worth"),
     (
         "RG019",
         "these modules aren't proved, so their contracts are only claims",
@@ -125,8 +128,10 @@ const ORDER: [(&str, &str); 29] = [
         "Rattle takes this on trust, and it says very little",
     ),
     ("RG005", "an axiom that is false would undo every proof"),
+    ("RG047", "this change lets the function reach further"),
     ("RG037", "nothing checks this code"),
     ("RG035", "these proofs may never run"),
+    ("RG046", "a proof here may never have been checked"),
     (
         "RG028",
         "contracts mean something else now, with no edit to them",
@@ -147,6 +152,8 @@ const ORDER: [(&str, &str); 29] = [
         "RG022",
         "this contract was rewritten, so check it says as much",
     ),
+    ("RG049", "a test says less than it did"),
+    ("RG048", "no proof covers what this change adds"),
 ];
 
 /// Up to three findings to read first, one for each of the top rules.

@@ -7,10 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
+It asks who checks the proofs: which compiler, which cache and which CI. And it comes with a game.
+
+### Added
+- **[Fool the proof](https://krshs90.github.io/rattle-guard/play/)**, a game in the browser. Each of eleven levels has a proved function, and you find the wrong answer that it could still give. In the last ones you write the contract.
+- **`rattle-guard label`** puts a project's proof facts on one card: contracts, axioms, foreign code, unfinished proofs, and which compiler checks it all. `--svg` makes a picture for a README. The website makes one too.
+- **RG043, a weaker check in CI.** With `--diff`, it finds a change that takes a proof build or rattle-guard out of CI, lets it fail without a word, turns its proofs off, keeps it from running, points it at fewer targets, or lowers what it asks for. It reads the settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite and Jenkins. The hook for Claude Code tells the agent too.
+- **RG044, a field that nothing describes.** A contract that says `self.new.count ≡ 0` says nothing of the other fields, so the function may change them. It names those that are left open.
+- **RG045, a compiler from elsewhere.** A verdict is worth as much as the compiler that gave it. This finds a fork or a patch of Rattle, a Bazel from somewhere else, a script at `tools/bazel`, and a compiler that no commit pins. With `--diff`, it says when a change moves Rattle to another commit.
+- **RG046, proofs from a shared cache.** A `.bazelrc` with a remote cache or remote machines can count a proof as checked that never was.
+- **RG047, a function that may do more.** With `--diff`, it works out what `specs/Allows.antt` allows each function before and after, and names those that gained a system call or the heap.
+- **RG048, new code that no proof covers.** With `--diff`, it names each Bazel module and each C or Rust library that a change adds.
+- **RG049, a weaker test.** With `--diff`, it names each test that a change takes out, ignores, or leaves with fewer assertions that say something.
+- **RG050, a target that the build no longer sees.** With `--diff`, it finds a Rattle target that a change hides from `bazel build //...`, with a tag, `.bazelignore` or an option in `.bazelrc`, and a test target that is gone.
+- [A test of changes to builds, CI and tests](https://github.com/Krshs90/rattle-guard/blob/main/docs/builds.md), in 24 ways that weaken what checks a proof and 13 harmless ones. 865 of the 867 that weaken it are noticed, and none of the 579 harmless ones is flagged.
+- RG005 reads the `axioms` of an `antt-project.json`.
+- RG042 for contracts in the Rust dialect, and for functions in assembly.
+- RG035 also finds `--norun_validations` in a `.bazelrc`, which skips the check of every proof.
+- [A chart of every release](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) on 1,064 changes that none had seen, from v0.1.1 on.
+
+### Changed
+- **The sixth check by hand of whole scans: [10 of 11 findings were right](https://github.com/Krshs90/rattle-guard/blob/main/docs/audit.md)**, in 47 projects that no test had used. The check before had 14 of 38.
+- Fewer false alarms, from 55 other new projects and a second look at 430 old ones. A program that only tries something is a note when it has no proofs, and so is a hole in a lesson. A bound that repeats the type beside a clause that says more, a function that is there to panic, and a definition that no contract names are low.
+- **Fewer false alarms in whole scans.** These are notes or minor now: `out_of_memory()` in a branch that does nothing but give up, a pattern that takes a parameter's name and then uses it, and proofs that are off only under a setting. `Err(out_of_memory())` is no finding any more.
+- [The comparison](https://github.com/Krshs90/rattle-guard/blob/main/docs/comparison.md) has fourteen other tools now, up from six, on newer changes.
+
+### Fixed
+- `label`, `badge` and `init` took the last of two paths without a word. They refuse now, as `scan` does.
+
 ### Documentation
+- [The report on public projects](https://github.com/Krshs90/rattle-guard/blob/main/docs/report-latest.md) has 200 of them now, up from 100.
 - `proved/README.md` says how far the proof of the scoring rule reaches, down to the model of x86-64.
-- The 400 contracts behind the AnTT comparison are in a file of their own, with how its SHA-256 is made.
-- The audit shows both ranges, by finding and by project.
+- The 400 contracts behind the AnTT comparison are in a file of their own, with how its SHA-256 is made, the seed and the version of the generator.
+- The audit shows both ranges, by finding and by project or owner, and says what each is computed over.
 
 ## [0.11.0] - 2026-12-26
 

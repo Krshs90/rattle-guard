@@ -12,7 +12,8 @@ import { COMPARED } from "./compare_passes.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { readFirst, shorten } = await import("../site/digest.js");
-const { RULES, auditFiles, isLeftOut, isScannablePath, readSettings } = await import("../site/engine.js");
+const { compilerIn, labelSvg } = await import("../site/label.js");
+const { RULES, TOOLS, auditFiles, isLeftOut, isScannablePath, readSettings } = await import("../site/engine.js");
 const exe = process.platform === "win32" ? ".exe" : "";
 const binary = ["release", "debug"]
   .map((p) => join(root, "target", p, `rattle-guard${exe}`))
@@ -72,7 +73,7 @@ if (cliRules.join("\n") !== webRules.join("\n")) {
   fail(`rule lists differ:\n${cliRules.join("\n")}\n---\n${webRules.join("\n")}`);
 }
 
-const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", ...process.argv.slice(2)];
+const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", "tests/supply", ...process.argv.slice(2)];
 for (const dir of dirs) {
   const path = resolve(root, dir);
   const cli = JSON.parse(run("scan", path, "--format", "json", "--all"));
@@ -110,7 +111,20 @@ for (const dir of dirs) {
       fail(`${dir}: the short reports differ:\n${cliTop}\n---\n${top}`);
       continue;
     }
+    const label = labelSvg(web, "x", compilerIn(tree, TOOLS));
+    if (!isPartial && run("label", path, "--svg", "--name", "x") !== label) {
+      fail(`${dir}: the labels differ:\n${label}`);
+      continue;
+    }
     console.log(`ok   ${dir}: ${cli.findings.length} findings, ${cli.grade}`);
   }
 }
+
+// Work that grows with the square of a file's length shows only in a long one.
+const long = Array.from({ length: 30_000 }, (_, i) => `pub fn f${i}(x: u8) -> u8 {\n\n    x\n}\n`).join("");
+const start = performance.now();
+auditFiles({ "src/lib.rt": long }, "long", readSettings(""));
+const seconds = (performance.now() - start) / 1000;
+if (seconds > 6) fail(`a file of 150,000 lines takes the browser engine ${seconds.toFixed(1)} s`);
+else console.log(`ok   a file of 150,000 lines: ${seconds.toFixed(1)} s`);
 process.exit(failed ? 1 : 0);

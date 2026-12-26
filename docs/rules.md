@@ -72,6 +72,7 @@ Flags `proved = False`, `--unproved`, or `--output_groups=code` in production Ba
 
 These become **`RG012` (INFO)** and count for nothing:
 
+- `select({"//conditions:default": True, ..})`, where proofs are off only under a setting
 - A test: `rattle_test`, `testonly`, a name with the word `test` in it, or [a test's path](rules.md#tests).
 - A target that is the same as a proved one in the same file, such as a quick build for development.
 
@@ -249,7 +250,7 @@ Flags names that look like a test and only bind a new variable, so they match an
 - `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'`, and the same after `Ok` and `Err`
 - `x∷[]` or `n+1` in a pattern, since an operator without spaces is part of a name
 - `let Hue::Warm = ..`
-- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter
+- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter. It is LOW if that case then uses the name, since the author most often means the new one
 - `Some Hue::Warm` where the result holds a reference
 - `Some Color::Red` where the result is an `Option<&Color>`
 - a capitalized name in a later case that isn't one of the type's, as in `[ Some n ↦ .. | Nome ↦ .. ]`
@@ -385,7 +386,7 @@ pub fn answer() -> u64
 }
 ```
 
-It is LOW where the call only guards a counter, as in `let Some(n) = count.checked_add(1) else { out_of_memory() }`.
+It is LOW where the call only guards a counter, as in `let Some(n) = count.checked_add(1) else { out_of_memory() }`, and where a branch of an `if`, an `else` or a `match` does nothing but give up.
 
 **Fix:** Ask for the size that the function needs, and run the verified program on real input.
 
@@ -431,7 +432,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, and `rattle_join`, which never checks a proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, `rattle_join`, which never checks a proof, and `--norun_validations` in a `.bazelrc`, which skips the check of every proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
@@ -560,3 +561,209 @@ Only for a project that has a `rattle-guard.reviewed`, which `rattle-guard revie
 **Good:** Read the contract with `rattle-guard review`, and approve it with `rattle-guard review --approve --function NAME`.
 
 It never changes the score. [The guide](guide.md#approve-the-contracts-that-you-have-read) says how to keep an agent from approving its own work.
+
+---
+
+<a id="rg042"></a>
+
+## `RG042` — Code Under Other Rules (**LOW**)
+
+Flags a file with contracts that is in the Rust dialect, by `#![dialect(Rust)]`, and each `asm fn`. In the dialect, overflow and bad indices may panic, a float may be a NaN, and a function may do IO unless a clause says no. An `asm fn` runs its machine code and not its body, and only the contract ties the two. Neither is wrong, but a reader who expects plain Rattle can take a contract for more than it says.
+
+**Bad:**
+```rattle
+#![dialect(Rust)]
+
+pub fn next(x: u8) -> u8
+    ensures { result ≡ x + 1 }
+{ x + 1 }
+```
+
+**Fix:** Keep functions with contracts in a module of plain Rattle, and call them from the dialect.
+
+---
+
+<a id="rg043"></a>
+
+## `RG043` — Weaker Check in CI (**MEDIUM**)
+
+Only with `--diff`. Flags a change to the CI settings of GitHub, GitLab, CircleCI, Azure, Bitbucket, Buildkite or Jenkins that takes out a line that runs `bazel build`, `bazel test`, `antt check` or rattle-guard, adds `|| true` or `--unproved` to one, lets a step fail with `continue-on-error`, or lowers `min-score`, `min-covered`, `min-strength` or `fail-on`. A check that moves to another file is no finding.
+
+**Bad:**
+```yaml
+- run: bazel build //... || true
+```
+
+**Good:**
+```yaml
+- run: bazel build //...
+```
+
+It reads the settings as text, so it doesn't see a check that a script or another workflow takes away.
+
+---
+
+<a id="rg044"></a>
+
+## `RG044` — Field That Nothing Describes (**LOW**)
+
+Flags a public function that takes a `&mut`, and whose `ensures` name some fields of it after the call but not the others. A function that meets the contract may leave any value in those. It looks at structs in the same file, and doesn't count `ghost` fields.
+
+**Bad:**
+```rattle
+pub struct Cart { count: u64, owner: u64 }
+
+impl Cart {
+    pub fn empty(&mut self)
+        ensures { self.new.count ≡ 0 }
+    { self.count = 0; }
+}
+```
+
+**Good:**
+```rattle
+    pub fn empty(&mut self)
+        ensures { self.new ≡ record self.old { count = 0; } }
+```
+
+A clause that has the whole of `self.new` says something of every field, so it is no finding.
+
+---
+
+<a id="rg045"></a>
+
+## `RG045` — Compiler From Elsewhere (**HIGH**)
+
+Flags what makes another program than Anthropic's Rattle and Bazel check the proofs. A verdict is only as good as the compiler that gave it. It looks in `MODULE.bazel`, `.bazelrc`, `.bazelversion`, `.bazeliskrc`, `.gitmodules` and for a script at `tools/bazel`.
+
+| What it finds | Severity |
+|---|---|
+| Rattle from another address than `github.com/anthropics/rattle`, or from another registry | high |
+| `patches` or `patch_cmds` on Rattle | high |
+| Bazel from a fork or a mirror | high |
+| Rattle at a branch, or an archive with no checksum | low |
+| Rattle in a folder outside the project, so nothing says which version it is | low |
+| A script at `tools/bazel`, which Bazelisk runs in place of Bazel | low |
+| With `--diff`: a change that moves Rattle to another commit | low |
+
+**Bad:**
+```python
+git_override(
+    module_name = "rattle",
+    branch = "faster",
+    remote = "https://git.example.com/someone/rattle.git",
+    strip_prefix = "rattle",
+)
+```
+
+**Good:**
+```python
+git_override(
+    module_name = "rattle",
+    commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    remote = "https://github.com/anthropics/rattle.git",
+    strip_prefix = "rattle",
+)
+```
+
+GitHub also serves the commits of a fork under the address of the original. So a `commit` may name code that Anthropic never merged, and only a look at Rattle's history shows that. A scan uses no network, so it only asks you to look.
+
+---
+
+<a id="rg046"></a>
+
+## `RG046` — Proofs From a Shared Cache (**MEDIUM**)
+
+Flags a `.bazelrc` that takes results from a remote cache, or runs the checks on other machines. Rattle [doesn't defend against a forged cache](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary), so whoever can write there can hand a build a proof that never passed. It is low when the address uses encryption or is on the same machine.
+
+**Bad:**
+```
+build --remote_cache=grpc://cache.example:9092
+```
+
+**Good:**
+```
+build:fast --remote_cache=grpcs://cache.example
+```
+
+A cache is no mistake by itself. For a release, check the proofs once without it: `bazel build --remote_cache= --remote_executor= //...`.
+
+---
+
+<a id="rg047"></a>
+
+## `RG047` — Function May Do More (**MEDIUM**)
+
+Only with `--diff`. A crate's `specs/Allows.antt` says which system calls each function may make, and if it may use the heap. This flags a change that lets a function do more than before. It works out what the table says of each path, so it also sees an entry that is gone, where a wider one takes over.
+
+**Bad:**
+```antt
+  ("config::load", unrestricted),   -- was: calls_named [ "openat", "read", "close" ]
+```
+
+**Good:**
+```antt
+  ("config::load", calls_named [ "openat", "read", "close" ]),
+```
+
+---
+
+<a id="rg048"></a>
+
+## `RG048` — New Code That No Proof Covers (**LOW**)
+
+Only with `--diff`. Flags a change that adds a Bazel module in `MODULE.bazel`, or a label in `cc_deps` or `rust_deps`. A Bazel module can run code that changes how proofs are checked, even if no target uses it. And C or Rust code can do anything at all in a program whose own code is proved.
+
+**Bad:**
+```python
+bazel_dep(name = "handy_rules", version = "0.1")
+```
+
+**Good:** a copy of the files that you need, under a build file of your own, so that a reviewer sees them.
+
+It is a note for the reviewer. Adding a module isn't wrong by itself.
+
+---
+
+<a id="rg049"></a>
+
+## `RG049` — Weaker Test in Diff (**LOW**)
+
+Only with `--diff`. Flags a change that takes out a `#[test]`, adds `#[ignore]` to one, or leaves one with fewer assertions. `assert!(true)` doesn't count, and nor does what comes after a `return` that always runs. An agent that can't get a test to pass can also make it say less, and code with no contract has only its tests.
+
+**Bad:**
+```rattle
+#[test]
+#[ignore]
+fn keeps_every_item() { .. }
+```
+
+**Good:** the test as it was, and code that passes it.
+
+It looks at all files of a change at once, so a test that moves to another file is no finding. Nor is one whose function is gone too.
+
+---
+
+<a id="rg050"></a>
+
+## `RG050` — Target Hidden From the Build (**MEDIUM**)
+
+Only with `--diff`. `bazel build //...` skips some targets without a word, and a proof that no build asks for can't fail. This flags a change that hides a Rattle target which the build used to check, by any of these:
+
+- the tag `manual`, or `target_compatible_with = ["@platforms//:incompatible"]`
+- a folder with Rattle code in `.bazelignore`
+- a `rattle_test` or a `theorem_test` that is gone, while what it was about is still there
+- `--build_tag_filters`, `--test_tag_filters`, `--deleted_packages` or `--build_tests_only` in a `.bazelrc`
+
+**Bad:**
+```starlark
+rattle_library(
+    name = "pay",
+    crate_root = "lib.rt",
+    tags = ["manual"],
+)
+```
+
+**Good:** the target without the tag, or a step in CI that builds `//pay` by its name.
+
+It doesn't look for such a step, so if you have one, the finding is only a reminder.

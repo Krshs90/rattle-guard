@@ -3,7 +3,7 @@
 const vscode = require("vscode");
 
 const MOST_FILES = 4000;
-const WANTED = "**/{*.rt,*.antt,BUILD,BUILD.bazel,*.bzl,*.bazelrc,*.verdict.axioms}";
+const WANTED = "**/{*.rt,*.antt,BUILD,BUILD.bazel,*.bzl,*.bazelrc,*.verdict.axioms,MODULE.bazel,*.MODULE.bazel,.bazelversion,.bazeliskrc,.gitmodules,antt-project.json,tools/bazel}";
 const SKIPPED = "**/{node_modules,target,.git,bazel-*}/**";
 const ICONS = {
   critical: ["error", "list.errorForeground"], high: ["error", "list.errorForeground"],

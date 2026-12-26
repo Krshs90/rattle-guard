@@ -46,6 +46,8 @@ collect(join(root, "tests/fixtures"));
 // More weight for contracts with arithmetic, which few fixtures have.
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/suggest"));
+for (let i = 0; i < 4; i += 1) collect(join(root, "tests/supply"));
+seeds.push(["tools/bazel", Array.from("exec bazel\n")]);
 
 const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
   .filter((name) => isScannablePath(name))
@@ -64,6 +66,7 @@ const TOKENS = [
   "specs.Cases.Sorted result", "specs.Cases.fib x", "\nf zero = ", "\nf (suc n) = f n + ", "\nf (x ∷ xs) = ", "zero", " > ", " ≥ ",
   "{- ", " -}", " -- ", "«", "»", "b'}'", "'r\"", "r#\"", "prove!{ ", "ghost { ", "/*", "*/",
   "rattle_test(", "testonly = True, ", "root = \"tests/a.rt\", ", "name = \"a_test\", ", "theorem_test(name = \"t\", crate = \":a\")\n", "axioms = [\"x\"], ", "axiom a::b, of", "extern \"C\" {}", "#[cfg(any())]\n", "#[path = \"../x.rt\"]\n", "from_elem(0, !0)", "vec![0; usize::MAX]", "safe fn ", "*mut u8", "bytes_out ", "rattle_join(", "proves_on_build = False",
+  "git_override(", "archive_override(", "local_path_override(", "module_name = \"rattle\", ", "remote = \"", "https://github.com/anthropics/rattle.git", "path = \"../../x\", ", "patches = [\"a\"], ", "commit = \"3237\", ", "--remote_cache=", "--override_module=rattle=../r ", "--remote_executor=grpc://x ", "[submodule \"rattle\"]\n", "url = ", "\"axioms\": [\"a\"]", "USE_BAZEL_VERSION=a/b\n", "(x : _) × ", "panics_only_if { ⊤ }", "panic!(", "std::alloc::out_of_memory()", " => ", "Any _ = ⊤\n",
   "if x < y { y } else { x }", ".max(", ".saturating_add(", "let a = x + y; ", " else ", "return ", "&& ", "(n : ℕ) × ", "(n m : ℕ) (k : List ℕ) → ", " ↔ ", " → ",
   "\u202e", "\u200d", "\u00ad", "\ufeff", "о", "é", "𝔸", "\u0085", "\u2028", "\u0000", "\u001b[31m", "0", "1", "+", "-", "*", "/", "%",
 ];
@@ -125,6 +128,12 @@ const HOSTILE = {
   "open-lines.rt": `pub fn f() ensures { ${"\" « ".repeat(N / 4)}`,
   "open.antt": "{-".repeat(N),
   "questions.antt": "?".repeat(N),
+  "calls/MODULE.bazel": "git_override(".repeat(N / 6),
+  "many/MODULE.bazel": "git_override(module_name = M, remote = R)\n".repeat(N / 6),
+  "deps/MODULE.bazel": "bazel_dep(name = \"a\")\n".repeat(N / 6),
+  "options/.bazelrc": "--remote_cache=x ".repeat(N / 6),
+  "modules/.gitmodules": "[submodule \"rattle\"]\n".repeat(N / 6),
+  "axioms/antt-project.json": "\"axioms\": [".repeat(N / 6),
   "names/BUILD": "X = X\nproved = X\n".repeat(N / 60),
   "targets/BUILD": Array.from({ length: N / 6 }, (_, i) => `lib(name = "t${i}", proved = False, deps = ["${i % 9}"])\n`).join(""),
   "nested/BUILD": `x(name = "a", proved = False, y = ${"f(name = ".repeat(N / 10)}`,

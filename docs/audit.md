@@ -2,9 +2,11 @@
 
 [The comparison](comparison.md) tests whether rattle-guard notices a contract that got weaker. This page asks the other question: of what it reports on real projects, how much is right?
 
-**It depends a lot on the projects.** In the latest check, on projects that rattle-guard had never seen, only 14 of the 38 findings that could be decided were right. Most of the wrong ones were examples, benchmarks, tests and code that is broken on purpose. Those are fixed in 0.11.0, which still reports 19 of the 38, and 14 of these are right. That second number isn't held out, since the same findings led to the fixes. In the check before, 0.8.3 had 14 of 18.
+**In the latest check, 10 of the 11 findings were right.** They are all that could be drawn from 47 projects that rattle-guard had never seen, by version 0.12.0. The check before went much worse: 14 of 38. Between the two, half of the new projects and 430 old ones were read for false alarms, and the rules that made them were changed.
 
-| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project |
+**Eleven is few.** A real share anywhere from 62% to 98% would fit. And nine of them say what a project leaves unproved, such as foreign code or a target without proofs. That is easier to get right than whether a contract says enough.
+
+| Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project or owner |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
 | First | 0.8.1 | 20 | 9 | 8 | 3 | 17, in 13 projects | 53% | 31–74% | 30–75% |
 | Second | 0.8.1 | 20 | 7 | 10 | 3 | 17, in 14 projects | 41% | 22–64% | 19–68% |
@@ -13,17 +15,22 @@
 | Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% | 15–54% |
 | Fourth | 0.8.3 | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 55–91% | 54–91% |
 | Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 23–53% | 15–66% |
-| Fifth, not held out | **0.11.0** | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 51–88% | 46–91% |
+| Fifth, not held out | 0.11.0 | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 51–88% | 46–91% |
+| **Sixth** | **0.12.0**, with its rules final | 11 | 10 | 1 | 0 | 11, by 7 owners | 91% | 62–98% | 84–100% |
 
 Both ranges are 95% intervals. These are held-out checks, and not rates: they are few, so a real share anywhere in the range would fit.
 
-- **By finding** takes each finding as a draw of its own (Wilson's interval).
-- **By project** counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were. The fifth goes by owner, since a few owners gave most of it, and is a bootstrap that draws owners again.
+- **By finding** (n = the decided findings) takes each finding as a draw of its own (Wilson's interval).
+- **By project** (n = the projects in the same row) counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were.
+- **The fifth and the sixth go by owner.** The fifth's interval is computed over owner clusters (n = 13, and n = 10 for 0.11.0) by bootstrap: 20,000 draws of whole owners, each with all of its findings. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
 
-Go by the second one. Where the two are far apart, a few projects decide the result.
+  For the sixth it is computed the same way (n = 7), and comes out too narrow, since only one owner had a wrong one.
+
+Go by the wider one. Where the two are far apart, a few projects decide the result.
 
 ## What changed
 
+- **In 0.12.0.** A program that only tries something, going by its name or folder, is a note when it has no proofs. So is a hole in a lesson or a task. These are low now: a bound that repeats the type beside a clause that says more, `out_of_memory()` at the end of one branch, a function that is there to panic, a definition that is always true and that no contract names, and a quantifier that binds a parameter's name again and then uses it. A `#[path]` that stays in the scanned folder is no finding.
 - **In 0.11.0.** `unproved_tests` leaves out only tests, so it is a note now, and a target that differs in nothing else counts as the same one with its proofs. A program in a folder for examples or benchmarks is a note too. So is what a folder such as `refused` or `cheats` holds, or an example that is named `misleading`. And `ensures io { io.new ≡ io.old }` counts as a limit.
 - **0.8.2 to 0.8.3.** The third audit found one habit behind most of the false findings: a foreign function that is `safe` and has no contract. For one that takes only numbers and references, that is mostly true, so it is now LOW and no longer counts as a finding of medium or higher. That alone is most of the step. The function's block is still reported by RG004, as an axiom.
 - **The other fixes** are for patterns that take a parameter apart, contracts that name their result as `|r|`, closures that promise nothing, and links to folders of settings.
@@ -33,16 +40,36 @@ What was wrong in the four of 0.8.3: two builds that exist to be tested, one cas
 
 ## How it was done
 
-- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files, and 92 in the fifth. From the third on, no owner has more than five.
+- **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files, 92 in the fifth, and 102 for the sixth. From the third on, no owner has more than five.
 - **Frozen first.** The rules were fixed and committed before each sample was drawn. The third audit led to changes, so it couldn't measure them. The fourth is on other projects, for that reason.
 - **Findings.** Medium or higher. RG008 (`unsafe`) and RG009 (no `ensures`) are left out, since they only say that something is there or missing, and would fill the sample.
-- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-5`.
-- **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then, and in the fifth this step was left out.
+- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-6`.
+- **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then, and in the fifth and the sixth this step was left out.
 - **Mixed.** From the second on, the findings of both versions were judged in one list, in random order. Some messages show which version they are from, so this wasn't fully blind. In the fourth, that holds for the six about `safe` functions, which only 0.8.2 counts.
 - **False** means that the claim is wrong, or that it is right but no reader would want to be told. **Undecidable** means that the rule doesn't say whether such a case counts.
 - **Who judged.** Claude, an AI assistant that also helped to write rattle-guard. Every line links to the code, so you can check it. If you disagree with one, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
 
 Two steps went wrong in the second audit. The first draw had projects that hold a copy of Rattle, so they were taken out and the 20 were drawn again, before any code was shown. And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`, which the first audit had scanned. It gave findings 1 and 28, both false. Without it, 0.8.1 is at 47% there.
+
+## Sixth audit
+
+Its projects were split in two before anyone looked at a finding: 55 to fix rules with, and 47 for the audit. [The list](../accuracy/sixth-audit-projects.txt) has each one with its commit, and the first bit of the SHA-256 of the owner's name decided the half. Then the rules were made final, and only after that the second half was read. These are all the findings that could be drawn, with at most one for each rule in each project and five projects for each owner. The 47 projects have 19 such findings in all.
+
+| # | Rule | Place | Call | Why |
+| ---: | :--- | :--- | :--- | :--- |
+| 1 | RG005 | NHDurrant/CosmoRattle [`BUILD.bazel:31`](https://github.com/NHDurrant/CosmoRattle/blob/b9ca1b40b01798545bcf417c74ca9571a1922747/examples/cli/BUILD.bazel#L31) | True | It says itself that the program rests on the contracts of all its foreign code. |
+| 2 | RG020 | BackendCat/rejoin [`Register.antt:29`](https://github.com/BackendCat/rejoin/blob/77568b04a37cae385c5c98b34a091b8d9fe9007f/specs/Register.antt#L29) | False | Named alike. What the contracts ask for is a trait's `valid`, and a register has no limits to state. |
+| 3 | RG026 | BackendCat/matrix-client [`drafts.rt:104`](https://github.com/BackendCat/matrix-client/blob/cd8d77c44a9f6803752d6c8e9d0ef769a6dcaaf7/matrix_client/src/drafts.rt#L104) | True | It is `#[unconfined]`, and nothing limits its IO. |
+| 4 | RG004 | Anondymous/rattleamp-player [`process.rt:27`](https://github.com/Anondymous/rattleamp-player/blob/5acf21a813a58275eb31ebc212a80a5aca5b3fd9/src/process.rt#L27) | True | Rattle takes what the contract says of this C code on trust. |
+| 5 | RG004 | BackendCat/turnabout [`lib.rt:50`](https://github.com/BackendCat/turnabout/blob/87357d86cca73b5179a8e3f030e08a1fa8448b66/child/src/lib.rt#L50) | True | The same, for `posix_spawnp`. |
+| 6 | RG004 | YoungEscapist/nixithos [`ffi.rt:108`](https://github.com/YoungEscapist/nixithos/blob/e26fb24b2da890137ef45671a98898b9cba6ee92/pkgs/nixith-compositors/dwr/ffi.rt#L108) | True | The same, for a whole C library, with no contract at all. |
+| 7 | RG035 | BackendCat/turnabout [`BUILD.bazel:48`](https://github.com/BackendCat/turnabout/blob/87357d86cca73b5179a8e3f030e08a1fa8448b66/app/BUILD.bazel#L48) | True | The program is joined with code that no proof reaches. |
+| 8 | RG035 | sideofmydesk/rattle-enterprise-study [`BUILD.bazel:23`](https://github.com/sideofmydesk/rattle-enterprise-study/blob/249dc6e859291396f61a26ddd73976ce38dcc6f7/article-snippets/lambda/rattle/jwt_lib/BUILD.bazel#L23) | True | The same, for a library that others load. |
+| 9 | RG014 | YoouC1/veriboard [`geom.rt:744`](https://github.com/YoouC1/veriboard/blob/7bd6c5a46b08f40a3578cbe7df68235bdf63e975/src/kernel/geom.rt#L744) | True | The contract is about `rotate_point`, and says nothing of what this function returns. |
+| 10 | RG003 | BackendCat/turnabout [`BUILD.bazel:9`](https://github.com/BackendCat/turnabout/blob/87357d86cca73b5179a8e3f030e08a1fa8448b66/child/BUILD.bazel#L9) | True | The library calls C, and is built without proofs. Its comment says so too. |
+| 11 | RG003 | dhkswo/RattleEngine [`BUILD.bazel:6`](https://github.com/dhkswo/RattleEngine/blob/2d09eddda3fc04c6d66ccb416e8cc5d2cf86b019/app/BUILD.bazel#L6) | True | The program itself has no proof. Its comment says that only the engine does. |
+
+Nobody else has judged them yet. If you see one differently, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
 
 ## Fifth audit
 

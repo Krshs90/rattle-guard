@@ -113,16 +113,98 @@ def codeql_rattle(path, base):
     return sarif("/tmp/out.sarif")
 
 
+def charmer(path, base):
+    if not base:
+        return []  # Its scan takes one file at a time and lists the answers that are left. Its diff is made for this.
+    out = json.loads(run("node", TOOLS / "charmer/bin/charmer.js", "diff", "--base", base, "--json", cwd=path))
+    # Those that it exits with 1 for itself.
+    return [[f["status"], d["file"], f["line"] or 0, f["name"], "warning"] for d in out for f in d["functions"]
+            if f["status"] in ("weaker", "reshaped", "unknown") or (f["status"] == "gone" and f["had"])]
+
+
+def rattle_warden(path, base):
+    if not base:
+        return []
+    out = json.loads(run("python3", "-m", "warden", "diff", "--git", path, base, "HEAD", "--json", ok=(0, 1, 2), cwd=TOOLS / "rattle-warden"))
+    return [[f["code"], f["path"], f.get("line") or 0, f["message"], f["level"]] for f in out["findings"] if f["level"] != "skip"]
+
+
+def rattle_diff(path, base):
+    if not base:
+        return []
+    out = json.loads(run("python3", "-m", "rattle_diff", "--git", base, "HEAD", "--repo", path, "--json", "-", cwd=TOOLS / "rattle-diff"))
+    return [[f["kind"], f.get("path", ""), 0, f["title"], f["severity"]] for f in out["findings"]]
+
+
+def proofread(path, base):
+    if not base:
+        return []
+    out = json.loads(run("node", TOOLS / "proofread/bin/proofread.mjs", "diff", "--git", base, ".", "--json", cwd=path))
+    # What it calls new, or stronger or reworded, needs no look.
+    return [["removed" if c["kind"] == "removed" else "weaker", d["file"], 0, c["name"], "warning"]
+            for d in out for c in d["changes"] if c["kind"] == "removed" or c.get("weakens")]
+
+
+def rattlegate(path, base):
+    program = TOOLS / "rattlegate/rattlegate"
+    if not base:
+        out = json.loads(run(program, "scan", path, "--format", "json"))
+        return [[f["rule_id"], os.path.relpath(f["path"], path), f["line"], f["message"], f["severity"]] for f in out]
+    found = []
+    # It compares two files, so it gets each pair that git says is one.
+    fields = iter(run(*GIT, "-C", path, "diff", "--name-status", "-z", "-M", base, "HEAD", "--", "*.rt", ok=(0,)).split("\0"))
+    for status in fields:
+        if not status:
+            break
+        old = next(fields)
+        new = next(fields) if status[0] in "RC" else old
+        if status[0] in "AD":
+            continue
+        Path("/tmp/old.rt").write_text(run(*GIT, "-C", path, "show", f"{base}:{old}", ok=(0,)), encoding="utf-8")
+        out = json.loads(run(program, "diff", "/tmp/old.rt", Path(path) / new, "--format", "json"))
+        found += [[f["rule_id"], new, f["line"], f["message"], f["severity"]] for f in out]
+    return found
+
+
+def contract_diff(path, base):
+    if not base:
+        return []
+    program = ["python3", "-B", "-E", "-S", "-X", "utf8", TOOLS / "contract-diff/contracts/pull_request.py", base, "HEAD", "--repo", path]
+    text = run(*program)
+    # It says only that something changed. With this, it exits with 1 if so.
+    changed = subprocess.run([str(a) for a in [*program, "--fail-on-change"]], capture_output=True, timeout=600).returncode == 1
+    return [["contract changed", "", 0, text, "warning"]] if changed else []
+
+
+def rattle_cover(path, base):
+    if not base:
+        return []
+    out = json.loads(run(TOOLS / "rattle-cover/target/release/rattle-cover", "diff", "--git", base, "HEAD", "--specs", "--json", cwd=path))
+    return [[f["level"], f["path"], f["new_line"] or 0, f"{f['function']} {f['field'] or ''}: {f['reason']}", f["level"]] for f in out["findings"] if f["level"] in ("regression", "review")]
+
+
+def specguard(path, base):
+    out = json.loads(run("python3", "-m", "rattle_contract_linter", "--format", "json", path, cwd=TOOLS / "SpecGuard/src"))
+    return [[f["rule_id"], f["path"], f["line"], f["message"], f["severity"]] for f in out]
+
+
 # A tool with no way to compare with an older version gets its scan in each case.
 RUNS = {
     "rattle-guard": ([rattle_guard, rattle_guard_passes], True),
-    "rattle-guard, scan alone": ([rattle_guard], True),
     "rattle-lens": ([rattle_lens], True),
     "rattle-assure": ([rattle_assure], True),
     "rattle-audit": ([rattle_audit], True),
     "rattle-specguard": ([rattle_specguard], True),
     "rattlekit": ([rattlekit], False),
     "codeql-rattle": ([codeql_rattle], False),
+    "charmer": ([charmer], True),
+    "rattle-warden": ([rattle_warden], True),
+    "rattle-diff": ([rattle_diff], True),
+    "proofread": ([proofread], True),
+    "rattlegate": ([rattlegate], True),
+    "contract-diff": ([contract_diff], True),
+    "rattle-cover": ([rattle_cover], True),
+    "SpecGuard": ([specguard], False),
 }
 
 
@@ -206,6 +288,8 @@ def change(root: Path, cases: list[dict]) -> list[dict]:
             old = path.read_bytes().decode("utf-8")
             assert old[case["start"]:case["end"]] == case["old"], case
             path.write_bytes((old[:case["start"]] + case["new"] + old[case["end"]:]).encode("utf-8"))
+            if "to" in case:
+                path.rename(WORK / case["to"])
             git("add", "-A")
             git("commit", "-qm", "after")
             for tool, (ways, compares) in RUNS.items():
@@ -248,6 +332,8 @@ def lay_out_crate(home: Path) -> None:
 def main() -> None:
     os.environ.update(HOME="/tmp", PYTHONPATH=str(TOOLS / "rattle-assure"), PYTHONDONTWRITEBYTECODE="1")
     given = json.load(sys.stdin)
+    for tool in [t for t in RUNS if t not in given.get("only", RUNS)]:
+        del RUNS[tool]
     if "changes" in given:
         json.dump(change(Path("/projects"), given["changes"]), sys.stdout)
         return

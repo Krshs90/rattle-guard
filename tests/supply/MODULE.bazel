@@ -1,0 +1,12 @@
+"""A module (with "git_override(" in its text)."""
+
+module(name = "supply")
+
+REMOTE = "https://github.com/someone/rattle.git"
+
+bazel_dep(name = "rattle")
+git_override(
+    module_name = "rattle",
+    patches = ["//:faster.patch"],
+    remote = REMOTE,  # a fork
+)

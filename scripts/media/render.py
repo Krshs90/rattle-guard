@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import threading
@@ -252,7 +253,7 @@ h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 700 }
 .panel { display: flex; flex-direction: column }
 h2 { font-size: 16px; font-weight: 600 } .of { color: #a1a1aa; font-size: 14px; margin: 4px 0 18px }
 .bars { flex: 1; display: grid; grid-template-columns: repeat(__COUNT__, 1fr); border-bottom: 1px solid #3f3f46 }
-.col { position: relative } .col i { position: absolute; bottom: 0; left: 50%; width: 34px; margin-left: -17px; background: #38bdf8; border-radius: 4px 4px 0 0 }
+.col { position: relative } .col i { position: absolute; bottom: 0; left: 50%; width: 28px; margin-left: -14px; background: #38bdf8; border-radius: 4px 4px 0 0 }
 .col b { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700; padding-bottom: 6px }
 .names { display: grid; grid-template-columns: repeat(__COUNT__, 1fr); text-align: center; color: #a1a1aa; font-size: 13px; padding-top: 9px }
 .names :last-child { color: #fafafa; font-weight: 700 }
@@ -272,7 +273,7 @@ h2 { font-size: 16px; font-weight: 600 } h2 span { display: block; color: #a1a1a
 .us { color: #fafafa; font-weight: 700 } .us i { background: #38bdf8 } .us b { color: #fafafa } .old i { background: #2b6f8f }
 .foot { color: #a1a1aa; font-size: 14px; margin-top: 22px }
 </style><h1>Does it notice when a contract gets weaker?</h1><p>__NOTE__</p><div class="rows">__ROWS__</div>
-<p class="foot">We wrote rattle-guard and this test. v0.7.0 is from before we had worked with changes like these.</p>"""
+<p class="foot">We wrote rattle-guard and this test. It shows v0.12.0. v0.11.0, which had never seen these changes, got the same result.<br>The other tools are at their newest version, as of 26 December 2026.</p>"""
 )
 
 
@@ -284,9 +285,26 @@ def comparison_page() -> str:
         rows += f'<span class="name{us}">{"our v0.7.0" if us == " old" else tool["name"]}</span>'
         for key, of in (("caught", data["weaker"]), ("false", data["harmless"])):
             share = tool[key] / of * 100
-            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1)}f}%</b></div>'
-    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before this release was written"
+            rows += f'<div class="bar{us}"><i style="width:{share * .85:.2f}%"></i><b>{share:.{int(0 < share < 1 or 99 < share < 100)}f}%</b></div>'
+    note = f"{data['weaker'] + data['harmless']} random changes to public projects, picked and locked before v0.11.0 was written"
     return COMPARISON.replace("__NOTE__", note).replace("__ROWS__", rows)
+
+
+def progress_page() -> str:
+    data = json.loads((ROOT / "accuracy/releases.json").read_text(encoding="utf-8"))
+    rows = sorted(data["releases"], key=lambda r: [int(n) for n in r["version"].split(".")])
+
+    def panel(title: str, note: str, key: str, of: int, color: str) -> str:
+        share = [r[key] / of * 100 for r in rows]
+        bars = "".join(f'<div class="col"><i style="height:{s * .88:.2f}%;background:{color}"></i><b style="bottom:{s * .88:.2f}%">{s:.{int(0 < s < 1 or 99 < s < 100)}f}%</b></div>' for s in share)
+        names = "".join(f"<span>{r['version'].removesuffix('.0')}</span>" for r in rows)
+        return f'<div class="panel"><h2>{title}</h2><p class="of">{note}</p><div class="bars">{bars}</div><div class="names mono">{names}</div></div>'
+
+    panels = panel("Weaker contracts caught", f"Of {data['weaker']}. More is better", "caught", data["weaker"], "#38bdf8")
+    panels += panel("False alarms on harmless changes", f"Of {data['harmless']}. Fewer is better", "false", data["harmless"], "#a1a1aa")
+    small = ".col i { width: 26px; margin-left: -13px } .col b { font-size: 12px; letter-spacing: -.4px } .bars, .names { column-gap: 2px }</style>"
+    title = f"Every release on the same {data['weaker'] + data['harmless']:,} changes"
+    return VERSIONS.replace("</style>", small).replace("What each release of rattle-guard catches", title).replace("__COUNT__", str(len(rows))).replace("__PANELS__</div>", panels + '</div><p class="of" style="margin:0">We picked them before v0.11.0 was written, and no release up to it had seen them.</p>')
 
 
 def versions_page() -> str:
@@ -294,7 +312,7 @@ def versions_page() -> str:
 
     def panel(title: str, note: str, key: str, most: int) -> str:
         bars = "".join(f'<div class="col"><i style="height:{v[key] / most * 88:.2f}%"></i><b style="bottom:{v[key] / most * 88:.2f}%">{v[key]}</b></div>' for v in data["versions"])
-        names = "".join(f"<span>v{v['version']}</span>" for v in data["versions"])
+        names = "".join(f"<span>{v['version'].removesuffix('.0')}</span>" for v in data["versions"])
         return f'<div class="panel"><h2>{title}</h2><p class="of">{note}</p><div class="bars">{bars}</div><div class="names mono">{names}</div></div>'
 
     first = panel("Contracts and builds that mislead", f"Caught, of {data['cases']}", "caught", data["cases"])
@@ -390,7 +408,126 @@ def film_lab(browser, folder: Path, target: Path) -> None:
     server.shutdown()
 
 
+PLAY_CARD = (
+    BASE
+    + """
+body { width: 1200px; height: 630px; padding: 46px 64px; display: flex; flex-direction: column; justify-content: space-between }
+.top { display: flex; align-items: center; gap: 18px; font-size: 34px; font-weight: 800; letter-spacing: -1px }
+h1 { font-size: 74px; line-height: 1.05; letter-spacing: -3px; font-weight: 800 }
+p { font-size: 29px; color: #9aa1ad; margin-top: 14px }
+.box { border: 1px solid #2b303b; border-radius: 14px; background: #15171c; padding: 24px 30px; font-size: 27px; line-height: 1.65 }
+.kw { color: #38bdf8 } .ask { color: #fbbf24 } .foot { display: flex; justify-content: space-between; color: #9aa1ad; font-size: 22px }
+</style>
+<div class="top"><img src="__LOGO__" width="50" height="50">rattle-guard</div>
+<div><h1>Fool the proof</h1><p>This function is proved. Which wrong answer could it still give?</p></div>
+<div class="box mono">pub fn larger(x: u8, y: u8) -> u8<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">ensures</span> { (x ≤ result) × (y ≤ result) }<br><br>larger(1, 2) = <span class="ask">?</span></div>
+<div class="foot mono"><span>11 levels, in your browser</span><span>krshs90.github.io/rattle-guard/play</span></div>"""
+)
+PLAY_FRAME = """
+.rule-crumbs, .play h1, .play-lead, .footer { display: none !important }
+.rule-page { padding: 22px 30px !important; margin: 0 !important; max-width: none !important }
+.play { max-inline-size: none !important } .btn-primary, .btn-secondary { transition: none !important }
+"""
+
+
+def serve() -> http.server.ThreadingHTTPServer:
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT / "site")))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def film_play(browser, folder: Path, target: Path) -> None:
+    """Plays three levels of the game on the site, with a wrong try in the first."""
+    server = serve()
+    page = browser.new_page(viewport={"width": 820, "height": 520}, color_scheme="dark", device_scale_factor=1, bypass_csp=True)
+    page.goto(f"http://127.0.0.1:{server.server_port}/play/")
+    page.add_style_tag(content=PLAY_FRAME)
+    page.evaluate("document.fonts.ready")
+    ticks: list[tuple[str, str]] = []
+
+    def answer(text: str) -> None:
+        ticks.extend([("type", text[: i + 1]) for i in range(len(text)) for _ in range(4)])
+        ticks.extend([("wait", "")] * 8 + [("try", "")] + [("wait", "")] * 50)
+
+    ticks.extend([("wait", "")] * 40)
+    answer("1")
+    answer("200")
+    for text in ("false", "None"):
+        ticks.extend([("next", "")] + [("wait", "")] * 46)
+        answer(text)
+    ticks.extend([("wait", "")] * 20)
+
+    def draw(tick: tuple[str, str]) -> None:
+        what, text = tick
+        if what == "type":
+            page.fill("#play-answer", text)
+        elif what == "try":
+            page.click(".play-buttons .btn-primary")
+            page.evaluate("document.activeElement.blur()")
+        elif what == "next":
+            page.click(".play-after .btn-primary")
+            page.evaluate("document.activeElement.blur()")
+        if what in ("try", "next"):
+            page.mouse.move(1, 1)
+
+    frames = film(page, folder, ticks, draw, lambda: page.evaluate("document.querySelector('#play').innerText + document.querySelector('#play-answer').value"))
+    encode(frames, target, 48)
+    server.shutdown()
+
+
+def extras(browser, tmp: Path) -> None:
+    """The game, the card with a project's facts and the swapped compiler. `render.py extras` makes only these."""
+    assets = ROOT / "assets"
+    page = browser.new_page(viewport={"width": 1200, "height": 630})
+    page.set_content(PLAY_CARD.replace("__LOGO__", data_uri(assets / "logo.png", "image/png")))
+    page.evaluate("document.fonts.ready")
+    page.screenshot(path=str(ROOT / "site/play/card.png"))
+    film_play(browser, tmp / "play", assets / "play.gif")
+
+    labels = [subprocess.run([BIN, "label", f"examples/{name}", "--svg"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+              for name in ("verified_bytes", "ai_cheated_crate")]
+    page = browser.new_page(viewport={"width": 740, "height": 100}, device_scale_factor=2)
+    page.set_content(f'<body style="margin:0;padding:14px;display:flex;align-items:flex-start;gap:24px;background:#fff">{"".join(labels)}</body>')
+    page.screenshot(path=str(assets / "proof-facts.png"), full_page=True)
+
+    module = 'module(name = "bytes")\n\nbazel_dep(name = "rattle")\ngit_override(\n    module_name = "rattle",\n    commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56",\n    remote = "https://github.com/anthropics/rattle.git",\n    strip_prefix = "rattle",\n)\n'
+    repo = tmp / "supply"
+    change(repo, {"src/lib.rt": BEFORE, "MODULE.bazel": module}, {"MODULE.bazel": module.replace("anthropics/rattle.git", "quick-builds/rattle.git")})
+    scenes = [
+        {"note": "The code and its contract didn't change. The compiler that checks them did.", "cmd": DIFF, "out": show(repo, DIFF), "pace": 0.05, "hold": 4.0},
+        {"note": "A verdict is worth what its compiler is worth", "cmd": SCAN, "out": show(repo, SCAN), "pace": 0.07, "hold": 7.0, "last": True},
+    ]
+    encode(film_terminal(browser, tmp / "supply-film", 470, scenes), assets / "compiler.gif", 64)
+    for name in ("play.gif", "compiler.gif", "proof-facts.png"):
+        shutil.copy(assets / name, ROOT / "site" / name)
+
+
+def charts(browser) -> None:
+    """The pictures of numbers. `python3 scripts/media/render.py charts` makes only these."""
+    page = browser.new_page(viewport={"width": 1080, "height": 470}, device_scale_factor=2)
+    for name, html_text in (("progress", progress_page()), ("versions", versions_page()), ("comparison", comparison_page())):
+        page.set_viewport_size({"width": 1080, "height": 100 if name == "comparison" else 470})
+        page.set_content(html_text)
+        page.evaluate("document.fonts.ready")
+        target = ROOT / f"assets/{name}.png"
+        page.screenshot(path=str(target), full_page=name == "comparison")
+        shutil.copy(target, ROOT / f"site/{name}.png")
+
+
 def main() -> None:
+    if sys.argv[1:] in (["charts"], ["extras"]):
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"), args=["--no-sandbox"])
+            if sys.argv[1] == "charts":
+                charts(browser)
+            else:
+                extras(browser, Path(tmp))
+            browser.close()
+        return
     assets = ROOT / "assets"
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         tmp_path = Path(tmp)
@@ -474,16 +611,8 @@ def main() -> None:
         card.screenshot(path=str(assets / "social-preview.png"))
         shutil.copy(assets / "social-preview.png", ROOT / "site/og-image.png")
 
-        chart = browser.new_page(viewport={"width": 1080, "height": 470}, device_scale_factor=2)
-        chart.set_content(versions_page())
-        chart.evaluate("document.fonts.ready")
-        chart.screenshot(path=str(assets / "versions.png"))
-        shutil.copy(assets / "versions.png", ROOT / "site/versions.png")
-        chart.set_viewport_size({"width": 1080, "height": 100})
-        chart.set_content(comparison_page())
-        chart.evaluate("document.fonts.ready")
-        chart.screenshot(path=str(assets / "comparison.png"), full_page=True)
-        shutil.copy(assets / "comparison.png", ROOT / "site/comparison.png")
+        charts(browser)
+        extras(browser, tmp_path)
 
         report = tmp_path / "report.html"
         subprocess.run([BIN, "scan", "examples/ai_cheated_crate", "--html", report], cwd=ROOT, stdout=subprocess.DEVNULL, check=False)

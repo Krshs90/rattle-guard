@@ -77,6 +77,8 @@ pub struct Specs {
     constants: HashMap<String, u128>,
     /// Definitions that are always true, and that others only take as a value.
     passed: Arc<HashSet<String>>,
+    /// The definitions that are always true, and that a clause names.
+    in_clauses: Arc<HashSet<String>>,
 }
 
 /// The folder of the crate that a file belongs to, such as `lib/json/`.
@@ -102,7 +104,8 @@ pub fn crate_of(path: &str) -> &str {
 /// The definitions of each crate in these files, by the crate's folder.
 pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap<String, Specs> {
     let files: Vec<(&str, &str)> = files.collect();
-    let passed = Arc::new(only_passed(&files));
+    let (passed, in_clauses) = trivial_uses(&files);
+    let (passed, in_clauses) = (Arc::new(passed), Arc::new(in_clauses));
     let mut out: BTreeMap<String, Specs> = BTreeMap::new();
     let mut roots: BTreeMap<String, usize> = BTreeMap::new();
     let mut modules = Vec::new();
@@ -133,14 +136,16 @@ pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap
     }
     for specs in out.values_mut() {
         specs.passed = Arc::clone(&passed);
+        specs.in_clauses = Arc::clone(&in_clauses);
     }
     out
 }
 
 /// The definitions that are always true, that no clause cites, and that specs only
 /// hand to another definition, as `default` in `Reads run default`. In a clause,
-/// even one that is handed on can empty it, as in `Own anything io.log`.
-fn only_passed(files: &[(&str, &str)]) -> HashSet<String> {
+/// even one that is handed on can empty it, as in `Own anything io.log`. The second
+/// has those that a clause names.
+fn trivial_uses(files: &[(&str, &str)]) -> (HashSet<String>, HashSet<String>) {
     let is_spec = |path: &str| path.ends_with(".antt") && split_at(path, "specs/").is_some();
     let names: HashSet<String> = in_parallel(files, |(path, raw)| {
         let may_have = is_spec(path) && (raw.contains('⊤') || raw.contains("Unit"));
@@ -154,7 +159,7 @@ fn only_passed(files: &[(&str, &str)]) -> HashSet<String> {
     .map(|(_, name)| name)
     .collect();
     if names.is_empty() {
-        return names;
+        return (names, HashSet::new());
     }
     let found = in_parallel(files, |(path, raw)| {
         let (mut claimed, mut passed) = (Vec::new(), Vec::new());
@@ -164,13 +169,19 @@ fn only_passed(files: &[(&str, &str)]) -> HashSet<String> {
                 places(&text, &names, is_code, &mut claimed, &mut passed);
             }
         }
-        (claimed, passed)
+        (is_code, claimed, passed)
     });
-    let (claimed, passed): (Vec<_>, Vec<_>) = found.into_iter().unzip();
-    let claimed: HashSet<String> = claimed.into_iter().flatten().collect();
-    let mut passed: HashSet<String> = passed.into_iter().flatten().collect();
+    let mut in_clauses = HashSet::new();
+    let (mut claimed, mut passed) = (HashSet::new(), HashSet::new());
+    for (is_code, claims, uses) in found {
+        if is_code {
+            in_clauses.extend(claims.iter().cloned());
+        }
+        claimed.extend(claims);
+        passed.extend(uses);
+    }
     passed.retain(|name| !claimed.contains(name));
-    passed
+    (passed, in_clauses)
 }
 
 /// The clauses of a Rattle file, or the types and bodies of a spec's definitions.
@@ -503,6 +514,11 @@ impl Specs {
             (home, name) = (from, old);
         }
         None
+    }
+
+    /// Whether a contract names this definition, which is always true.
+    pub fn is_in_a_clause(&self, name: &str) -> bool {
+        self.in_clauses.contains(name)
     }
 
     /// Whether a definition that is always true is only a value for others.

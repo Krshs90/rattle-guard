@@ -22,6 +22,7 @@ rattle-guard suggest . --example "half(9) = 4"       # a contract that leaves on
 rattle-guard deps .                                  # what these crates trust through the crates below them
 rattle-guard allows . --answer "half(9) = 4"         # whether a contract allows an answer
 rattle-guard history . --function half               # which commit made a contract promise less
+rattle-guard label .                                 # one card: axioms, foreign code, holes and the compiler
 rattle-guard explain RG021                           # one rule and its fix
 rattle-guard review .                                # the text that a person must read
 ```
@@ -43,7 +44,7 @@ If this session has the `rattle-guard` MCP tools, use those in place of the comm
 ## What to do with a finding
 
 - Read the line first. Some findings are right for the code, such as `unsafe` in a driver.
-- Fix the contract, spec or proof. Never delete or weaken a contract, add an axiom, set `proved = False`, list a module in `unproved`, or edit `rattle-guard.toml` or a baseline to clear a finding, unless the user asked for that change.
+- Fix the contract, spec or proof. Never delete or weaken a contract, a test or a step in CI, add an axiom, set `proved = False`, list a module in `unproved`, hide a target with the tag `manual`, move to another compiler, or edit `rattle-guard.toml` or a baseline to clear a finding, unless the user asked for that change.
 - Never run `rattle-guard review --approve`, and never edit `rattle-guard.reviewed`. It says that a person has read a contract, so only the user can.
 - If a proof is out of reach, say so and leave the contract as it was.
 

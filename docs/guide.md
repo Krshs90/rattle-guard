@@ -34,6 +34,7 @@ rattle-guard history .                              # which commit made a contra
 rattle-guard allows . --answer "larger(1, 2) = 2"   # whether a contract allows an answer
 rattle-guard deps . --map trust.html                # a picture of what the proofs rest on
 rattle-guard scan . --watch                         # scan again whenever you save
+rattle-guard label . --svg > proof-facts.svg        # what the proofs rest on, as one card
 rattle-guard explain RG021                          # one rule and its fix
 ```
 
@@ -109,6 +110,10 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)
 ```
 
 It takes numbers, `true`, `false`, `None`, `Some 1` and short lists such as `[1, 2]`. `--answer -` reads one a line from stdin, and it exits with 1 if the contract refuses one.
+
+**Want to get a feel for it?** [Fool the proof](https://krshs90.github.io/rattle-guard/play/) is a game of eleven short levels. In each, a function is proved, and you look for the wrong answer that it could still give.
+
+<img src="../assets/play.gif" alt="The game. For a function that returns the larger of two numbers, the contract refuses 1 and accepts 200, which is wrong." width="620" />
 
 ## How strong each contract is
 
@@ -214,6 +219,26 @@ It also lists the modules from outside your folder, and says which of them aren'
 `--map trust.html` draws it all as one page, with each crate above the ones that it uses. Pick a crate to see what it rests on, and what rests on it:
 
 <img src="../assets/map.png" alt="A map of 15 crates in rows, with the program server picked. Orange dashed lines lead from it to disk and tls, which have a red frame since they take something on trust." width="820" />
+
+### Who checks the proofs
+
+A verdict is worth as much as the compiler that gave it. So a scan also reads `MODULE.bazel`, `.bazelrc`, `.bazelversion`, `.bazeliskrc`, `.gitmodules` and `tools/bazel`, and says when Rattle or Bazel comes from a fork, has a patch or has no fixed version ([`RG045`](rules.md#rg045)), and when proofs come from a shared cache ([`RG046`](rules.md#rg046)). With `--diff`, it names each Bazel module and each C or Rust library that a change adds ([`RG048`](rules.md#rg048)), and each function that `specs/Allows.antt` lets do more ([`RG047`](rules.md#rg047)).
+
+<img src="../assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account, and a scan of the change reports it as high." width="820" />
+
+## Proof facts on one card
+
+```sh
+rattle-guard label .                              # as text
+rattle-guard label . --svg > proof-facts.svg      # as a picture for a README or a release
+rattle-guard label . --svg --name "My library"    # with a name of your own
+```
+
+It counts public functions, contracts, axioms, foreign functions, `unsafe` blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. It proves nothing, and says so on the card.
+
+<img src="../assets/proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." width="620" />
+
+[The website](https://krshs90.github.io/rattle-guard/?tab=auditor) makes one too: check a repository, then press **Proof Facts**.
 
 ## Mistakes that your build accepts
 
@@ -340,7 +365,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.11.0
+      - uses: Krshs90/rattle-guard@v0.12.0
         with:
           fail-on: "high"
           comment: "true"
@@ -370,7 +395,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.11.0
+      - uses: Krshs90/rattle-guard@v0.12.0
         with:
           badge: "true"
           min-score: "0"

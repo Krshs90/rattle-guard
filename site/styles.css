@@ -1679,3 +1679,68 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .doc-table th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
 .doc-table .is-num { text-align: right; font-variant-numeric: tabular-nums; }
 .rule-crumbs a + a { margin-left: 14px; }
+
+/* The game. */
+.play { max-inline-size: 680px; }
+.play h1 { margin-bottom: 8px; }
+.play-lead { margin: 0 0 22px; color: var(--muted); line-height: 1.6; }
+.play-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; padding: 0; list-style: none; }
+.play-step {
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 13px/1 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.play-step:disabled { color: var(--muted); border-color: var(--border); cursor: default; }
+.play-step.is-done { color: var(--clean); border-color: var(--clean-border); background: var(--clean-bg); }
+.play-step.is-now { outline: 2px solid var(--accent); outline-offset: 1px; }
+.play-card { padding: 20px 22px 24px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); }
+.play-card .tour-count { margin: 0; }
+.play-title { margin: 2px 0 6px; font-size: clamp(20px, 4vw, 25px); letter-spacing: -0.02em; line-height: 1.2; }
+.play-title:focus { outline: none; }
+.play-goal { margin: 0 0 14px; line-height: 1.55; }
+.play-ask { margin: 18px 0 10px; font-weight: 650; }
+.play-specs { margin: 10px 0 0; font-size: 14px; }
+.play-specs summary { padding: 6px 0; color: var(--muted); cursor: pointer; }
+.play-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.play-form.is-tall { display: block; }
+.play-call { font-family: var(--mono, ui-monospace, monospace); font-size: 15px; }
+.play-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 650; }
+.play-answer, .play-editor {
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.play-answer { flex: 1 1 130px; min-inline-size: 110px; max-inline-size: 220px; min-block-size: 42px; padding: 6px 12px; }
+.play-editor { display: block; inline-size: 100%; padding: 12px 14px; font-size: 14px; resize: vertical; }
+.play-answer:focus-visible, .play-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.play-buttons { display: flex; gap: 8px; }
+.is-tall .play-buttons { margin-top: 12px; }
+.play-buttons .btn-primary, .play-buttons .btn-secondary, .play-after .btn-primary { min-block-size: 42px; font-size: 14px; }
+.play-says { margin: 16px 0 0; font-size: 16.5px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.play-says:empty { display: none; }
+.play-says[data-state="won"] { color: var(--clean); }
+.play-says[data-state="no"] { color: var(--crit); }
+.play-lesson { margin: 8px 0 16px; color: var(--muted); line-height: 1.6; }
+.play .tour-actions { flex-wrap: wrap; }
+.play .tour-actions > * { display: inline-flex; align-items: center; justify-content: center; min-block-size: 44px; font-size: 14px; white-space: nowrap; text-decoration: none; }
+.play-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin: 26px 0 34px; padding: 18px 22px; border: 1px solid var(--border-strong); border-radius: 12px; }
+.play-invite h3 { margin: 0 0 4px; font-size: 18px; letter-spacing: -0.01em; }
+.play-invite p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.55; max-inline-size: 56ch; }
+.play-invite a { white-space: nowrap; }
+
+/* The proof facts of a report. */
+.facts-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 28px; margin-top: 18px; }
+.facts-card[hidden] { display: none; }
+.facts-card img { inline-size: min(340px, 100%); block-size: auto; }
+.facts-card p { margin: 0 0 14px; max-inline-size: 40ch; color: var(--muted); line-height: 1.6; }
+.facts-card > div { flex: 1 1 220px; }

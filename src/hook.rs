@@ -109,7 +109,17 @@ fn at_the_end(root: &Path) -> Answer {
     found.retain(|f| {
         matches!(
             f.rule_id,
-            "RG003" | "RG005" | "RG006" | "RG015" | "RG019" | "RG029"
+            "RG003"
+                | "RG005"
+                | "RG006"
+                | "RG015"
+                | "RG019"
+                | "RG029"
+                | "RG043"
+                | "RG045"
+                | "RG046"
+                | "RG047"
+                | "RG050"
         ) && f.severity >= Severity::Medium
     });
     if found.is_empty() {

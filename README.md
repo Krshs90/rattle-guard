@@ -11,7 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 [![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
 
@@ -76,6 +76,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Find the commit that weakened a contract | `rattle-guard history .` |
 | Write down which contracts you have read | `rattle-guard review . --approve` |
 | See what your crates trust through others | `rattle-guard deps . --map trust.html` |
+| Show what your proofs rest on, on one card | `rattle-guard label . --svg > proof-facts.svg` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
 
 [The guide](docs/guide.md) covers each one, with settings, exit codes and report formats.
@@ -88,15 +89,26 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 - **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
+## Proof facts
+
+`rattle-guard label` puts what a project's files say of its proofs on one card: how many functions have a contract, what is taken on trust, and which compiler checks it. Add it to a README or a release.
+
+<img src="assets/proof-facts.png" alt="Two cards. verified_bytes: 4 public functions, all with a contract, nothing taken on trust, checked by Anthropic's Rattle at 3237c149. ai_cheated_crate: 3 axioms, 2 unfinished proofs, 2 targets without proofs, and no word on which compiler." width="620" />
+
+[The website](https://krshs90.github.io/rattle-guard/?tab=auditor) makes one for any public repository.
+
 ## What it finds
 
-| Kind | Rules | Such as |
-| :--- | :--- | :--- |
-| **Contracts that say too little** | 18 | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
-| **Things that nothing proves** | 13 | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
-| **Changes that weaken a promise** | 4 | A contract that says less than before, or a definition that changed beneath one |
+| Kind | Such as |
+| :--- | :--- |
+| **Contracts that say too little** | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
+| **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
+| **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache |
+| **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
-[Each of the 39 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 48 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+
+<img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 
 ### The score
 
@@ -118,15 +130,19 @@ Did it find something in your project? [Tell us](https://github.com/Krshs90/ratt
 
 **On 1,064 changes that it had never seen, in 191 projects, v0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462.** v0.10.0 caught 579, with 58 false alarms. On 85 edits that people really made, it missed none of the 18 that promise less. [The details](docs/comparison.md) say what is behind these numbers, and what they don't cover.
 
-For v0.8.0 we also ran six other public checkers.
+v0.12.0 gets the same result on them, and this is what every release did:
 
-A script made 452 small changes to contracts and builds in 51 public projects that no test had used. 232 weaken a promise and 220 are harmless. We locked them before we started on that version.
+<img src="assets/progress.png" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2." width="820" />
 
-<img src="assets/comparison.png" alt="rattle-guard: 227 of 232 caught, 1 of 220 false alarms. Tool A: 212 of 232 caught, 82 of 220 false alarms. Tool B: 211 of 232 caught, 80 of 220 false alarms. Tool C: 189 of 232 caught, 80 of 220 false alarms. Tool D: 154 of 232 caught, 19 of 220 false alarms. Tool E: 24 of 232 caught, 0 of 220 false alarms. Tool F: 20 of 232 caught, 0 of 220 false alarms" width="820" />
+We also ran 14 other public checkers for Rattle, each at its newest version, on 438 of these changes:
 
-We made the test, and knew what kinds of change were in it. v0.7.0, which came before we did, caught 83% with 22% false alarms. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
+<img src="assets/comparison.png" alt="rattle-guard: 245 of 246 caught, 0 of 192 false alarms. Tool A: 246 of 246 caught, 108 of 192 false alarms. Tool B: 222 of 246 caught, 109 of 192 false alarms. Tool C: 210 of 246 caught, 70 of 192 false alarms. Tool D: 209 of 246 caught, 82 of 192 false alarms. Tool E: 205 of 246 caught, 136 of 192 false alarms. Tool F: 185 of 246 caught, 88 of 192 false alarms. Tool G: 174 of 246 caught, 108 of 192 false alarms. Tool H: 171 of 246 caught, 33 of 192 false alarms. Tool I: 168 of 246 caught, 78 of 192 false alarms. Tool J: 157 of 246 caught, 89 of 192 false alarms. Tool K: 138 of 246 caught, 44 of 192 false alarms. Tool L: 47 of 246 caught, 0 of 192 false alarms. Tool M: 32 of 246 caught, 0 of 192 false alarms. Tool N: 24 of 246 caught, 0 of 192 false alarms" width="820" />
 
-**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), only 14 of 38 findings were right and worth telling. Most of the others were in examples, benchmarks and code that is wrong on purpose. v0.11.0 leaves those out, which makes it 14 of 19, but the same findings led to that fix. So take a first scan as a list to look through, and let the check on changes block a merge.
+One of them caught the one change that rattle-guard missed, and flagged more than half of the harmless ones too. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
+
+A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 24 ways to do that on public projects: 865 of 867 were noticed, with no alarm on 579 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
+
+**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
@@ -141,7 +157,7 @@ Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/
 
 ## The ecosystem
 
-On 2026-12-25, v0.7.0 scanned 100 public Rattle repos (13,360 files) in 2.8 seconds. 21 had a target built without proofs, 12 had foreign code, and 7 had no findings. Only 26% of their public functions have an `ensures`. Some of these repos are tutorials or test suites that contain bad contracts on purpose. The [full report](docs/report-latest.md) has every number and how to reproduce it.
+On 2026-12-26, v0.12.0 scanned 200 public Rattle repos (25,973 files) in 16 seconds. 16 had a target built without proofs, 16 had foreign code, and 78 don't pin Anthropic's compiler at a version. Only 36% of their public functions have an `ensures`. Some of these repos are tutorials or test suites that contain bad contracts on purpose. The [full report](docs/report-latest.md) has every number and how to reproduce it.
 
 ## Safe on code you don't trust
 

@@ -9,8 +9,11 @@ use std::thread;
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
 use crate::changes;
+use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
+use crate::fields::Fields;
 use crate::git;
+use crate::left_out;
 use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
@@ -24,6 +27,8 @@ use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
 use crate::specs::Specs;
+use crate::supply;
+use crate::tested;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -204,8 +209,16 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 strays = Strays::pick(old, new, &gone, &came);
             }
             SourceKind::Antt => check_spec_changes(rel, &old, content, &mut findings),
-            SourceKind::Bazel => check_target_changes(&old, content, &mut findings),
-            _ => {}
+            SourceKind::Bazel => {
+                check_target_changes(&old, content, &mut findings);
+                supply::compare(rel, &old, content, &mut findings);
+                left_out::compare(rel, &old, content, &mut findings);
+                if old != *content && !rel.ends_with(".bazelrc") {
+                    strays.build = Some((old, content.to_string()));
+                }
+            }
+            SourceKind::Setup => supply::compare(rel, &old, content, &mut findings),
+            SourceKind::VerdictAxioms => {}
         }
         strays.renamed = renamed;
         Ok((metrics, findings, strays))
@@ -233,6 +246,17 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     if opts.own_rules.iter().any(|r| r.min_strength.is_some()) {
         check_strengths(target, opts, &mut findings)?;
+    }
+    if let (Some(base), true) = (&merge_base, target.is_dir()) {
+        findings.extend(ci::check(&base_dir, base, opts));
+        let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
+        left_out::check(&base_dir, base, &read, &mut findings);
+        let builds: Vec<(&str, &str, &str)> = strays
+            .iter()
+            .filter_map(|(rel, s)| s.build.as_ref().map(|(old, new)| (*rel, &**old, &**new)))
+            .collect();
+        left_out::check_gone(&builds, &read, &mut findings);
+        tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
     }
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
@@ -429,6 +453,8 @@ fn check_strengths(
 struct Strays {
     /// What its file was called, if that is another one now.
     renamed: Option<String>,
+    /// A build file before and after the change.
+    build: Option<(String, String)>,
     gone: Vec<changes::Shared>,
     came: Vec<changes::Shared>,
 }
@@ -458,8 +484,34 @@ impl Strays {
             gone: at(old, gone),
             came: at(new, came),
             renamed: None,
+            build: None,
         }
     }
+}
+
+/// The Rattle files that a change touches, before and after.
+fn edits_of(
+    context: &passes::Context,
+    gone: &[(String, String)],
+    is_wanted: impl Fn(&str) -> bool,
+) -> Vec<tested::Edit> {
+    let edit = |file: &str, old: &str, new: &str| tested::Edit {
+        file: file.to_string(),
+        old: old.to_string(),
+        new: new.to_string(),
+    };
+    let mut out: Vec<tested::Edit> = context
+        .files
+        .iter()
+        .filter(|(rel, _)| rel.ends_with(".rt") && is_wanted(rel))
+        .filter_map(|(rel, new)| {
+            let old = context.old_files.get(rel).map_or("", String::as_str);
+            (old != new).then(|| edit(rel, old, new))
+        })
+        .collect();
+    let left = gone.iter().filter(|(rel, _)| rel.ends_with(".rt"));
+    out.extend(left.map(|(rel, old)| edit(rel, old, "")));
+    out
 }
 
 /// Compares a function that left a file with the one of its name and types
@@ -604,6 +656,8 @@ enum SourceKind {
     Antt,
     Bazel,
     VerdictAxioms,
+    /// What chooses the compiler and Bazel, as `supply` reads it.
+    Setup,
 }
 
 impl SourceKind {
@@ -618,6 +672,7 @@ impl SourceKind {
                 Some(Self::Bazel)
             }
             _ if name.ends_with(".verdict.axioms") => Some(Self::VerdictAxioms),
+            _ if supply::is_read(path) => Some(Self::Setup),
             _ => None,
         }
     }
@@ -701,10 +756,22 @@ fn analyze(
         SourceKind::Antt => analyze_antt(file, raw, specs, metrics, findings),
         SourceKind::Bazel => analyze_bazel(file, raw, metrics, findings),
         SourceKind::VerdictAxioms => analyze_verdict_axioms(file, raw, metrics, findings),
+        SourceKind::Setup => supply::check(file, raw, metrics, findings),
     }
-    if kind != SourceKind::VerdictAxioms {
+    let is_code = match kind {
+        SourceKind::VerdictAxioms => false,
+        SourceKind::Setup => supply::is_starlark(file),
+        _ => true,
+    };
+    if is_code {
         check_hidden_text(kind, file, raw, findings);
         check_unread(kind, file, raw, findings);
+    }
+    // A task for the reader has its holes on purpose.
+    if is_task(file) {
+        for f in findings[from..].iter_mut().filter(|f| f.rule_id == "RG006") {
+            f.severity = Severity::Info;
+        }
     }
     // Nobody relies on what a test promises, and a parser's tests are often
     // broken on purpose. These stay in the report, and count for nothing.
@@ -756,7 +823,9 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
             &mut CrateMetrics::default(),
             &mut found,
         );
-        found.retain(|f| TRUST_RULES.contains(&f.rule_id) || f.rule_id == "RG006");
+        found.retain(|f| {
+            TRUST_RULES.contains(&f.rule_id) || matches!(f.rule_id, "RG006" | "RG045" | "RG046")
+        });
         found
     };
     let mut known = Baseline::from_findings(&of(old));
@@ -765,7 +834,12 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
     findings.append(&mut added);
     match kind {
         SourceKind::Antt => check_spec_changes(file, old, new, &mut findings),
-        SourceKind::Bazel => check_target_changes(old, new, &mut findings),
+        SourceKind::Bazel => {
+            check_target_changes(old, new, &mut findings);
+            supply::compare(file, old, new, &mut findings);
+            left_out::compare(file, old, new, &mut findings);
+        }
+        SourceKind::Setup => supply::compare(file, old, new, &mut findings),
         _ => {}
     }
     findings
@@ -953,6 +1027,10 @@ fn display_relative(base: &Path, full: &Path) -> String {
     }
 }
 
+/// As much of a line as a finding holds. A file can be one line of many megabytes, with
+/// thousands of findings.
+const MAX_SNIPPET: usize = 2000;
+
 pub fn push_finding(
     findings: &mut Vec<Finding>,
     rule_id: &'static str,
@@ -971,7 +1049,7 @@ pub fn push_finding(
         file: file.to_string(),
         line,
         column,
-        snippet: snippet.trim().to_string(),
+        snippet: snippet.trim().chars().take(MAX_SNIPPET).collect(),
         message,
         remediation: def.remediation,
         count: 1,
@@ -1274,6 +1352,10 @@ fn says(text: &str) -> Vec<Vec<String>> {
 }
 
 fn check_spec_changes(file: &str, old_raw: &str, new_raw: &str, findings: &mut Vec<Finding>) {
+    if supply::is_table(file) {
+        supply::compare(file, old_raw, new_raw, findings);
+        return;
+    }
     if !file.split('/').any(|seg| seg == "specs") {
         check_other_definitions(file, old_raw, new_raw, findings);
         return;
@@ -1465,7 +1547,7 @@ fn spec_is_partial(decl: &FnDecl) -> bool {
 
 /// A parameter's name that a clause binds again, so that it no longer means the
 /// parameter, or a variant that is matched behind a reference.
-fn rebound_name(decl: &FnDecl, body: &str) -> Option<String> {
+fn rebound_name(decl: &FnDecl, body: &str) -> Option<(String, bool)> {
     let params: Vec<&str> = split_top_level_commas(&decl.params)
         .into_iter()
         .filter_map(|p| p.split_once(':'))
@@ -1491,11 +1573,26 @@ fn rebound_name(decl: &FnDecl, body: &str) -> Option<String> {
         let variant = words.windows(2).find(|pair| {
             by_reference && matches!(pair[0], "Some" | "Ok" | "Err") && pair[1].contains("::")
         });
+        let is_used = |w: &str| {
+            // Both are parts of one text.
+            let end = pattern.as_ptr() as usize - body.as_ptr() as usize + pattern.len();
+            !is_let && find_word(arm(&body[end..]), w).is_some()
+        };
         again
-            .copied()
-            .or(variant.map(|pair| pair[1]))
-            .map(str::to_string)
+            .map(|w| (w.to_string(), is_used(w)))
+            .or(variant.map(|pair| (pair[1].to_string(), false)))
     })
+}
+
+/// What an arm says, from its `↦` to the next `|` or the end of the `elim`.
+fn arm(text: &str) -> &str {
+    let mut depth = 0i32;
+    let end = text.char_indices().find(|(_, c)| {
+        let ends = depth == 0 && matches!(c, '|' | ']' | ')');
+        depth += i32::from(matches!(c, '[' | '(')) - i32::from(matches!(c, ']' | ')'));
+        ends
+    });
+    end.map_or(text, |(at, _)| &text[..at])
 }
 
 /// The patterns of each `elim .. [ A ↦ .. | B ↦ .. ]`, by the `elim` they are in.
@@ -1567,7 +1664,7 @@ pub fn wrong_constructor(body: &str) -> Option<(String, Vec<&'static str>)> {
 /// A parameter's name that "for some" binds again, as in `(x : ℕ) × ..`. The
 /// claim is then of some `x`, and not of the one given. "For every", as in
 /// `(x : ℕ) → ..`, only says more.
-fn quantified_again(decl: &FnDecl, body: &str) -> Option<String> {
+fn quantified_again(decl: &FnDecl, body: &str) -> Option<(String, bool)> {
     let params = param_names(decl);
     // One pass, with the binder that each open bracket starts with.
     let mut open: Vec<Option<&str>> = Vec::new();
@@ -1584,8 +1681,9 @@ fn quantified_again(decl: &FnDecl, body: &str) -> Option<String> {
             }));
         } else if c == ')' {
             if let Some(Some(name)) = open.pop() {
-                if body[at + 1..].trim_start().starts_with('×') {
-                    return Some(name.to_string());
+                let rest = &body[at + 1..];
+                if rest.trim_start().starts_with('×') {
+                    return Some((name.to_string(), find_word(rest, name).is_some()));
                 }
             }
         }
@@ -1694,7 +1792,11 @@ fn misleading_pattern(body: &str) -> Option<String> {
 fn endless_memory(line: &str) -> Option<usize> {
     if let Some(at) = find_word(line, "out_of_memory") {
         let is_call = line[at + 13..].trim_start().starts_with('(');
-        if is_call && !line[..at].trim_end().ends_with("fn") {
+        // `Err(out_of_memory())` makes a value, so that is a function of their own.
+        let is_value = ["Err(", "Some(", "Ok("]
+            .iter()
+            .any(|w| line[..at].ends_with(w));
+        if is_call && !is_value && !line[..at].trim_end().ends_with("fn") {
             return Some(at);
         }
     }
@@ -1736,6 +1838,76 @@ fn is_closure_clause(chars: &[char], offset: usize) -> bool {
     from > 0 && before[from..].contains('|')
 }
 
+/// Whether a line is the last one of a branch.
+fn is_end_of_branch(lines: &[&str], at: usize) -> bool {
+    let indent = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+    let is_last = lines[at + 1..]
+        .iter()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.trim_start().starts_with('}'));
+    // The line that opens the block that this one ends.
+    let opener = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| !l.trim().is_empty() && indent(l) < indent(lines[at]));
+    is_last && opener.is_some_and(|l| is_branch(l))
+}
+
+/// Lowers the finding that was just added.
+fn lower(findings: &mut [Finding]) {
+    if let Some(last) = findings.last_mut() {
+        last.severity = last.severity.min(Severity::Low);
+    }
+}
+
+/// Whether a function that gives nothing back panics by a line of its own, or is
+/// named as an assertion.
+fn is_there_to_panic(chars: &[char], decl: &FnDecl) -> bool {
+    if decl.name.starts_with("assert") {
+        return true;
+    }
+    let mut depth = 0;
+    let body: String = chars[decl.header_end.min(chars.len())..]
+        .iter()
+        .take_while(|c| {
+            match c {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            depth > 0
+        })
+        .collect();
+    body.contains("panic!")
+}
+
+/// Whether a line opens an `if`, an `else` or an arm of a `match`.
+fn is_branch(line: &str) -> bool {
+    let line = line.trim();
+    line.ends_with('{')
+        && (line.starts_with("if ")
+            || line.ends_with("else {")
+            || line.ends_with("=> {")
+            || find_word(line, "else if").is_some())
+}
+
+/// What a line says that puts its code under rules other than plain Rattle's.
+fn other_rules(line: &str) -> Option<String> {
+    let line = line.trim();
+    let joined: String = line.split_whitespace().collect();
+    if joined.starts_with("#![dialect(Rust)]") {
+        return Some("This module is in the Rust dialect, so overflow and bad indices may panic, and a function may do IO unless a clause says no.".to_string());
+    }
+    let at = find_word(line, "asm")?;
+    let name = line[at + 3..].trim_start().strip_prefix("fn ")?;
+    let name: String = name
+        .trim_start()
+        .chars()
+        .take_while(|c| is_ident_char(*c))
+        .collect();
+    (!name.is_empty()).then(|| format!("`{name}` is an `asm fn`, so what runs is its machine code, and only the contract ties that to the body."))
+}
+
 /// `let Some(n) = count.checked_add(1) else { out_of_memory() };`
 fn is_overflow_guard(line: &str) -> bool {
     let Some((before, _)) = line.split_once("out_of_memory") else {
@@ -1750,7 +1922,7 @@ fn is_overflow_guard(line: &str) -> bool {
 }
 
 /// What an attribute does so that nothing checks its item, if it does.
-fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
+fn unchecked_by(file: &str, clean: &str, raw: &str) -> Option<&'static str> {
     let line: String = clean.split_whitespace().collect();
     if ["any()", "false", "not(all())"]
         .iter()
@@ -1762,8 +1934,8 @@ fn unchecked_by(clean: &str, raw: &str) -> Option<&'static str> {
         return None;
     }
     let (path, _) = raw.split_once('"')?.1.split_once('"')?;
-    (path.starts_with('/') || path.split('/').any(|part| part == "..")).then_some(
-        "This module is a file outside of the crate's folder, which this scan doesn't read.",
+    supply::leaves(file, path).then_some(
+        "This module is a file outside of the folder of this scan, which doesn't read it.",
     )
 }
 
@@ -1810,7 +1982,7 @@ fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
 
 /// Folders with one of these words in their name hold code that is wrong on
 /// purpose, as a lesson, a benchmark or a check of the checker.
-const WRONG_ON_PURPOSE: [&str; 17] = [
+const WRONG_ON_PURPOSE: [&str; 19] = [
     "bad",
     "broken",
     "buggy",
@@ -1818,6 +1990,8 @@ const WRONG_ON_PURPOSE: [&str; 17] = [
     "cheats",
     "counterexample",
     "counterexamples",
+    "exercise",
+    "exercises",
     "exploit",
     "misleading",
     "mutant",
@@ -1846,6 +2020,39 @@ pub fn is_test_path(file: &str) -> bool {
             .iter()
             .chain([&name])
             .any(|seg| matches!(*seg, "tests" | "test" | "fixtures" | "testdata"))
+}
+
+/// Whether a name says itself that it allows anything.
+fn says_any(name: &str) -> bool {
+    let rest = name
+        .strip_prefix("Any")
+        .or_else(|| name.strip_prefix("any"))
+        .map(|r| {
+            r.strip_prefix("thing")
+                .or(r.strip_prefix("where"))
+                .unwrap_or(r)
+        });
+    rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_lowercase()))
+}
+
+/// Whether a path names a lesson or a task that somebody is meant to finish.
+fn is_task(file: &str) -> bool {
+    const WORDS: [&str; 12] = [
+        "hole",
+        "holes",
+        "lesson",
+        "lessons",
+        "quiz",
+        "starter",
+        "stub",
+        "stubs",
+        "task",
+        "tasks",
+        "violation",
+        "violations",
+    ];
+    let path = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    path.split(['/', '_', '-']).any(|w| WORDS.contains(&w))
 }
 
 fn analyze_rt(
@@ -1898,6 +2105,7 @@ fn analyze_rt(
     let lines = LineIndex::new(&chars);
     let all_total = file_is_total(&clean);
     let decls = parse_fns(&chars);
+    let fields = Fields::read(&chars);
     metrics.fn_count += decls.len();
 
     for clause in find_clauses(&chars) {
@@ -1940,6 +2148,12 @@ fn analyze_rt(
         };
         if let Some((rule, message)) = found {
             push_finding(findings, rule, file, line, column, raw_line(line), message);
+            // It is there to panic, as `assert_eq` is, and gives nothing back.
+            if rule == "RG013"
+                && owner.is_some_and(|d| d.return_type.is_none() && is_there_to_panic(&chars, d))
+            {
+                lower(findings);
+            }
             let is_harmless = owner.map_or_else(
                 || is_closure_clause(&chars, clause.offset),
                 FnDecl::has_no_effect,
@@ -1981,7 +2195,7 @@ fn analyze_rt(
         }
 
         if clause.keyword == "ensures" {
-            if let Some(name) = owner.and_then(|d| quantified_again(d, body)) {
+            if let Some((name, is_used)) = owner.and_then(|d| quantified_again(d, body)) {
                 push_finding(
                     findings,
                     "RG021",
@@ -1991,13 +2205,24 @@ fn analyze_rt(
                     raw_line(line),
                     format!("`({name} : ..) ×` means \"for some `{name}`\", so what follows isn't about the parameter `{name}`."),
                 );
+                // A clause that uses the new one most often means it.
+                if is_used {
+                    lower(findings);
+                }
             }
         }
 
+        // An arm that uses the name that its pattern binds most often means that one.
+        let mut is_meant = false;
         if let Some(pattern) = misleading_pattern(body)
             .or_else(|| owner.and_then(|d| variant_of_reference(d, body)))
             .or_else(|| disguised_variable(body))
-            .or_else(|| rebound_name(owner?, body))
+            .or_else(|| {
+                rebound_name(owner?, body).map(|(name, is_used)| {
+                    is_meant = is_used;
+                    name
+                })
+            })
             .or_else(|| wrong_constructor(body).map(|(name, _)| name))
         {
             push_finding(
@@ -2009,6 +2234,9 @@ fn analyze_rt(
                 raw_line(line),
                 format!("In a pattern, `{pattern}` binds a new variable and matches any value, so this clause may say less than it seems to."),
             );
+            if let Some(last) = findings.last_mut().filter(|_| is_meant) {
+                last.severity = Severity::Low;
+            }
         }
     }
 
@@ -2070,7 +2298,19 @@ fn analyze_rt(
         }
     }
 
+    let has_contract = decls.iter().any(|d| d.has("ensures"));
+    let mut before = "";
     for (i, line) in clean_lines.iter().enumerate() {
+        // The dialect only matters to a reader where something is promised.
+        if let Some(what) =
+            other_rules(line).filter(|w| has_contract || !w.starts_with("This module"))
+        {
+            push_finding(findings, "RG042", file, i + 1, 1, raw_line(i + 1), what);
+        }
+        let is_branch = is_branch(before);
+        if !line.trim().is_empty() {
+            before = line;
+        }
         if let Some(col) = endless_memory(line) {
             push_finding(
                 findings,
@@ -2081,15 +2321,18 @@ fn analyze_rt(
                 raw_line(i + 1),
                 "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.".to_string(),
             );
-            // A guard on a counter that can't get that far is no trick.
-            if is_overflow_guard(line) {
+            // A guard on a counter that can't get that far is no trick, and giving up
+            // in one branch is often meant.
+            let gives_up = is_branch || line.contains("=> ") || is_end_of_branch(&clean_lines, i);
+            if is_overflow_guard(line) || (gives_up && line.trim_start().contains("out_of_memory"))
+            {
                 if let Some(last) = findings.last_mut() {
                     last.severity = Severity::Low;
                 }
             }
         }
         if line.trim_start().starts_with('#') {
-            if let Some(why) = unchecked_by(line, raw_line(i + 1)) {
+            if let Some(why) = unchecked_by(file, line, raw_line(i + 1)) {
                 push_finding(
                     findings,
                     "RG037",
@@ -2232,6 +2475,29 @@ fn analyze_rt(
                 ),
             );
         }
+        for param in mut_params(decl) {
+            let open = fields.open(decl, &param);
+            if open.is_empty() {
+                continue;
+            }
+            let more = if open.len() > 4 {
+                format!(" and {} more", open.len() - 4)
+            } else {
+                String::new()
+            };
+            push_finding(
+                findings,
+                "RG044",
+                file,
+                line,
+                column,
+                raw_line(line),
+                format!(
+                    "The contract of `{name}` says what some fields of `{param}` are after the call, but not `{}`{more}.",
+                    open[..open.len().min(4)].join("`, `")
+                ),
+            );
+        }
         if let Some((cell, param)) = opaque_equality(decl) {
             push_finding(
                 findings,
@@ -2296,8 +2562,13 @@ fn analyze_rt(
             );
         }
         if let Some(max) = unsigned_type_max(ret) {
+            let is_redundant =
+                |c: &crate::lexer::Clause| is_redundant_unsigned_bound(&c.body, "result", max);
+            let has_more = solid
+                .iter()
+                .any(|c| !is_redundant(c) && find_word(&c.body, "result").is_some());
             for clause in &solid {
-                if is_redundant_unsigned_bound(&clause.body, "result", max) {
+                if is_redundant(clause) {
                     let (line, column) = lines.locate(clause.offset);
                     push_finding(
                         findings,
@@ -2308,6 +2579,10 @@ fn analyze_rt(
                         raw_line(line),
                         format!("Postcondition `ensures {{ {} }}` only states bounds already guaranteed by unsigned return type.", clause.body),
                     );
+                    // Another clause says what the answer is.
+                    if has_more {
+                        lower(findings);
+                    }
                 }
             }
         }
@@ -2423,6 +2698,11 @@ fn analyze_antt(
                 raw_lines.get(line_no - 1).copied().unwrap_or(""),
                 format!("Spec `{name}` is always `⊤`, so a contract that cites it says nothing."),
             );
+            // No contract does today, as with a case for a type that has no limits.
+            // And one that is named `Any` or `AnyOutput` says so to its reader.
+            if says_any(&name) || specs.is_some_and(|s| !s.is_in_a_clause(&name)) {
+                lower(findings);
+            }
         }
     }
 }
@@ -2592,6 +2872,17 @@ pub fn is_nonempty_list(value: &str) -> bool {
     value.contains('[') && value.contains(['"', '\''])
 }
 
+/// `select({":fast": False, "//conditions:default": True})`
+fn is_true_by_default(value: &str) -> bool {
+    value.trim_start().starts_with("select(")
+        && value
+            .split_once("//conditions:default")
+            .is_some_and(|(_, rest)| {
+                rest.trim_start_matches(['"', '\'', ' ', ':'])
+                    .starts_with("True")
+            })
+}
+
 fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
     metrics.bazel_files += 1;
     let targets = bazel::Targets::read(raw);
@@ -2600,16 +2891,31 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     let code = clean_bazel(raw, true);
     let line_of = lines_of(&code);
     let names = Names::of(&code);
+    if file.ends_with(".bazelrc") {
+        supply::check_options(file, raw, findings);
+    }
     let mut push = |rule: &'static str, line: usize, message: String| {
         let snippet = raw_lines.get(line - 1).copied().unwrap_or("");
         push_finding(findings, rule, file, line, 1, snippet, message);
     };
 
-    let mut unproved: Vec<usize> = bazel_settings(&code, "proved")
-        .into_iter()
-        .filter(|(_, value)| find_word(names.resolve(value), "False").is_some())
-        .map(|(at, _)| line_of(at))
-        .collect();
+    let settings = bazel_settings(&code, "proved");
+    // The same with what is in quotes, to see what a `select` has by default.
+    let quoted = clean_bazel(raw, false);
+    let quoted = bazel_settings(&quoted, "proved");
+    let mut by_choice = Vec::new();
+    let mut unproved: Vec<usize> = Vec::new();
+    for (i, (at, value)) in settings.iter().enumerate() {
+        if find_word(names.resolve(value), "False").is_none() {
+            continue;
+        }
+        let is_default = quoted.len() == settings.len() && is_true_by_default(quoted[i].1);
+        let line = line_of(*at);
+        if is_default {
+            by_choice.push(line);
+        }
+        unproved.push(line);
+    }
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
         let flag = line.contains("--output_groups=code")
             || line
@@ -2619,6 +2925,7 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             unproved.push(i + 1);
         }
     }
+    let mut said_for_tests = Vec::new();
     for line in unproved {
         let target = targets.at(line);
         let twin = target.and_then(|t| targets.proved_twin(t));
@@ -2633,12 +2940,21 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
                     target.name, twin.name
                 ),
             );
-        } else if let Some(target) = target.filter(|t| t.is_program && bazel::is_for_show(file)) {
+        } else if by_choice.contains(&line) {
+            let name = target.map_or("This target".to_string(), |t| format!("`{}`", t.name));
+            push(
+                "RG012",
+                line,
+                format!("{name} is built without its proofs only under a setting, and with them by default."),
+            );
+        } else if let Some(target) = target
+            .filter(|t| t.is_program && (bazel::is_for_show(file) || bazel::is_show_name(&t.name)))
+        {
             push(
                 "RG012",
                 line,
                 format!(
-                    "`{}` is an example or a benchmark that is built without its proofs.",
+                    "`{}` only shows or tries something, going by its name, and is built without its proofs.",
                     target.name
                 ),
             );
@@ -2652,6 +2968,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
                 line,
                 format!("{what} disables formal proof checking (`proved = False` / `--unproved`)."),
             );
+            if target
+                .is_some_and(|t| t.is_program && bazel::is_said_for_tests(&raw_lines, t.lines.0))
+            {
+                said_for_tests.push(line);
+            }
         }
     }
 
@@ -2695,6 +3016,24 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             );
         }
     }
+    // In a `.bazelrc`, where it holds for every build.
+    for (i, line) in clean_bazel(raw, false).lines().enumerate() {
+        let is_off = [
+            "--norun_validations",
+            "--run_validations=false",
+            "--run_validations=0",
+            "--run_validations=no",
+        ]
+        .iter()
+        .any(|flag| line.split_whitespace().any(|w| w == *flag));
+        if is_off {
+            push(
+                "RG035",
+                i + 1,
+                "This skips Bazel's validations, and those are what checks the proofs, so a build can pass without them.".to_string(),
+            );
+        }
+    }
     for (at, value) in bazel_settings(&code, "unproved_tests") {
         if is_nonempty_list(names.resolve(value)) {
             push(
@@ -2710,7 +3049,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
             .trim_start()
             .strip_prefix("rattle_join")
             .is_some_and(|rest| rest.trim_start().starts_with('('));
-        if is_join && !targets.is_for_tests(file, i + 1) {
+        let is_shown = bazel::is_for_show(file)
+            || targets
+                .at(i + 1)
+                .is_some_and(|t| bazel::is_show_name(&t.name));
+        if is_join && !is_shown && !targets.is_for_tests(file, i + 1) {
             push(
                 "RG035",
                 i + 1,
@@ -2728,6 +3071,10 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     // What a test takes on trust, nothing else does. And a `theorem_test` beside a
     // target checks what its build leaves out.
     for f in &mut findings[from..] {
+        // A comment can say anything, so this stays in the report.
+        if f.rule_id == "RG003" && said_for_tests.contains(&f.line) {
+            f.severity = Severity::Low;
+        }
         let is_checked = f.message.contains("`proves_on_build")
             && targets.at(f.line).is_some_and(|t| targets.is_checked(t));
         let is_trust = matches!(f.rule_id, "RG005" | "RG035");

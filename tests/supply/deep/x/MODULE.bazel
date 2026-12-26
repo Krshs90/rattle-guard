@@ -1,0 +1,4 @@
+local_path_override(
+    module_name = "rattle",
+    path = "../../third_party/rattle/rattle",
+)

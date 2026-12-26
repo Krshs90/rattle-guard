@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from this script. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Fool the proof: a game about weak contracts</title>
+  <meta name="description" content="Rattle proves that code meets its contract. In each level, find a wrong answer that the contract still accepts. A free game in the browser." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/play/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Fool the proof: a game about weak contracts" />
+  <meta property="og:description" content="Rattle proves that code meets its contract. In each level, find a wrong answer that the contract still accepts. A free game in the browser." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/play/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/play/card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Game
+    </nav>
+    <article class="play">
+      <h1>Fool the proof</h1>
+      <p class="play-lead">A proof shows that code does what its contract says. If the contract says too little, wrong code passes too. Each function below would be proved, so find an answer that is wrong and still fits. Then fix the contracts yourself.</p>
+      <div id="play"><noscript><p>The game needs JavaScript. It runs in your browser and sends nothing.</p></noscript></div>
+    </article>
+    <script type="module" src="play.js"></script>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>
