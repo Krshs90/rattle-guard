@@ -3,12 +3,14 @@ import {
   isLeftOut,
   readSettings,
   TOOL_VERSION,
+  TOOLS,
   auditFiles,
   badgeMarkdown,
   isScannablePath,
   toSarif,
 } from "./engine.js";
 import { readFirst, shorten } from "./digest.js";
+import { compilerIn, labelSvg } from "./label.js";
 import { linkedContract, startLab } from "./lab.js";
 import { startTour } from "./tour.js";
 import { AI_CHEATED as BUILTIN_AI_CHEATED, VERIFIED as BUILTIN_CLEAN } from "./examples.js";
@@ -18,6 +20,18 @@ const CLEAN_SANDBOX = {
   "BUILD.bazel": BUILTIN_CLEAN["BUILD.bazel"],
   "proofs/lib.antt": BUILTIN_CLEAN["proofs/Lib.antt"],
 };
+
+// A report that also knows which Rattle the files ask for.
+const audit = (files, target, ...more) => ({ ...auditFiles(files, target, ...more), compiler: compilerIn(files, TOOLS) });
+
+function save(text, type, name) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = el("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -284,20 +298,35 @@ function renderReport(mount, fullReport, state) {
     type: "button",
     className: "btn-secondary",
     textContent: "SARIF",
-    onClick: () => {
-      const blob = new Blob([toSarif(report)], { type: "application/sarif+json" });
-      const url = URL.createObjectURL(blob);
-      const a = el("a", { href: url, download: "rattle-guard.sarif" });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    },
+    onClick: () => save(toSarif(report), "application/sarif+json", "rattle-guard.sarif"),
   });
+
+  // The proof facts of the project, as a picture that a README can show.
+  const facts = el("div", { className: "facts-card", hidden: true });
+  const factsBtn = report.compiler && !report.isPartial ? el("button", {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Proof Facts",
+    "aria-expanded": "false",
+    onClick: (e) => {
+      if (!facts.firstChild) {
+        const svg = labelSvg(report, report.target, report.compiler);
+        facts.append(
+          el("img", { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, width: "340", alt: `The proof facts of ${report.target}, with the numbers from this report` }),
+          el("div", {}, [
+            el("p", { textContent: "What this project's files say of its proofs, on one card. Save it, and add it to a README or a release." }),
+            el("button", { type: "button", className: "btn-primary", textContent: "Save as SVG", onClick: () => save(svg, "image/svg+xml", "proof-facts.svg") }),
+          ]),
+        );
+      }
+      facts.hidden = !facts.hidden;
+      e.currentTarget.setAttribute("aria-expanded", String(!facts.hidden));
+    },
+  }) : null;
 
   const toolbar = el("div", { className: "report-toolbar" }, [
     filterStrip,
-    el("div", { className: "action-row" }, [copyLinkBtn, ...(report.isPartial ? [] : [copyBtn]), sarifBtn]),
+    el("div", { className: "action-row" }, [copyLinkBtn, ...(report.isPartial ? [] : [copyBtn]), ...(factsBtn ? [factsBtn] : []), sarifBtn]),
   ]);
 
   const first = report.findings.length > 3 ? readFirst(report.findings) : [];
@@ -314,7 +343,7 @@ function renderReport(mount, fullReport, state) {
     ? `The score is about the ${report.coveredPct}% of public functions that have a contract. The rest promise nothing, so there is no grade.`
     : report.trustScore === null && !report.notParsed.length ? "There is no score, since no public function here has a contract." : null;
   const badgeNote = report.badgeNote ? el("p", { className: "badge-warning", role: "alert", textContent: report.badgeNote }) : null;
-  const card = el("div", { className: "report-card" }, [badgeNote, header, kpiGrid, coverNote && el("p", { className: "status-line", textContent: coverNote }), readFirstList, toolbar].filter(Boolean));
+  const card = el("div", { className: "report-card" }, [badgeNote, header, kpiGrid, coverNote && el("p", { className: "status-line", textContent: coverNote }), readFirstList, toolbar, facts].filter(Boolean));
 
   const visible =
     state.filter === "all"
@@ -393,12 +422,12 @@ function showBuiltin(kind) {
   showcaseGrid.hidden = true;
   auditResults.hidden = false;
   if (kind === "clean") {
-    const r = auditFiles(BUILTIN_CLEAN, "examples/verified_bytes");
+    const r = audit(BUILTIN_CLEAN, "examples/verified_bytes");
     setStatus("Showing built-in clean example crate.");
     renderReport(auditResults, r, auditorState);
   } else {
-    const r = auditFiles(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
-    setStatus("Showing built-in AI-cheated example crate (19 of the 38 rules triggered).");
+    const r = audit(BUILTIN_AI_CHEATED, "examples/ai_cheated_crate");
+    setStatus(`Showing built-in AI-cheated example crate (${new Set(r.findings.map((f) => f.ruleId)).size} of the ${RULES.length} rules triggered).`);
     renderReport(auditResults, r, auditorState);
   }
 }
@@ -520,7 +549,7 @@ async function auditGithub(slug, say) {
     throw new Error(`${slug} has no Rattle code that this can read. Its ${read} file(s) with such names belong to something else, so there is no score.`);
   }
 
-  const report = auditFiles(filesMap, slug, settings);
+  const report = audit(filesMap, slug, settings);
   // A score for some of the files must not pass for the repository's.
   const isPartial = read < sources.length || treeData.truncated;
   report.isPartial = isPartial;
