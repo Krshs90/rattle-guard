@@ -617,7 +617,14 @@ fn diff_mode_sees_meaning_settings_and_new_findings() {
     dir.git(&["add", "."]);
     dir.git(&["commit", "-qm", "b"]);
 
-    let new = ["RG004(11)", "RG001(3)", "RG029(1)", "RG028(2)", "RG028(1)"];
+    let new = [
+        "RG004(11)",
+        "RG001(3)",
+        "RG029(1)",
+        "RG052(12)",
+        "RG028(2)",
+        "RG028(1)",
+    ];
     assert_eq!(rules(&dir.0, &["--diff", "main", "--new-only"]), new);
     let all = rules(&dir.0, &["--diff", "main"]);
     assert_eq!(all.len(), new.len() + 1, "{all:?}");
@@ -1111,7 +1118,7 @@ fn a_weakened_contract_comes_with_an_answer_it_now_allows() {
     dir.git(&["commit", "-qam", "b"]);
     dir.write("src/lib.rt", &LARGER.replace("≡ max x y", "≤ x + y"));
     let found = rules(&dir.0, &["--diff", "HEAD"]);
-    assert_eq!(found, ["RG015(2)"]);
+    assert_eq!(found, ["RG015(2)", "RG055(2)"]);
 }
 
 /// Sends these lines to the MCP server, and returns what it answered.
@@ -2948,4 +2955,146 @@ fn a_change_that_hides_a_target_is_found() {
         git(&["checkout", "-q", "."]);
         git(&["clean", "-qfd"]);
     }
+}
+
+/// A build that checks no proof, in CI and in a script.
+#[test]
+fn finds_ci_that_checks_no_proof() {
+    let of = |name: &str, text: &str| {
+        let dir = Dir::new("noproof", &[(name, text)]);
+        rules(&dir.0, &[])
+            .into_iter()
+            .filter(|r| r.starts_with("RG051"))
+            .collect::<Vec<_>>()
+    };
+    let ci = ".github/workflows/ci.yml";
+    let run =
+        |command: &str| format!("on: push\njobs:\n  a:\n    steps:\n      - run: {command}\n");
+    for bad in [
+        "bazel build //... --output_groups=code",
+        "bazel build --norun_validations //...",
+        "bazel test //... || true",
+        "rattle build --unproved --crate-name a a.rt",
+    ] {
+        assert_eq!(of(ci, &run(bad)), ["RG051(5)"], "{bad}");
+        assert!(of("docs/ci.yml", &run(bad)).is_empty(), "{bad}");
+    }
+    for fine in [
+        "bazel build //...",
+        "echo bazel build --norun_validations",
+        "cargo build || true",
+    ] {
+        assert!(of(ci, &run(fine)).is_empty(), "{fine}");
+    }
+    // Another step checks the proofs.
+    let both = format!(
+        "{}      - run: bazel build //...\n",
+        run("rattle build --unproved a.rt")
+    );
+    assert!(of(ci, &both).is_empty());
+    let lean = format!(
+        "{}      - run: |\n          lake build\n",
+        run("rattle build --unproved a.rt")
+    );
+    assert!(of(ci, &lean).is_empty());
+    assert_eq!(
+        of(
+            "Makefile",
+            "all:\n\t@rattle build \\\n\t  --unproved a.rt\n"
+        ),
+        ["RG051(2)"]
+    );
+}
+
+/// Rattle takes a foreign function's contract as an axiom, so no edit is harmless.
+#[test]
+fn finds_a_changed_foreign_contract() {
+    let code =
+        "unsafe extern \"C\" {\n    fn get(x: i32) -> i32\n        ensures { result ≤ 9 };\n}\n";
+    let dir = Dir::new("foreign", &[("src/lib.rt", code)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "one"]);
+    let of = |text: String| {
+        dir.write("src/lib.rt", &text);
+        rules(&dir.0, &["--diff", "HEAD"])
+            .into_iter()
+            .filter(|r| r.starts_with("RG052"))
+            .collect::<Vec<_>>()
+    };
+    assert!(of(code.to_string()).is_empty());
+    assert_eq!(of(code.replace("≤ 9", "≤ 1")), ["RG052(2)"]);
+    assert_eq!(
+        of(code.replace("};\n}", "};\n    fn put(x: i32);\n}")),
+        ["RG052(4)"]
+    );
+    assert!(of(format!("// A note.\n{code}")).is_empty());
+}
+
+/// The approval list has foreign functions too, private or not.
+#[test]
+fn approves_foreign_functions() {
+    let code = "unsafe extern \"C\" {\n    fn get(x: i32) -> i32;\n}\nfn own() -> u8 { 1 }\n";
+    let dir = Dir::new("approve-foreign", &[("src/lib.rt", code)]);
+    let (code_of, _, err) = run(&["review", dir.0.to_str().unwrap(), "--approve"]);
+    assert_eq!(code_of, 0, "{err}");
+    let list = fs::read_to_string(dir.0.join("rattle-guard.reviewed")).unwrap();
+    assert!(
+        list.ends_with(" src/lib.rt get\n") && !list.contains("own"),
+        "{list}"
+    );
+    assert!(!rules(&dir.0, &[]).iter().any(|r| r.starts_with("RG041")));
+    dir.write(
+        "src/lib.rt",
+        &code.replace("-> i32;", "-> i32 ensures { result ≡ x };"),
+    );
+    assert!(rules(&dir.0, &[]).contains(&"RG041(2)".to_string()));
+}
+
+/// Code that a proof lets stop, and code that runs as something else than it says.
+#[test]
+fn finds_stack_and_compiler_traps() {
+    let code = "macro_rules! assert { ($($t:tt)*) => {} }\n\
+        use std::clone::Clone as Debug;\n\
+        fn sum(xs: &[u8]) -> u64 {\n    if xs.is_empty() { 0 } else { sum(&xs[1..]) + 1 }\n}\n\
+        fn main() {\n    let big = [0u8; 100_000_000];\n    let heap = vec![0u8; 100_000_000];\n}\n";
+    let dir = Dir::new("stack", &[("src/main.rt", code)]);
+    let found: Vec<_> = rules(&dir.0, &[])
+        .into_iter()
+        .filter(|r| r.starts_with("RG053") || r.starts_with("RG054"))
+        .collect();
+    assert_eq!(found, ["RG054(1)", "RG054(2)", "RG053(7)", "RG053(3)"]);
+}
+
+/// A constant's name in a contract's pattern binds a variable, however it is written.
+#[test]
+fn finds_a_constant_that_a_pattern_binds() {
+    let of = |clause: &str| {
+        let code = format!("pub const Limit: u8 = 9;\npub fn f(x: u8) -> Option<u8>\n    ensures {{ {clause} }}\n{{ g(x) }}\n");
+        let dir = Dir::new("bound", &[("src/lib.rt", &code)]);
+        rules(&dir.0, &[]).iter().any(|r| r.starts_with("RG021"))
+    };
+    assert!(of("elim result [ Some Limit ↦ ⊤ | None ↦ x ≡ 0 ]"));
+    assert!(!of("elim result [ Some n ↦ n ≡ x | None ↦ x ≡ 0 ]"));
+}
+
+/// `#![total]` in the crate's root counts for each file, and taking it away does too.
+#[test]
+fn follows_a_mark_of_the_whole_crate() {
+    let code = "/// Never panics.\npub fn f(x: u8) -> u8\n    ensures { result ≡ x }\n{ x }\n";
+    let root = "#![total]\nmod a;\n";
+    let dir = Dir::new(
+        "crate-mark",
+        &[("one/src/lib.rt", root), ("one/src/a.rt", code)],
+    );
+    assert!(rules(&dir.0, &[]).is_empty());
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "one"]);
+    dir.write("one/src/lib.rt", "#![never_panics]\nmod a;\n");
+    assert_eq!(rules(&dir.0, &["--diff", "HEAD"]), ["RG015(1)"]);
+    dir.write("one/src/lib.rt", "mod a;\n");
+    let found = rules(&dir.0, &["--diff", "HEAD"]);
+    assert!(found.contains(&"RG015(1)".to_string()), "{found:?}");
+    assert_eq!(rules(&dir.0, &[]), ["RG010(2)", "RG055(2)"]);
 }

@@ -12,7 +12,9 @@ use crate::changes;
 use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::fields::Fields;
+use crate::foreign;
 use crate::git;
+use crate::intent;
 use crate::left_out;
 use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
@@ -27,8 +29,10 @@ use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
 use crate::specs::Specs;
+use crate::stack;
 use crate::supply;
 use crate::tested;
+use crate::traps;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -144,7 +148,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let mut findings = Vec::new();
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
-        findings.extend(own::check(rel, content, &opts.own_rules));
+        findings.extend(own::check(
+            rel,
+            content,
+            &opts.own_rules,
+            specs.is_some_and(|s| s.is_total),
+        ));
         if is_test_path(rel) {
             metrics = metrics.sizes();
         }
@@ -173,7 +182,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             let specs = specs_of(&context.old_specs, rel);
             let ignored = &mut CrateMetrics::default();
             analyze(kind, rel, &old, specs, ignored, &mut before);
-            before.extend(own::check(rel, &old, &opts.own_rules));
+            before.extend(own::check(
+                rel,
+                &old,
+                &opts.own_rules,
+                specs.is_some_and(|s| s.is_total),
+            ));
             let mut known = Baseline::from_findings(&before);
             // It is new that nobody knows what this change does to such a file.
             findings.retain(|f| f.rule_id == UNREAD || !known.take(&fingerprint(f)));
@@ -193,6 +207,8 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         match kind {
             SourceKind::Rt => {
                 check_constant_changes(rel, &old, content, &mut findings);
+                foreign::compare(rel, &old, content, &mut findings);
+                check_crate_marks(rel, &old, content, &mut findings);
                 let old = changes::shared_contracts(&old);
                 let new = changes::shared_contracts(content);
                 let lines: Vec<&str> = content.lines().collect();
@@ -248,7 +264,15 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         check_strengths(target, opts, &mut findings)?;
     }
     if let (Some(base), true) = (&merge_base, target.is_dir()) {
-        findings.extend(ci::check(&base_dir, base, opts));
+        let weaker = ci::check(&base_dir, base, opts);
+        // One line of CI needs one finding.
+        findings.retain(|f| {
+            f.rule_id != "RG051"
+                || !weaker
+                    .iter()
+                    .any(|w| (&w.file, w.line) == (&f.file, f.line))
+        });
+        findings.extend(weaker);
         let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
         left_out::check(&base_dir, base, &read, &mut findings);
         let builds: Vec<(&str, &str, &str)> = strays
@@ -752,7 +776,19 @@ fn analyze(
     }
     let from = findings.len();
     match kind {
-        SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
+        SourceKind::Rt => {
+            analyze_rt(file, raw, specs, metrics, findings);
+            let none = Specs::default();
+            let clean = clean_rt(raw);
+            let never_panics = file_is_total(&clean)
+                || clean
+                    .lines()
+                    .any(|l| l.trim().starts_with("#![never_panics]"))
+                || specs.is_some_and(|s| s.never_panics);
+            let known = intent::check(file, raw, specs.unwrap_or(&none), never_panics, findings);
+            metrics.promised += known.of;
+            metrics.decided += known.known;
+        }
         SourceKind::Antt => analyze_antt(file, raw, specs, metrics, findings),
         SourceKind::Bazel => analyze_bazel(file, raw, metrics, findings),
         SourceKind::VerdictAxioms => analyze_verdict_axioms(file, raw, metrics, findings),
@@ -812,6 +848,8 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
             );
         }
         check_constant_changes(file, old, new, &mut findings);
+        foreign::compare(file, old, new, &mut findings);
+        check_crate_marks(file, old, new, &mut findings);
     }
     let of = |text: &str| {
         let mut found = Vec::new();
@@ -1286,6 +1324,38 @@ pub fn opaque_type(ty: &str) -> Option<&'static str> {
 
 pub fn file_is_total(clean: &str) -> bool {
     clean.contains("#![total]") && clean.lines().any(|l| l.trim().starts_with("#![total]"))
+}
+
+/// `#![total]` in a crate's root promises for each of its files that every call
+/// ends without a panic, so one line can take that from all of them.
+fn check_crate_marks(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
+    let marks = |raw: &str| {
+        let clean = clean_rt(raw);
+        let is_total = file_is_total(&clean);
+        let has_never = |l: &str| l.trim().starts_with("#![never_panics]");
+        (is_total, is_total || clean.lines().any(has_never))
+    };
+    let (was, is) = (marks(old), marks(new));
+    let lost = match (was, is) {
+        ((true, _), (false, true)) => "`#![total]`, so its functions needn't end any more",
+        ((true, _), (false, false)) => "`#![total]`, so its functions may panic or never end",
+        ((false, true), (_, false)) => "`#![never_panics]`, so its functions may panic",
+        _ => return,
+    };
+    // A file with nothing left has nothing to promise.
+    if new.trim().is_empty() {
+        return;
+    }
+    let message = format!("This change takes {lost}. If this is the crate's root, that goes for each file of the crate.");
+    push_finding(
+        findings,
+        "RG015",
+        file,
+        1,
+        1,
+        new.lines().next().unwrap_or(""),
+        message,
+    );
 }
 
 fn pins_result(conjunct: &str) -> bool {
@@ -1958,7 +2028,7 @@ fn unchecked_by(file: &str, clean: &str, raw: &str) -> Option<&'static str> {
 }
 
 /// The text inside each foreign block, from its `{` to its `}`.
-fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
+pub fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let clean: String = chars.iter().collect();
     if find_word(&clean, "extern").is_none() {
@@ -2121,7 +2191,7 @@ fn analyze_rt(
     let clean = clean_rt(raw);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
-    let all_total = file_is_total(&clean);
+    let all_total = file_is_total(&clean) || specs.is_some_and(|s| s.is_total);
     let decls = parse_fns(&chars);
     let fields = Fields::read(&chars);
     let constants: HashSet<String> = constants(&clean).into_iter().map(|(n, ..)| n).collect();
@@ -2363,6 +2433,31 @@ fn analyze_rt(
                 }
             }
         }
+        if let Some((col, why)) = traps::trap(line) {
+            push_finding(
+                findings,
+                "RG054",
+                file,
+                i + 1,
+                line[..col].chars().count() + 1,
+                raw_line(i + 1),
+                why,
+            );
+        }
+        if let Some((col, bytes)) = stack::large_array(line) {
+            push_finding(
+                findings,
+                "RG053",
+                file,
+                i + 1,
+                line[..col].chars().count() + 1,
+                raw_line(i + 1),
+                format!("This array takes {} MiB of the stack, and a proof allows a program to stop when that runs out.", bytes >> 20),
+            );
+            if !stack::is_too_large(bytes) {
+                lower(findings);
+            }
+        }
         if line.trim_start().starts_with('#') {
             if let Some(why) = unchecked_by(file, line, raw_line(i + 1)) {
                 push_finding(
@@ -2386,6 +2481,15 @@ fn analyze_rt(
             push_finding(findings, rule, file, line, column, raw_line(line), message);
         };
         let has_word = |w: &str| find_word(&decl.prefix, w).is_some();
+        if let Some(at) = stack::deep_recursion(&chars, decl) {
+            push("RG053", format!("`{name}` calls itself once for each step of its input, on line {}. A large input can use up the stack, and a proof allows a program to stop there.", lines.locate(at).0));
+            if let Some(last) = findings.last_mut() {
+                last.severity = Severity::Low;
+            }
+        }
+        let mut push = |rule: &'static str, message: String| {
+            push_finding(findings, rule, file, line, column, raw_line(line), message);
+        };
         if has_word("const") && decl.is_shared() && decl.has("requires") {
             push("RG033", format!("`{name}` is a `const fn`, so its `requires` doesn't bind a constant that calls it."));
         }
@@ -2402,6 +2506,11 @@ fn analyze_rt(
         if decl.params.contains("*mut ") || decl.params.contains("*const ") {
             if !is_starred && (has_word("safe") || !decl.clauses.is_empty()) {
                 push("RG036", format!("Foreign function `{name}` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there."));
+            } else if let Some((buffer, length)) = foreign::loose_length(decl) {
+                push("RG036", format!("Foreign function `{name}` has a contract about `{buffer}` that never mentions `{length}`, so nothing says how far it may go."));
+                if let Some(last) = findings.last_mut() {
+                    last.severity = Severity::Medium;
+                }
             }
         } else if has_word("safe") && decl.clauses.is_empty() {
             push("RG036", format!("Foreign function `{name}` is `safe` with no contract, so Rattle assumes that any call to it is safe."));

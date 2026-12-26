@@ -126,6 +126,7 @@ pub fn check(target: &Path, opts: &ScanOptions, reviewed: &Reviewed) -> io::Resu
         let what = match reviewed.state(&contract) {
             State::Read => continue,
             State::Changed => "says something else than when someone last approved it",
+            State::New if contract.is_foreign => "is taken on trust, and nobody approved it yet",
             State::New => "has a contract that nobody approved yet",
         };
         push_finding(
@@ -135,7 +136,15 @@ pub fn check(target: &Path, opts: &ScanOptions, reviewed: &Reviewed) -> io::Resu
             contract.line,
             1,
             &contract.head,
-            format!("Public function `{}` {what}.", contract.name),
+            format!(
+                "{} `{}` {what}.",
+                if contract.is_foreign {
+                    "Foreign function"
+                } else {
+                    "Public function"
+                },
+                contract.name
+            ),
         );
     }
     Ok(out)

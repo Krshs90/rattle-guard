@@ -365,7 +365,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.12.0
+      - uses: Krshs90/rattle-guard@v0.13.0
         with:
           fail-on: "high"
           comment: "true"
@@ -395,7 +395,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.12.0
+      - uses: Krshs90/rattle-guard@v0.13.0
         with:
           badge: "true"
           min-score: "0"

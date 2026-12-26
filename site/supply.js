@@ -4,6 +4,60 @@
 const HOME = "anthropics/rattle";
 const LOW = "low";
 
+const SCRIPTS = ["Makefile", "GNUmakefile", "makefile", "Justfile", "justfile", ".justfile"];
+
+// Whether a path ends as the settings of a CI service do.
+const isCiName = (name, folders) =>
+  (/\.ya?ml$/.test(name) && folders.at(-1) === "workflows" && folders.at(-2) === ".github") ||
+  [".gitlab-ci.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile"].includes(name) ||
+  (name === "config.yml" && folders.at(-1) === ".circleci") ||
+  (name === "pipeline.yml" && folders.at(-1) === ".buildkite");
+
+// Flags with which a build proves nothing.
+const PROOFS_OFF = [
+  "--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no",
+  "--output_groups=code", "--unproved",
+];
+
+// The builds of a script that prove nothing, or that pass whatever they find, if
+// it has no other that checks the proofs.
+function checkScript(file, lines, tools, push) {
+  const folders = file.split(/[/\\]/);
+  const isCi = isCiName(folders.pop(), folders);
+  const found = [];
+  let command = "";
+  let start = 0;
+  for (const [i, raw] of lines.entries()) {
+    if (command === "") start = i + 1;
+    let line = tools.trim(raw);
+    if (line.startsWith("#") || line.startsWith("//")) line = "";
+    if (line.includes(" #")) line = line.slice(0, line.indexOf(" #"));
+    line = tools.wordsOf(line).join(" ").replace(/^- /, "").replace(/^run: /, "").replace(/^[@ ]+/, "");
+    // A command goes on after a backslash.
+    if (line.endsWith("\\")) {
+      command += `${line.slice(0, -1)} `;
+      continue;
+    }
+    const whole = command + line;
+    command = "";
+    const words = tools.wordsOf(whole).map((w) => w.replace(/^["';()`]+|["';()`]+$/g, ""));
+    const builds = (isTool, steps) => words.some((w, n) => isTool(w.split("/").pop()) && steps.includes(words[n + 1]));
+    const isBazel = builds((w) => ["bazel", "bazelisk", "$(BAZEL", "$BAZEL", "${BAZEL}"].includes(w), ["build", "test"]);
+    // Lean or AnTT by itself checks proofs too.
+    const isProver = (w) => ["lake", "lean", "antt"].includes(w.split("/").pop());
+    if (isProver(words[0] ?? "") || words.some((w, n) => n > 0 && isProver(w) && ["&&", "env", "timeout", "exec"].includes(words[n - 1]))) return;
+    if (["echo", "name:", "printf"].includes(words[0]) || !(isBazel || builds((w) => w === "rattle", ["build"]))) continue;
+    const flag = PROOFS_OFF.find((f) => words.includes(f));
+    const end = isCi && ["|| true", "|| :", "|| exit 0"].find((e) => whole.includes(e));
+    if (flag) found.push([start, `With \`${flag}\`, this builds without checking a proof, and nothing else in this file checks them.`]);
+    else if (!isBazel) continue;
+    else if (end) found.push([start, `After \`${end}\`, this passes even if a proof fails, and nothing else in this file checks them.`]);
+    // One build with its proofs is enough.
+    else return;
+  }
+  for (const [line, message] of found) push("RG051", line, message, isCi ? undefined : LOW);
+}
+
 // Which of these files a path names, if any.
 export function setupKind(path) {
   const parts = path.split(/[/\\]/);
@@ -13,7 +67,8 @@ export function setupKind(path) {
   if (name === ".bazeliskrc") return "bazelisk";
   if (name === ".gitmodules") return "submodules";
   if (name === "antt-project.json") return "project";
-  if (["bazel", "bazel.ps1", "bazel.bat"].includes(name) && parts.pop() === "tools") return "wrapper";
+  if (["bazel", "bazel.ps1", "bazel.bat"].includes(name) && parts.at(-1) === "tools") return "wrapper";
+  if (isCiName(name, parts) || SCRIPTS.includes(name) || name.endsWith(".mk") || name.endsWith(".sh")) return "script";
   return "";
 }
 
@@ -186,6 +241,10 @@ export function checkSetup(file, raw, tools, metrics, push) {
   const say = (line, message, severity) => push("RG045", line, message, severity);
   const lines = tools.splitLines(raw);
   const kind = setupKind(file);
+  if (kind === "script") {
+    checkScript(file, lines, tools, push);
+    return;
+  }
   metrics.bazelFiles += 1;
   if (kind === "module") checkModule(file, raw, tools, say);
   else if (kind === "version") {

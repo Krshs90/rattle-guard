@@ -72,8 +72,8 @@ pub fn compute_score(findings: &[Finding], metrics: &CrateMetrics) -> ScoreResul
         .is_none_or(|covered| covered >= GRADED_FROM);
     let grade = match score {
         _ if !is_graded => "N/A",
-        97..=100 => "A+",
-        90..=96 => "A",
+        97..=100 if metrics.is_worked_out() => "A+",
+        90..=100 => "A",
         80..=89 => "B",
         70..=79 => "C",
         60..=69 => "D",

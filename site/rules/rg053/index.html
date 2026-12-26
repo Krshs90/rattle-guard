@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG053: Can Run Out of Stack in Rattle</title>
+  <meta name="description" content="A verdict lets a program stop when the stack is full, so code that is proved can still be brought down by its input. This flags an array of 1 MiB or more…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg053/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG053: Can Run Out of Stack in Rattle" />
+  <meta property="og:description" content="A verdict lets a program stop when the stack is full, so code that is proved can still be brought down by its input. This flags an array of 1 MiB or more…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg053/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG053 <span class="rule-sev is-warn">medium</span></p>
+      <h1>Can Run Out of Stack</h1>
+      <div class="rule-body">
+        <p>A verdict lets a program stop when the stack is full, so code that is proved can still be brought down by its input. This flags an array of 1 MiB or more on the stack, which is <strong>LOW</strong> below 8 MiB, and as <strong>LOW</strong> a function that calls itself once for each step of its input, as <code>f(n - 1)</code> and <code>f(&amp;items[1..])</code> do.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>fn sum(items: &amp;[u8]) -&gt; u64 {
+    if items.is_empty() { 0 } else { items[0] as u64 + sum(&amp;items[1..]) }
+}</code></pre>
+        <p><strong>Good:</strong> a loop, or a call for each half. A large buffer goes into a <code>Vec</code>.</p>
+        <p>A limit that counts down, such as <code>depth - 1</code> or <code>fuel - 1</code>, is no finding. The compiler may turn some of these into a loop, which this can't see.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG053</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg052/"><span>Before</span>RG052 Foreign Contract Changed</a><a href="../rg054/"><span>Next</span>RG054 Known Compiler Trap</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::git;
-use crate::model::Finding;
+use crate::model::{Finding, Severity};
 use crate::scanner::{push_finding, ScanOptions};
 
 const MAX_BYTES: u64 = 1 << 20;
@@ -86,6 +86,117 @@ const HOLLOW: [&str; 10] = [
     "--norun_validations",
     "--define proofs=off",
 ];
+
+/// Whether a path is for CI, a Makefile or a script, at any depth.
+pub fn is_script(path: &str) -> bool {
+    let path = path.replace('\\', "/");
+    let name = path.rsplit('/').next().unwrap_or_default();
+    is_ci_name(&path)
+        || matches!(
+            name,
+            "Makefile" | "GNUmakefile" | "makefile" | "Justfile" | "justfile" | ".justfile"
+        )
+        || name.ends_with(".mk")
+        || name.ends_with(".sh")
+}
+
+/// Whether a path ends as the settings of a CI service do.
+fn is_ci_name(path: &str) -> bool {
+    let mut parts = path.rsplit('/');
+    let name = parts.next().unwrap_or_default();
+    let (folder, above) = (parts.next(), parts.next());
+    let is_yaml = name.ends_with(".yml") || name.ends_with(".yaml");
+    is_yaml && folder == Some("workflows") && above == Some(".github")
+        || matches!(
+            name,
+            ".gitlab-ci.yml" | "azure-pipelines.yml" | "bitbucket-pipelines.yml" | "Jenkinsfile"
+        )
+        || name == "config.yml" && folder == Some(".circleci")
+        || name == "pipeline.yml" && folder == Some(".buildkite")
+}
+
+/// Flags with which a build proves nothing.
+const PROOFS_OFF: [&str; 6] = [
+    "--norun_validations",
+    "--run_validations=false",
+    "--run_validations=0",
+    "--run_validations=no",
+    "--output_groups=code",
+    "--unproved",
+];
+
+/// The builds of a script that prove nothing, or that pass whatever they find, if
+/// it has no other that checks the proofs. Each with its line, how serious it is
+/// if that isn't the rule's own level, and what to say.
+pub fn unproved_builds(file: &str, raw: &str) -> Vec<(usize, Option<Severity>, String)> {
+    let mut found = Vec::new();
+    let mut command = String::new();
+    let mut start = 0;
+    for (i, line) in raw.lines().enumerate() {
+        if command.is_empty() {
+            start = i + 1;
+        }
+        let line = plain(line);
+        let line = line.strip_prefix("- ").unwrap_or(&line);
+        let line = line.strip_prefix("run: ").unwrap_or(line);
+        let line = line.trim_start_matches(['@', ' ']);
+        // A command goes on after a backslash.
+        if let Some(line) = line.strip_suffix('\\') {
+            command.push_str(line);
+            command.push(' ');
+            continue;
+        }
+        command.push_str(line);
+        let whole = std::mem::take(&mut command);
+        let words: Vec<&str> = whole
+            .split_whitespace()
+            .map(|w| w.trim_matches(['"', '\'', ';', '(', ')', '`']))
+            .collect();
+        let builds = |tools: &[&str], steps: &[&str]| {
+            words.windows(2).any(|w| {
+                let tool = w[0].rsplit('/').next().unwrap_or_default();
+                tools.contains(&tool) && steps.contains(&w[1])
+            })
+        };
+        // Lean or AnTT by itself checks proofs too.
+        let is_prover =
+            |w: &&str| ["lake", "lean", "antt"].contains(&w.rsplit('/').next().unwrap_or_default());
+        if words.first().is_some_and(is_prover)
+            || words
+                .windows(2)
+                .any(|w| is_prover(&w[1]) && ["&&", "env", "timeout", "exec"].contains(&w[0]))
+        {
+            return Vec::new();
+        }
+        let is_named = ["echo", "name:", "printf"].contains(words.first().unwrap_or(&""));
+        let is_bazel = builds(
+            &["bazel", "bazelisk", "$(BAZEL", "$BAZEL", "${BAZEL}"],
+            &["build", "test"],
+        );
+        if is_named || !(is_bazel || builds(&["rattle"], &["build"])) {
+            continue;
+        }
+        if let Some(flag) = PROOFS_OFF.iter().find(|flag| words.contains(*flag)) {
+            found.push((start, format!("With `{flag}`, this builds without checking a proof, and nothing else in this file checks them.")));
+        } else if !is_bazel {
+            continue;
+        } else if let Some(end) = ["|| true", "|| :", "|| exit 0"]
+            .iter()
+            .find(|end| whole.contains(*end))
+            .filter(|_| is_ci_name(&file.replace('\\', "/")))
+        {
+            found.push((start, format!("After `{end}`, this passes even if a proof fails, and nothing else in this file checks them.")));
+        } else {
+            // One build with its proofs is enough.
+            return Vec::new();
+        }
+    }
+    let level = (!is_ci_name(&file.replace('\\', "/"))).then_some(Severity::Low);
+    found
+        .into_iter()
+        .map(|(line, message)| (line, level, message))
+        .collect()
+}
 
 /// How much a gate asks for, from a line such as `min-score: "80"` or `--min-score 80`.
 fn gate_of(line: &str) -> Option<(&'static str, u32)> {
@@ -439,6 +550,59 @@ mod tests {
             new: lines(new),
         };
         weaker(&[file]).into_iter().map(|(_, _, m)| m).collect()
+    }
+
+    #[test]
+    fn finds_builds_that_prove_nothing() {
+        let said = |file: &str, text: &str| unproved_builds(file, text);
+        let yaml = ".github/workflows/ci.yml";
+        for (file, text, wanted) in [
+            (
+                yaml,
+                "steps:\n  - run: bazel build //... --norun_validations\n",
+                2,
+            ),
+            (
+                yaml,
+                "  - run: |\n      bazelisk test \\\n        --output_groups=code //...\n",
+                2,
+            ),
+            (yaml, "- run: bazel test //... || true\n", 1),
+            (
+                yaml,
+                "- run: rattle build --unproved --crate-name a a=src/main.rt\n",
+                1,
+            ),
+            (
+                "Makefile",
+                "build:\n\t@bazel build //... --norun_validations\n",
+                2,
+            ),
+            (
+                "tools/build.sh",
+                "$BAZEL build --output_groups=code //:a",
+                1,
+            ),
+        ] {
+            let found = said(file, text);
+            assert_eq!(found.len(), 1, "{text}");
+            assert_eq!(found[0].0, wanted, "{text}");
+            assert_eq!(found[0].1.is_none(), file == yaml, "{text}");
+            // One that checks them is enough.
+            assert!(said(file, &format!("{text}\n  - run: bazel test //...\n")).is_empty());
+        }
+        for (file, text) in [
+            (yaml, "- run: bazel build //...\n"),
+            (yaml, "- run: echo bazel build --norun_validations\n"),
+            (yaml, "# bazel build --norun_validations\n"),
+            (yaml, "- run: bazel query //... --norun_validations\n"),
+            (yaml, "- run: rattle build a=src/main.rt\n"),
+            ("Makefile", "\tbazel test //... || true\n"),
+        ] {
+            assert!(said(file, text).is_empty(), "{text}");
+        }
+        assert!(is_script("/x/.github/workflows/ci.yaml") && is_script("a/b.sh"));
+        assert!(!is_script("workflows/ci.yml") && !is_script("config.yml"));
     }
 
     #[test]

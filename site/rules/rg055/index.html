@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG055: Contract Against the Name or Comment in Rattle</title>
+  <meta name="description" content="A proof shows that the code meets the contract. Whether the contract is what you meant is another question, and some names answer it. By this list of…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg055/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG055: Contract Against the Name or Comment in Rattle" />
+  <meta property="og:description" content="A proof shows that the code meets the contract. Whether the contract is what you meant is another question, and some names answer it. By this list of…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg055/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG055 <span class="rule-sev is-warn">medium</span></p>
+      <h1>Contract Against the Name or Comment</h1>
+      <div class="rule-body">
+        <p>A proof shows that the code meets the contract. Whether the contract is what you meant is another question, and some names answer it. By this list of names, <code>rattle-guard</code> works out what the function should give for small inputs, and tries that in the contract: <code>max</code>, <code>min</code>, <code>clamp</code>, <code>abs_diff</code>, <code>add</code>, <code>mul</code>, <code>double</code>, <code>square</code>, <code>gcd</code>, <code>is_even</code>, <code>is_odd</code>, <code>is_zero</code>, <code>xor</code>, and for a list <code>sort</code>, <code>reverse</code>, <code>sum</code>, <code>len</code>, <code>is_empty</code>, <code>is_sorted</code>, <code>contains</code>, <code>first</code>, <code>last</code>, <code>max</code> and <code>min</code>.</p>
+        <p>It flags a contract that refuses the right answer, or that lets a wrong one through. It does the same for an example in the comment, such as <code>next(3) == 4</code>. As <strong>LOW</strong>, it flags a comment that says "never panics" above a contract that doesn't.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>pub fn max(a: u64, b: u64) -&gt; u64
+    ensures { (result ≥ a) × (result ≥ b) }   // 3 passes for max(1, 2)</code></pre>
+        <p><strong>Good:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>pub fn max(a: u64, b: u64) -&gt; u64
+    ensures { result ≡ max a b }</code></pre>
+        <p>It says nothing of a name that isn't on the list, or of a contract that it can't work out. <code>add</code> modulo something is no finding.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG055</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg054/"><span>Before</span>RG054 Known Compiler Trap</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

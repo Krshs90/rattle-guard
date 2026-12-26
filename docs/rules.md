@@ -767,3 +767,107 @@ rattle_library(
 **Good:** the target without the tag, or a step in CI that builds `//pay` by its name.
 
 It doesn't look for such a step, so if you have one, the finding is only a reminder.
+
+---
+
+<a id="rg051"></a>
+
+## `RG051` — CI That Checks No Proof (**MEDIUM**)
+
+Every build in a CI file leaves the proofs out, or passes when one fails. This flags `--unproved`, `--output_groups=code`, `--norun_validations` and its other spellings, and `|| true` after a Bazel build. In a Makefile, a justfile or a shell script it is **LOW**.
+
+**Bad:**
+```yaml
+      - run: bazel build //... --output_groups=code
+```
+
+**Good:**
+```yaml
+      - run: bazel build //...
+```
+
+One build in the same file with its proofs is enough, and so is a step that runs Lean or AnTT by itself. A fast build without proofs beside it is no finding.
+
+---
+
+<a id="rg052"></a>
+
+## `RG052` — Foreign Contract Changed (**HIGH**)
+
+Only with `--diff`. Rattle can't see into C or Rust code, so it takes the contract of a function in an `extern` block as an axiom. That turns the usual sense around: a stronger `ensures` there isn't a better promise, but one more thing that nobody checks. This flags each foreign function that a change adds, or whose types or clauses it changes.
+
+**Bad:**
+```rattle
+unsafe extern "C" {
+    fn count(buf: *const u8, len: usize) -> usize
+        ensures { result ≡ 0 };   // it was: result ≤ len
+}
+```
+
+**Good:** the declaration that the C code really keeps, read by a person beside that code.
+
+`rattle-guard review --approve` lists foreign functions too. `RG041` then says when one of them is new or says something else.
+
+---
+
+<a id="rg053"></a>
+
+## `RG053` — Can Run Out of Stack (**MEDIUM**)
+
+A verdict lets a program stop when the stack is full, so code that is proved can still be brought down by its input. This flags an array of 1 MiB or more on the stack, which is **LOW** below 8 MiB, and as **LOW** a function that calls itself once for each step of its input, as `f(n - 1)` and `f(&items[1..])` do.
+
+**Bad:**
+```rattle
+fn sum(items: &[u8]) -> u64 {
+    if items.is_empty() { 0 } else { items[0] as u64 + sum(&items[1..]) }
+}
+```
+
+**Good:** a loop, or a call for each half. A large buffer goes into a `Vec`.
+
+A limit that counts down, such as `depth - 1` or `fuel - 1`, is no finding. The compiler may turn some of these into a loop, which this can't see.
+
+---
+
+<a id="rg054"></a>
+
+## `RG054` — Known Compiler Trap (**MEDIUM**)
+
+Rattle publishes [a list of what its front end gets wrong](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end). A verdict is about the code that runs, so such a line can be proved and do something else than it says. Few of them show in a line of source. This flags those that do:
+
+- a derive that is imported under another's name, as in `use std::clone::Clone as Debug`
+- an `impl DerefMove` outside of Rattle's library
+- a function or constant called `__test_0` or the like, which can take the place of a test
+
+It also flags a macro of your own that is named `assert`, `panic`, `prove` or another that stops a program, since one that does less makes each check that uses it say nothing.
+
+**Bad:**
+```rattle
+macro_rules! assert_eq { ($($t:tt)*) => {} }
+```
+
+**Good:** a name of its own.
+
+---
+
+<a id="rg055"></a>
+
+## `RG055` — Contract Against the Name or Comment (**MEDIUM**)
+
+A proof shows that the code meets the contract. Whether the contract is what you meant is another question, and some names answer it. By this list of names, `rattle-guard` works out what the function should give for small inputs, and tries that in the contract: `max`, `min`, `clamp`, `abs_diff`, `add`, `mul`, `double`, `square`, `gcd`, `is_even`, `is_odd`, `is_zero`, `xor`, and for a list `sort`, `reverse`, `sum`, `len`, `is_empty`, `is_sorted`, `contains`, `first`, `last`, `max` and `min`.
+
+It flags a contract that refuses the right answer, or that lets a wrong one through. It does the same for an example in the comment, such as `next(3) == 4`. As **LOW**, it flags a comment that says "never panics" above a contract that doesn't.
+
+**Bad:**
+```rattle
+pub fn max(a: u64, b: u64) -> u64
+    ensures { (result ≥ a) × (result ≥ b) }   // 3 passes for max(1, 2)
+```
+
+**Good:**
+```rattle
+pub fn max(a: u64, b: u64) -> u64
+    ensures { result ≡ max a b }
+```
+
+It says nothing of a name that isn't on the list, or of a contract that it can't work out. `add` modulo something is no finding.

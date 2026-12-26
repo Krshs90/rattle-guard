@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG052: Foreign Contract Changed in Rattle</title>
+  <meta name="description" content="Only with --diff. Rattle can&#x27;t see into C or Rust code, so it takes the contract of a function in an extern block as an axiom. That turns the usual sense…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg052/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG052: Foreign Contract Changed in Rattle" />
+  <meta property="og:description" content="Only with --diff. Rattle can&#x27;t see into C or Rust code, so it takes the contract of a function in an extern block as an axiom. That turns the usual sense…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg052/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG052 <span class="rule-sev is-high">high</span></p>
+      <h1>Foreign Contract Changed</h1>
+      <div class="rule-body">
+        <p>Only with <code>--diff</code>. Rattle can't see into C or Rust code, so it takes the contract of a function in an <code>extern</code> block as an axiom. That turns the usual sense around: a stronger <code>ensures</code> there isn't a better promise, but one more thing that nobody checks. This flags each foreign function that a change adds, or whose types or clauses it changes.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>unsafe extern &quot;C&quot; {
+    fn count(buf: *const u8, len: usize) -&gt; usize
+        ensures { result ≡ 0 };   // it was: result ≤ len
+}</code></pre>
+        <p><strong>Good:</strong> the declaration that the C code really keeps, read by a person beside that code.</p>
+        <p><code>rattle-guard review --approve</code> lists foreign functions too. <code>RG041</code> then says when one of them is new or says something else.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG052</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg051/"><span>Before</span>RG051 CI That Checks No Proof</a><a href="../rg053/"><span>Next</span>RG053 Can Run Out of Stack</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

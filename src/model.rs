@@ -141,6 +141,9 @@ pub struct CrateMetrics {
     pub axiom_count: usize,
     pub hole_count: usize,
     pub unproved_targets: usize,
+    /// The public contracts, and how many of them this can work out.
+    pub promised: usize,
+    pub decided: usize,
 }
 
 impl CrateMetrics {
@@ -158,6 +161,12 @@ impl CrateMetrics {
             foreign_files: self.foreign_files,
             ..CrateMetrics::default()
         }
+    }
+
+    /// Whether nearly all contracts are ones that this can work out. If not, a
+    /// project without a finding isn't one without a fault.
+    pub fn is_worked_out(&self) -> bool {
+        self.decided * 10 >= self.promised * 9
     }
 
     pub fn add(&mut self, other: &CrateMetrics) {
@@ -179,6 +188,8 @@ impl CrateMetrics {
         self.axiom_count += other.axiom_count;
         self.hole_count += other.hole_count;
         self.unproved_targets += other.unproved_targets;
+        self.promised += other.promised;
+        self.decided += other.decided;
     }
 
     pub fn total_files(&self) -> usize {

@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
+It runs the proofs, and asks whether they are about what you meant.
+
+### Added
+- **`rattle-guard verify`** runs Rattle's own proofs with Bazel and says for each function what that proved: one answer, a promise that wrong code could keep too, or nothing. It overrides settings that skip a proof, checks which compiler ran, and writes a receipt with the SHA-256 of every file it read. Without `--run` it only shows what it would do.
+- **RG055, a contract against the name or comment.** A proved `max` that may return 3 for `max(1, 2)`, an `is_even` that is always true, a sort that may lose items, and an example in a comment that the contract refuses.
+- **RG051, CI that checks no proof**, now also in code that no change touched, and in Makefiles and scripts.
+- **RG052, a foreign contract that changed.** Rattle takes these on trust, so each new or changed one needs a person. `review --approve` keeps a list of those that somebody has read.
+- **RG053, code that can run out of stack.** A proof lets a program stop there.
+- **RG054, known compiler traps**, from Rattle's own list of front-end bugs, and macros that take the place of `assert!`.
+- RG015 for a change that takes `#![total]` or `#![never_panics]` from a crate's root. That one line takes a promise from every file of the crate.
+- RG036 for a foreign function whose contract names its buffer and not the length.
+- RG021 for the file's own constants in a contract's pattern, whatever their case. There they bind a new variable.
+- `passes` tries lists with an item twice, which shows a sort that keeps each item, but not as often.
+
+### Changed
+- **No A+ for what wasn't checked.** A project gets one only if rattle-guard can work out at least nine of ten public contracts. The score is the same as before.
+
+### Fixed
+- `#![total]` in a crate's root counts for each file of the crate, so RG010 no longer asks those functions for a `#[total]` of their own.
+
 ## [0.12.0] - 2026-12-26
 
 It asks who checks the proofs: which compiler, which cache and which CI. And it comes with a game.
