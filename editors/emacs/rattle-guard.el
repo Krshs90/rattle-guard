@@ -94,10 +94,13 @@
 
 (defun rattle-guard--run (&rest args)
   "Run the program with ARGS in this project, and show what it prints."
-  (let* ((project (project-current))
+  (let* (;; In full, since a shell on Windows looks in the project first.
+         (program (or (executable-find rattle-guard-program)
+                      (user-error "Can't find the program %s" rattle-guard-program)))
+         (project (project-current))
          (default-directory (if project (project-root project) default-directory)))
     (compilation-start
-     (mapconcat #'shell-quote-argument (cons rattle-guard-program args) " ")
+     (mapconcat #'shell-quote-argument (cons program args) " ")
      #'rattle-guard-output-mode
      (lambda (_) "*rattle-guard*"))))
 

@@ -27,10 +27,16 @@ SEVERITIES = {"CRITICAL": "crit", "HIGH": "high", "MEDIUM": "warn", "LOW": "clea
 # The docs that have a page of their own, with its title and description.
 DOCS = {
     "guide": ("How to use rattle-guard: guide", "Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting."),
+    "ci": ("Check Rattle contracts on GitLab, CircleCI and others", "Settings to copy that run rattle-guard on GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins."),
+    "editors": ("Check Rattle contracts in your editor", "Set up rattle-guard in VS Code, Neovim, Emacs, Helix, Zed, JetBrains IDEs and Sublime Text."),
     "comparison": ("rattle-guard next to six other Rattle checkers", "452 changes to public Rattle projects, given to seven checkers: what each one catches, its false alarms, and what others catch that rattle-guard doesn't."),
     "audit": ("How often is a rattle-guard finding right?", "Four audits by hand of what rattle-guard reports on public Rattle projects, with a call and a reason for every finding."),
     "versions": ("rattle-guard from v0.1.1 to v0.8.0", "Every release of rattle-guard, run on the same cases and the same public Rattle code: what got better, and what got slower."),
 }
+
+
+def called(name: str) -> str:
+    return "CI" if name == "ci" else name.capitalize()
 
 
 def place(to: str, up: str) -> str:
@@ -158,7 +164,7 @@ def doc(name: str) -> str:
             assert not re.match(r"\s*<(?!/?(details|summary))", lines[0]), f"{name}: can't show {lines[0]}"
             out.append(f"<p>{inline(' '.join(lines), up)}</p>")
     body_text = "\n      ".join(out)
-    return page(title, description, f"{name}/", f'<article class="doc-page rule-body">\n      {body_text}\n    </article>', name.capitalize())
+    return page(title, description, f"{name}/", f'<article class="doc-page rule-body">\n      {body_text}\n    </article>', called(name))
 
 
 def llms(rules: list[dict]) -> str:
@@ -170,9 +176,10 @@ def llms(rules: list[dict]) -> str:
 
 A Rattle proof shows that code meets its contract, and not that the contract says enough. For example, `ensures {{ Sorted result }}` lets a sort return an empty list. rattle-guard reads `.rt`, `.antt` and Bazel files as text, so a scan with no findings is no proof.
 
-Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHub Action, as a VS Code extension (`krshs90.rattle-guard`), as a language server, and as an MCP server for coding agents.
+Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHub Action, as a Docker image (`ghcr.io/krshs90/rattle-guard`), as a VS Code extension (`krshs90.rattle-guard`), as plugins for Neovim and Emacs, as a language server, and as an MCP server for coding agents.
 
 - `rattle-guard scan .` lists weak contracts and skipped proofs, with what to read first
+- `rattle-guard scan . --min-score 80 --min-covered 50` fails if contracts are unsound, or too few functions have one
 - `rattle-guard scan . --diff main --new-only` lists only what a change adds or weakens
 - `rattle-guard cheat .` writes the simplest wrong code that each contract would accept
 - `rattle-guard passes .` lists the answers that a contract lets through
@@ -185,7 +192,7 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 
 ## Docs
 
-""" + "\n".join(f"- [{name.capitalize()}]({URL}{name}/): {d}" for name, (_, d) in DOCS.items()) + f"""
+""" + "\n".join(f"- [{called(name)}]({URL}{name}/): {d}" for name, (_, d) in DOCS.items()) + f"""
 - [Source code]({REPO}): MIT license
 - [Changes]({REPO}/blob/main/CHANGELOG.md): what each release added and fixed
 - [Check a repository in the browser]({URL}?tab=auditor): nothing is installed

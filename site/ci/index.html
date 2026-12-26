@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Check Rattle contracts on GitLab, CircleCI and others</title>
+  <meta name="description" content="Settings to copy that run rattle-guard on GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/ci/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Check Rattle contracts on GitLab, CircleCI and others" />
+  <meta property="og:description" content="Settings to copy that run rattle-guard on GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/ci/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      CI
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="on-other-ci-services">On other CI services</h1>
+      <p>On GitHub, use <a href="../guide/#github-action">the Action</a>. <code>rattle-guard init</code> sets it up.</p>
+      <p>Everywhere else, the image <code>ghcr.io/krshs90/rattle-guard</code> has the program and <code>git</code>, for x86-64 and ARM Linux. It makes no network calls. These check a merge or pull request for what it adds or weakens, and the main branch as a whole.</p>
+      <p>We ran each command here in the image's setup, but not on every service. If one doesn't work for you, please <a href="https://github.com/Krshs90/rattle-guard/issues">say so</a>.</p>
+      <h2 id="gitlab">GitLab</h2>
+      <p>Findings show up on the changed lines of a merge request.</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard:
+  image:
+    name: ghcr.io/krshs90/rattle-guard:0.10.0
+    entrypoint: [&quot;&quot;]
+  variables:
+    GIT_DEPTH: &quot;0&quot;
+  rules:
+    - if: $CI_PIPELINE_SOURCE == &quot;merge_request_event&quot;
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - |
+      if [ -n &quot;$CI_MERGE_REQUEST_DIFF_BASE_SHA&quot; ]; then
+        set -- --diff &quot;$CI_MERGE_REQUEST_DIFF_BASE_SHA&quot; --new-only
+      else
+        set --
+      fi
+      rattle-guard scan . &quot;$@&quot; --format gitlab &gt; rattle-guard.json
+      rattle-guard scan . &quot;$@&quot; --fail-on high
+  artifacts:
+    when: always
+    reports:
+      codequality: rattle-guard.json</code></pre>
+      <h2 id="circleci">CircleCI</h2>
+      <pre class="rule-code" tabindex="0"><code>version: 2.1
+jobs:
+  rattle-guard:
+    docker:
+      - image: ghcr.io/krshs90/rattle-guard:0.10.0
+    steps:
+      - checkout
+      - run: rattle-guard scan . --diff origin/main --new-only --fail-on high
+workflows:
+  check:
+    jobs:
+      - rattle-guard</code></pre>
+      <h2 id="azure-pipelines">Azure Pipelines</h2>
+      <pre class="rule-code" tabindex="0"><code>trigger: [main]
+pr: [main]
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - script: &gt;
+      docker run --rm -v &quot;$(Build.SourcesDirectory):/work&quot; ghcr.io/krshs90/rattle-guard:0.10.0
+      scan . --diff origin/main --new-only --fail-on high
+    displayName: rattle-guard</code></pre>
+      <h2 id="bitbucket-pipelines">Bitbucket Pipelines</h2>
+      <pre class="rule-code" tabindex="0"><code>clone:
+  depth: full
+pipelines:
+  pull-requests:
+    &quot;**&quot;:
+      - step:
+          name: rattle-guard
+          image: ghcr.io/krshs90/rattle-guard:0.10.0
+          script:
+            - git fetch origin &quot;$BITBUCKET_PR_DESTINATION_BRANCH&quot;
+            - rattle-guard scan . --diff FETCH_HEAD --new-only --fail-on high</code></pre>
+      <h2 id="buildkite">Buildkite</h2>
+      <pre class="rule-code" tabindex="0"><code>steps:
+  - label: rattle-guard
+    command: &gt;
+      docker run --rm -v &quot;$$PWD:/work&quot; ghcr.io/krshs90/rattle-guard:0.10.0
+      scan . --diff origin/main --new-only --fail-on high</code></pre>
+      <h2 id="jenkins">Jenkins</h2>
+      <pre class="rule-code" tabindex="0"><code>pipeline {
+  agent any
+  stages {
+    stage(&#x27;rattle-guard&#x27;) {
+      steps {
+        sh &#x27;docker run --rm -v &quot;$PWD:/work&quot; ghcr.io/krshs90/rattle-guard:0.10.0 scan . --diff origin/main --new-only --fail-on high&#x27;
+      }
+    }
+  }
+}</code></pre>
+      <h2 id="without-docker">Without Docker</h2>
+      <p><code>npx rattle-guard scan .</code> and <code>uvx rattle-guard scan .</code> work on Linux, macOS and Windows, with Node.js or <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+      <h2 id="start-with-a-project-that-has-findings">Start with a project that has findings</h2>
+      <p>Save what is there today, so that only new findings fail:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard scan . --write-baseline rattle-guard.baseline
+rattle-guard scan . --baseline rattle-guard.baseline --fail-on high</code></pre>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

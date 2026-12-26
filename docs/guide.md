@@ -34,7 +34,16 @@ rattle-guard explain RG021                          # one rule and its fix
 
 `prove` needs AnTT and `mutate` needs your build. The rest need nothing.
 
-To gate a build, add `--min-score 80`, `--fail-on high` or `--strict`. Exit code 1 is a failed gate, and 2 means that it couldn't run. `--format` takes `json`, `sarif`, `markdown` or `github`, and `--html FILE` writes a one-file report.
+To gate a build, add `--min-score 80`, `--min-covered 50`, `--fail-on high` or `--strict`. Exit code 1 is a failed gate, and 2 means that it couldn't run. `--html FILE` writes a one-file report, and `--format` takes:
+
+| Format | For |
+| :--- | :--- |
+| `json` | Scripts |
+| `sarif` | GitHub code scanning, and other tools that read SARIF |
+| `github` | Notes on the lines of a pull request |
+| `gitlab` | GitLab's code quality report |
+| `markdown` | A comment or a job summary |
+| `short` | Editors: one line for each finding, as `file:line:column: severity: rule: text` |
 
 `--diff` counts edits that you haven't committed yet.
 
@@ -51,8 +60,15 @@ Settings can live in `rattle-guard.toml`:
 ignore = ["vendor/"]
 disable_rules = ["RG010"]
 min_score = 80
+min_covered = 50
 fail_on = "high"
 ```
+
+### Two numbers
+
+`Score: 92/100 (A), 64% covered` says how sound the contracts are, and what share of the public functions have an `ensures`. [The README](../README.md#the-score) says how the score is counted.
+
+Dropping a bad contract raises the first number and lowers the second, so gate on both. Before v0.10.0, missing contracts lowered the score, so an old `--min-score` may now pass where it failed. Add `--min-covered` to keep that part.
 
 ### A short report
 
@@ -185,7 +201,7 @@ Point at a contract to read it in plain words. Quick fixes write a stronger cont
 
 **VS Code**: install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace, or run `code --install-extension krshs90.rattle-guard`. For editors built on it, such as Cursor and Windsurf, download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
 
-**Neovim, Helix, Emacs** and any other editor that speaks the Language Server Protocol: use `rattle-guard lsp`. [docs/editors.md](editors.md) has the settings to copy, and a first extension for **Zed**.
+**Neovim** and **Emacs** have a plugin, which also lists the findings of a whole project. **JetBrains IDEs, Sublime Text, Helix, Zed** and any other editor that speaks the Language Server Protocol use `rattle-guard lsp`. [docs/editors.md](editors.md) has the plugins and the settings to copy.
 
 Nothing runs or changes until you pick a fix or one of those two commands.
 
@@ -232,7 +248,7 @@ jobs:
 
 On a pull request, it reports only what the change adds or weakens, so old problems don't bury new ones. That needs `fetch-depth: 0`. Without it, or with `changes-only: "false"`, it reports the whole project.
 
-Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`.
+Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`. For GitLab and other services, see [their settings](ci.md).
 
 ## A badge with your score
 
@@ -261,7 +277,7 @@ jobs:
           fail-on: "none"
 ```
 
-The score is what rattle-guard found, and not a proof that the contracts are right.
+The badge has both numbers, such as `92/100 (A), 64% covered`. The score is what rattle-guard found, and not a proof that the contracts are right.
 
 ### Can a badge be faked?
 

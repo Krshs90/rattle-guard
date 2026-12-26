@@ -49,3 +49,4 @@ git commit -am "chore: Homebrew formula for v0.7.0"
 
 3. Run the **MCP Registry** workflow by hand, once crates.io has the version.
 4. Upload the release's `.vsix` to the extension registries.
+5. Run the **Publish packages** workflow by hand, for npm and PyPI. [docs/packages.md](docs/packages.md) has the setup that it needs once.

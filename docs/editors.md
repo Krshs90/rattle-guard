@@ -6,11 +6,13 @@
 | :--- | :--- | :--- |
 | VS Code | [Extension](../editors/vscode) | Yes, 1.151 |
 | Cursor, Windsurf, VSCodium, Antigravity and other editors built on VS Code | The same extension | No |
-| Neovim | Language server | Yes, 0.13 |
+| Neovim | [Plugin](../editors/neovim) | Yes, 0.13 |
 | Helix | Language server | Yes, 25.07 |
-| Emacs | Language server, with Eglot | Yes, 29.3 |
+| Emacs | [Package](../editors/emacs), with Eglot | Yes, 29.3 |
 | Zed | [Extension](../editors/zed), for the language server | Only compiled |
-| Sublime Text, JetBrains and others that speak LSP | Language server | No |
+| JetBrains IDEs | [Template](../editors/jetbrains) for the plugin LSP4IJ | No |
+| Sublime Text | [Syntax, build system and settings](../editors/sublime) | No |
+| Others that speak LSP | Language server | No |
 
 If you use one that isn't tested, please [say how it went](https://github.com/Krshs90/rattle-guard/issues).
 
@@ -30,7 +32,7 @@ It shows findings of medium severity and up. To change that, send `{ "minimumSev
 
 ### Neovim
 
-For 0.11 or later, in `init.lua`:
+[The plugin](../editors/neovim) needs Neovim 0.11 or later. It starts the language server, and adds `:RattleGuard`, which checks the whole project and fills the quickfix list. Its README says how to install it. Without the plugin, put this in `init.lua`:
 
 ```lua
 vim.filetype.add({ extension = { rt = "rattle", antt = "antt" } })
@@ -77,36 +79,30 @@ display-inlay-hints = true
 
 ### Emacs
 
-With Eglot, which comes with Emacs 29 and later. If you have a mode for `.rt` files, use its name in place of `rattle-mode` and leave out the first two lines:
+[The package](../editors/emacs) needs Emacs 29.1 or later. It has a mode for `.rt` files, starts the language server through Eglot, and adds `M-x rattle-guard-scan` for the whole project. In Emacs 30:
 
 ```elisp
-(define-derived-mode rattle-mode prog-mode "Rattle")
-(add-to-list 'auto-mode-alist '("\\.rt\\'" . rattle-mode))
+(use-package rattle-guard
+  :vc (:url "https://github.com/Krshs90/rattle-guard" :lisp-dir "editors/emacs" :rev :newest)
+  :config (rattle-guard-setup))
+```
+
+If you have another mode for `.rt` files, you only need this, with its name:
+
+```elisp
 (with-eval-after-load 'eglot
   (add-to-list 'eglot-server-programs '(rattle-mode "rattle-guard" "lsp")))
 (add-hook 'rattle-mode-hook #'eglot-ensure)
 ```
 
-### Sublime Text
-
-With the [LSP](https://packagecontrol.io/packages/LSP) package, in its settings. Use the scope of the Rattle syntax that you have installed as `selector`:
-
-```json
-{
-  "clients": {
-    "rattle-guard": {
-      "enabled": true,
-      "command": ["rattle-guard", "lsp"],
-      "selector": "source.rattle"
-    }
-  }
-}
-```
-
 ### JetBrains
 
-Install the [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin. Add a language server with the command `rattle-guard lsp`, and map the file name pattern `*.rt` to it.
+IntelliJ IDEA, RustRover, CLion and the others use a language server through the free plugin [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij). [This folder](../editors/jetbrains) has a template that it can import.
+
+### Sublime Text
+
+[This folder](../editors/sublime) has a syntax for `.rt` files, a build system that lists the findings of a project, and settings for the [LSP](https://packagecontrol.io/packages/LSP) package.
 
 ### Zed
 
-Zed takes a language server only from an extension, and there is none for this yet.
+Zed takes a language server only from an extension. [Ours](../editors/zed) isn't in Zed's list yet, so install it from a copy of this repository: run **zed: install dev extension** and pick the folder `editors/zed`. It needs Rust.

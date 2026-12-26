@@ -2106,3 +2106,50 @@ fn a_scan_with_proofs_marks_and_finds() {
         ["RG001 2", "RG001 5", "RG002 11", "RG040 15"]
     );
 }
+
+#[test]
+fn the_score_and_what_is_covered_are_two_numbers() {
+    let dir = Dir::new(
+        "covered",
+        &[(
+            "src/lib.rt",
+            "pub fn a(x: u32) -> u32\n    ensures { result ≡ x }\n{ x }\n\npub fn b(x: u32) -> u32 { x }\npub fn c(x: u32) -> u32 { x }\n",
+        )],
+    );
+    let path = dir.0.to_str().unwrap();
+    let (code, text, _) = run(&["scan", path, "--no-color", "--min-score", "100"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("33% covered"), "{text}");
+    assert!(!text.contains("A+"), "no letter under half: {text}");
+    assert_eq!(run(&["scan", path, "--min-covered", "33"]).0, 0);
+    assert_eq!(run(&["scan", path, "--min-covered", "34"]).0, 1);
+    assert_eq!(run(&["scan", path, "--min-covered", "101"]).0, 2);
+    dir.write("rattle-guard.toml", "min_covered = 50\n");
+    assert_eq!(run(&["scan", path]).0, 1);
+}
+
+#[test]
+fn reports_for_gitlab_and_editors_keep_odd_names_in_place() {
+    let dir = Dir::new(
+        "short",
+        &[(
+            "src/a \"b\".rt",
+            "pub fn f(x: u32) -> u32\n    ensures { ⊤ }\n{ x }\n",
+        )],
+    );
+    let path = dir.0.to_str().unwrap();
+    let (_, short, _) = run(&["scan", path, "--format", "short"]);
+    assert!(
+        short
+            .lines()
+            .any(|l| l.starts_with("src/a \"b\".rt:2:5: critical: RG001: ")),
+        "{short}"
+    );
+    let (_, gitlab, _) = run(&["scan", path, "--format", "gitlab"]);
+    assert!(
+        gitlab.contains("\"path\": \"src/a \\\"b\\\".rt\""),
+        "{gitlab}"
+    );
+    assert!(gitlab.contains("\"severity\": \"blocker\""), "{gitlab}");
+    assert!(gitlab.contains("\"fingerprint\": \""), "{gitlab}");
+}

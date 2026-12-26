@@ -48,7 +48,7 @@
       "image": "https://krshs90.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows, Web",
-      "softwareVersion": "0.9.0",
+      "softwareVersion": "0.10.0",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "downloadUrl": "https://github.com/Krshs90/rattle-guard/releases/latest",
@@ -179,7 +179,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Static contract auditor &middot; v0.9.0 &middot; MIT</p>
+      <p class="eyebrow">Static contract auditor &middot; v0.10.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
@@ -249,6 +249,10 @@
 
         <ol class="news">
           <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.10.0">v0.10.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <div><h3>Two numbers, and more places to run it.</h3><p>The score says how sound your contracts are, and next to it is how much they cover. There are plugins for Neovim and Emacs, a Docker image, and settings for GitLab and five other services.</p></div>
+          </li>
+          <li>
             <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.9.0">v0.9.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Findings with a proof, and fixes.</h3><p><code>scan --prove</code> has AnTT prove what a finding says. <code>strength</code> rates each contract by how much of what is wrong it refuses. <code>fix</code> writes the change, and never weakens a contract.</p></div>
           </li>
@@ -276,7 +280,7 @@
             <h3>Command line</h3>
             <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
 rattle-guard scan .</code></pre>
-            <p>Weak contracts and skipped proofs, with what to read first. Also on Homebrew, and as a program for Linux, macOS and Windows. <a href="guide/">How to</a></p>
+            <p>Weak contracts and skipped proofs, with what to read first. Also on Homebrew, as a Docker image, and as a program for Linux, macOS and Windows. <a href="guide/">How to</a></p>
           </article>
           <article>
             <h3>GitHub</h3>
@@ -286,7 +290,7 @@ rattle-guard scan .</code></pre>
           <article>
             <h3>VS Code and other editors</h3>
             <pre class="rule-code" tabindex="0"><code>code --install-extension krshs90.rattle-guard</code></pre>
-            <p>Shows above each function which answers its contract lets through. Neovim, Helix, Emacs and others can use its language server, <code>rattle-guard lsp</code>. <a href="guide/#in-your-editor">How to</a></p>
+            <p>Shows above each function which answers its contract lets through. Neovim and Emacs have a plugin, and other editors can use its language server, <code>rattle-guard lsp</code>. <a href="guide/#in-your-editor">How to</a></p>
           </article>
           <article>
             <h3>AI coding agents</h3>
@@ -308,7 +312,7 @@ rattle-guard scan .</code></pre>
             <img src="vscode.gif" width="1130" height="608" loading="lazy" alt="In VS Code, a line above larger says that larger(1, 2) may return 1, 2, 3 … 255. With the full contract, one answer fits each input tried." />
             <figcaption>
               <h3>see it as you type.</h3>
-              <p>See above each function which answers its contract lets through. There is an extension for VS Code, and <code>rattle-guard lsp</code> for Neovim, Helix, Emacs and more. It only reads your files.</p>
+              <p>See above each function which answers its contract lets through. There is an extension for VS Code, a plugin for Neovim and Emacs, and <code>rattle-guard lsp</code> for the rest. It only reads your files.</p>
               <a class="pill-cta" href="guide/#in-your-editor">Set up your editor &rarr;</a>
             </figcaption>
           </figure>
@@ -541,7 +545,7 @@ rattle-guard scan .</code></pre>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.9.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.10.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>It reads text and proves nothing. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>

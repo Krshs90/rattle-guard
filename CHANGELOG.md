@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+A score that says how sound your contracts are, with how much is covered as a number of its own. More ways to install it, and plugins for more editors.
+
+### Added
+- How much is covered: the share of public functions with an `ensures`. It is in every report and on the badge, and as `covered_pct` in JSON. `--min-covered N`, `min_covered` in the settings and `min-covered` on the Action fail under it.
+- npm and Python packages, a Docker image for x86-64 and ARM, and a manifest for Scoop, all made by the release and tried before anyone gets them.
+- [Settings for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins](https://github.com/Krshs90/rattle-guard/blob/main/docs/ci.md), and `--format gitlab` for GitLab's code quality report.
+- [Plugins for Neovim and Emacs](https://github.com/Krshs90/rattle-guard/blob/main/docs/editors.md), which show findings as you write and list those of a whole project. For JetBrains IDEs there is a template to import, and for Sublime Text a syntax and a build system. Those two haven't been tried in the editors yet.
+- `--format short`, with one line for each finding, for editors.
+
+### Changed
+- **The score no longer counts missing contracts** (RG008, RG009 and RG010). They are still reported. A project with few but good contracts now gets a high score and a low share covered. If you gate on `--min-score`, add `--min-covered` to keep failing on missing contracts.
+- There is no letter if less than half is covered, and no score if no function has a contract.
+- The accuracy table for RG001 and RG002 has a column of its own for numbers that were expected and not measured, and a SHA-256 of the contracts that it used. The audit's intervals now count that findings in one project are alike.
+
+### Fixed
+- The Linux downloads needed glibc 2.39, so they didn't start on Ubuntu 22.04, Debian 12 or Alpine. They now run on any Linux.
+
 ## [0.9.0] - 2026-12-26
 
 Findings with a proof, a number for how strong each contract is, and changes that it makes for you.

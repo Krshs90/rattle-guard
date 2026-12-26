@@ -35,6 +35,12 @@ local ok, err = pcall(function()
   check("other commands show their text", vim.wait(8000, function()
     return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("0%%  f") ~= nil
   end, 50))
+  local bin = vim.fn.tempname()
+  vim.fn.mkdir(bin)
+  vim.fn.writefile({}, bin .. "/rattle-guard.exe")
+  local program = require("rattle_guard").program
+  check("on Windows, only the PATH counts", program("rattle-guard", ".;;x;" .. bin) == bin .. "/rattle-guard.exe"
+    and program("rattle-guard", ".;" .. "x"):find("not%-on") ~= nil)
 end)
 check("no error" .. (ok and "" or ": " .. tostring(err)), ok)
 vim.cmd("qall!")

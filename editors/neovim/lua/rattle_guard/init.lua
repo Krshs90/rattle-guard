@@ -15,6 +15,21 @@ local function tell(text, level)
   vim.notify("rattle-guard: " .. text, level or vim.log.levels.INFO)
 end
 
+-- Windows looks for a program in the current folder first, so a project could
+-- bring its own `rattle-guard.exe`. This looks only on the PATH.
+function M.program(name, path)
+  if (vim.fn.has("win32") == 0 and not path) or name:find("[/\\]") then
+    return name
+  end
+  for dir in vim.gsplit(path or vim.env.PATH or "", ";", { trimempty = true }) do
+    local file = vim.fs.joinpath(dir, name:gsub("%.exe$", "") .. ".exe")
+    if (dir:find("^%a:[/\\]") or dir:find("^[/\\]")) and vim.uv.fs_stat(file) then
+      return file
+    end
+  end
+  return name .. "-is-not-on-your-PATH"
+end
+
 local function root()
   return vim.fs.root(0, { "MODULE.bazel", ".git" }) or vim.fn.getcwd()
 end
@@ -41,7 +56,7 @@ end
 -- Runs without a shell, so a name in the project can't be read as a command.
 local function run(args, done)
   local dir = root()
-  local ok, err = pcall(vim.system, vim.list_extend({ config.cmd }, args), { cwd = dir, text = true }, function(result)
+  local ok, err = pcall(vim.system, vim.list_extend({ M.program(config.cmd) }, args), { cwd = dir, text = true }, function(result)
     vim.schedule(function()
       done(result, dir)
     end)
@@ -98,7 +113,7 @@ end
 function M.setup(opts)
   config = vim.tbl_extend("force", config, opts or {})
   vim.lsp.config("rattle_guard", {
-    cmd = { config.cmd, "lsp" },
+    cmd = { M.program(config.cmd), "lsp" },
     init_options = { minimumSeverity = config.minimum_severity },
   })
 end
