@@ -78,7 +78,7 @@ function withParams(e, params) {
 }
 
 // Reads a contract, or returns null if any part of it isn't understood.
-function readContract(decl, line, specs) {
+export function readContract(decl, line, specs) {
   const result = decl.returnType === null ? null : readType(decl.returnType);
   if (result === null) return null;
   const params = readParams(decl);

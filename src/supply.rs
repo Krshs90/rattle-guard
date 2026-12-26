@@ -426,6 +426,16 @@ fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, lines: &[&s
 pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let lines: Vec<&str> = raw.lines().collect();
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
+        let mut words = line.split_whitespace();
+        if let (Some("import" | "try-import"), Some(path)) = (words.next(), words.next()) {
+            let path = path.trim_matches(['"', '\'']);
+            let is_inside = path.starts_with("%workspace%");
+            if !is_inside || !path.ends_with(".bazelrc") {
+                let message = format!("Bazel takes more options from `{path}`, which this scan doesn't read. One line there can skip the proofs.");
+                let level = (!is_inside).then_some(Severity::Low);
+                push(findings, "RG023", file, &lines, (i + 1, level, message));
+            }
+        }
         for word in line.split_whitespace() {
             let Some((flag, value)) = word.split_once('=') else {
                 continue;

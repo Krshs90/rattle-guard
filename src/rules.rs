@@ -459,7 +459,7 @@ pub const RULES: &[RuleDef] = &[
         severity: Severity::High,
         category: Category::AxiomBoundary,
         summary: "Compared against the `--diff` base ref, the declaration of a foreign function is new or says something else. Rattle takes it as an axiom, so no proof fails if it is wrong.",
-        threat_model_ref: "THREAT_MODEL.md — 'With foreign code'",
+        threat_model_ref: "THREAT_MODEL.md — 'With foreign code: one false axiom voids every guarantee, including memory safety'",
         remediation: "Read the foreign code beside its declaration, and have a person approve it. `rattle-guard review --approve` keeps a list of what somebody has read.",
     },
     RuleDef {
@@ -468,7 +468,7 @@ pub const RULES: &[RuleDef] = &[
         severity: Severity::Medium,
         category: Category::ProofHygiene,
         summary: "A function calls itself once for each step of its input, or puts an array of 1 MiB or more on the stack. Rattle's theorems let a program stop when the stack runs out, so a proof doesn't rule that out.",
-        threat_model_ref: "README.md — 'Proving abort-freedom with stack and heap overflows'",
+        threat_model_ref: "THREAT_MODEL.md — 'A verified program can still abort by running out of a resource, such as stack'",
         remediation: "Use a loop, or halve the input instead of taking one off. Put a large buffer in a `Vec` or a static.",
     },
     RuleDef {
@@ -477,7 +477,7 @@ pub const RULES: &[RuleDef] = &[
         severity: Severity::Medium,
         category: Category::ProofHygiene,
         summary: "This line does something else than it says, by Rattle's own list of what its front end gets wrong, or it replaces a macro such as `assert!`. A verdict is about the code that runs, not about what a reader sees.",
-        threat_model_ref: "docs/THREAT_MODEL_DETAILS.md — 'Known bugs in the front end'",
+        threat_model_ref: "THREAT_MODEL_DETAILS.md — 'Known bugs in the front end'",
         remediation: "Write it in the plain way: import a derive under its own name, give your macro a name of its own, and leave `DerefMove` and `__test_` names to Rattle.",
     },
     RuleDef {
@@ -486,7 +486,7 @@ pub const RULES: &[RuleDef] = &[
         severity: Severity::Medium,
         category: Category::SpecSoundness,
         summary: "The contract refuses the answer that the function's name or the example in its comment gives, or also accepts another, or the comment promises more than it. A proof shows that the code meets the contract, and not that the contract is what you meant.",
-        threat_model_ref: "THREAT_MODEL.md — 'The theorem says something else than you think'",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
         remediation: "Decide which of the two is right. If the name is, say it in the contract, such as `result ≡ max a b`, or for a sort, that the items are the same ones.",
     },
 ];

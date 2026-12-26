@@ -116,7 +116,8 @@ fn is_ci_name(path: &str) -> bool {
 }
 
 /// Flags with which a build proves nothing.
-const PROOFS_OFF: [&str; 6] = [
+const PROOFS_OFF: [&str; 7] = [
+    "--nobuild",
     "--norun_validations",
     "--run_validations=false",
     "--run_validations=0",
@@ -125,11 +126,74 @@ const PROOFS_OFF: [&str; 6] = [
     "--unproved",
 ];
 
+/// The variables of a script that hold one of these flags, with that flag.
+fn named_flags<'a>(lines: &[&'a str]) -> Vec<(&'a str, &'static str)> {
+    let mut out = Vec::new();
+    for line in lines {
+        let line = line.trim().trim_start_matches("export ");
+        let end = line
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(line.len());
+        let (name, rest) = line.split_at(end);
+        let rest = rest.trim_start();
+        let Some(value) = rest
+            .strip_prefix(':')
+            .or_else(|| rest.strip_prefix('='))
+            .filter(|_| !name.is_empty())
+        else {
+            continue;
+        };
+        let mut words = value
+            .split_whitespace()
+            .map(|w| w.trim_matches(['"', '\'']));
+        if let Some(flag) = words.find_map(|w| PROOFS_OFF.iter().find(|f| **f == w)) {
+            out.push((name, *flag));
+        }
+    }
+    out
+}
+
+/// Whether a word of a command stands for this variable: `$F`, `${F}` or `${{ env.F }}`.
+fn uses(word: &str, name: &str) -> bool {
+    let ends = |rest: &str| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    ["$", "${", "$(", "env."].iter().any(|before| {
+        let mark = format!("{before}{name}");
+        word.match_indices(&mark)
+            .any(|(at, _)| ends(&word[at + mark.len()..]))
+    })
+}
+
+/// What lets the step of a workflow fail, or keeps it from running, whatever it does.
+fn step_setting(lines: &[&str], at: usize) -> Option<&'static str> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let first = (0..=at).rev().find(|i| {
+        let line = lines[*i];
+        line.trim_start().starts_with("- ") && indent(line) <= indent(lines[at])
+    })?;
+    let from = indent(lines[first]);
+    let step = lines[first..]
+        .iter()
+        .enumerate()
+        .take_while(|(i, l)| *i == 0 || l.trim().is_empty() || indent(l) > from);
+    for (_, line) in step {
+        let words: Vec<&str> = line.split_whitespace().filter(|w| *w != "-").collect();
+        match words.join(" ").as_str() {
+            "continue-on-error: true" => return Some("continue-on-error: true"),
+            "if: false" | "if: ${{ false }}" => return Some("if: false"),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The builds of a script that prove nothing, or that pass whatever they find, if
 /// it has no other that checks the proofs. Each with its line, how serious it is
 /// if that isn't the rule's own level, and what to say.
 pub fn unproved_builds(file: &str, raw: &str) -> Vec<(usize, Option<Severity>, String)> {
     let mut found = Vec::new();
+    let is_ci = is_ci_name(&file.replace('\\', "/"));
+    let lines: Vec<&str> = raw.lines().collect();
+    let off = named_flags(&lines);
     let mut command = String::new();
     let mut start = 0;
     for (i, line) in raw.lines().enumerate() {
@@ -176,22 +240,29 @@ pub fn unproved_builds(file: &str, raw: &str) -> Vec<(usize, Option<Severity>, S
         if is_named || !(is_bazel || builds(&["rattle"], &["build"])) {
             continue;
         }
-        if let Some(flag) = PROOFS_OFF.iter().find(|flag| words.contains(*flag)) {
+        let named = off
+            .iter()
+            .find(|(name, _)| words.iter().any(|w| uses(w, name)))
+            .map(|(_, flag)| flag);
+        let flag = PROOFS_OFF.iter().find(|flag| words.contains(*flag));
+        if let Some(flag) = flag.or(named) {
             found.push((start, format!("With `{flag}`, this builds without checking a proof, and nothing else in this file checks them.")));
         } else if !is_bazel {
             continue;
-        } else if let Some(end) = ["|| true", "|| :", "|| exit 0"]
+        } else if let Some(end) = ["|| true", "|| :", "|| exit 0", "|| echo", "|| printf"]
             .iter()
             .find(|end| whole.contains(*end))
-            .filter(|_| is_ci_name(&file.replace('\\', "/")))
+            .filter(|_| is_ci && !whole.contains("exit 1"))
         {
             found.push((start, format!("After `{end}`, this passes even if a proof fails, and nothing else in this file checks them.")));
+        } else if let Some(end) = step_setting(&lines, start - 1).filter(|_| is_ci) {
+            found.push((start, format!("With `{end}`, no proof that fails here stops anything, and nothing else in this file checks them.")));
         } else {
             // One build with its proofs is enough.
             return Vec::new();
         }
     }
-    let level = (!is_ci_name(&file.replace('\\', "/"))).then_some(Severity::Low);
+    let level = (!is_ci).then_some(Severity::Low);
     found
         .into_iter()
         .map(|(line, message)| (line, level, message))

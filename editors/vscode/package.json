@@ -36,7 +36,8 @@
       { "command": "rattleGuard.refresh", "title": "Look Again", "category": "Rattle Guard", "icon": "$(refresh)" },
       { "command": "rattleGuard.openLab", "title": "Open This Contract in the Lab", "category": "Rattle Guard" },
       { "command": "rattleGuard.prove", "title": "Prove This Crate's Contracts with AnTT", "category": "Rattle Guard" },
-      { "command": "rattleGuard.mutate", "title": "Test This File's Proofs with Mistakes", "category": "Rattle Guard" }
+      { "command": "rattleGuard.mutate", "title": "Test This File's Proofs with Mistakes", "category": "Rattle Guard" },
+      { "command": "rattleGuard.verify", "title": "Run the Proofs, and Say What They Prove", "category": "Rattle Guard" }
     ],
     "menus": {
       "view/title": [
@@ -45,7 +46,8 @@
       "commandPalette": [
         { "command": "rattleGuard.openLab", "when": "resourceExtname == .rt" },
         { "command": "rattleGuard.prove", "when": "resourceExtname == .rt && isWorkspaceTrusted" },
-        { "command": "rattleGuard.mutate", "when": "resourceExtname == .rt && isWorkspaceTrusted" }
+        { "command": "rattleGuard.mutate", "when": "resourceExtname == .rt && isWorkspaceTrusted" },
+        { "command": "rattleGuard.verify", "when": "resourceExtname == .rt && isWorkspaceTrusted" }
       ]
     },
     "configuration": {

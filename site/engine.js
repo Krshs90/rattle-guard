@@ -423,11 +423,11 @@ export const RULES = [
   },
   {
     id: "RG055",
-    title: "Contract Nobody Approved",
+    title: "Contract Against the Name or Comment",
     severity: "medium",
     category: "Spec Soundness",
-    summary: "The project keeps a list of contracts that a person has read, in `rattle-guard.reviewed`. This one isn't on it, or it says something else now, maybe through a definition that it cites.",
-    remediation: "Correct the clause that rules out the right answer. If the function is never meant to return, give it the type `!`.",
+    summary: "The contract refuses the answer that the function's name or the example in its comment gives, or also accepts another, or the comment promises more than it. A proof shows that the code meets the contract, and not that the contract is what you meant.",
+    remediation: "Decide which of the two is right. If the name is, say it in the contract, such as `result ≡ max a b`, or for a sort, that the items are the same ones.",
   },
 ];
 
@@ -2304,6 +2304,41 @@ function bazelNames(code) {
   };
 }
 
+// Whether a value for `proved` is `False`, or something that comes out as it.
+function isOff(value) {
+  const plain = value.replace(/^[() ]+|[() ]+$/g, "");
+  return findWord(value, "False") !== -1 || findWord(value, "not") !== -1
+    || ["0", "None", "[]", "{}", '""', "''", "bool(0", "bool("].includes(plain)
+    || ((value.includes("==") || value.includes("!=")) && findWord(value, "True") === -1);
+}
+
+// The values of a key in quotes, as in `{"proved": False}`, with their places.
+function entriesOf(text, key) {
+  const out = [];
+  for (const quote of ['"', "'"]) {
+    const word = `${quote}${key}${quote}`;
+    for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) {
+      const rest = text.slice(at + word.length).trimStart();
+      if (rest.startsWith(":")) out.push([at, trim(/^[^,}\n]*/.exec(rest.slice(1))[0])]);
+    }
+  }
+  return out;
+}
+
+// The lines of a file, from 0. In a `.bazelrc`, a line goes on after a backslash.
+function joined(text, isOptions) {
+  const out = [];
+  let goesOn = false;
+  splitLines(text).forEach((raw, i) => {
+    const next = isOptions && raw.endsWith("\\");
+    const line = next ? raw.slice(0, -1) : raw;
+    if (goesOn && out.length) out.at(-1)[1] = wordsOf(`${out.at(-1)[1]} ${line}`).join(" ");
+    else out.push([i, line]);
+    goesOn = next;
+  });
+  return out;
+}
+
 const isNonemptyList = (value) => value.includes("[") && /["']/.test(value);
 
 // As much of a line as a finding holds. A file can be one line of many megabytes, with
@@ -2740,13 +2775,19 @@ function analyzeBazel(file, raw, metrics, findings) {
   const byChoice = [];
   const unproved = [];
   settings.forEach(([at, value], i) => {
-    if (findWord(resolve(value), "False") === -1) return;
+    if (!isOff(resolve(value))) return;
     const line = lineOf(at);
     if (quoted.length === settings.length && /^\s*select\([^]*?\/\/conditions:default["' :]*True/.test(quoted[i][1])) byChoice.push(line);
     unproved.push(line);
   });
-  splitLines(cleanBazel(raw, false)).forEach((line, i) => {
-    const flag = line.includes("--output_groups=code") || /--unproved(?![-_])/.test(line);
+  // `**{"proved": False}`
+  const withText = cleanBazel(raw, false);
+  for (const [at, value] of entriesOf(withText, "proved")) {
+    const line = splitLines(withText.slice(0, at + 1)).length;
+    if (isOff(value) && !unproved.includes(line)) unproved.push(line);
+  }
+  joined(withText, file.endsWith(".bazelrc")).forEach(([i, line]) => {
+    const flag = line.includes("--output_groups=code") || line.includes("--output_groups code") || /--unproved(?![-_])/.test(line);
     if (flag && !unproved.includes(i + 1)) unproved.push(i + 1);
   });
   for (const line of unproved) {
@@ -2962,11 +3003,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     const before = { ...metrics };
     if (name.endsWith(".rt")) {
       analyzeRt(file, text, specs.get(crateOf(file)), metrics, findings);
-      const intent = checkIntent(text, specs.get(crateOf(file)));
+      const intent = checkIntent(text, specs.get(crateOf(file)), findings.slice(begin));
       metrics.promised += intent.promised;
       metrics.decided += intent.decided;
       const say = setupFinding(findings, file, splitLines(text));
-      for (const [line, message, isMinor] of intent.found) say("RG055", line, message, isMinor ? "low" : undefined);
+      for (const [rule, line, message, isMinor] of intent.found) say(rule, line, message, isMinor ? "low" : undefined);
       checkHiddenText("rt", file, content, findings);
       checkUnread("rt", file, content, findings);
     } else if (name.endsWith(".antt")) {

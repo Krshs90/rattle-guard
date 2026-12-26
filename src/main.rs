@@ -1194,11 +1194,19 @@ fn cmd_badge(args: &[String]) -> ExitCode {
 fn cmd_label(args: &[String]) -> ExitCode {
     let mut target = None;
     let mut name = None;
+    let mut receipt = None;
     let mut is_svg = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--svg" => is_svg = true,
+            "--receipt" => match rest.next() {
+                Some(file) => receipt = Some(file.clone()),
+                None => {
+                    eprintln!("error: '--receipt' needs a file");
+                    return ExitCode::from(2);
+                }
+            },
             "--name" => match rest.next() {
                 Some(given) => name = Some(given.clone()),
                 None => {
@@ -1227,9 +1235,18 @@ fn cmd_label(args: &[String]) -> ExitCode {
                 let compiler = label::compiler(path, &opts)?;
                 Ok((scan_path_with_options(path, &opts)?, compiler))
             };
-            read().map_err(|e| visible(&e.to_string()))
+            let claim = match &receipt {
+                Some(file) => {
+                    let text = fs::read_to_string(file)
+                        .map_err(|e| format!("can't read '{}': {e}", visible(file)))?;
+                    Some(verify::check(&text, path, &opts)?.claim())
+                }
+                None => None,
+            };
+            let (report, compiler) = read().map_err(|e| visible(&e.to_string()))?;
+            Ok((report, compiler, claim))
         });
-    let (report, compiler) = match found {
+    let (report, compiler, claim) = match found {
         Ok(found) => found,
         Err(e) => {
             eprintln!("error: {e}");
@@ -1244,9 +1261,9 @@ fn cmd_label(args: &[String]) -> ExitCode {
     });
     let (name, compiler) = (visible(&name), visible(&compiler));
     if is_svg {
-        print!("{}", label::svg(&report, &name, &compiler));
+        print!("{}", label::svg(&report, &name, &compiler, claim.as_ref()));
     } else {
-        print!("{}", label::text(&report, &name, &compiler));
+        print!("{}", label::text(&report, &name, &compiler, claim.as_ref()));
     }
     ExitCode::SUCCESS
 }

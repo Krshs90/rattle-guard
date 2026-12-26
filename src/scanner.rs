@@ -3013,6 +3013,52 @@ pub fn is_nonempty_list(value: &str) -> bool {
     value.contains('[') && value.contains(['"', '\''])
 }
 
+/// Whether a value for `proved` is `False`, or something that comes out as it.
+fn is_off(value: &str) -> bool {
+    let plain = value.trim_matches(['(', ')', ' ']);
+    find_word(value, "False").is_some()
+        || find_word(value, "not").is_some()
+        || ["0", "None", "[]", "{}", "\"\"", "''", "bool(0", "bool("].contains(&plain)
+        || (value.contains("==") || value.contains("!=")) && find_word(value, "True").is_none()
+}
+
+/// The values of a key in quotes, as in `{"proved": False}`, with their places.
+fn entries_of<'a>(text: &'a str, key: &str) -> Vec<(usize, &'a str)> {
+    let mut out = Vec::new();
+    for quote in ['"', '\''] {
+        for (at, found) in text.match_indices(&format!("{quote}{key}{quote}")) {
+            let rest = text[at + found.len()..].trim_start();
+            if let Some(value) = rest.strip_prefix(':') {
+                let end = value.find([',', '}', '\n']).unwrap_or(value.len());
+                out.push((at, value[..end].trim()));
+            }
+        }
+    }
+    out
+}
+
+/// The lines of a file, from 0. In a `.bazelrc`, a line goes on after a backslash.
+fn joined(text: &str, is_options: bool) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut goes_on = false;
+    for (i, line) in text.lines().enumerate() {
+        let next = is_options && line.ends_with('\\');
+        let line = if next { &line[..line.len() - 1] } else { line };
+        match out.last_mut().filter(|_| goes_on) {
+            Some((_, whole)) => {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                whole.push(' ');
+                whole.push_str(&words.join(" "));
+                let words: Vec<&str> = whole.split_whitespace().collect();
+                *whole = words.join(" ");
+            }
+            None => out.push((i, line.to_string())),
+        }
+        goes_on = next;
+    }
+    out
+}
+
 /// `select({":fast": False, "//conditions:default": True})`
 fn is_true_by_default(value: &str) -> bool {
     value.trim_start().starts_with("select(")
@@ -3042,12 +3088,12 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
 
     let settings = bazel_settings(&code, "proved");
     // The same with what is in quotes, to see what a `select` has by default.
-    let quoted = clean_bazel(raw, false);
-    let quoted = bazel_settings(&quoted, "proved");
+    let with_text = clean_bazel(raw, false);
+    let quoted = bazel_settings(&with_text, "proved");
     let mut by_choice = Vec::new();
     let mut unproved: Vec<usize> = Vec::new();
     for (i, (at, value)) in settings.iter().enumerate() {
-        if find_word(names.resolve(value), "False").is_none() {
+        if !is_off(names.resolve(value)) {
             continue;
         }
         let is_default = quoted.len() == settings.len() && is_true_by_default(quoted[i].1);
@@ -3057,8 +3103,16 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         }
         unproved.push(line);
     }
-    for (i, line) in clean_bazel(raw, false).lines().enumerate() {
+    // `**{"proved": False}`
+    for (at, value) in entries_of(&with_text, "proved") {
+        let line = lines_of(&with_text)(at);
+        if is_off(value) && !unproved.contains(&line) {
+            unproved.push(line);
+        }
+    }
+    for (i, line) in joined(&with_text, file.ends_with(".bazelrc")) {
         let flag = line.contains("--output_groups=code")
+            || line.contains("--output_groups code")
             || line
                 .match_indices("--unproved")
                 .any(|(p, w)| !line[p + w.len()..].starts_with(['-', '_']));

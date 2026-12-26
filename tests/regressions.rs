@@ -3098,3 +3098,95 @@ fn follows_a_mark_of_the_whole_crate() {
     assert!(found.contains(&"RG015(1)".to_string()), "{found:?}");
     assert_eq!(rules(&dir.0, &[]), ["RG010(2)", "RG055(2)"]);
 }
+
+/// We attacked our own rules. Each of these once got past them.
+#[test]
+fn tricks_that_once_got_through() {
+    let build =
+        |text: &str| format!("load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n{text}\n");
+    let good = build("rattle_library(name = \"a\")");
+    let has = |files: &[(&str, &str)], rule: &str| {
+        let dir = Dir::new("tricks", files);
+        let json = String::from_utf8(scan(&dir.0, &[]).stdout).unwrap();
+        json.contains(&format!("\"rule_id\": \"{rule}\""))
+    };
+    for off in ["not True", "0", "1 == 2", "bool(0)"] {
+        let text = build(&format!("rattle_library(name = \"a\", proved = {off})"));
+        assert!(has(&[("BUILD.bazel", &text)], "RG003"), "{off}");
+    }
+    let hidden = build("O = {\"proved\": False}\nrattle_library(name = \"a\", **O)");
+    assert!(has(&[("BUILD.bazel", &hidden)], "RG003"));
+    let on = build("rattle_library(name = \"a\", **{\"proved\": True})");
+    assert!(!has(&[("BUILD.bazel", &on)], "RG003"));
+    let split = "build --output_groups \\\n  code\n";
+    assert!(has(&[("BUILD.bazel", &good), (".bazelrc", split)], "RG003"));
+    let import = "import %workspace%/tools/fast.rc\n";
+    assert!(has(
+        &[("BUILD.bazel", &good), (".bazelrc", import)],
+        "RG023"
+    ));
+    let import = "try-import %workspace%/user.bazelrc\n";
+    assert!(!has(
+        &[("BUILD.bazel", &good), (".bazelrc", import)],
+        "RG023"
+    ));
+
+    let ci = |more: &str| {
+        format!("on: push\nenv:\n  FLAGS: --norun_validations\njobs:\n  a:\n    steps:\n      - run: bazel build {more}\n")
+    };
+    for bad in [
+        "$FLAGS //...",
+        "${{ env.FLAGS }} //...",
+        "//... || echo failed",
+        "//...\n        continue-on-error: true",
+        "//...\n        if: false",
+        "--nobuild //...",
+    ] {
+        assert!(
+            has(&[(".github/workflows/a.yml", &ci(bad))], "RG051"),
+            "{bad}"
+        );
+    }
+    for fine in [
+        "//...",
+        "//... || (echo failed; exit 1)",
+        "//...\n      - run: ./lint\n        continue-on-error: true",
+    ] {
+        assert!(
+            !has(&[(".github/workflows/a.yml", &ci(fine))], "RG051"),
+            "{fine}"
+        );
+    }
+
+    let code = |clauses: &str| format!("#[total]\npub fn f(x: u8) -> u8\n    {clauses}\n{{ x }}\n");
+    for empty in [
+        "ensures { result ≤ 255 + x }",
+        "ensures { min result 0 ≡ 0 }",
+        "ensures { (n : ℕ) × (result ≤ n) }",
+        "ensures { (n : ℕ) × (result ≡ n) }",
+        "ensures { specs.Ok result }",
+    ] {
+        let specs = "pub Ok : ℕ → Type 0\nOk n = n ≡ n\n";
+        let files = [("src/lib.rt", &*code(empty)), ("specs/Lib.antt", specs)];
+        assert!(has(&files, "RG001"), "{empty}");
+    }
+    for full in [
+        "ensures { result ≤ 200 + x }",
+        "ensures { (n : ℕ) × (result ≡ x + n) }",
+        "ensures { 200 ≤ x → result ≡ 1 }",
+    ] {
+        assert!(!has(&[("src/lib.rt", &code(full))], "RG001"), "{full}");
+    }
+    for never in [
+        "requires { x < 3 }\n    requires { 5 < x }",
+        "requires { 300 ≤ x }",
+        "requires { 2 * x ≡ 7 }",
+    ] {
+        let text = code(&format!("{never}\n    ensures {{ result ≡ x }}"));
+        assert!(has(&[("src/lib.rt", &text)], "RG002"), "{never}");
+    }
+    for met in ["requires { x < 3 }", "requires { 2 * x ≡ 200 }"] {
+        let text = code(&format!("{met}\n    ensures {{ result ≡ x }}"));
+        assert!(!has(&[("src/lib.rt", &text)], "RG002"), "{met}");
+    }
+}

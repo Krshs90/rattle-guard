@@ -1,9 +1,9 @@
 // Compares a contract with what a reader takes a function to do: by its name, and
 // by the examples and promises in its comment. The same code as `src/intent.rs`;
 // `scripts/check_parity.mjs` compares the two.
-import { findWord, isIdentChar, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
-import { NOTHING, U128, bool, list, num, some } from "./eval.js";
-import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, show } from "./passes.js";
+import { cleanRt, findWord, isIdentChar, lineIndex, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
+import { NOTHING, U128, bool, list, minus1, num, plus1, some } from "./eval.js";
+import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, isPlainType, readContract, show } from "./passes.js";
 
 // The endings of a name that only say for which type it is.
 const TYPES = ["_u8", "_u16", "_u32", "_u64", "_u128", "_usize", "_nat", "_bytes"];
@@ -211,6 +211,100 @@ function againstSort(decl) {
     ? `\`${name}\` promises that its answer is in order, and not that it has the items that it was given. Zeros are in order too.` : null;
 }
 
+const SIMPLE = ["≤", "<", "≡", "≢", "×", "⊎", "→", "+"];
+
+// Whether a claim has only comparisons, sums and logic, so that it changes only at
+// or beside a number that it names or that a caller gives.
+const isSimple = (e) => e.is !== undefined || e.name !== undefined
+  || (e.call !== undefined && ["min", "max"].includes(e.call) && e.args.every(isSimple))
+  || (e.op !== undefined && SIMPLE.includes(e.op) && isSimple(e.left) && isSimple(e.right));
+
+const isSmall = (type) => type === true || type === 255n;
+
+// Inputs that settle what these claims say: each one of a small type, or for simple
+// claims, those around each number that they name. The second is whether it is all.
+function settling(contract, claims, most) {
+  const types = contract.params.map((p) => p.type);
+  const flags = [bool(false), bool(true)];
+  const count = (lists) => lists.reduce((n, l) => n * l.length, 1);
+  const every = types.filter(isSmall).map((t) => (t === true ? flags : Array.from({ length: 256 }, (_, i) => num(BigInt(i)))));
+  const isAll = every.length === types.length && count(every) <= most;
+  let lists = every;
+  if (!isAll) {
+    if (!types.every(isPlainType) || !claims.every(isSimple)) return null;
+    const near = [0n, 1n, 2n, 3n, 4n, ...constantsOf(contract)];
+    lists = types.map((t) => (t === true ? flags : inOrder(new Set([...near, t - 1n, t])).filter((n) => n <= t).map(num)));
+  }
+  if (count(lists) > most) return null;
+  let all = [[]];
+  for (const values of lists) all = all.flatMap((head) => values.map((v) => [...head, v]));
+  return [all, isAll];
+}
+
+// Why no caller can meet what a contract asks for, if so.
+function unmeetable(contract) {
+  if (!contract.requires.length || inputsOf(contract, constantsOf(contract)).length) return null;
+  const [all, isAll] = settling(contract, contract.requires, 70_000) ?? [];
+  if (!all || all.some((row) => accepts(contract, row))) return null;
+  return isAll ? "No argument meets every `requires` of" : "No value that we tried meets every `requires` of";
+}
+
+// An example of two answers, if a contract lets every answer through.
+function empties(contract) {
+  const result = contract.result.maybe ?? contract.result;
+  const isSettled = isPlainType(result) && contract.ensures.every(isSimple);
+  // Any other claim is looked at for each input and each answer, if those are few.
+  if (!isSettled && !(isSmall(result) && contract.params.length === 1)) return null;
+  const [inputs, isAll] = settling(contract, [...contract.requires, ...contract.ensures], 2_000) ?? [];
+  if (!inputs || (!isSettled && !isAll)) return null;
+  const constants = constantsOf(contract);
+  let shown = null;
+  for (const input of inputs.filter((i) => accepts(contract, i))) {
+    const tried = answersTried(contract, input, constants);
+    if (!tried.every((r) => allowsFor(contract, input, r) === true)) return null;
+    if (!shown && tried.length > 1) {
+      shown = `This contract lets every answer through that we tried. \`${callOf(contract, input)}\` may return ${show(tried[0])} or ${show(tried.at(-1))}.`;
+    }
+  }
+  return shown;
+}
+
+// `ensures { (n : ℕ) × P }` says only that some number meets `P`. An example, if one
+// does for each input and each answer, as in `(n : ℕ) × result ≤ n`.
+function emptyForSome(decl, line, specs) {
+  const ensures = decl.clauses.filter((c) => c.keyword === "ensures");
+  if (ensures.length !== 1 || ensures[0].io) return null;
+  const [, given, body] = /^\(([^:]*):\s*ℕ\s*\)\s*×([^]*)$/.exec(trim(ensures[0].body)) ?? [];
+  if (body === undefined) return null;
+  const name = trim(given);
+  const params = trim(decl.params).replace(/,+$/, "");
+  const opened = {
+    ...decl,
+    params: params ? `${params}, ${name}: u64` : `${name}: u64`,
+    clauses: decl.clauses.map((c) => (c === ensures[0] ? { ...c, body } : c)),
+  };
+  const contract = readContract(opened, line, specs);
+  if (!contract || contract.requires.length || !contract.ensures.every(isSimple)) return null;
+  const constants = constantsOf(contract);
+  let shown = null;
+  for (const input of inputsOf(contract, constants)) {
+    const own = input.slice(0, -1);
+    const tried = answersTried(contract, input, constants);
+    for (const result of tried) {
+      const near = [0n, 1n, 2n, 3n];
+      for (const value of [...own, result]) if (value.t === "num") near.push(minus1(value.v), value.v, plus1(value.v));
+      if (!near.some((n) => allowsFor(contract, [...own, num(n)], result) === true)) return null;
+    }
+    if (!shown && tried.length > 1) {
+      shown = `This contract only asks that some \`${name}\` exists, and one does for every answer that we tried. \`${decl.name}(${own.map(show).join(", ")})\` may return ${show(tried[0])} or ${show(tried.at(-1))}.`;
+    }
+  }
+  return shown;
+}
+
+// The rules that say of a contract that it is empty, or can't be met.
+const SAID = ["RG001", "RG002", "RG014", "RG016", "RG020", "RG021"];
+
 // The comment above a function, as one text with its lines.
 function docOf(lines, line) {
   const out = [];
@@ -223,11 +317,12 @@ function docOf(lines, line) {
 }
 
 // What a file's public contracts say against their names and comments, as
-// [line, message, is it minor], with how many contracts there are and how many of
+// [rule, line, message, is it minor], with how many contracts there are and how many of
 // them this can work out.
-export function checkIntent(raw, specs) {
+export function checkIntent(raw, specs, findings) {
   const lines = splitLines(raw);
   const found = [];
+  const locate = lineIndex(Array.from(cleanRt(raw)));
   let promised = 0;
   let decided = 0;
   const isTotal = neverPanics(raw) || Boolean(specs?.neverPanics);
@@ -236,9 +331,28 @@ export function checkIntent(raw, specs) {
     promised += 1;
     if (contract || pinned !== null) decided += 1;
     const doc = docOf(lines, line);
+    const last = Math.max(line, ...decl.clauses.map((c) => locate(c.offset)[0]));
+    const isSaid = findings.some((f) => SAID.includes(f.ruleId) && line <= f.line && f.line <= last);
+    const forSome = contract || isSaid ? null : emptyForSome(decl, line, specs);
+    if (forSome) {
+      found.push(["RG001", line, forSome, false]);
+      continue;
+    }
+    if (contract && !isSaid) {
+      const why = unmeetable(contract);
+      if (why) {
+        found.push(["RG002", line, `${why} \`${decl.name}\`, so nothing can call it, and its proof says nothing.`, false]);
+        continue;
+      }
+      const empty = empties(contract);
+      if (empty) {
+        found.push(["RG001", line, empty, false]);
+        continue;
+      }
+    }
     const strong = contract ? againstName(contract) ?? againstExample(contract, doc) : againstSort(decl);
     const minor = strong ? null : againstPromise(decl, doc, isTotal || decl.isTotal);
-    if (strong ?? minor) found.push([line, strong ?? minor, !strong]);
+    if (strong ?? minor) found.push(["RG055", line, strong ?? minor, !strong]);
   }
   return { found, promised, decided };
 }

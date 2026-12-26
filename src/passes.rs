@@ -185,7 +185,7 @@ fn with_params(expr: Expr, params: &[(String, Type)]) -> Expr {
 }
 
 /// Reads a contract, or returns `None` if any part of it isn't understood.
-fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
+pub fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
     let result = Type::read(decl.return_type.as_deref()?)?;
     let params = parameters(decl)?;
     let read = |text: &str| {

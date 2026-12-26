@@ -1178,6 +1178,8 @@ const RECEIPT: &str = "rattle-guard receipt 1";
 pub struct Checked {
     changed: Vec<String>,
     summary: String,
+    /// Of this many functions, how many it calls proved.
+    proved: (usize, usize),
     commit: Option<String>,
     compiler: Option<String>,
     is_proved: bool,
@@ -1220,6 +1222,7 @@ pub fn check(receipt: &str, path: &Path, opts: &ScanOptions) -> Result<Checked, 
     let targets = all("targets");
     Ok(Checked {
         changed,
+        proved: (proved.clone().count(), functions.len()),
         summary: format!(
             "{} of {} public functions proved, {} of them with one answer",
             proved.count(),
@@ -1241,6 +1244,19 @@ pub fn check(receipt: &str, path: &Path, opts: &ScanOptions) -> Result<Checked, 
 impl Checked {
     pub fn is_same(&self) -> bool {
         self.changed.is_empty() && self.is_proved
+    }
+
+    /// The line for the card of proof facts.
+    pub fn claim(&self) -> label::Claim {
+        let (proved, all) = self.proved;
+        label::Claim {
+            says: if self.changed.is_empty() {
+                format!("{proved} of {all}")
+            } else {
+                "for other files".to_string()
+            },
+            is_open: !self.is_same() || proved < all,
+        }
     }
 
     pub fn text(&self) -> String {

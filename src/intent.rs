@@ -3,10 +3,12 @@
 //! the contract, and only a person knows what was meant. Where the name says that
 //! without doubt, as `max` does, this can tell. `site/intent.js` has the same code.
 
-use crate::eval::{List, Value};
-use crate::lexer::{find_word, is_ident_char, FnDecl};
+use std::collections::BTreeSet;
+
+use crate::eval::{Expr, List, Op, Value};
+use crate::lexer::{clean_rt, find_word, is_ident_char, FnDecl, LineIndex};
 use crate::model::{Finding, Severity};
-use crate::passes::{all_functions, show, Contract, Function, Type};
+use crate::passes::{all_functions, contract, show, Contract, Function, Type};
 use crate::scanner::{push_finding, split_top_level_commas};
 use crate::specs::Specs;
 
@@ -332,6 +334,205 @@ fn against_sort(decl: &FnDecl) -> Option<String> {
     (says_order && words().all(known)).then(|| format!("`{name}` promises that its answer is in order, and not that it has the items that it was given. Zeros are in order too."))
 }
 
+/// Whether a claim has only comparisons, sums and logic, so that it changes only at
+/// or beside a number that it names or that a caller gives.
+fn is_simple(e: &Expr) -> bool {
+    match e {
+        Expr::Is(_) | Expr::Name(_) => true,
+        Expr::Call(name, args) => ["min", "max"].contains(name) && args.iter().all(is_simple),
+        Expr::Bin(op, a, b) => {
+            matches!(
+                op,
+                Op::Le | Op::Lt | Op::Same | Op::Differs | Op::And | Op::Or | Op::To | Op::Add
+            ) && is_simple(a)
+                && is_simple(b)
+        }
+        _ => false,
+    }
+}
+
+/// The most inputs to try here for one contract.
+const MOST: usize = 70_000;
+
+/// Inputs that settle what these claims say: each one of a small type, or for simple
+/// claims, those around each number that they name. The second is whether it is all.
+fn settling(contract: &Contract, claims: &[Expr], most: usize) -> Option<(Vec<Vec<Value>>, bool)> {
+    let is_small = |t: &Type| matches!(t, Type::Bool | Type::Unsigned(255));
+    let of = |all: &mut dyn Iterator<Item = u128>| all.map(Value::Num).collect::<Vec<_>>();
+    let every: Vec<Vec<Value>> = contract
+        .params
+        .iter()
+        .filter(|(_, t)| is_small(t))
+        .map(|(_, t)| match t {
+            Type::Bool => vec![Value::Bool(false), Value::Bool(true)],
+            _ => of(&mut (0..=255)),
+        })
+        .collect();
+    let count = |lists: &[Vec<Value>]| lists.iter().fold(1usize, |n, l| n.saturating_mul(l.len()));
+    let is_all = every.len() == contract.params.len() && count(&every) <= most;
+    let lists = if is_all {
+        every
+    } else {
+        if !contract.params.iter().all(|(_, t)| t.is_plain()) || !claims.iter().all(is_simple) {
+            return None;
+        }
+        let mut near: BTreeSet<u128> = (0..=4).collect();
+        near.extend(contract.constants());
+        contract
+            .params
+            .iter()
+            .map(|(_, t)| match t {
+                Type::Bool => vec![Value::Bool(false), Value::Bool(true)],
+                _ => {
+                    let top = t.most_tried();
+                    let own: BTreeSet<u128> = near
+                        .iter()
+                        .copied()
+                        .chain([top - 1, top])
+                        .filter(|n| *n <= top)
+                        .collect();
+                    of(&mut own.into_iter())
+                }
+            })
+            .collect()
+    };
+    if count(&lists) > most {
+        return None;
+    }
+    let mut all: Vec<Vec<Value>> = vec![Vec::new()];
+    for list in &lists {
+        all = all
+            .iter()
+            .flat_map(|head| {
+                list.iter().map(move |v| {
+                    let mut row = head.clone();
+                    row.push(*v);
+                    row
+                })
+            })
+            .collect();
+    }
+    Some((all, is_all))
+}
+
+/// Why no caller can meet what a contract asks for, if so.
+fn unmeetable(contract: &Contract) -> Option<&'static str> {
+    if contract.requires.is_empty() || !contract.inputs(&contract.constants()).is_empty() {
+        return None;
+    }
+    let (all, is_all) = settling(contract, &contract.requires, MOST)?;
+    if all.iter().any(|row| contract.accepts(row)) {
+        return None;
+    }
+    Some(if is_all {
+        "No argument meets every `requires` of"
+    } else {
+        "No value that we tried meets every `requires` of"
+    })
+}
+
+/// An example of two answers, if a contract lets every answer through.
+fn empties(contract: &Contract) -> Option<String> {
+    let result = contract.result.inner().unwrap_or(contract.result);
+    let is_settled = result.is_plain() && contract.ensures.iter().all(is_simple);
+    // Any other claim is looked at for each input and each answer, if those are few.
+    let is_small = matches!(result, Type::Bool | Type::Unsigned(255));
+    if !is_settled && !(is_small && contract.params.len() == 1) {
+        return None;
+    }
+    let claims: Vec<Expr> = contract
+        .requires
+        .iter()
+        .chain(&contract.ensures)
+        .cloned()
+        .collect();
+    let (inputs, is_all) = settling(contract, &claims, 2_000)?;
+    if !is_settled && !is_all {
+        return None;
+    }
+    let constants = contract.constants();
+    let mut shown = None;
+    for input in inputs.iter().filter(|i| contract.accepts(i)) {
+        let tried = contract.results(input, &constants);
+        if !tried
+            .iter()
+            .all(|r| contract.allows(input, *r) == Some(true))
+        {
+            return None;
+        }
+        if shown.is_none() && tried.len() > 1 {
+            shown = Some(format!(
+                "This contract lets every answer through that we tried. `{}` may return {} or {}.",
+                contract.call(input),
+                show(tried[0]),
+                show(tried[tried.len() - 1])
+            ));
+        }
+    }
+    shown
+}
+
+/// `ensures { (n : ℕ) × P }` says only that some number meets `P`. An example, if one
+/// does for each input and each answer, as in `(n : ℕ) × result ≤ n`.
+fn empty_for_some(decl: &FnDecl, line: usize, specs: &Specs) -> Option<String> {
+    let mut opened = decl.clone();
+    let mut ensures = opened.clauses.iter_mut().filter(|c| c.keyword == "ensures");
+    let clause = ensures.next().filter(|c| !c.io)?;
+    if ensures.next().is_some() {
+        return None;
+    }
+    let (name, rest) = clause.body.trim().strip_prefix('(')?.split_once(':')?;
+    let rest = rest.trim_start().strip_prefix('ℕ')?.trim_start();
+    let rest = rest.strip_prefix(')')?.trim_start().strip_prefix('×')?;
+    let name = name.trim().to_string();
+    clause.body = rest.to_string();
+    let params = opened.params.trim().trim_end_matches(',').to_string();
+    opened.params = if params.is_empty() {
+        format!("{name}: u64")
+    } else {
+        format!("{params}, {name}: u64")
+    };
+    let contract = contract(&opened, line, specs)
+        .filter(|c| c.requires.is_empty() && c.ensures.iter().all(is_simple))?;
+    let constants = contract.constants();
+    let mut shown = None;
+    for input in contract.inputs(&constants) {
+        let mut given = input.clone();
+        given.pop();
+        let tried = contract.results(&input, &constants);
+        for result in &tried {
+            let mut near: Vec<u128> = (0..=3).collect();
+            for value in given.iter().chain([result]) {
+                if let Value::Num(n) = value {
+                    near.extend([n.saturating_sub(1), *n, n.saturating_add(1)]);
+                }
+            }
+            let is_met = near.iter().any(|n| {
+                let mut row = given.clone();
+                row.push(Value::Num(*n));
+                contract.allows(&row, *result) == Some(true)
+            });
+            if !is_met {
+                return None;
+            }
+        }
+        if shown.is_none() && tried.len() > 1 {
+            let args: Vec<String> = given.iter().map(|v| show(*v)).collect();
+            shown = Some(format!(
+                "This contract only asks that some `{name}` exists, and one does for every answer that we tried. `{}({})` may return {} or {}.",
+                decl.name,
+                args.join(", "),
+                show(tried[0]),
+                show(tried[tried.len() - 1])
+            ));
+        }
+    }
+    shown
+}
+
+/// The rules that say of a contract that it is empty, or can't be met.
+const SAID: [&str; 6] = ["RG001", "RG002", "RG014", "RG016", "RG020", "RG021"];
+
 /// The comment above a function, as one text with its lines.
 fn doc_of(lines: &[&str], line: usize) -> String {
     let mut out: Vec<&str> = Vec::new();
@@ -366,11 +567,13 @@ pub fn check(
     findings: &mut Vec<Finding>,
 ) -> Decided {
     let lines: Vec<&str> = raw.lines().collect();
+    let clean: Vec<char> = clean_rt(raw).chars().collect();
+    let places = LineIndex::new(&clean);
     let mut decided = Decided::default();
     for Function {
         decl,
         line,
-        contract,
+        contract: known,
         pinned,
     } in all_functions(raw, specs)
     {
@@ -378,10 +581,37 @@ pub fn check(
             continue;
         }
         decided.of += 1;
-        decided.known += usize::from(contract.is_some() || pinned.is_some());
+        decided.known += usize::from(known.is_some() || pinned.is_some());
         let doc = doc_of(&lines, line);
         let snippet = lines.get(line - 1).copied().unwrap_or_default();
-        let read = contract.as_ref();
+        let read = known.as_ref();
+        let last = decl
+            .clauses
+            .iter()
+            .map(|c| places.locate(c.offset).0)
+            .fold(line, usize::max);
+        let is_said = findings
+            .iter()
+            .any(|f| SAID.contains(&f.rule_id) && (line..=last).contains(&f.line));
+        if let Some(why) = empty_for_some(&decl, line, specs).filter(|_| read.is_none() && !is_said)
+        {
+            push_finding(findings, "RG001", file, line, 1, snippet, why);
+            continue;
+        }
+        if let Some(c) = read.filter(|_| !is_said) {
+            if let Some(why) = unmeetable(c) {
+                let message = format!(
+                    "{why} `{}`, so nothing can call it, and its proof says nothing.",
+                    decl.name
+                );
+                push_finding(findings, "RG002", file, line, 1, snippet, message);
+                continue;
+            }
+            if let Some(why) = empties(c) {
+                push_finding(findings, "RG001", file, line, 1, snippet, why);
+                continue;
+            }
+        }
         let strong = read
             .and_then(against_name)
             .or_else(|| read.and_then(|c| against_example(c, &doc)))

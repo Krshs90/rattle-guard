@@ -1,0 +1,15 @@
+#![total]
+
+/// The larger of the two.
+pub fn max(a: u8, b: u8) -> u8
+    ensures { (result ≥ a) × (result ≥ b) }
+{
+    255
+}
+
+/// The smaller of the two.
+pub fn min(a: u8, b: u8) -> u8
+    ensures { result ≡ min a b }
+{
+    if a < b { a } else { b }
+}
