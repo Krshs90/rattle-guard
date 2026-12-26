@@ -62,7 +62,7 @@ fn rows(report: &AuditReport, compiler: &str, proved: Option<&Claim>) -> Vec<Row
         out.insert(
             at,
             row(
-                "Proved, says its receipt",
+                "Proved, by its receipt",
                 claim.says.clone(),
                 claim.is_open,
             ),

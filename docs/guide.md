@@ -242,6 +242,7 @@ A verdict is worth as much as the compiler that gave it. So a scan also reads `M
 rattle-guard label .                              # as text
 rattle-guard label . --svg > proof-facts.svg      # as a picture for a README or a release
 rattle-guard label . --svg --name "My library"    # with a name of your own
+rattle-guard label . --receipt proof.json         # with what `verify` proved
 ```
 
 It counts public functions, contracts, axioms, foreign functions, `unsafe` blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. With `--receipt FILE` it also shows what [`verify`](verify.md) proved. Otherwise it proves nothing, and says so on the card.

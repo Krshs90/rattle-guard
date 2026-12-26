@@ -95,4 +95,4 @@ It needs Bazel and Rattle in the job. The result is in the job's summary, and th
 
 ## What it needs
 
-x86-64 Linux, macOS or Windows as [Rattle supports them](https://github.com/anthropics/rattle/blob/main/rattle/README.md), Bazel or Bazelisk, and a `MODULE.bazel`. For a library, Rattle runs some checks only once a program uses it, and `verify` says so.
+x86-64 Linux, since Rattle runs only there, with [Rattle set up](https://github.com/anthropics/rattle/blob/main/rattle/README.md), Bazel or Bazelisk, and a `MODULE.bazel`. The rest of rattle-guard runs on macOS and Windows too. For a library, Rattle runs some checks only once a program uses it, and `verify` says so.
