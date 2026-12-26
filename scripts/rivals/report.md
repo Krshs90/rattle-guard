@@ -2,13 +2,13 @@
 
 rattle-guard {version} and fourteen other public checkers for Rattle, run on the same code on {date}, each at its newest version. The others are Tool A to Tool N here, in the order of their results. This page is about how well each approach works, and not about their authors.
 
-**We wrote rattle-guard and this test.** So that it could go against us, we picked and locked the changes before we touched the rules of 0.11.0, and ran it on them only when it was finished. That run is [further down](#rattle-guard-on-the-whole-set). The table here is of {version}, whose rules changed for other reasons, with the same result. [The bottom of this page](#check-it-yourself) says how to check that. We still had one advantage: [we knew what kinds of change to expect](#what-our-own-score-is-worth).
+**We wrote rattle-guard and this test.** So that it could go against us, we locked the list of projects before we touched the rules of 0.13.0, drew the changes from it before anything ran on them, and then ran rattle-guard once. [That run](#rattle-guard-on-the-whole-set) was of a draft. Its rules changed after that for other reasons, and the table here is of {version} as it was released, with the same result. [The bottom of this page](#check-it-yourself) says how to check that. We still had one advantage: [we knew what kinds of change to expect](#what-our-own-score-is-worth).
 
 ## Does it notice when a contract gets weaker?
 
 This is the question that a check on pull requests has to answer. A script made small changes at random to public projects that no test of rattle-guard had used. Some weaken what is promised, such as a dropped clause or proofs that are turned off. Others don't, such as two clauses that change places.
 
-Fifteen tools on the whole set would take days, so this has {count} of the 1,064 changes: the first 12 that were drawn of each kind. They are from {projects} projects. {weaker_count} weaken a promise and {harmless_count} don't.
+Fifteen tools on the whole set would take days, so this has {count} of the 1,441 changes: the first 12 that were drawn of each kind. They are from {projects} projects. {weaker_count} weaken a promise and {harmless_count} don't.
 
 <img src="../assets/comparison.png" alt="{alt}" width="820" />
 
@@ -45,11 +45,24 @@ A tool reports a change if one of its rules finds more than before, or if its ow
 
 ## rattle-guard on the whole set
 
-We ran rattle-guard once on all 1,064 changes, in 191 projects, when 0.11.0 was finished. [What each release caught](versions.md) has the same for every release since v0.1.1.
+**On the newest set,** 1,441 changes in 98 projects that no test had used:
+
+| | Caught, of 810 that weaken | 95% range | False alarms, of 631 harmless | 95% range |
+| :--- | ---: | ---: | ---: | ---: |
+| **A draft of 0.13.0**, the first time that it saw them | 809 (99.9%) | 99.3–100% | 2 (0.3%) | 0.1–1.1% |
+| 0.13.0, as released | 809 (99.9%) | 99.3–100% | 2 (0.3%) | 0.1–1.1% |
+| 0.12.0, which hadn't seen them either | 809 (99.9%) | 99.3–100% | 2 (0.3%) | 0.1–1.1% |
+
+- **0.13.0 is no better here than 0.12.0.** What is new in it looks at other things: names, foreign code, builds and proofs. This only shows that it didn't get worse, on code that neither had seen.
+- **The one that it missed weakens nothing.** `Unit {{0}}` became `⊤`, and both are always true. We saw that after the run, so it counts as missed.
+- **Both false alarms** are for a parameter with a new name, one of them called `by`, and one on a line with `unsafe`.
+- **Before anything ran, we left out 8 more changes** that weaken nothing. They are marked in [the file](../accuracy/held-out-3.json).
+
+**On the set before that,** 1,064 changes in 191 projects, run once when 0.11.0 was finished. [What each release caught](versions.md) has the same for every release since v0.1.1.
 
 | | Caught, of 602 that weaken | 95% range | False alarms, of 462 harmless | 95% range |
 | :--- | ---: | ---: | ---: | ---: |
-| 0.12.0, which came after | 600 (99.7%) | 98.8–99.9% | 2 (0.4%) | 0.1–1.6% |
+| 0.12.0 and 0.13.0, which came after | 600 (99.7%) | 98.8–99.9% | 2 (0.4%) | 0.1–1.6% |
 | **0.11.0** | 600 (99.7%) | 98.8–99.9% | 2 (0.4%) | 0.1–1.6% |
 | 0.10.0 | 579 (96.2%) | 94.3–97.4% | 58 (12.6%) | 9.8–15.9% |
 
@@ -123,6 +136,14 @@ A script's changes are small and clear, so we also took 85 edits of contracts fr
 
 One more that promises as much couldn't be run. The numbers are from the first run. We looked at the 6 afterwards, and the release now says nothing about 5 of them.
 
+## Changes to builds, CI and tests
+
+A change can also stop the proofs from running, with no edit to a contract. We made such changes to the same projects, {build_each} of a kind at most, and ran every tool on them.
+
+{builds}
+
+**This is our home ground.** Most of these tools don't look at such files, and don't claim to. We wrote the changes and the rules. [The page about these changes](builds.md) has each kind, on more projects.
+
 ## The first set, from 0.8.0
 
 We did the same for 0.8.0, on 452 other changes in 51 projects, with the six tools that there were then. All six are still at the same version.
@@ -171,21 +192,22 @@ We left them out on purpose. A wrong table of answers fails its proof if the con
 
 ## Check it yourself
 
-The changes were locked in [`accuracy/held-out-2.json`](../accuracy/held-out-2.json) before any rule of 0.11.0 was written. It has the commit of each project, the seed `held-out-2`, and this SHA-256 of all 1,069 changes, 5 of which were left out before anything ran:
+The projects were drawn from [this list](../accuracy/held-out-3-candidates.txt), which was committed before any rule of 0.13.0 was written. [`accuracy/held-out-3.json`](../accuracy/held-out-3.json) has the commit of each project, the seed `held-out-3`, and this SHA-256 of all 1,449 changes, 8 of which were left out before anything ran:
 
 ```text
 {sha}
 ```
 
-The first set is in [`accuracy/held-out.json`](../accuracy/held-out.json), with the seed `held-out-1`. The real edits with their labels are in [`accuracy/real-edits.json`](../accuracy/real-edits.json).
+The two sets before are in [`accuracy/held-out-2.json`](../accuracy/held-out-2.json) and [`accuracy/held-out.json`](../accuracy/held-out.json). The real edits with their labels are in [`accuracy/real-edits.json`](../accuracy/real-edits.json).
 
 `git log accuracy/` shows when. A date in git is only our word, but the seed and the script make the same changes for you. To run it all, you need Docker and the projects in one folder, each as `owner__name` at its commit:
 
 ```bash
-python3 scripts/rivals/changes.py FOLDER --seed held-out-2 --each 30 --more > changes.json
+python3 scripts/rivals/changes.py FOLDER --seed held-out-3 --each 40 --more > changes.json
 python3 scripts/rivals/compare.py --projects FOLDER --changes changes.json --first 12 --jobs 2
 python3 scripts/rivals/compare.py --projects OTHER_FOLDER
-python3 scripts/rivals/report.py target/rivals/changes.json
+python3 scripts/rivals/builds.py FOLDER --out target/rivals/builds.json
+python3 scripts/rivals/report.py target/rivals/changes.json --builds target/rivals/builds.json
 ```
 
 The other tools are other people's code, so they run in a container with no network, no rights and a read-only disk. The scripts have to name the tools to fetch them, and the last one prints which letter is which.

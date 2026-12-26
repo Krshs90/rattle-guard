@@ -61,15 +61,16 @@ def place(to: str, up: str) -> str:
 
 def inline(text: str, up: str = "../../") -> str:
     """Code, bold and links. Everything else is text."""
-    out = []
+    out, codes = [], []
     for part in re.split(r"(`[^`]+`)", text):
         if len(part) > 2 and part.startswith("`"):
-            out.append(f"<code>{html.escape(part[1:-1])}</code>")
-            continue
-        part = html.escape(part, quote=False)
-        part = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", part)
-        out.append(part)
-    joined = "".join(out)
+            # Bold can have code in it, so that goes back in last.
+            codes.append(f"<code>{html.escape(part[1:-1])}</code>")
+            out.append(f"\x00{len(codes) - 1}\x00")
+        else:
+            out.append(html.escape(part, quote=False))
+    joined = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", "".join(out))
+    joined = re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m[1])], joined)
 
     def link(m: re.Match) -> str:
         to = place(m[2], up)
@@ -160,7 +161,7 @@ def doc(name: str) -> str:
             out.append(picture(block, up))
         elif lines[0].startswith("- "):
             items = re.split(r"\n- ", "\n".join(lines)[2:])
-            out.append("<ul>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ul>")
+            out.append("<ul>" + "".join(f"<li>{inline(i.replace('[ ] ', '☐ ', 1), up)}</li>" for i in items) + "</ul>")
         elif re.match(r"\d+\. ", lines[0]):
             items = re.split(r"\n\d+\. ", re.sub(r"^\d+\. ", "", "\n".join(lines)))
             out.append("<ol>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ol>")

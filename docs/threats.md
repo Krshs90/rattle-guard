@@ -13,7 +13,7 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 
 ## What we did to attack it ourselves
 
-- **Tricks for every kind of rule.** For 0.13.0 we wrote 53 contracts and builds that are empty or unproved, many in unusual ways. 28 got past the rules. Now 50 are caught, and the kinds that got past are tests. The three that are left are below.
+- **Tricks for every kind of rule.** For 0.13.0 we wrote 53 contracts and builds that are empty or unproved, many in unusual ways. 28 got past the rules. Now 49 are caught, and the kinds that got past are tests. The four that are left are below.
 - **Real builds that lie.** We ran `verify` with Rattle on projects whose settings skip the proofs: options in `.bazelrc`, `proved = False` behind a macro, broken code. None came out as proved.
 - **Random files.** A fuzzer changes real projects at random and checks that both of our engines still agree and end.
 - **Two engines.** The program is in Rust, and the website in JavaScript. They have the same rules and are compared on 588 public projects before each release. A mistake in one shows as a difference.
@@ -25,6 +25,7 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 We know of these, and would rather say so.
 
 - **A contract with `let` or `λ`**, or a definition in `specs/` that says "for some number". It is called "not worked out", and a project with many of those gets no A+.
+- **A CI file that only plans its build**, with `--nobuild`. It proves nothing, and doesn't claim to, so we leave it alone when it was always like that. A change that adds it is a finding.
 - **Options that Bazel takes from outside the project.** A `.bazelrc` can import a file from your home folder. A scan says that it does, and can't read it. `verify` sets the options that matter itself.
 - **Contracts that a macro writes.** We don't expand macros.
 - **A name that lies.** A comment can't clear a finding, but nothing stops a function called `sorted_copy` that sorts nothing and says so in its contract.

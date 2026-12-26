@@ -1658,7 +1658,7 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .faq summary { padding: 16px 0; font-weight: 600; font-size: 15.5px; cursor: pointer; }
 .faq p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; line-height: 1.65; max-width: 70ch; }
 .footer a { color: inherit; text-underline-offset: 3px; }
-.hero-actions a.btn-primary { display: inline-flex; align-items: center; text-decoration: none; }
+.hero-actions a.btn-primary, .play-invite a.btn-primary { display: inline-flex; align-items: center; text-decoration: none; }
 .hero-actions .btn-secondary { min-block-size: 44px; padding: 0 18px; font-size: 14px; }
 
 @media (min-width: 720px) {

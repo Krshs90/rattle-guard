@@ -176,6 +176,9 @@ FEATURES = [
     ("Finds a proof that CI no longer checks, and a weaker test", "0.12.0"),
     ("Says what a function may do since a change", "0.12.0"),
     ("Proof facts on one card (`label`), and a game", "0.12.0"),
+    ("Has Rattle check the proofs, and says what each is worth (`verify`)", "0.13.0"),
+    ("Compares a contract with its function's name and comment", "0.13.0"),
+    ("Compares foreign functions with the C files", "0.13.0"),
 ]
 
 
@@ -186,7 +189,7 @@ def unseen_changes() -> str:
     alt = ", ".join(f"v{r['version']} {r['caught']} and {r['false']}" for r in rows)
     out = f"""<img src="../assets/progress.png" alt="Weaker contracts caught of {data['weaker']}, and false alarms of {data['harmless']}, by release: {alt}." width="820" />
 
-A script made {data['weaker'] + data['harmless']:,} small changes to 191 public projects. {data['weaker']} weaken a promise and {data['harmless']} don't. No release up to v0.11.0 had seen these changes, and its rules were frozen before the first run. v0.12.0 came later, so for it this only shows that nothing got worse. [The comparison](comparison.md) says how they were made and what they don't cover.
+A script made {data['weaker'] + data['harmless']:,} small changes to 191 public projects. {data['weaker']} weaken a promise and {data['harmless']} don't. No release up to v0.11.0 had seen these changes, and its rules were frozen before the first run. v0.12.0 and v0.13.0 came later, so for them this only shows that nothing got worse. [The comparison](comparison.md) says how they were made and what they don't cover.
 
 | Release | Caught, of {data['weaker']} | False alarms, of {data['harmless']} |
 | :--- | ---: | ---: |
