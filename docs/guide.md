@@ -147,7 +147,7 @@ See what each contract lets through as you type, and findings where they are:
 
 Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as `Nome` for `None`. In VS Code, two commands run `prove` and `mutate` for you.
 
-**VS Code**, and editors built on it such as Cursor and Windsurf: download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
+**VS Code**: install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace, or run `code --install-extension krshs90.rattle-guard`. For editors built on it, such as Cursor and Windsurf, download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
 
 **Neovim, Helix, Emacs** and any other editor that speaks the Language Server Protocol: use `rattle-guard lsp`. [docs/editors.md](editors.md) has the settings to copy, and a first extension for **Zed**.
 
