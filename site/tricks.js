@@ -1,7 +1,7 @@
 // Ways to get a proof of nothing that Rattle takes without a word. We tried each on its
 // compiler, with code that is wrong, and it proved them: `docs/attacks.md` has the list. The
 // same code as `src/tricks.rs`; `scripts/check_parity.mjs` compares the two.
-import { closingBrace, evalTruth, findWord, firstName, isIdentChar, isSpace, lineStarts, normalizeWs, splitConjuncts, trim, unsignedTypeMax, wordsOf } from "./engine.js";
+import { closingBrace, evalTruth, findWord, firstName, isIdentChar, isSpace, lineStarts, normalizeWs, splitConjuncts, splitTopLevelCommas, trim, unsignedTypeMax, wordsOf } from "./engine.js";
 
 const has = (text, word) => findWord(text, word) !== -1;
 const text = (chars, from, to) => chars.slice(from, to).join("");
@@ -68,7 +68,7 @@ function member(part, from) {
   const isGhost = words.includes("ghost");
   let says = trim(rest.slice(colon + 1));
   if (isGhost && says.length > 1 && says.startsWith("{") && says.endsWith("}")) says = trim(says.slice(1, -1));
-  return { at: from + at, isGhost, name, says };
+  return { at: from + at, isGhost, isPub: words.some((w) => w.startsWith("pub")), name, says };
 }
 
 // Whether no numbers of these types can make a claim true, or all of them do. `vars` has the
@@ -106,7 +106,140 @@ export function tricks(chars, decls, allTotal) {
   swapped(chars, decls, impls, traits, allTotal, say);
   otherWords(chars, decls, structs, say);
   otherTypes(chars, say);
+  leftOpen(chars, decls, structs, say);
+  neverBelow(decls, say);
   return out;
+}
+
+// What of an answer no clause describes: `result.0` alone of a pair, or `Some i ↦ ⊤`.
+function leftOpen(chars, decls, structs, say) {
+  for (const decl of decls) {
+    if (!decl.isPub) continue;
+    const clauses = decl.clauses.filter((c) => c.keyword === "ensures").map((c) => c.body);
+    const of = normalizeWs(decl.returnType ?? "");
+    const open = fieldsLeft(chars, structs, of, clauses);
+    if (open) {
+      const [said, left] = open;
+      const more = left.length > 4 ? ` and ${left.length - 4} more` : "";
+      say("RG044", decl.offset, `The contract of \`${decl.name}\` says what \`${said}\` is, and nothing of \`${left.slice(0, 4).join("`, `")}\`${more}. Any value there keeps the promise.`);
+      continue;
+    }
+    const kind = valueLeft(of, clauses);
+    if (kind) say("RG044", decl.offset, `The contract of \`${decl.name}\` says when it answers with \`${kind}\`, and nothing of the value in it. Any value there keeps the promise.`);
+  }
+}
+
+// What stands behind each `result` of these clauses.
+function afterResult(clauses) {
+  const out = [];
+  for (const body of clauses) {
+    let from = 0;
+    for (let at; (at = findWord(body.slice(from), "result")) !== -1;) {
+      const start = from + at;
+      from = start + 6;
+      if (body[start - 1] !== ".") out.push(body.slice(from));
+    }
+  }
+  return out;
+}
+
+// The parts of a tuple or a struct that no clause names, if the clauses name others and
+// never the whole, with one that they do name.
+function fieldsLeft(chars, structs, of, clauses) {
+  // Whether a caller can read it, and its name.
+  let parts;
+  if (of.length > 1 && of.startsWith("(") && of.endsWith(")")) {
+    parts = splitTopLevelCommas(of.slice(1, -1)).map(trim).filter(Boolean).flatMap((p, i) => (p === "()" ? [] : [[true, String(i)]]));
+  } else {
+    const name = trim(of.split("<")[0]);
+    const block = structs.find((s) => firstName(s.head) === name);
+    if (!block) return null;
+    parts = members(chars, block, ",").filter((m) => !m.isGhost && !m.says.startsWith("PhantomData")).map((m) => [m.isPub, m.name]);
+  }
+  const named = [];
+  for (const rest of afterResult(clauses)) {
+    // `result` by itself stands for all of it.
+    if (!rest.startsWith(".")) return null;
+    named.push(firstName(rest.slice(1)));
+  }
+  // A model or a ghost can stand for any of the fields.
+  if (!named.length || !named.every((n) => parts.some((p) => p[1] === n))) return null;
+  const left = parts.filter(([isPub, p]) => isPub && !named.includes(p)).map(([, p]) => `result.${p}`);
+  return left.length ? [`result.${named[0]}`, left] : null;
+}
+
+// `Some` or `Ok`, if clauses say when an answer is one, and nothing of what is in it.
+function valueLeft(of, clauses) {
+  const kind = of.startsWith("Option<") ? "Some" : of.startsWith("Result<") ? "Ok" : "";
+  if (!kind || !of.endsWith(">")) return "";
+  const first = splitTopLevelCommas(of.slice(7, -1))[0];
+  if (first === undefined || ["()", "!", "bool"].includes(trim(first))) return "";
+  let saysWhen = false;
+  for (const raw of clauses) {
+    let rest = normalizeWs(raw);
+    for (let at; (at = findWord(rest, "result")) !== -1;) {
+      const before = rest.slice(0, at);
+      const after = rest.slice(at + 6);
+      rest = after;
+      if (before.endsWith(".")) return "";
+      if (after.startsWith(" ≡ Err ") || after.startsWith(" ≡ None")) {
+        saysWhen ||= raw.includes("↔");
+        continue;
+      }
+      // `elim result [ Some i ↦ ⊤ | None ↦ .. ]`, with nothing around it.
+      if (before !== "elim " || !after.startsWith(" [ ") || !after.slice(3).endsWith(" ]")) return "";
+      let isOpen = false;
+      for (const arm of arms(after.slice(3, -2))) {
+        const cut = arm.indexOf("↦");
+        if (cut === -1) return "";
+        const isIdle = trim(arm.slice(cut + 1)) === "⊤";
+        if (firstName(arm.slice(0, cut)) === kind) {
+          if (!isIdle) return "";
+          isOpen = true;
+        } else if (!isIdle) saysWhen = true;
+      }
+      if (!isOpen) return "";
+      break;
+    }
+  }
+  return saysWhen ? kind : "";
+}
+
+// The parts of a list between `|`, outside of brackets.
+function arms(list) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    if ("([{".includes(list[i])) depth += 1;
+    else if (")]}".includes(list[i])) depth -= 1;
+    else if (list[i] === "|" && depth === 0) {
+      out.push(list.slice(from, i));
+      from = i + 1;
+    }
+  }
+  return [...out, list.slice(from)];
+}
+
+// `0 ≤ have - cost`: numbers in a contract stop at 0, so this holds for any two of them.
+function neverBelow(decls, say) {
+  for (const decl of decls) {
+    const types = `${decl.params} ${decl.returnType ?? ""}`;
+    if (["i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64"].some((t) => has(types, t))) continue;
+    for (const clause of decl.clauses) {
+      const body = normalizeWs(clause.body);
+      for (let at = -1; (at = body.indexOf("0 ≤ ", at + 1)) !== -1;) {
+        const last = Array.from(body.slice(Math.max(0, at - 2), at)).pop();
+        if (last !== undefined && (isIdentChar(last) || ".+-*/ℤℚ".includes(last))) continue;
+        const rest = Array.from(body.slice(at + 4));
+        const end = rest.findIndex((c) => !(isIdentChar(c) || " .-+*".includes(c)));
+        const claim = trim((end === -1 ? rest : rest.slice(0, end)).join(""));
+        if (!claim.includes(" - ")) continue;
+        say("RG061", clause.offset, `\`0 ≤ ${claim}\` always holds: a number in a contract stops at 0, so a larger one taken from a smaller one leaves 0. Compare the two, as in \`b ≤ a\`.`);
+        break;
+      }
+    }
+  }
 }
 
 // `type u32 = u8;`: a name that every reader takes for another type.
@@ -399,14 +532,16 @@ function subject(header) {
 function models(chars, impls, structs, say) {
   for (const block of impls) {
     const at = findWord(block.head, "for");
-    if (at === -1 || !has(block.head.slice(0, at), "Model")) continue;
+    if (at === -1) continue;
+    const isModel = has(block.head.slice(0, at), "Model");
     const name = subject(block.head);
     const hasField = structs.filter((s) => firstName(s.head) === name).some((s) => members(chars, s, ",").some((m) => !m.isGhost && !m.says.startsWith("PhantomData")));
     for (const part of text(chars, block.open + 1, block.end).split(";")) {
       const eq = part.indexOf("=");
       if (eq === -1) continue;
       const words = wordsOf(part.slice(0, eq));
-      if (words.length !== 2 || words[0] !== "ghost" || words[1] !== name) continue;
+      const member = words.at(-1);
+      if (words.at(-2) !== "ghost" || (isModel && member !== name)) continue;
       const right = trim(part.slice(eq + 1));
       if (right.length < 2 || !right.startsWith("{") || !right.endsWith("}")) continue;
       const says = trim(right.slice(1, -1));
@@ -415,13 +550,19 @@ function models(chars, impls, structs, say) {
       const [taken, shows] = [says.slice(1, dot), says.slice(dot + 1)];
       const isPlain = Array.from(taken).every((c) => isIdentChar(c) || isSpace(c));
       if (!hasField || !isPlain || wordsOf(taken).some((w) => has(shows, w))) continue;
-      const size = Array.from(name).length;
+      const size = Array.from(member).length;
       let line = 0;
       for (let i = block.open; i + size <= block.end; i += 1) {
-        if (text(chars, i, i + size) === name) {
+        if (text(chars, i, i + size) === member) {
           line = i - block.open;
           break;
         }
+      }
+      // Such as `refl`, which is a proof and hides nothing.
+      if (!isModel && !/^(true|false|⊤|⊥|\[\]|\d*)$/.test(trim(shows))) continue;
+      if (!isModel) {
+        say("RG060", block.open + line, `\`${member}\` is \`${normalizeWs(shows)}\` here, whatever it is given. So each contract of the trait that goes by \`${member}\` says the same of every \`${name}\`.`, "low");
+        continue;
       }
       // `tt` says itself that there is nothing to see.
       say("RG060", block.open + line, `A clause sees \`${normalizeWs(shows)}\` in place of every \`${name}\`, whatever is in it. So \`result ≡ x\` holds for any two of them, and no contract can tell a right one from a wrong one.`, trim(shows) === "tt" ? "low" : undefined);

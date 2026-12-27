@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use crate::model::{AuditReport, Finding, Severity, SeverityCounts};
 
 /// Rules that say one thing of each function, so that a file can have hundreds.
-const GROUPED: [(&str, &str); 4] = [
+const GROUPED: [(&str, &str); 5] = [
     (
         "RG008",
         "This file has {n} uses of `unsafe`, on lines {list}.",
@@ -19,6 +19,10 @@ const GROUPED: [(&str, &str); 4] = [
     (
         "RG010",
         "{n} public functions here omit `#[total]`, so they may loop or panic: {list}.",
+    ),
+    (
+        "RG044",
+        "{n} contracts here say what some parts of an answer or a `&mut` are, and nothing of the rest: {list}.",
     ),
     (
         "RG036",
@@ -35,7 +39,8 @@ fn subject(f: &Finding) -> Option<String> {
         return Some(f.line.to_string());
     }
     // `main` has a message of its own.
-    let is_named = f.message.starts_with("Public function `") || f.rule_id == "RG036";
+    let is_named =
+        f.message.starts_with("Public function `") || matches!(f.rule_id, "RG036" | "RG044");
     let name = f.message.split('`').nth(1)?;
     is_named.then(|| format!("`{name}`"))
 }

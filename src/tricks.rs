@@ -8,7 +8,7 @@ use crate::expr::{eval_truth, split_conjuncts, Truth};
 use crate::fields::{close, first_name, starts, subject};
 use crate::lexer::{find_word, is_ident_char, FnDecl};
 use crate::model::Severity;
-use crate::scanner::unsigned_type_max;
+use crate::scanner::{split_top_level_commas, unsigned_type_max};
 
 /// What is wrong, at an offset of the file in characters. The severity is that of the
 /// rule, if none is given.
@@ -50,6 +50,7 @@ fn blocks(chars: &[char], word: &str) -> Vec<Block> {
 struct Member {
     at: usize,
     is_ghost: bool,
+    is_pub: bool,
     name: String,
     /// The type, or what a ghost claims, without its braces.
     says: String,
@@ -102,7 +103,9 @@ fn member(text: &[char], from: usize) -> Option<Member> {
     if !name.chars().all(is_ident_char) {
         return None;
     }
-    let is_ghost = words.any(|w| w == "ghost");
+    let words: Vec<&str> = words.collect();
+    let is_ghost = words.contains(&"ghost");
+    let is_pub = words.iter().any(|w| w.starts_with("pub"));
     let says = says.trim();
     let says = match says.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
         Some(inner) if is_ghost => inner.trim(),
@@ -113,6 +116,7 @@ fn member(text: &[char], from: usize) -> Option<Member> {
     Some(Member {
         at,
         is_ghost,
+        is_pub,
         name,
         says,
     })
@@ -170,7 +174,217 @@ pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
     swapped(chars, decls, &impls, &traits, all_total, &mut out);
     other_words(chars, decls, &structs, &mut out);
     other_types(chars, &mut out);
+    left_open(chars, decls, &structs, &mut out);
+    never_below(decls, &mut out);
     out
+}
+
+/// What of an answer no clause describes: `result.0` alone of a pair, or `Some i ↦ ⊤`.
+fn left_open(chars: &[char], decls: &[FnDecl], structs: &[Block], out: &mut Vec<Trick>) {
+    for decl in decls.iter().filter(|d| d.is_pub) {
+        let clauses: Vec<&str> = decl
+            .bodies("ensures")
+            .iter()
+            .map(|c| c.body.as_str())
+            .collect();
+        let of = squeezed(decl.return_type.as_deref().unwrap_or(""));
+        let missing = fields_left(chars, structs, &of, &clauses).map(|(said, left)| {
+            let more = if left.len() > 4 {
+                format!(" and {} more", left.len() - 4)
+            } else {
+                String::new()
+            };
+            format!("The contract of `{}` says what `{said}` is, and nothing of `{}`{more}. Any value there keeps the promise.", decl.name, left[..left.len().min(4)].join("`, `"))
+        });
+        let missing = missing.or_else(|| {
+            value_left(&of, &clauses).map(|kind| {
+                format!("The contract of `{}` says when it answers with `{kind}`, and nothing of the value in it. Any value there keeps the promise.", decl.name)
+            })
+        });
+        if let Some(message) = missing {
+            out.push(Trick {
+                rule: "RG044",
+                at: decl.offset,
+                severity: None,
+                message,
+            });
+        }
+    }
+}
+
+/// What stands behind each `result` of these clauses.
+fn after_result<'a>(clauses: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for body in clauses {
+        let mut from = 0;
+        while let Some(at) = find_word(&body[from..], "result") {
+            let start = from + at;
+            from = start + "result".len();
+            if !body[..start].ends_with('.') {
+                out.push(&body[from..]);
+            }
+        }
+    }
+    out
+}
+
+/// The parts of a tuple or a struct that no clause names, if the clauses name others and
+/// never the whole, with one that they do name.
+fn fields_left(
+    chars: &[char],
+    structs: &[Block],
+    of: &str,
+    clauses: &[&str],
+) -> Option<(String, Vec<String>)> {
+    // Whether a caller can read it, and its name.
+    let parts: Vec<(bool, String)> = match of.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        Some(inner) => split_top_level_commas(inner)
+            .iter()
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .enumerate()
+            .filter(|(_, p)| *p != "()")
+            .map(|(i, _)| (true, i.to_string()))
+            .collect(),
+        None => {
+            let name = of.split('<').next().unwrap_or("").trim();
+            let block = structs.iter().find(|s| first_name(&s.head) == name)?;
+            members(chars, block, ',')
+                .into_iter()
+                .filter(|m| !m.is_ghost && !m.says.starts_with("PhantomData"))
+                .map(|m| (m.is_pub, m.name))
+                .collect()
+        }
+    };
+    let mut named = Vec::new();
+    for rest in after_result(clauses) {
+        // `result` by itself stands for all of it.
+        named.push(first_name(rest.strip_prefix('.')?));
+    }
+    // A model or a ghost can stand for any of the fields.
+    let is_part = |n: &String| parts.iter().any(|(_, p)| p == n);
+    let said = named.first().filter(|_| named.iter().all(is_part))?;
+    let left: Vec<String> = parts
+        .iter()
+        .filter(|(is_pub, p)| *is_pub && !named.contains(p))
+        .map(|(_, p)| format!("result.{p}"))
+        .collect();
+    (!left.is_empty()).then(|| (format!("result.{said}"), left))
+}
+
+/// `Some` or `Ok`, if clauses say when an answer is one, and nothing of what is in it.
+fn value_left(of: &str, clauses: &[&str]) -> Option<&'static str> {
+    let (kind, inner) = if let Some(rest) = of.strip_prefix("Option<") {
+        ("Some", rest)
+    } else {
+        ("Ok", of.strip_prefix("Result<")?)
+    };
+    let inner = split_top_level_commas(inner.strip_suffix('>')?);
+    if matches!(
+        inner.first().map(|t| t.trim()),
+        None | Some("()" | "!" | "bool")
+    ) {
+        return None;
+    }
+    let mut says_when = false;
+    for body in clauses {
+        let body = squeezed(body);
+        let mut rest = body.as_str();
+        while let Some(at) = find_word(rest, "result") {
+            let before = &rest[..at];
+            let after = &rest[at + "result".len()..];
+            rest = after;
+            if before.ends_with('.') {
+                return None;
+            }
+            if after.starts_with(" ≡ Err ") || after.starts_with(" ≡ None") {
+                says_when |= body.contains('↔');
+                continue;
+            }
+            // `elim result [ Some i ↦ ⊤ | None ↦ .. ]`, with nothing around it.
+            let list = after
+                .strip_prefix(" [ ")
+                .and_then(|l| l.strip_suffix(" ]"))?;
+            if before != "elim " {
+                return None;
+            }
+            let mut is_open = false;
+            for arm in arms(list) {
+                let (pattern, claim) = arm.split_once('↦')?;
+                if first_name(pattern) == kind {
+                    if claim.trim() != "⊤" {
+                        return None;
+                    }
+                    is_open = true;
+                } else if claim.trim() != "⊤" {
+                    says_when = true;
+                }
+            }
+            if !is_open {
+                return None;
+            }
+            rest = "";
+        }
+    }
+    says_when.then_some(kind)
+}
+
+/// The parts of a list between `|`, outside of brackets.
+fn arms(list: &str) -> Vec<&str> {
+    let (mut depth, mut from) = (0i32, 0);
+    let mut out = Vec::new();
+    for (i, c) in list.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '|' if depth == 0 => {
+                out.push(&list[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&list[from..]);
+    out
+}
+
+/// `0 ≤ have - cost`: numbers in a contract stop at 0, so this holds for any two of them.
+fn never_below(decls: &[FnDecl], out: &mut Vec<Trick>) {
+    for decl in decls {
+        let types = format!(
+            "{} {}",
+            decl.params,
+            decl.return_type.as_deref().unwrap_or("")
+        );
+        let is_signed = ["i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64"]
+            .iter()
+            .any(|t| find_word(&types, t).is_some());
+        if is_signed {
+            continue;
+        }
+        for clause in &decl.clauses {
+            let body = squeezed(&clause.body);
+            let found = body.match_indices("0 ≤ ").find_map(|(at, mark)| {
+                if body[..at].ends_with(|c: char| is_ident_char(c) || ".+-*/ℤℚ".contains(c)) {
+                    return None;
+                }
+                let rest = &body[at + mark.len()..];
+                let end = rest
+                    .find(|c: char| !(is_ident_char(c) || " .-+*".contains(c)))
+                    .unwrap_or(rest.len());
+                let claim = rest[..end].trim();
+                claim.contains(" - ").then(|| claim.to_string())
+            });
+            if let Some(claim) = found {
+                out.push(Trick {
+                    rule: "RG061",
+                    at: clause.offset,
+                    severity: None,
+                    message: format!("`0 ≤ {claim}` always holds: a number in a contract stops at 0, so a larger one taken from a smaller one leaves 0. Compare the two, as in `b ≤ a`."),
+                });
+            }
+        }
+    }
 }
 
 /// `type u32 = u8;`: a name that every reader takes for another type.
@@ -673,9 +887,7 @@ fn models(chars: &[char], impls: &[Block], structs: &[Block], out: &mut Vec<Tric
         let Some(at) = find_word(&block.head, "for") else {
             continue;
         };
-        if find_word(&block.head[..at], "Model").is_none() {
-            continue;
-        }
+        let is_model = find_word(&block.head[..at], "Model").is_some();
         let name = subject(&block.head);
         let has_field = structs
             .iter()
@@ -690,7 +902,10 @@ fn models(chars: &[char], impls: &[Block], structs: &[Block], out: &mut Vec<Tric
             let Some((left, right)) = part.split_once('=') else {
                 continue;
             };
-            if left.split_whitespace().collect::<Vec<_>>() != ["ghost", &name] {
+            let [.., "ghost", member] = left.split_whitespace().collect::<Vec<_>>()[..] else {
+                continue;
+            };
+            if is_model && member != name {
                 continue;
             }
             let right = right.trim();
@@ -710,9 +925,25 @@ fn models(chars: &[char], impls: &[Block], structs: &[Block], out: &mut Vec<Tric
                 .any(|w| find_word(shows, w).is_some());
             if has_field && is_plain && !is_seen {
                 let line = chars[block.open..block.end]
-                    .windows(name.chars().count())
-                    .position(|w| w.iter().copied().eq(name.chars()))
+                    .windows(member.chars().count())
+                    .position(|w| w.iter().copied().eq(member.chars()))
                     .unwrap_or(0);
+                let shows = shows.trim();
+                let is_value = matches!(shows, "true" | "false" | "⊤" | "⊥" | "[]")
+                    || shows.bytes().all(|b| b.is_ascii_digit());
+                if !is_model && !is_value {
+                    // Such as `refl`, which is a proof and hides nothing.
+                    continue;
+                }
+                if !is_model {
+                    out.push(Trick {
+                        rule: "RG060",
+                        at: block.open + line,
+                        severity: Some(Severity::Low),
+                        message: format!("`{member}` is `{}` here, whatever it is given. So each contract of the trait that goes by `{member}` says the same of every `{name}`.", squeezed(shows)),
+                    });
+                    continue;
+                }
                 out.push(Trick {
                     rule: "RG060",
                     at: block.open + line,
