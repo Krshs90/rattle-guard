@@ -182,6 +182,8 @@ function earlyOut(chars, decls, say) {
     // A `mac` is an address, a machine or a flag as often.
     if (!aBytes && !bBytes && name.endsWith("mac")) continue;
     if (["is_empty", "len()", "is_some", "is_none", "None", "Some"].some((w) => left.includes(w) || right.includes(w))) continue;
+    // Whether passwords are shown is no secret.
+    if ([a, b].some((n) => n && chars.join("").includes(`${n}: bool`))) continue;
     // Not in a contract.
     const decl = decls.findLast((d) => d.offset < i);
     if (!decl || decl.headerEnd >= i) continue;

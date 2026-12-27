@@ -2325,6 +2325,24 @@ fn says_any(name: &str) -> bool {
     rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_lowercase()))
 }
 
+/// Whether `Fits_reshape` stands beside a `Fits_split` that does say something.
+fn is_one_case(clean: &str, name: &str) -> bool {
+    name.rsplit_once('_').is_some_and(|(family, _)| {
+        clean.lines().any(|l| {
+            let other = l
+                .split_once(" = ")
+                .filter(|(left, _)| !left.contains(" : "));
+            let of = |left: &str| left.split_whitespace().next().unwrap_or("").to_string();
+            other.is_some_and(|(left, right)| {
+                let of = of(left);
+                of != name
+                    && of.rsplit_once('_').is_some_and(|(f, _)| f == family)
+                    && !matches!(right.trim(), "⊤" | "Unit" | "Unit {0}")
+            })
+        })
+    })
+}
+
 /// Whether a path names a lesson or a task that somebody is meant to finish.
 fn is_task(file: &str) -> bool {
     const WORDS: [&str; 23] = [
@@ -2526,6 +2544,7 @@ fn analyze_rt(
                 })
             })
             .or_else(|| wrong_constructor(body).map(|(name, _)| name))
+            .filter(|_| !is_meant)
         {
             push_finding(
                 findings,
@@ -2536,9 +2555,6 @@ fn analyze_rt(
                 raw_line(line),
                 format!("In a pattern, `{pattern}` binds a new variable and matches any value, so this clause may say less than it seems to."),
             );
-            if let Some(last) = findings.last_mut().filter(|_| is_meant) {
-                last.severity = Severity::Low;
-            }
         } else if let Some((name, is_used)) = constant_in_pattern(&constants, body) {
             push_finding(
                 findings,
@@ -3092,7 +3108,9 @@ fn analyze_antt(
         }
         for (line_no, name) in trivial_definitions(&clean) {
             // As a default for another definition, it says nothing by itself.
-            if specs.is_some_and(|s| s.is_only_passed(&name)) {
+            // One that is named `Any` says so to its reader, and so does a case with no limits.
+            let is_said = says_any(&name) || is_one_case(&clean, &name);
+            if is_said || specs.is_some_and(|s| s.is_only_passed(&name)) {
                 continue;
             }
             push_finding(
@@ -3104,9 +3122,8 @@ fn analyze_antt(
                 raw_lines.get(line_no - 1).copied().unwrap_or(""),
                 format!("Spec `{name}` is always `⊤`, so a contract that cites it says nothing."),
             );
-            // No contract does today, as with a case for a type that has no limits.
-            // And one that is named `Any` or `AnyOutput` says so to its reader.
-            if says_any(&name) || specs.is_some_and(|s| !s.is_in_a_clause(&name)) {
+            // No contract does today.
+            if specs.is_some_and(|s| !s.is_in_a_clause(&name)) {
                 lower(findings);
             }
         }

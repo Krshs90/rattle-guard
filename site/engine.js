@@ -2641,10 +2641,9 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const sure = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body);
     const rebound = !sure && owner ? reboundName(owner, body) : null;
     const pattern = sure ?? rebound?.[0] ?? wrongConstructor(body)?.wrong;
-    if (pattern) {
+    // An arm that uses the name that its pattern binds most often means that one.
+    if (pattern && !rebound?.[1]) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
-      // An arm that uses the name that its pattern binds most often means that one.
-      if (rebound?.[1]) findings.at(-1).severity = "low";
     } else {
       const [name, isUsed] = constantInPattern(constants, body) ?? [];
       if (name !== undefined) {
@@ -2876,14 +2875,26 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
     }
     for (const [line, name] of trivialDefinitions(cleanLines)) {
       // As a default for another definition, it says nothing by itself.
-      if (specs && isOnlyPassed(specs, name)) continue;
+      // One that is named `Any` says so to its reader, and so does a case with no limits.
+      if (/^[Aa]ny(thing|where)?(?![a-z])/.test(name) || isOneCase(cleanLines, name) || (specs && isOnlyPassed(specs, name))) continue;
       pushFinding(findings, "RG020", file, line, 1, rawLines[line - 1] ?? "",
         `Spec \`${name}\` is always \`⊤\`, so a contract that cites it says nothing.`);
-      // No contract does today, as with a case for a type that has no limits.
-      // And one that is named `Any` or `AnyOutput` says so to its reader.
-      if (/^[Aa]ny(thing|where)?(?![a-z])/.test(name) || (specs && !isInAClause(specs, name))) lower(findings);
+      // No contract does today.
+      if (specs && !isInAClause(specs, name)) lower(findings);
     }
   }
+}
+
+// Whether `Fits_reshape` stands beside a `Fits_split` that does say something.
+function isOneCase(lines, name) {
+  const familyOf = (n) => (n.includes("_") ? n.slice(0, n.lastIndexOf("_")) : null);
+  const family = familyOf(name);
+  return family !== null && lines.some((l) => {
+    const at = l.indexOf(" = ");
+    if (at === -1 || l.slice(0, at).includes(" : ")) return false;
+    const other = l.slice(0, at).split(/\s+/).filter(Boolean)[0] ?? "";
+    return other !== name && familyOf(other) === family && !["⊤", "Unit", "Unit {0}"].includes(trim(l.slice(at + 3)));
+  });
 }
 
 // Arguments that two builds of one program may differ in.

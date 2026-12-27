@@ -2781,7 +2781,8 @@ fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
         let at = &at[at.find("\"severity\": \"").unwrap() + 13..];
         at[..at.find('"').unwrap()].to_string()
     };
-    assert_eq!(severity("RG021", 3), "low");
+    // It means the one that it binds, as rattle-wasm-runtime does.
+    assert_eq!(json.matches("\"rule_id\": \"RG021\"").count(), 1);
     assert_eq!(severity("RG021", 7), "high");
     assert_eq!(severity("RG032", 11), "low");
     assert_eq!(severity("RG032", 16), "high");
@@ -2891,7 +2892,19 @@ fn minor_forms_of_a_finding_are_low() {
     assert_eq!(of("RG021"), [(19, true), (22, false)]);
     assert_eq!(of("RG032"), [(29, true), (34, false)]);
     assert_eq!(of("RG037"), [(38, false)]);
-    assert_eq!(of("RG020"), [(2, false), (5, true), (8, true)]);
+    assert_eq!(of("RG020"), [(2, false), (5, true)]);
+}
+
+/// Three that 0.14.0 got wrong in projects that we read by hand.
+#[test]
+fn says_nothing_of_a_case_with_no_limits_or_a_switch() {
+    let code = "pub struct Field { password: bool }\nimpl Field {\n    fn set(&mut self, enabled: bool) {\n        if enabled == self.password { return; }\n    }\n}\n\
+        pub fn cited(x: u8) -> u8\n    ensures { specs.Fits_reshape result }\n{ x }\n";
+    let specs = "abbrev pub Fits_split : ℕ → Type 0\nFits_split n = n ≤ 4\n\nabbrev pub Fits_reshape : ℕ → Type 0\nFits_reshape _ = ⊤\n";
+    let dir = Dir::new("switch", &[("src/lib.rt", code), ("specs/Lib.antt", specs)]);
+    let found = rules(&dir.0, &["--all"]);
+    let is_wrong = |r: &&String| r.starts_with("RG065") || r.starts_with("RG020");
+    assert_eq!(found.iter().filter(is_wrong).count(), 0, "{found:?}");
 }
 
 #[test]

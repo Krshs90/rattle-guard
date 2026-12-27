@@ -253,7 +253,7 @@ Flags names that look like a test and only bind a new variable, so they match an
 - `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'`, and the same after `Ok` and `Err`
 - `x∷[]` or `n+1` in a pattern, since an operator without spaces is part of a name
 - `let Hue::Warm = ..`
-- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter. It is LOW if that case then uses the name, since the author most often means the new one
+- a parameter's own name in a pattern or a `let`, as in `Some x`, which no longer means the parameter. If that case then uses the name, the author means the new one, so it's no finding
 - `Some Hue::Warm` where the result holds a reference
 - `Some Color::Red` where the result is an `Option<&Color>`
 - a capitalized name in a later case that isn't one of the type's, as in `[ Some n ↦ .. | Nome ↦ .. ]`

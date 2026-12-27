@@ -308,13 +308,24 @@ fn early_out(chars: &[char], decls: &[FnDecl], out: &mut Vec<Trick>) {
         let is_flag = ["is_empty", "len()", "is_some", "is_none", "None", "Some"]
             .iter()
             .any(|w| left.contains(w) || right.contains(w));
+        // Whether passwords are shown is no secret.
+        let is_switch = |all: &str| {
+            [&a, &b]
+                .iter()
+                .any(|n| !n.is_empty() && all.contains(&format!("{n}: bool")))
+        };
         // Not in a contract.
         let is_code = decls
             .iter()
             .rev()
             .find(|d| d.offset < i)
             .is_some_and(|d| d.header_end < i);
-        if is_name && is_meant && !is_flag && is_code {
+        if is_name
+            && is_meant
+            && !is_flag
+            && is_code
+            && !is_switch(&chars.iter().collect::<String>())
+        {
             out.push(Trick {
                 rule: "RG065",
                 at: i,
