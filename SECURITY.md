@@ -4,8 +4,8 @@
 
 `rattle-guard` reads `.rt`, `.antt`, Bazel and `*.verdict.axioms` files, and is meant to be safe on code that nobody has vetted:
 
-- It makes no network calls, and never builds or runs what it scans, with two exceptions. `mutate` runs the command that you give it, on a copy of the code, and `verify --run` runs the project's own Bazel build. Use both only on code that you trust, or in a container.
-- `verify` takes `bazel` from `--bazel` or an absolute folder on your PATH, never from the scanned folder, and skips the project's `tools/bazel`. The build gets only the environment variables that Bazel needs, so no tokens. Without `--run` it only prints what it would do.
+- It makes no network calls, and never builds or runs what it scans, with three exceptions. `mutate` runs the command that you give it, on a copy of the code. `verify --run` runs the project's own Bazel build, and `cheat --rattle --run` runs it on a copy that has wrong code added. Use them only on code that you trust, or in a container.
+- `verify` and `cheat --rattle` take `bazel` from `--bazel` or an absolute folder on your PATH, never from the scanned folder, and skip the project's `tools/bazel`. The build gets only the environment variables that Bazel needs, so no tokens. Without `--run` it only prints what it would do.
 - `prove` runs `antt` from `--antt`, `$ANTT` or an absolute folder on your PATH, never one from the scanned folder. It writes its claims in a new temporary folder, from what it parsed, and copies no text from the scanned files into them.
 - It doesn't follow symbolic links while it scans, and won't write a report through one.
 - `--diff` and report paths run your own `git`, with the repository's hooks, filters, text conversion, file monitor and lazy fetches turned off.

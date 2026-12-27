@@ -69,7 +69,7 @@ pub fn sort(items: &[u8]) -> Vec<u8>
 
 An empty list is sorted. So this function may throw everything away.
 
-`rattle-guard cheat .` does this for you: it writes the laziest wrong code that each contract would accept.
+`rattle-guard cheat .` does this for you: it writes the laziest wrong code that each contract would accept. With `--rattle --run`, Rattle proves that code in front of you.
 
 **Try it:** somebody adds `length result ≡ length items.now`. Is the sort safe now?
 

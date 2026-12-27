@@ -25,10 +25,11 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 
 We know of these, and would rather say so.
 
-- **A contract with `let` or `λ`**, or a definition in `specs/` that says "for some number". It is called "not worked out", and a project with many of those gets no A+.
+- **A contract that it can't work out,** such as one about who owns which memory, or one about all numbers where none of the small ones settles it. It is called "not worked out", and a project with many of those gets no A+.
 - **A CI file that only plans its build**, with `--nobuild`. It proves nothing, and doesn't claim to, so we leave it alone when it was always like that. A change that adds it is a finding.
 - **Options that Bazel takes from outside the project.** A `.bazelrc` can import a file from your home folder. A scan says that it does, and can't read it. `verify` sets the options that matter itself.
-- **Contracts that a macro writes.** We don't expand macros.
+- **Contracts that a macro from another file writes.** We read a macro that is used in its own file. For one that comes from elsewhere, a scan sees its text, with names like `$limit` in it, and not what it writes.
+- **A finding marked `check` that somebody waves off.** That word means that most of its kind were false when we looked. This one may not be.
 - **A name that lies.** A comment can't clear a finding, but nothing stops a function called `sorted_copy` that sorts nothing and says so in its contract.
 - **Whoever can change the checks.** Someone who can edit both the code and the workflow can take rattle-guard out. With `--diff` that is a finding, so protect the branch and have a person look.
 
@@ -40,6 +41,6 @@ A receipt is a file that anyone can write. It helps two people who want to compa
 
 ## What the tool can touch
 
-It makes no network calls. It writes only the files that you name. Only `verify` and `mutate` start a build, and only `prove` starts AnTT. [The security policy](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md) has the full list.
+It makes no network calls. It writes only the files that you name. Only `verify`, `mutate` and `cheat --rattle` start a build, and only `prove` starts AnTT. [The security policy](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md) has the full list.
 
 Releases come from GitHub Actions with a signed record of where they were built, which `gh attestation verify` checks. Every action that the workflows use is pinned to a commit. The program has no dependencies.

@@ -20,7 +20,8 @@ Thanks for helping! You don't need to know Rust for most of this.
 
 - **A test case:** `cargo build --release`, then `python3 scripts/accuracy.py`. A case that nothing catches yet is welcome. It goes on the page as missed until somebody fixes it.
 - **A golden case:** `python3 scripts/golden.py --rattle --only ID`, with Rattle and Bazel. Without them, send it as it is, and we run it.
-- **A room:** `node scripts/check_levels.mjs`. It checks that the wrong answer passes, and that everything can be reached. `python3 scripts/play_game.py` plays the whole game in Chrome.
+- **A room:** the game has a button for it. [Make one](https://krshs90.github.io/rattle-guard/play/), send us the link in an issue, and the best ones go into the game.
+- **A room in the code:** `node scripts/check_levels.mjs`. It checks that the wrong answer passes, and that everything can be reached. `python3 scripts/play_game.py` plays the whole game in Chrome.
 - **Words only:** `python3 scripts/rule_pages.py` makes the web page again.
 
 **Money:** the project is free, and stays free. If there is a Sponsor button at the top of the repository, it goes to the person who maintains it. Nothing here is kept back for sponsors, and sponsoring changes no result, no rule and no place in a comparison.

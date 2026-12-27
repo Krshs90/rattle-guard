@@ -91,7 +91,7 @@ The receipt has the commit, the compiler's SHA-256, each target with its result 
           verify-options: --override_module=rattle=/path/to/rattle
 ```
 
-It needs Bazel and Rattle in the job. The result is in the job's summary, and the receipt in `rattle-guard.receipt.json`. A program that uses the standard library needs about 16 GB of memory for its first proof.
+It needs Bazel and Rattle in the job. The result is in the job's summary, with `comment: true` also in the comment on the pull request, and the receipt in `rattle-guard.receipt.json`. A program that uses the standard library needs about 16 GB of memory for its first proof.
 
 ## What it needs
 

@@ -69,7 +69,7 @@
       <pre class="rule-code" tabindex="0"><code>pub fn sort(items: &amp;[u8]) -&gt; Vec&lt;u8&gt;
     ensures { specs.Sorted result }</code></pre>
       <p>An empty list is sorted. So this function may throw everything away.</p>
-      <p><code>rattle-guard cheat .</code> does this for you: it writes the laziest wrong code that each contract would accept.</p>
+      <p><code>rattle-guard cheat .</code> does this for you: it writes the laziest wrong code that each contract would accept. With <code>--rattle --run</code>, Rattle proves that code in front of you.</p>
       <p><strong>Try it:</strong> somebody adds <code>length result ≡ length items.now</code>. Is the sort safe now?</p>
       <details><summary>Answer</summary>
       <p>No. <code>[0, 0, 0]</code> is sorted, and as long as <code>[3, 1, 2]</code>. The contract has to say that the items are the same ones, each as often as before.</p>

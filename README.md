@@ -57,7 +57,7 @@ docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard scan .
 
 ```sh
 rattle-guard scan .          # weak contracts and skipped proofs, with what to read first
-rattle-guard cheat .         # wrong code that your contracts would accept
+rattle-guard cheat .         # wrong code that your contracts would accept. With --rattle, Rattle proves it
 rattle-guard verify .        # have Rattle check the proofs, and see what each one is worth
 rattle-guard init --badge    # check every pull request on GitHub, with a badge
 ```
@@ -103,7 +103,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 ## Learn it by playing
 
-You are a fox. A stone golem guards thirteen doors, and lets in whatever its contract allows. Bring it an answer that is wrong and still fits, and in the last rooms, write it better contracts. [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/), or read [eight short lessons](docs/learn.md) that start from zero.
+You are a fox. A stone golem guards thirteen doors, and lets in whatever its contract allows. Bring it an answer that is wrong and still fits, and in the last rooms, write it better contracts. [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/), make a room of your own and send it as a link, or read [eight short lessons](docs/learn.md) that start from zero.
 
 <img src="assets/play.gif" alt="A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong. For a sort, it lets in an empty list." width="820" />
 
@@ -162,8 +162,8 @@ It also catches all of [39 contracts and builds that mislead](docs/accuracy.md),
 
 - **A scan isn't a proof.** `NO_FINDINGS` means that no rule matched. To check the proofs, run `verify`, where Rattle and AnTT do the proving.
 - **It can't know what you meant.** It compares a contract with its function's name for about 40 names, such as `max` and `sort`. Any other contract can be exact and still wrong.
-- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows definitions of numbers, booleans, options and lists, tries them on small values, and doesn't expand macros.
-- **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. The rules point at what to read.
+- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows definitions of numbers, booleans, options and lists, tries them on small values, and reads a macro only in the file that uses it.
+- **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. Each finding says how sure it is: `sure`, `likely` or `check`, [going by the ones that we checked by hand](docs/audit.md#what-is-left-of-them-now).
 
 [What it can and can't do](docs/limits.md) is the full list, and [our threat model](docs/threats.md) says how we attacked it and what still gets through. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
 

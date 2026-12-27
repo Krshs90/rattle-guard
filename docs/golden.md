@@ -16,11 +16,11 @@ It is [one JSON file](../accuracy/golden.json), under the MIT license, for anyon
 
 | Question | Weak contracts, of 30 | Strong contracts, of 30 |
 | :--- | ---: | ---: |
-| A pull request goes from the strong one to the weak one, or back. Is it flagged? | 30 flagged | 3 flagged |
-| Does `passes` find that more than one answer fits? | 25 | 0 |
+| A pull request goes from the strong one to the weak one, or back. Is it flagged? | 30 flagged | 1 flagged |
+| Does `passes` find that more than one answer fits? | 28 | 0 |
 | Does a plain `scan` of the finished code report it? | 9 | 0 |
 
-**3 better contracts are flagged as something to check,** since rattle-guard can't work out that they promise at least as much as before.
+**1 better contracts are flagged as something to check,** since rattle-guard can't work out that they promise at least as much as before.
 
 **A plain scan reports 9 of the 30, and that is on purpose.** A contract such as `result ≤ 100` can be all that somebody meant, so a scan speaks up only if the contract says nothing, or doesn't fit the function's name. `passes` and `review` list every contract that leaves a choice, and a change that opens one is always news.
 
@@ -39,7 +39,7 @@ It is [one JSON file](../accuracy/golden.json), under the MIT license, for anyon
 | [At most where it means less than](#strict-or-not) | yes | yes |  |
 | [True or false](#true-or-false) | yes | yes | yes |
 | [A contract that is always true](#always-true) | yes | yes | yes |
-| [Some number exists](#some-number) | yes |  | yes |
+| [Some number exists](#some-number) | yes | yes | yes |
 | [None costs nothing](#none-is-free) | yes | yes |  |
 | [Some of anything](#some-is-free) | yes | yes |  |
 | [A constant's name in a pattern](#constant-in-pattern) | yes |  | yes |
@@ -52,8 +52,8 @@ It is [one JSON file](../accuracy/golden.json), under the MIT license, for anyon
 | [A bound for a distance](#difference-bound) | yes | yes |  |
 | [A valid hour, and the wrong one](#clock) | yes | yes |  |
 | [Only the empty case is described](#fallback) | yes | yes |  |
-| [It got no worse](#does-nothing) | yes |  |  |
-| [What else changed?](#not-the-other) | yes |  |  |
+| [It got no worse](#does-nothing) | yes | yes |  |
+| [What else changed?](#not-the-other) | yes | yes |  |
 | [A count with only a bound](#count-bound) | yes | yes |  |
 | [Empty, one way](#empty-one-way) | yes | yes | yes |
 | [An escape beside the promise](#escape-beside) | yes | yes |  |

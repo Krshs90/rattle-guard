@@ -148,7 +148,9 @@ def doc(name: str) -> str:
     """The page of one of DOCS."""
     title, description = DOCS[name]
     up, seen, out = "../", {}, []
-    for block in blocks((ROOT / f"docs/{name}.md").read_text(encoding="utf-8")):
+    # A comment marks what another script writes.
+    text = re.sub(r"<!--.*?-->\n", "", (ROOT / f"docs/{name}.md").read_text(encoding="utf-8"))
+    for block in blocks(text):
         lines = block.split("\n")
         if m := re.fullmatch(r"(#{1,4}) (.+)", lines[0]):
             level = len(m[1])
