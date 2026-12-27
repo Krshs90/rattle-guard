@@ -3,7 +3,7 @@
  "draws": 20000,
  "interval": "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners",
  "quantiles": "no interpolation: of the 20,000 sorted shares, number 501 and number 19,500, counted from 1",
- "draw": "for each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided",
+ "draw": "the generator starts from the seed again for each audit. For each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided",
  "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]",
  "rounding": "percent, to one decimal place. --check compares that and not the floats",
  "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text",

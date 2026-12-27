@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SEED, DRAWS, OTHERS = "audit-ranges-1", 20_000, 100
 INTERVAL = "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners"
 QUANTILES = f"no interpolation: of the {DRAWS:,} sorted shares, number {int(DRAWS * 0.025) + 1:,} and number {int(DRAWS * 0.975):,}, counted from 1"
-DRAW = "for each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided"
+DRAW = "the generator starts from the seed again for each audit. For each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided"
 RECORD = ROOT / "accuracy/ranges.json"
 ROW = r"^\| *\d+ \|(?: (First|Second) \|)?(?: (Yes|No) \|)? RG\d+ \| ([\w.-]+)/[^|]*\| (True|False|Undecidable)"
 
