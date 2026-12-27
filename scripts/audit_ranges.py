@@ -27,9 +27,10 @@ DRAW = "the generator starts from the seed again for each audit. For each resamp
 # So that another language can give the same draws. This is what CPython does, and we checked it with a Mersenne Twister written from scratch.
 SAMPLING = "randrange(n) takes the top b bits of the generator's next 32-bit output, where b is n.bit_length(), and takes the next output instead while the number is n or more"
 SEEDING = "the UTF-8 bytes of the text, followed by their SHA-512, are read as one big-endian number. Its 32-bit words, lowest first, are the array that seeds the Mersenne Twister (init_by_array)"
-# To compare another generator with before it runs all of it. 13 needs 4 bits and 16 needs 5, though the largest pick for 16 has 4.
+# To compare another generator with before it runs all of it. `ranges_from_file.py` reads these from the file and tries them.
 # The generator makes 624 outputs at a time, so number 625 is the first one that needs its state brought up to date.
 VECTOR_NOTE = "the generator starts from the seed again for each n. Outputs are counted from 1"
+VECTOR_WHY = "13 needs 4 bits, and two of its picks draw again. 16 is a power of two and needs 5 bits, though its largest pick has 4. A mask made for 15 draws nothing again there and gives picks that look fine. One of our audits has 16 owners, and with that mistake its range is 24.1 to 70.0 in place of 23.5 to 70.4"
 
 
 def vectors() -> dict:
@@ -39,9 +40,9 @@ def vectors() -> dict:
         five = [picks.randrange(n) for _ in range(5)]
         while sum(x >> (32 - bits) < n for x in raw) < 5:
             raw.append(outputs.getrandbits(32))
-        out.append({"n": n, "bits": bits, "outputs_used": len(raw), "32_bit_outputs": raw, "their_top_bits": [x >> (32 - bits) for x in raw], "five_picks": five, "next_two_outputs": [picks.getrandbits(32) for _ in range(2)]})
+        out.append({"seed": SEED, "seed_version": 2, "n": n, "bits": bits, "outputs_used": len(raw), "32_bit_outputs": raw, "their_top_bits": [x >> (32 - bits) for x in raw], "five_picks": five, "next_two_outputs": [picks.getrandbits(32) for _ in range(2)]})
     long = random.Random(SEED)
-    return {"note": VECTOR_NOTE, "vectors": out, "outputs_624_to_626": [long.getrandbits(32) for _ in range(626)][623:]}
+    return {"note": VECTOR_NOTE, "why_13_and_16": VECTOR_WHY, "vectors": out, "outputs_624_to_626": [long.getrandbits(32) for _ in range(626)][623:]}
 
 
 RECORD = ROOT / "accuracy/ranges.json"

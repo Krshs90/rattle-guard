@@ -9,8 +9,11 @@
  "seed_version": "2, the default of random.Random(text)",
  "golden_vectors": {
   "note": "the generator starts from the seed again for each n. Outputs are counted from 1",
+  "why_13_and_16": "13 needs 4 bits, and two of its picks draw again. 16 is a power of two and needs 5 bits, though its largest pick has 4. A mask made for 15 draws nothing again there and gives picks that look fine. One of our audits has 16 owners, and with that mistake its range is 24.1 to 70.0 in place of 23.5 to 70.4",
   "vectors": [
    {
+    "seed": "audit-ranges-1",
+    "seed_version": 2,
     "n": 13,
     "bits": 4,
     "outputs_used": 7,
@@ -20,6 +23,8 @@
     "next_two_outputs": [3639709808, 2010069703]
    },
    {
+    "seed": "audit-ranges-1",
+    "seed_version": 2,
     "n": 16,
     "bits": 5,
     "outputs_used": 10,
