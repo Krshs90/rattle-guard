@@ -409,7 +409,7 @@ def film_lab(browser, folder: Path, target: Path) -> None:
 
 
 PLAY_FRAME = """
-.rule-crumbs, .play h1, .play-lead, .footer, .game-bar, .game-keys, .game-rooms, .game-own { display: none !important }
+.rule-crumbs, .play h1, .play-lead, .footer, .game-bar, .game-keys, .game-rooms, .game-help, .game-steps, .play-signs, .game-progress { display: none !important }
 .rule-page { padding: 16px 20px !important; margin: 0 !important; max-width: none !important }
 .game { grid-template-columns: 512px 1fr !important }
 .btn-primary { transition: none !important }
@@ -422,13 +422,13 @@ PLAY_BOT = """async () => {
   const go = (x, y, until) => plan.push({ x, y, until });
   window.film = {
     open: (room) => { game.start(room); plan = []; },
-    bring: (n) => { const c = game.crystals[n]; go(c.x, c.y, () => game.fox.hold); go(128, 40, () => game.mode !== "walk"); go(null, null, () => game.mode === "walk"); },
+    bring: (n) => { const c = game.crystals[n]; const mouse = game.mice.find((m) => m.crystal === c); if (mouse) go(() => mouse, 0, () => !mouse.crystal); go(() => c, 0, () => game.fox.hold); go(128, 40, () => game.mode !== "walk"); go(null, null, () => game.mode === "walk"); },
     leave: () => go(128, 10, () => false),
     step: (seconds) => {
       for (let t = 0; t < seconds; t += 1 / 60) {
         if (plan[0] && !wait && game.iris >= 1) {
           if (plan[0].until()) { plan.shift(); wait = 24; }
-          else if (plan[0].x !== null && !game.path?.length) game.tap(plan[0].x, plan[0].y);
+          else if (plan[0].x !== null && !game.path?.length && !game.chase) { const at = typeof plan[0].x === "function" ? plan[0].x() : plan[0]; game.tap(at.x, at.y); }
         }
         wait = Math.max(0, wait - 1);
         game.update(1 / 60);
@@ -471,8 +471,8 @@ def film_play(browser, folder: Path, target: Path) -> None:
     shoot(1.6)
     page.evaluate("film.open(0), film.bring(0), film.bring(2), film.leave()")
     shoot(14.5)
-    page.evaluate("film.open(5), film.bring(2)")
-    shoot(9)
+    page.evaluate("film.open(2), film.bring(2)")
+    shoot(11)
     palette = "split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-framerate", "10", "-i", str(folder / "%04d.png"), "-vf", palette, "-loop", "0", str(target)], check=True)
 

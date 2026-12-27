@@ -103,9 +103,9 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 ## Learn it by playing
 
-You are a fox. A stone golem guards thirteen doors, and lets in whatever its contract allows. Bring it an answer that is wrong and still fits, and in the last rooms, write it better contracts. [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/), make a room of your own and send it as a link, or read [eight short lessons](docs/learn.md) that start from zero.
+You are a fox. A stone golem guards thirteen doors, and lets in whatever its contract allows. Chase mice, push crates, ring bells and build lists until you have an answer that is wrong and still fits. In the last rooms, write it better contracts. [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/), race your own best time, make a room and send it as a link, or read [eight short lessons](docs/learn.md) that start from zero.
 
-<img src="assets/play.gif" alt="A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong. For a sort, it lets in an empty list." width="820" />
+<img src="assets/play.gif" alt="A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong. Then the fox chases a mouse for the answer None, and gets in with that." width="820" />
 
 ## What it finds
 

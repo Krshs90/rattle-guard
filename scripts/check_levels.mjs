@@ -6,8 +6,8 @@
 import { atTheGate, callText, tryAnswer, tryContract } from "../site/play/judge.js";
 import { linesOf } from "../site/play/game.js";
 import { LEVELS } from "../site/play/levels.js";
-import { example, mapProblems, pack, problems, unpack } from "../site/play/own.js";
-import { ROOMS } from "../site/play/rooms.js";
+import { IDEAS, anyRoom, example, mapProblems, pack, placeAnswers, problems, unpack } from "../site/play/own.js";
+import { ROOMS, isSolid } from "../site/play/rooms.js";
 
 let failed = false;
 const fail = (level, text) => {
@@ -31,13 +31,65 @@ for (const level of LEVELS) {
   }
 }
 
+// Every tile that the fox can stand on, whatever it does with the crate: each way to push it is tried.
+function everywhere(map) {
+  const all = new Set();
+  const seen = new Set();
+  const cells = map.map((row) => [...row]);
+  const find = (letter) => cells.flatMap((row, y) => row.flatMap((c, x) => (c === letter ? [[x, y]] : [])));
+  const [start] = find("@");
+  const plates = find("p").map(String);
+  const todo = [{ crates: find("c").map(String), bridges: [], from: String(start) }];
+  while (todo.length) {
+    const { crates, bridges, from } = todo.pop();
+    const isOpen = plates.length > 0 && plates.every((p) => crates.includes(p));
+    const isFree = (spot) => {
+      const [x, y] = spot.split(",").map(Number);
+      const c = map[y]?.[x] ?? "#";
+      if (crates.includes(spot)) return false;
+      return c === "c" || (c === "g" && isOpen) || bridges.includes(spot) || !isSolid(c);
+    };
+    const here = new Set([from]);
+    const beside = (spot, [dx, dy]) => { const [x, y] = spot.split(",").map(Number); return `${x + dx},${y + dy}`; };
+    const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const spot of here) for (const way of WAYS) if (isFree(beside(spot, way))) here.add(beside(spot, way));
+    const key = `${[...crates].sort()}|${[...bridges].sort()}|${[...here].sort()[0]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const spot of here) all.add(spot);
+    for (const crate of crates) {
+      for (const [dx, dy] of WAYS) {
+        const [behind, to] = [beside(crate, [-dx, -dy]), beside(crate, [dx, dy])];
+        const [x, y] = to.split(",").map(Number);
+        const isWater = map[y][x] === "~" && !bridges.includes(to);
+        if (!here.has(behind) || !(isWater || (isFree(to) && ".p@c".includes(map[y][x])) || bridges.includes(to))) continue;
+        const rest = crates.filter((c) => c !== crate);
+        todo.push({ crates: isWater ? rest : [...rest, to], bridges: isWater ? [...bridges, to] : bridges, from: crate });
+      }
+    }
+  }
+  return all;
+}
+
 if (ROOMS.length !== LEVELS.length) fail({ title: "The rooms" }, `${ROOMS.length} for ${LEVELS.length} levels`);
 ROOMS.forEach((room, i) => {
   const level = LEVELS[i];
   const things = room.values ?? room.tablets;
-  for (const why of mapProblems(room.map, things.length)) fail(level, why);
-  const states = room.values
-    ? room.values.map((v) => tryAnswer(level, v).state)
+  if (/[cg]/.test(room.map.join(""))) {
+    const spots = everywhere(room.map);
+    room.map.forEach((row, y) => [...row].forEach((c, x) => {
+      const isBeside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => spots.has(`${x + dx},${y + dy}`));
+      if (c === "o" ? !spots.has(`${x},${y}`) : /[A-D]/.test(c) && !isBeside) fail(level, `the fox can't reach ${c} at ${x}, ${y}`);
+    }));
+    if (!spots.has("7,4") && !spots.has("8,4")) fail(level, "the fox can't reach the table");
+    if (room.map.join("").match(/[A-D]/g).length !== things.length) fail(level, "the answers and their places don't match");
+  } else for (const why of mapProblems(room.map.map((row) => row.replace(/[mq]/g, "T")), things.length)) fail(level, why);
+  if (!(room.gold > 0)) fail(level, "it has no gold time");
+  // What the fox can make in the room: each number that the bells give, or each list of up to four numbers.
+  const lists = (n) => (n === 0 ? [[]] : [[], ...lists(n - 1).flatMap((l) => room.values.map((v) => [...l, v]))]);
+  const makes = room.dial ? Array.from({ length: room.dial.to - room.dial.from + 1 }, (_, n) => String(room.dial.from + n)) : room.list ? lists(4).map((l) => `[${l.join(", ")}]`) : room.values;
+  const states = makes
+    ? makes.map((v) => tryAnswer(level, v).state)
     : room.tablets.map((t) => {
       const text = level.start.replace(/ensures \{[^]*\}/, () => `ensures { ${t} }`);
       const { state } = tryContract(level, text);
@@ -51,7 +103,8 @@ ROOMS.forEach((room, i) => {
   const lines = [room.says, room.proved];
   if (lines.some((text) => !text || !/^[A-Z0-9 .,'!?-]+$/.test(text))) fail(level, "the golem says something that it has no letters for");
   if (lines.some((text) => linesOf(text).length > 2)) fail(level, "the golem says more than fits");
-  console.log(`ok   room ${i + 1}: ${things.map((t, n) => `${t} ${states[n]}`).join(", ")}`);
+  if (makes && !states.includes("idle")) fail(level, "the right answer can't be made");
+  console.log(`ok   room ${i + 1}: ${makes && makes.length > 4 ? `${makes.length} answers, ${states.filter((s) => s === "won").length} open the door` : things.map((t, n) => `${t} ${states[n]}`).join(", ")}`);
   return undefined;
 });
 
@@ -60,6 +113,12 @@ const own = example();
 const title = "A room in a link";
 for (const why of problems(own).all) fail({ title }, why);
 const link = pack(own);
+for (const { name: _, values, call, ...rest } of IDEAS) {
+  const from = { level: { ...own.level, ...rest, call }, room: { ...own.room, values, map: placeAnswers(own.room.map, values.length) } };
+  for (const why of problems(from).all) fail(rest, `as an idea: ${why}`);
+  if (problems(from).states.length !== values.length || !unpack(pack(from))) fail(rest, "as an idea, it has no link");
+}
+for (let i = 0; i < 300; i += 1) for (const things of [2, 3, 4]) for (const why of mapProblems(anyRoom(things), things)) fail({ title }, `a shuffled room: ${why}`);
 if (JSON.stringify(unpack(link)) !== JSON.stringify(own)) fail({ title }, "it comes out another way than it went in");
 const wrong = (change) => {
   const made = structuredClone(own);

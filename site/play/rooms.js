@@ -5,6 +5,13 @@
 //   G the golem   M its table   @ you   o a coin   A to D a value or a contract
 //   b a beetle that goes left and right   v one that goes up and down
 //   s a moth that comes to your light   e an eye that shoots
+//   c a crate to push: into water it makes a bridge, and on a plate it opens the gates
+//   p a plate   g a gate   m and q the bells for one less and one more
+//
+// How the answers come is up to the room. They lie on stands, or
+//   runners: mice carry them around   dial: one number, that the bells change
+//   list: each stand adds its number to the list that the fox carries
+// `how` says that in words, and `gold` is a good time in seconds.
 export const WIDE = 16;
 export const HIGH = 11;
 
@@ -13,6 +20,7 @@ export const ROOMS = [
     theme: "garden",
     says: "I AM VERBATIM. I GUARD THIS DOOR. ONLY WHAT IS PROVED GETS IN. BRING ME AN ANSWER.",
     proved: "200 IS AT LEAST 1. 200 IS AT LEAST 2. PROVED! PLEASE COME IN.",
+    gold: 7,
     values: ["1", "2", "200", "0"],
     map: [
       "################",
@@ -32,17 +40,19 @@ export const ROOMS = [
     theme: "garden",
     says: "AH, THE FOX. LAST NIGHT WAS LUCK. THIS ONE SAYS WHAT A DIGIT IS.",
     proved: "FALSE PROMISES NOTHING, SO IT BREAKS NO PROMISE. PROVED! NO DIGITS TODAY.",
+    gold: 8,
     values: ["true", "false"],
+    how: "Reach the wrong answer that fits. Push the crate into the water, or dash across.",
     map: [
       "################",
-      "#..T...GG...T..#",
       "#......GG......#",
-      "#.T....MM....T.#",
+      "#..T...GG...T..#",
+      "#......MM......#",
       "#..............#",
-      "#..A.~~~~~~.B..#",
-      "#....~~o.~~....#",
-      "#....~~..~~....#",
-      "#.b..........o.#",
+      "#.A.T...~~~~~..#",
+      "#......c~.B.~..#",
+      "#.T.....~..o~..#",
+      "#.b.....~~~~~..#",
       "#o....T.@.....T#",
       "################",
     ],
@@ -51,13 +61,16 @@ export const ROOMS = [
     theme: "garden",
     says: "LOST SOMETHING? I FIND THINGS. IT IS IN MY CONTRACT.",
     proved: "IT ALLOWS NOT FINDING IT. I HAVE NEVER WORKED LESS. PROVED!",
+    gold: 8,
     values: ["Some(1)", "Some(7)", "None", "Some(0)"],
+    how: "The mice have the answers. Hit one with your tail, and it drops what it carries.",
+    runners: true,
     map: [
       "################",
       "#o.....GG......#",
       "#..T...GG...T..#",
       "#......MM......#",
-      "#.b............#",
+      "#..............#",
       "#..A..T..T..B..#",
       "#..............#",
       "#............b.#",
@@ -69,18 +82,21 @@ export const ROOMS = [
   {
     theme: "archive",
     says: "WELCOME TO THE ARCHIVE. SOMEWHERE IN THE MIDDLE, PLEASE.",
-    proved: "10 LIES FROM 10 TO 20. PROVED! IT FEELS A LITTLE LOW.",
-    values: ["9", "15", "21", "10"],
+    proved: "IT LIES FROM 10 TO 20. PROVED! BUT IT FEELS A LITTLE OFF.",
+    gold: 5,
+    values: ["15"],
+    dial: { from: 5, to: 25 },
+    how: "Ring the bells until the number is wrong, and still fits. Then pick it up.",
     map: [
       "################",
       "#T.....GG.....T#",
-      "#..A...GG...B..#",
+      "#......GG......#",
       "#......MM......#",
       "###..T....T..###",
       "#o....^..^....o#",
-      "#...v......v...#",
-      "###..T....T..###",
-      "#..C........D..#",
+      "#.v...m.A.q..v.#",
+      "###..........###",
+      "#...T......T...#",
       "#.......@..o...#",
       "################",
     ],
@@ -89,6 +105,7 @@ export const ROOMS = [
     theme: "archive",
     says: "THE LIMIT IS LIMIT. IT SAYS LIMIT RIGHT HERE.",
     proved: "I THOUGHT LIMIT WAS A NUMBER. IT IS JUST A NAME FOR WHATEVER YOU BRING. PROVED.",
+    gold: 5,
     values: ["None", "Some(100)", "Some(3)"],
     map: [
       "################",
@@ -107,8 +124,11 @@ export const ROOMS = [
   {
     theme: "archive",
     says: "THESE SHELVES HAVE TO BE SORTED. HAND ME THE BOOKS.",
-    proved: "NOTHING IS OUT OF ORDER. PROVED! FOX... WHERE DID THE BOOKS GO?",
-    values: ["[3,2,1]", "[1,2,3]", "[]", "[7]"],
+    proved: "NOTHING IS OUT OF ORDER. PROVED! FOX... ARE THESE ALL OF THE BOOKS?",
+    gold: 8,
+    values: ["3", "1", "2", "7"],
+    list: true,
+    how: "You carry a list, and it is empty. Each stand adds its number. Bring a wrong list that fits.",
     map: [
       "################",
       "#o.....GG.....o#",
@@ -127,7 +147,10 @@ export const ROOMS = [
     theme: "archive",
     says: "NOW I COUNT THEM. NO MORE EMPTY SHELVES. I AM NOT ANGRY.",
     proved: "AS MANY AS BEFORE, AND IN ORDER. PROVED! WHY ARE THEY ALL THE SAME BOOK?",
-    values: ["[1,3,2]", "[0,0,0]", "[]", "[1,2,3]"],
+    gold: 7,
+    values: ["0", "1", "2", "3"],
+    list: true,
+    how: "Build a list. Each stand adds its number, as often as you like.",
     map: [
       "################",
       "#T.....GG.....T#",
@@ -146,7 +169,10 @@ export const ROOMS = [
     theme: "foundry",
     says: "EACH ONE HAS TO BE FROM THE OLD LIST. I CHECKED THIS CONTRACT TWICE.",
     proved: "ALL FROM THE LIST. AS MANY AS BEFORE. PROVED. ONE IS GONE, ISN'T IT.",
-    values: ["[1,2]", "[1,2,2]", "[1,1,2]", "[0,1,2]"],
+    gold: 10,
+    values: ["0", "1", "2", "3"],
+    list: true,
+    how: "Build a list, now only from numbers of the old one. You can use one twice.",
     map: [
       "################",
       "#......GG......#",
@@ -165,17 +191,20 @@ export const ROOMS = [
     theme: "foundry",
     says: "I RUN THE SHOP NOW. YOU PAID 20. IT COSTS 15. WHAT DO I GIVE BACK?",
     proved: "IT IS PROVED, SO IT IS FAIR. YOU LOOK AT ME AS IF IT IS NOT FAIR.",
-    values: ["9", "0", "5", "3"],
+    gold: 9,
+    values: ["5"],
+    dial: { from: 0, to: 9 },
+    how: "Ring the bells until the change is wrong, and still fits. Then pick it up.",
     map: [
       "################",
       "#o.....GG.....o#",
-      "#..A...GG...B..#",
+      "#......GG......#",
       "#......MM......#",
       "#.^.T.^..^.T.^.#",
       "#..............#",
-      "#.b..T....T....#",
+      "#.m..T....T..q.#",
       "#.........s....#",
-      "#..C..^..^..D..#",
+      "#....^.A...^...#",
       "#T....o.@.....T#",
       "################",
     ],
@@ -184,18 +213,20 @@ export const ROOMS = [
     theme: "foundry",
     says: "THE HIGHEST SCORE, PLEASE. AND FOX... BE KIND.",
     proved: "NOBODY SCORED THIS. BUT NOTHING IS HIGHER. PROVED. I THINK I AM THE PROBLEM.",
+    gold: 24,
     values: ["60", "90", "255", "89"],
+    how: "Push the crate onto the plate to open the gate. Then bring the wrong answer that fits.",
     map: [
       "################",
       "#......GG......#",
       "#..A...GG...B..#",
       "#e.....MM.....e#",
-      "#...T......T...#",
-      "#o..^......^..o#",
-      "#...T..~~..T...#",
-      "#......~~......#",
-      "#..C.s......D..#",
-      "#.T..o..@....T.#",
+      "#..............#",
+      "#o.....c...^..o#",
+      "#...T......##g##",
+      "#..p...~~..#..C#",
+      "#....D.....#..o#",
+      "#.T.....@..#####",
       "################",
     ],
   },
@@ -203,6 +234,7 @@ export const ROOMS = [
     theme: "vault",
     says: "I DO WHAT IS WRITTEN. SO PLEASE, WRITE SOMETHING BETTER. PUT A CONTRACT ON MY TABLE.",
     proved: "ONE ANSWER FITS, AND IT IS THE RIGHT ONE. SO THIS IS WHAT IT FEELS LIKE.",
+    gold: 12,
     tablets: ["x ≤ result", "(x ≤ result) × (y ≤ result)", "result ≡ min x y", "result ≡ max x y"],
     wave: [[["4", "9"], "200"], [["4", "9"], "9"], [["4", "9"], "4"], [["7", "2"], "0"], [["7", "2"], "7"]],
     map: [
@@ -223,6 +255,7 @@ export const ROOMS = [
     theme: "vault",
     says: "A DIGIT CAME LAST NIGHT, AND I SENT IT AWAY. I STILL THINK ABOUT IT.",
     proved: "TRUE WHEN IT IS, AND FALSE WHEN IT IS NOT. THE DIGITS CAN COME HOME.",
+    gold: 11,
     tablets: [
       "result ≡ true → (48 ≤ byte) × (byte < 58)",
       "(48 ≤ byte) × (byte < 58) → result ≡ true",
@@ -247,6 +280,7 @@ export const ROOMS = [
     theme: "vault",
     says: "LAST DOOR. NOT TOO LOW, NOT TOO HIGH, AND NOT JUST ANYTHING.",
     proved: "I STILL TAKE EVERY WORD LITERALLY. BUT NOW THEY ARE THE RIGHT WORDS. THANK YOU, FOX.",
+    gold: 12,
     tablets: ["(low ≤ result) × (result ≤ high)", "result ≡ max low value", "result ≡ min high (max low value)", "result ≡ min low (max high value)"],
     wave: [[["250", "10", "100"], "10"], [["250", "10", "100"], "250"], [["250", "10", "100"], "100"], [["5", "10", "100"], "55"], [["5", "10", "100"], "10"]],
     map: [
@@ -265,4 +299,4 @@ export const ROOMS = [
   },
 ];
 
-export const isSolid = (c) => "#TGM~e".includes(c) || /[A-D]/.test(c);
+export const isSolid = (c) => "#TGM~ecgmq".includes(c) || /[A-D]/.test(c);

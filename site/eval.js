@@ -18,6 +18,8 @@ const EMPTY = list([]);
 // How many equations to use for one claim, and how deep. A definition can go on
 // for as long as its argument is large.
 const MAX_STEPS = 4000;
+// How many numbers to try for all the `(x : ℕ)` of one claim. One in another multiplies them.
+const MAX_NUMBERS = 6000;
 const MAX_CALLS = 300;
 
 // How tightly each operator binds, and to which side it groups, as AnTT declares.
@@ -391,9 +393,11 @@ function limits(isAll, name, body, evaluate) {
 }
 
 let steps = 0;
+let numbers = 0;
 
 export function evaluate(expr, scope) {
   steps = MAX_STEPS;
+  numbers = MAX_NUMBERS;
   return evaluateIn(expr, scope, null, 0);
 }
 
@@ -435,6 +439,8 @@ function evaluateIn(expr, scope, rules, depth) {
       }
     }
     for (const n of all) {
+      if (numbers === 0) return null;
+      numbers -= 1;
       const value = at(n);
       // One that breaks it settles `for all`, and one that fits `for some`.
       if (value?.t === "prop" && value.v !== isAll) return value;

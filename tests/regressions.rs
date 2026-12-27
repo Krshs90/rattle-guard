@@ -3314,3 +3314,20 @@ fn compares_foreign_functions_with_the_c_files() {
     dir.write("tests/stub.c", c);
     assert!(of(&[]).is_empty());
 }
+
+/// Each `for all` in another multiplies what there is to try, and this took minutes.
+#[test]
+fn many_numbers_in_one_claim_take_no_time() {
+    let text = "pub fn f() -> u8\n    ensures { (i j k m n : ℕ) → i < n → j < 2 → i + j ≤ result }\n{ 0 }\n";
+    let dir = Dir::new("for-all", &[("src/lib.rt", text)]);
+    for command in ["scan", "passes", "cheat", "strength"] {
+        let started = std::time::Instant::now();
+        let done = std::process::Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .arg(command)
+            .arg(&dir.0)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{command}");
+        assert!(started.elapsed().as_secs() < 10, "{command}");
+    }
+}

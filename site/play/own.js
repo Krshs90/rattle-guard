@@ -133,3 +133,50 @@ export const example = () => ({
     ],
   },
 });
+
+// Contracts to start from, each with another kind of hole.
+const idea = (title, goal, contract, call, right, values, lesson) => ({ title, goal, contract, specs: "", call, right, values, lesson });
+export const IDEAS = [
+  { name: "No lower limit", ...idea("Half of it", "This function returns half of a number, rounded down.", example().level.contract, ["9"], "4", ["4", "0", "5", "9"], example().level.lesson) },
+  { name: "Only one direction", ...idea("Is it zero?", "This function says whether a number is zero.", "pub fn is_zero(n: u8) -> bool\n    ensures { result ≡ true → n ≡ 0 }", ["0"], "true", ["true", "false"], "It only speaks when the result is true, so a lazy false always fits. Use ↔ for both directions.") },
+  { name: "Giving up is allowed", ...idea("Share the cookies", "This function shares cookies between friends. With no friends, it gives None.", "pub fn share(cookies: u8, friends: u8) -> Option<u8>\n    ensures { elim result [ Some each ↦ each * friends ≤ cookies | None ↦ ⊤ ] }", ["12", "4"], "Some(3)", ["Some(3)", "Some(4)", "None", "Some(9)"], "⊤ is always true, so None always fits. Say when None is allowed.") },
+  { name: "Too wide a range", ...idea("The smaller one", "This function returns the smaller of two numbers.", "pub fn smaller(x: u8, y: u8) -> u8\n    ensures { (result ≤ x) × (result ≤ y) }", ["7", "3"], "3", ["3", "7", "0", "5"], "It has an upper limit and no lower one. Say what the result is: result ≡ min x y.") },
+];
+
+// Puts each answer somewhere in the room, and takes away the places that no answer has.
+export function placeAnswers(map, things) {
+  let now = map.map((row) => [...row].map((c) => (/[A-D]/.test(c) && c.charCodeAt(0) - 65 >= things ? "." : c)).join(""));
+  const put = (rows, x, y, c) => rows.map((row, i) => (i === y ? row.slice(0, x) + c + row.slice(x + 1) : row));
+  const spots = [[3, 2], [12, 2], [3, 8], [12, 8]];
+  for (let y = 2; y < HIGH - 1; y += 1) for (let x = 2; x < WIDE - 2; x += 1) spots.push([x, y]);
+  for (const letter of "ABCD".slice(0, things)) {
+    if (now.some((row) => row.includes(letter))) continue;
+    const before = mapProblems(now, things).length;
+    const spot = spots.find(([x, y]) => now[y][x] === "." && mapProblems(put(now, x, y, letter), things).length < before);
+    if (spot) now = put(now, spot[0], spot[1], letter);
+  }
+  return now;
+}
+
+// A room by chance, the same on both sides, that can always be walked.
+export function anyRoom(things, random = Math.random) {
+  const pick = (n) => Math.floor(random() * n);
+  for (let tries = 0; tries < 400; tries += 1) {
+    const rows = Array.from({ length: HIGH }, (_, y) => Array.from({ length: WIDE }, (_, x) => (isEdge(x, y) ? "#" : FIXED.get(`${x} ${y}`) ?? ".")));
+    const both = (x, y, c) => { if (rows[y][x] === "." && rows[y][WIDE - 1 - x] === ".") rows[y][x] = rows[y][WIDE - 1 - x] = c; };
+    rows[HIGH - 2][8] = "@";
+    const [top, low, side] = [2 + pick(2), 6 + pick(3), 2 + pick(3)];
+    [[side, top, "A"], [WIDE - 1 - side, top, "B"], [side, low, "C"], [WIDE - 1 - side, low, "D"]].slice(0, things).forEach(([x, y, c]) => { rows[y][x] = c; });
+    for (let i = 3 + pick(4); i > 0; i -= 1) both(1 + pick(6), 1 + pick(HIGH - 3), "T");
+    if (pick(2)) {
+      const [x, y, c] = [4 + pick(3), 5 + pick(2), "~^"[pick(2)]];
+      for (let n = x; n < 8; n += 1) both(n, y, c);
+    }
+    for (let i = 1 + pick(2); i > 0; i -= 1) both(1 + pick(6), 4 + pick(5), "o");
+    const [bx, by] = [2 + pick(12), 5 + pick(3)];
+    if (rows[by][bx] === ".") rows[by][bx] = "bvs"[pick(3)];
+    const map = rows.map((row) => row.join(""));
+    if (!mapProblems(map, things).length) return map;
+  }
+  return placeAnswers(example().room.map, things);
+}

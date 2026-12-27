@@ -1,7 +1,7 @@
 // The same levels as text, for a screen reader or whoever likes that better.
 import { callText, tryAnswer, tryContract } from "./judge.js";
 import { LEVELS } from "./levels.js";
-import { el, save, state as kept } from "./state.js";
+import { el, inPlain, save, signs, state as kept } from "./state.js";
 
 let mount = null;
 // The levels to show, and what is done. For a room that a player made, that is only here.
@@ -129,6 +129,8 @@ function level() {
     title,
     el("p", { className: "play-goal", textContent: now.goal }),
     ...code,
+    ...inPlain(now),
+    ...signs(now.contract ?? now.start),
     ...specs,
     ...(isFool ? [el("p", { className: "play-ask", textContent: "Which wrong answer would the proof still accept?" })] : []),
     form,

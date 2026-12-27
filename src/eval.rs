@@ -2,6 +2,7 @@
 //! AnTT's operators and arithmetic. `scripts/check_with_antt.py` checks it.
 //! What it can't read exactly gives `None`. `site/eval.js` has the same code.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 /// A value, or a claim that holds or not.
@@ -120,6 +121,8 @@ pub struct Rules {
 /// How many equations to use for one claim, and how deep. A definition can go
 /// on for as long as its argument is large.
 const MAX_STEPS: u32 = 4_000;
+/// How many numbers to try for all the `(x : ℕ)` of one claim. One in another multiplies them.
+const MAX_NUMBERS: u32 = 6_000;
 const MAX_CALLS: u32 = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -793,20 +796,35 @@ fn uses(expr: &Expr, name: &str) -> bool {
 pub type Scope<'a> = [(&'a str, Value)];
 
 pub fn eval(expr: &Expr, scope: &Scope) -> Option<Value> {
-    let mut steps = MAX_STEPS;
-    eval_in(expr, scope, None, &mut steps, 0)
+    let left = Left {
+        steps: Cell::new(MAX_STEPS),
+        numbers: Cell::new(MAX_NUMBERS),
+    };
+    eval_in(expr, scope, None, &left, 0)
 }
 
-/// The rules at hand, if any, with how many steps are left and how deep it is.
+/// What there is left to spend on one claim.
+struct Left {
+    steps: Cell<u32>,
+    numbers: Cell<u32>,
+}
+
+/// One less of it, or `None` if there is none left.
+fn spend(left: &Cell<u32>) -> Option<()> {
+    left.set(left.get().checked_sub(1)?);
+    Some(())
+}
+
+/// The rules at hand, if any, with what is left to spend and how deep it is.
 fn eval_in(
     expr: &Expr,
     scope: &Scope,
     rules: Option<&Rules>,
-    steps: &mut u32,
+    left: &Left,
     depth: u32,
 ) -> Option<Value> {
     use Value::{Bool, Nothing, Num, Prop, SomeBool, SomeNum};
-    let mut eval = |e: &Expr, scope: &Scope| eval_in(e, scope, rules, steps, depth);
+    let mut eval = |e: &Expr, scope: &Scope| eval_in(e, scope, rules, left, depth);
     Some(match expr {
         Expr::Is(value) => *value,
         Expr::Own(..) => return None,
@@ -857,6 +875,7 @@ fn eval_in(
                 });
                 let near: Vec<u128> = near.flat_map(|n| [n, n.saturating_add(1)]).collect();
                 for n in (from..to).chain(near) {
+                    spend(&left.numbers)?;
                     match at(n, &mut eval) {
                         // One that breaks it settles `for all`, and one that fits `for some`.
                         Some(Prop(b)) if b != is_all => return Some(Prop(b)),
@@ -889,7 +908,7 @@ fn eval_in(
                 Expr::Cases(_, rules, ..) => rules,
                 _ => rules?,
             };
-            *steps = steps.checked_sub(1)?;
+            spend(&left.steps)?;
             if depth == MAX_CALLS {
                 return None;
             }
@@ -900,7 +919,7 @@ fn eval_in(
                     fits = fits && pattern.fits(*value, &mut scope)?;
                 }
                 if fits {
-                    return eval_in(body, &scope, Some(rules), steps, depth + 1);
+                    return eval_in(body, &scope, Some(rules), left, depth + 1);
                 }
             }
             return None;

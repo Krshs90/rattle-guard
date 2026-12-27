@@ -122,7 +122,7 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)
 
 It takes numbers, `true`, `false`, `None`, `Some 1` and short lists such as `[1, 2]`. `--answer -` reads one a line from stdin, and it exits with 1 if the contract refuses one.
 
-**Want to get a feel for it?** [Fool the proof](https://krshs90.github.io/rattle-guard/play/) is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits. In the last rooms, you write it better contracts. Then make a room of your own, and send it to a friend as a link. [Eight short lessons](learn.md) cover the same ground in words.
+**Want to get a feel for it?** [Fool the proof](https://krshs90.github.io/rattle-guard/play/) is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits: catch the mouse that carries it, push a crate to reach it, or build it from numbers. In the last rooms, you write it better contracts. There is a speedrun with a ghost of your best time, and you can make a room of your own and send it to a friend as a link. [Eight short lessons](learn.md) cover the same ground in words.
 
 <img src="../assets/play.gif" alt="The game. A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong." width="720" />
 
