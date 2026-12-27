@@ -570,6 +570,9 @@ export function trim(s) {
 const isDigit = (ch) => ch !== undefined && ch >= "0" && ch <= "9";
 
 export function findWord(haystack, word) {
+  // As the name of a parameter that is still being typed. It is found
+  // everywhere, so the search below would never move on.
+  if (!word) return -1;
   let offset = 0;
   while (offset <= haystack.length) {
     const pos = haystack.indexOf(word, offset);

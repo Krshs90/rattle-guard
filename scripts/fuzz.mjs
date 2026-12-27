@@ -100,6 +100,7 @@ function mutate(chars) {
 const N = 60000;
 const HOSTILE = {
   "unnamed.rt": "pub fn f(: u8) -> Vec<u8> ensures { specs.Good result } { x }\n",
+  "unnamed-pair.rt": "#![total]\npub fn f(from: u8,/ : u8) -> (u8, u8)\n    ensures { result ≡ (to , from) ⊎ result ≡ (from , to) }\n{ x }\n",
   "deep-parens.rt": `pub fn f() ensures { ${"(".repeat(N)}x${")".repeat(N)} } {}`,
   "deep-not.rt": `pub fn f() ensures { ${"¬ ".repeat(N)}x } {}`,
   "deep-implies.rt": `pub fn f() ensures { ${"x → ".repeat(N)}x } {}`,
