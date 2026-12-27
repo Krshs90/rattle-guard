@@ -18,7 +18,7 @@ const isCiName = (name, folders) =>
 // Flags with which a build proves nothing.
 const PROOFS_OFF = [
   "--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no",
-  "--output_groups=code", "--unproved",
+  "--output_groups=code", "--output_groups=none", "--nobuild", "--unproved",
 ];
 
 // The variables of a script that hold one of these flags, with that flag.

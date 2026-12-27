@@ -49,6 +49,10 @@ export function options(raw, tools) {
       // `--define=checked=take` or `--define checked=take`
       const defined = word.startsWith("--define=") ? word.slice(9) : word === "--define" ? words[n + 1] ?? "" : "";
       if (defined === "checked=take") out.push(["RG011", i + 1, undefined, "With `checked=take`, the proofs of Rattle's library are copied from `build/checked`, and nothing checks them again."]);
+      // Under a name, such as `build:fast`, it is only for who asks for it.
+      if (!words[0].includes(":") && ["--nobuild", "--output_groups=code", "--output_groups=none"].includes(word)) {
+        out.push(["RG035", i + 1, undefined, `With \`${word}\`, a build doesn't check the proofs, and it passes all the same.`]);
+      }
       const [, flag, value] = /^(--build_tag_filters|--deleted_packages)=([^]+)$/.exec(word) ?? [];
       if (flag) out.push(["RG035", i + 1, LOW, `With \`${flag}=${value}\`, \`bazel build //...\` leaves targets out without a word. Something else has to check their proofs.`]);
       if (!word.startsWith("--registry=")) return;
@@ -79,6 +83,9 @@ export function build(raw, tools) {
   }
   for (const rule of ["rattle_library", "rattle_binary"]) {
     for (const { line, call, of } of calls(rule)) {
+      if (of("tags").includes("manual")) {
+        out.push(["RG035", line, LOW, `\`${of("name")[0] ?? "this target"}\` has the tag \`manual\`, so \`bazel build //...\` skips it without a word. Something has to build it by its name.`]);
+      }
       if (!of("target_compatible_with").some((f) => f.endsWith(":incompatible"))) continue;
       if (tools.findWord(tools.bazelSettings(call, "target_compatible_with")[0][1], "select") !== -1) continue;
       out.push(["RG035", line, undefined, `\`${of("name")[0] ?? "this target"}\` fits no machine (\`target_compatible_with\`), so \`bazel build //...\` skips it without a word, and nothing checks its proofs.`]);
@@ -111,6 +118,12 @@ function commands(lines) {
   return out;
 }
 
+// Whether a line runs `bazel build` or `bazel test`.
+function isBuild(line) {
+  const words = line.split(/\s+/).filter(Boolean);
+  return words.some((w, n) => ["bazel", "bazelisk"].includes(w.split("/").pop()) && ["build", "test"].includes(words[n + 1]));
+}
+
 // What anyone can write into an issue, a pull request or a commit.
 const WRITTEN = [
   "github.event.issue.title", "github.event.issue.body", "github.event.pull_request.title", "github.event.pull_request.body",
@@ -134,6 +147,10 @@ export function workflow(file, raw, tools) {
     });
   }
   const run = commands(lines);
+  for (const [i, line] of run.filter(([, l]) => isBuild(l))) {
+    // One of these is `supply`'s to say, which knows of the other builds.
+    for (const [rule, , level, message] of options(line, tools)) if (rule !== "RG035" || level) out.push([rule, i + 1, level, message]);
+  }
   for (const [i, line] of run) {
     let rest = line;
     for (let at; (at = rest.indexOf("${{")) !== -1;) {
@@ -160,10 +177,8 @@ export function workflow(file, raw, tools) {
   for (const [i, line] of run) {
     const at = line.indexOf(" | ");
     if (at === -1) continue;
-    const words = tools.wordsOf(line.slice(0, at));
-    const isBuild = words.some((w, n) => ["bazel", "bazelisk"].includes(w.split("/").pop()) && ["build", "test"].includes(words[n + 1]));
     const to = tools.wordsOf(line.slice(at + 3))[0] ?? "";
-    if (isBuild && ["tee", "tail", "head", "cat"].includes(to)) {
+    if (isBuild(line.slice(0, at)) && ["tee", "tail", "head", "cat"].includes(to)) {
       out.push(["RG051", i + 1, undefined, `The result of this line is that of \`${to}\`, so it passes even if a proof fails. Start with \`set -o pipefail\`.`]);
     }
   }

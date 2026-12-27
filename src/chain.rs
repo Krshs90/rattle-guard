@@ -71,6 +71,21 @@ pub fn options(raw: &str) -> Vec<Said> {
                     "With `checked=take`, the proofs of Rattle's library are copied from `build/checked`, and nothing checks them again.".to_string(),
                 ));
             }
+            // Under a name, such as `build:fast`, it is only for who asks for it.
+            let is_named = words[0].contains(':');
+            if !is_named
+                && matches!(
+                    *word,
+                    "--nobuild" | "--output_groups=code" | "--output_groups=none"
+                )
+            {
+                out.push((
+                    "RG035",
+                    i + 1,
+                    None,
+                    format!("With `{word}`, a build doesn't check the proofs, and it passes all the same."),
+                ));
+            }
             let hidden = match word.split_once('=') {
                 Some((flag @ ("--build_tag_filters" | "--deleted_packages"), value)) if !value.is_empty() => {
                     Some(format!("With `{flag}={value}`, `bazel build //...` leaves targets out without a word. Something else has to check their proofs."))
@@ -156,6 +171,14 @@ pub fn build(raw: &str) -> Vec<Said> {
                 .copied()
                 .unwrap_or("this target")
                 .to_string();
+            if given(&names, call, "tags").contains(&"manual") {
+                out.push((
+                    "RG035",
+                    line_of(at),
+                    Some(Severity::Low),
+                    format!("`{name}` has the tag `manual`, so `bazel build //...` skips it without a word. Something has to build it by its name."),
+                ));
+            }
             let fits = given(&names, call, "target_compatible_with");
             if fits.iter().any(|f| f.ends_with(":incompatible")) {
                 let is_choice = bazel_settings(call, "target_compatible_with")
@@ -200,6 +223,15 @@ fn commands<'a>(lines: &[&'a str]) -> Vec<(usize, &'a str)> {
         }
     }
     out
+}
+
+/// Whether a line runs `bazel build` or `bazel test`.
+fn is_build(line: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    words.windows(2).any(|w| {
+        matches!(w[0].rsplit('/').next(), Some("bazel" | "bazelisk"))
+            && matches!(w[1], "build" | "test")
+    })
 }
 
 /// What anyone can write into an issue, a pull request or a commit.
@@ -262,6 +294,14 @@ pub fn workflow(file: &str, raw: &str) -> Vec<Said> {
         }
     }
     let commands = commands(&lines);
+    for (i, line) in commands.iter().filter(|(_, l)| is_build(l)) {
+        for (rule, _, level, message) in options(line) {
+            // One of these is `ci`'s to say, which knows of the other builds.
+            if rule != "RG035" || level.is_some() {
+                out.push((rule, i + 1, level, message));
+            }
+        }
+    }
     for (i, line) in &commands {
         let mut rest = *line;
         while let Some(at) = rest.find("${{") {
@@ -304,13 +344,8 @@ pub fn workflow(file: &str, raw: &str) -> Vec<Said> {
             let Some((before, after)) = line.split_once(" | ") else {
                 continue;
             };
-            let words: Vec<&str> = before.split_whitespace().collect();
-            let is_build = words.windows(2).any(|w| {
-                matches!(w[0].rsplit('/').next(), Some("bazel" | "bazelisk"))
-                    && matches!(w[1], "build" | "test")
-            });
             let to = after.split_whitespace().next().unwrap_or("");
-            if is_build && matches!(to, "tee" | "tail" | "head" | "cat") {
+            if is_build(before) && matches!(to, "tee" | "tail" | "head" | "cat") {
                 out.push((
                     "RG051",
                     i + 1,

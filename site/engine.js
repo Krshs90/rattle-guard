@@ -3051,6 +3051,8 @@ function analyzeVerdictAxioms(file, raw, metrics, findings) {
 // A project's own C files are read only for how they declare what its Rattle code calls.
 export const isC = (path) => path.endsWith(".h") || path.endsWith(".c");
 
+const IGNORED = ".bazelignore";
+
 export function isScannablePath(path) {
   const norm = path.replace(/\\/g, "/");
   const name = norm.split("/").pop() || "";
@@ -3066,6 +3068,7 @@ export function isScannablePath(path) {
     name.endsWith(".bazelrc") ||
     name.endsWith(".verdict.axioms") ||
     isC(name) ||
+    norm === IGNORED ||
     setupKind(norm) !== ""
   );
 }
@@ -3212,6 +3215,21 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   const rattle = entries.map(([path, text]) => [path.replace(/\\/g, "/"), text]);
   for (const m of checkC(rattle.filter(([path]) => path.endsWith(".rt") && !isTestPath(path)), rattle.filter(([path]) => isC(path) && !isTestPath(path) && !path.split("/").includes("target")))) {
     pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
+  }
+
+  // Folders with Rattle code that every build skips.
+  const ignored = filesMap[IGNORED];
+  if (ignored !== undefined) {
+    const code = rattle.map(([path]) => path).filter((path) => path.endsWith(".rt"));
+    splitLines(ignored).forEach((text, i) => {
+      const folder = trim(text).replace(/\/+$/, "");
+      if (!folder || folder.startsWith("#")) return;
+      const count = code.filter((path) => path.startsWith(`${folder.replace(/^(\.\/)+/, "")}/`)).length;
+      if (count) {
+        pushFinding(findings, "RG035", IGNORED, i + 1, 1, text, `Bazel skips \`${folder}\` without a word, and with it ${count} Rattle file(s). Something else has to check their proofs.`);
+        findings.at(-1).severity = "low";
+      }
+    });
   }
 
   const isOff = (rule) => settings.disableRules.includes(rule);

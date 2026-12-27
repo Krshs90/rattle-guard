@@ -307,6 +307,10 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         .filter(|f| f.rule_id == "RG052")
         .map(|f| (f.file.clone(), f.line))
         .collect();
+    if merge_base.is_none() && target.is_dir() {
+        let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
+        left_out::hidden(target, &read, &mut findings);
+    }
     let rattle = context
         .files
         .iter()

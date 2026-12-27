@@ -7,10 +7,11 @@ use std::path::Path;
 use crate::bazel;
 use crate::git;
 use crate::lexer::clean_bazel;
-use crate::model::Finding;
+use crate::model::{Finding, Severity};
 use crate::scanner::push_finding;
 
 const RULE: &str = "RG050";
+const FILE: &str = ".bazelignore";
 
 fn push(findings: &mut Vec<Finding>, file: &str, raw: &str, line: usize, message: String) {
     let shown = raw.lines().nth(line - 1).unwrap_or_default();
@@ -67,26 +68,49 @@ fn ignored(raw: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// What a change to `.bazelignore` hides, of the files that the scan has read.
-pub fn check(dir: &Path, base: &str, files: &[&str], findings: &mut Vec<Finding>) {
-    const FILE: &str = ".bazelignore";
-    let path = dir.join(FILE);
-    let is_small = path
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() < 1 << 20);
-    let Some(new) = is_small.then(|| std::fs::read(&path).ok()).flatten() else {
-        return;
-    };
-    let new = String::from_utf8_lossy(&new);
-    let old = git::file_at(dir, base, FILE).unwrap_or_default();
-    let known: HashSet<&str> = ignored(&old).into_iter().map(|(_, l)| l).collect();
-    // How many Rattle files each folder has, at any depth.
+/// How many Rattle files each folder has, at any depth.
+fn rattle_files<'a>(files: &[&'a str]) -> HashMap<&'a str, usize> {
     let mut has: HashMap<&str, usize> = HashMap::new();
     for file in files.iter().filter(|f| f.ends_with(".rt")) {
         for (i, _) in file.match_indices('/') {
             *has.entry(&file[..i]).or_default() += 1;
         }
     }
+    has
+}
+
+/// The project's `.bazelignore`, if it is one that a person could have written.
+fn read(dir: &Path) -> Option<String> {
+    let path = dir.join(FILE);
+    let is_small = path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() < 1 << 20);
+    let raw = is_small.then(|| std::fs::read(&path).ok()).flatten()?;
+    Some(String::from_utf8_lossy(&raw).into_owned())
+}
+
+/// The folders with Rattle code that `.bazelignore` keeps from every build.
+pub fn hidden(dir: &Path, files: &[&str], findings: &mut Vec<Finding>) {
+    let Some(raw) = read(dir) else { return };
+    let has = rattle_files(files);
+    for (line, folder) in ignored(&raw) {
+        if let Some(count) = has.get(folder.trim_start_matches("./")) {
+            let message = format!("Bazel skips `{folder}` without a word, and with it {count} Rattle file(s). Something else has to check their proofs.");
+            let shown = raw.lines().nth(line - 1).unwrap_or("");
+            push_finding(findings, "RG035", FILE, line, 1, shown, message);
+            if let Some(last) = findings.last_mut() {
+                last.severity = Severity::Low;
+            }
+        }
+    }
+}
+
+/// What a change to `.bazelignore` hides, of the files that the scan has read.
+pub fn check(dir: &Path, base: &str, files: &[&str], findings: &mut Vec<Finding>) {
+    let Some(new) = read(dir) else { return };
+    let old = git::file_at(dir, base, FILE).unwrap_or_default();
+    let known: HashSet<&str> = ignored(&old).into_iter().map(|(_, l)| l).collect();
+    let has = rattle_files(files);
     for (line, folder) in ignored(&new) {
         let count = has.get(folder.trim_start_matches("./")).copied();
         if let Some(count) = count.filter(|_| !known.contains(folder)) {
