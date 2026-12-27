@@ -85,7 +85,7 @@ The receipt has the commit, the compiler's SHA-256, each target with its result 
 ## In CI
 
 ```yaml
-      - uses: Krshs90/rattle-guard@v0.13.0
+      - uses: Krshs90/rattle-guard@v0.13.1
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle

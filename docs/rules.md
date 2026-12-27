@@ -188,6 +188,8 @@ pub fn each_chunk<T, F>(items: &mut [T], size: usize, work: &F)
 
 Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`. `ensures*` describes memory, so it is fine, and so is a clause that names its result in another way, such as `ensures { |r| .. }`.
 
+It is **LOW** if the contract is about IO only, as `ensures io { specs.Said text io.old io.new }`. The IO is the point there, and the result is still open.
+
 ---
 
 <a id="rg015"></a>
@@ -317,6 +319,8 @@ It's low because a cache or a scratch buffer often needs no promise. Parameters 
 ## `RG026` — Unlimited IO (**MEDIUM**)
 
 Flags a `pub fn` that is `#[unconfined]`, or has a `requires io` or `ensures io`, with no `always io` or `spec`. As Rattle's docs put it, such a contract allows any IO.
+
+It is **LOW** if an `ensures io` says something of `io.new`. That covers each call that the function made, but only once it has returned. An `#[unconfined]` function stays **MEDIUM**, since it may do any IO and exit before that.
 
 ---
 

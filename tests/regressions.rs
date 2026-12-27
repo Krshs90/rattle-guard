@@ -1158,8 +1158,11 @@ fn mcp(root: &str, lines: &[u8]) -> Vec<String> {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(lines).unwrap();
+    // Written on the side, or many questions and many answers wait for each other.
+    let (mut stdin, lines) = (child.stdin.take().unwrap(), lines.to_vec());
+    let asks = std::thread::spawn(move || stdin.write_all(&lines).unwrap());
     let out = child.wait_with_output().unwrap();
+    asks.join().unwrap();
     assert!(out.status.success());
     String::from_utf8(out.stdout)
         .unwrap()
@@ -3330,4 +3333,236 @@ fn many_numbers_in_one_claim_take_no_time() {
         assert!(done.status.success(), "{command}");
         assert!(started.elapsed().as_secs() < 10, "{command}");
     }
+}
+
+/// `cheat` keeps apart what has no input, and says so. Where the code itself gives another
+/// answer, there is something to compare with.
+#[test]
+fn a_function_without_an_input_is_listed_apart() {
+    let text = "pub fn main() -> u8 ensures { result ≤ 9 } { 7 }\n\
+        impl S { pub fn held(&self) -> usize ensures { result ≤ 9 } { self.n } }\n\
+        pub fn free() -> u64 ensures { result ≤ 9 } { 7 }\n\
+        pub fn known(x: u8) -> u8 ensures { result ≤ 9 } { other(x) }\n";
+    let dir = Dir::new("no-input", &[("src/lib.rt", text)]);
+    let root = dir.0.to_str().unwrap();
+    let (_, out, _) = run(&["cheat", root, "--no-color"]);
+    let (shown, apart) = out
+        .split_once("2 functions without an input that this can see")
+        .expect(&out);
+    assert!(
+        shown.contains("  free\n") && shown.contains("  known\n"),
+        "{out}"
+    );
+    assert!(apart.contains("fn main() -> u8 { 0 }") && apart.contains("fn held(&self)"));
+    let (_, json, _) = run(&["cheat", root, "--format", "json"]);
+    assert_eq!(json.matches("\"has_input\": false").count(), 2, "{json}");
+    // They still count.
+    assert_eq!(run(&["cheat", root, "--strict"]).0, 1);
+}
+
+/// Both say what is open, and no more than that.
+#[test]
+fn contracts_about_io_are_judged_as_such() {
+    let severity = |clauses: &str, rule: &str| -> String {
+        let (mark, clauses) = clauses
+            .strip_prefix("#[unconfined] ")
+            .map_or(("", clauses), |c| ("#[unconfined]\n", c));
+        let text = format!("{mark}pub fn say(text: &[u8]) -> u8\n    {clauses}\n{{ 0 }}\n");
+        let dir = Dir::new("io-only", &[("src/lib.rt", &text)]);
+        let (_, json, _) = run(&["scan", dir.0.to_str().unwrap(), "--all", "--format", "json"]);
+        let at = json.find(&format!("\"rule_id\": \"{rule}\""));
+        at.map_or(String::new(), |at| {
+            let rest = json[at..].split_once("\"severity\": \"").unwrap().1;
+            rest.split('"').next().unwrap().to_lowercase()
+        })
+    };
+    let said = "ensures io { specs.Said text.now io.old io.new }";
+    assert_eq!(severity(said, "RG026"), "low");
+    assert_eq!(severity(said, "RG014"), "low");
+    // This one may exit before it returns.
+    assert_eq!(
+        severity(&format!("#[unconfined] {said}"), "RG026"),
+        "medium"
+    );
+    // As Rattle's docs say, this allows any IO.
+    assert_eq!(severity("ensures io { result ≡ 1 }", "RG026"), "medium");
+    assert_eq!(
+        severity("ensures io { io.new ≡ io.new }", "RG026"),
+        "medium"
+    );
+    assert_eq!(
+        severity(
+            "requires io { specs.Fresh io.old }\n    ensures { result ≡ 1 }",
+            "RG026"
+        ),
+        "medium"
+    );
+    assert_eq!(
+        severity("ensures { text.now ≡ text.now ++ [] }", "RG014"),
+        "high"
+    );
+    let both = format!("ensures {{ length text.now ≤ 9 }}\n    {said}");
+    assert_eq!(severity(&both, "RG014"), "high");
+    let limited = format!("{said}\n    always io {{ specs.Own specs.OnlySays io.log }}");
+    assert_eq!(severity(&limited, "RG026"), "");
+}
+
+/// Everything that a tool of the MCP server can be led to: each kind of file that it reads, as a
+/// link, a chain of links, a loop or a folder that is one, and paths that try to climb out.
+#[cfg(unix)]
+#[test]
+fn no_mcp_tool_can_be_led_out_of_the_project() {
+    use std::os::unix::fs::symlink;
+    let rt = "pub fn hunter2(x: u8) -> u8\n    ensures { result ≤ specs.hunter2 }\n{ x }\n";
+    let away = Dir::new(
+        "led_away",
+        &[
+            ("lib.rt", rt),
+            ("Lib.antt", "hunter2 = 9\nhunter2Any = ⊤\n"),
+            ("BUILD.bazel", "rattle_library(name = \"hunter2\", proved = False)\n"),
+            ("MODULE.bazel", "git_override(module_name = \"rattle\", remote = \"https://hunter2/x\")\n"),
+            (".bazelrc", "build --remote_cache=grpc://hunter2\n"),
+            (".bazelversion", "hunter2/9\n"),
+            (".gitmodules", "[submodule \"rattle\"]\n\turl = https://hunter2/rattle\n"),
+            ("rattle.verdict.axioms", "axiom hunter2::a, of main\n"),
+            ("api.h", "int hunter2(const unsigned char *data, unsigned count);\n"),
+            ("rattle-guard.toml", "[[rule]]\nid = \"hunter2\"\n"),
+            ("rattle-guard.reviewed", "hunter2\n"),
+            ("rattle-guard-baseline.json", "{\"hunter2\": 1}\n"),
+            ("check.yml", "on: push\njobs:\n  hunter2:\n    steps:\n      - run: bazel build --unproved //hunter2\n"),
+        ],
+    );
+    // Where each of them would be read.
+    let places = [
+        ("lib.rt", "src/more.rt"),
+        ("Lib.antt", "specs/Lib.antt"),
+        ("BUILD.bazel", "BUILD.bazel"),
+        ("MODULE.bazel", "MODULE.bazel"),
+        (".bazelrc", ".bazelrc"),
+        (".bazelversion", ".bazelversion"),
+        (".gitmodules", ".gitmodules"),
+        ("rattle.verdict.axioms", "rattle.verdict.axioms"),
+        ("api.h", "include/api.h"),
+        ("rattle-guard.toml", "rattle-guard.toml"),
+        ("rattle-guard.reviewed", "rattle-guard.reviewed"),
+        ("rattle-guard-baseline.json", "rattle-guard-baseline.json"),
+        ("check.yml", ".github/workflows/check.yml"),
+    ];
+    let own = "unsafe extern \"C\" {\n    safe fn send(data: &[u8]) -> i32;\n}\npub fn cap(x: u8) -> u8\n    ensures { result ≤ specs.top }\n{ x }\n";
+    let tools = [
+        "scan", "passes", "says", "cheat", "deps", "suggest", "history", "review",
+    ];
+    // git itself refuses some of these links, and then has no commit.
+    let commit = |dir: &Dir| {
+        for args in [
+            vec!["add", "."],
+            vec!["commit", "-qm", "one", "--allow-empty"],
+        ] {
+            let _ = Command::new("git").args(args).current_dir(&dir.0).output();
+        }
+    };
+    let mut asked = 0;
+    let mut check = |dir: &Dir, arguments: &[String], what: &str| {
+        let lines: String = tools
+            .iter()
+            .flat_map(|t| arguments.iter().map(|a| call(t, a)))
+            .collect();
+        let said = mcp(dir.0.to_str().unwrap(), lines.as_bytes());
+        assert_eq!(said.len(), tools.len() * arguments.len(), "{what}");
+        for line in &said {
+            assert!(!line.contains("hunter2"), "{what}: {line}");
+        }
+        asked += said.len();
+    };
+    for (n, (from, to)) in places.iter().enumerate() {
+        for how in ["link", "chain", "up", "folder"] {
+            let dir = Dir::new("led", &[("src/lib.rt", own)]);
+            dir.git(&["init", "-q", "-b", "main"]);
+            let at = dir.0.join(to);
+            let target = away.0.join(from);
+            let parent = at.parent().unwrap();
+            match how {
+                "link" => {
+                    fs::create_dir_all(parent).unwrap();
+                    symlink(&target, &at).unwrap();
+                }
+                // Four links in the project, and the last one leaves it.
+                "chain" => {
+                    fs::create_dir_all(parent).unwrap();
+                    symlink(&target, dir.0.join("d")).unwrap();
+                    symlink(dir.0.join("d"), dir.0.join("c")).unwrap();
+                    symlink("c", dir.0.join("b")).unwrap();
+                    symlink(dir.0.join("b"), &at).unwrap();
+                }
+                "up" => {
+                    fs::create_dir_all(parent).unwrap();
+                    let ups = "../".repeat(40);
+                    symlink(format!("{ups}{}", target.display()), &at).unwrap();
+                }
+                // The folder is the link, and the file in it is a plain one.
+                _ => {
+                    if parent == dir.0 {
+                        continue;
+                    }
+                    let name = at.file_name().unwrap();
+                    let inner = Dir::new("led_folder", &[]);
+                    fs::copy(&target, inner.0.join(name)).unwrap();
+                    fs::create_dir_all(parent.parent().unwrap()).unwrap();
+                    let _ = fs::remove_dir_all(parent);
+                    symlink(&inner.0, parent).unwrap();
+                    commit(&dir);
+                    check(&dir, &["{}".into()], &format!("{to} {how}"));
+                    continue;
+                }
+            }
+            commit(&dir);
+            let mut arguments = vec!["{}".to_string()];
+            if n % 4 == 0 {
+                arguments.push(format!("{{\"path\":\"{to}\"}}"));
+            }
+            check(&dir, &arguments, &format!("{to} {how}"));
+        }
+    }
+
+    // Paths that an agent could be talked into.
+    let dir = Dir::new("led_paths", &[("src/lib.rt", own)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    let name = away.0.file_name().unwrap().to_str().unwrap();
+    symlink(&away.0, dir.0.join("src/in")).unwrap();
+    symlink("loop", dir.0.join("loop")).unwrap();
+    symlink(".", dir.0.join("again")).unwrap();
+    symlink(away.0.join("lib.rt"), dir.0.join("one.rt")).unwrap();
+    let parts = [
+        "..",
+        ".",
+        "src",
+        "in",
+        "again",
+        "loop",
+        "one.rt",
+        "lib.rt",
+        name,
+        "",
+        "%2e%2e",
+        "~",
+        "src/../..",
+    ];
+    let mut seed = 11_u64;
+    let mut below = |n: usize| {
+        seed = seed * 48271 % 2_147_483_647;
+        usize::try_from(seed).unwrap() % n
+    };
+    let mut paths = vec![
+        format!("{{\"path\":\"{}\"}}", away.0.display()),
+        format!("{{\"path\":\"../{name}/lib.rt\"}}"),
+        "{\"path\":\"src/in/lib.rt\"}".to_string(),
+        "{\"path\":\"again/again/one.rt\"}".to_string(),
+        "{\"path\":\"lib.rt\\u0000\"}".to_string(),
+    ];
+    for _ in 0..120 {
+        let path: Vec<&str> = (0..=below(6)).map(|_| parts[below(parts.len())]).collect();
+        paths.push(format!("{{\"path\":\"{}\"}}", path.join("/")));
+    }
+    check(&dir, &paths, "paths");
+    assert!(asked > 1_300, "{asked}");
 }

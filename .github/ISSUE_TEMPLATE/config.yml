@@ -6,6 +6,9 @@ contact_links:
   - name: Rule Reference Documentation
     url: https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md
     about: What each rule finds, with examples.
+  - name: Bug hunt
+    url: https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt
+    about: What counts, and how to look for it. A number is enough to start.
   - name: Small tasks to start with
     url: https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#ways-to-help
     about: From two minutes to an afternoon, and most need no Rust.

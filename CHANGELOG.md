@@ -7,13 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-27
+
+No contract can keep it busy, and it says less where it said too much.
+
+### Fixed
+- **A contract with many "for all" or "for some" numbers no longer takes seconds or minutes.** One short line could keep `cheat` busy for over two minutes, and another a plain `scan` for nine seconds. If you scan code that other people send you, update. There is a limit now, as there was for definitions that call themselves. On 1,238 public projects no finding is lost, and none is new.
+- **RG026 says what is open.** Where an `ensures io` speaks of `io.new`, the message no longer says that any IO is allowed. It says what is left: a call that never returns or, if it is `#[unconfined]`, one that exits first.
+- **RG014 is low if the contract is about IO only.** The IO is the point there, and the message says that the result is still open.
+- **`cheat` lists a function without an input apart**, such as `main` or a getter. What those answer comes from somewhere that this can't see, so a short answer can be right. They still count for `--strict`, and `--format json` has `has_input`.
+- **The website says the same as the command line, word for word.** For four rules it had other words.
+
 ### Changed
 - **[The game](https://krshs90.github.io/rattle-guard/play/) plays better, and there is more in it.** Mice carry answers around, crates make bridges and hold gates open, bells change a number, and lists are built from their items. The golem walks aside, and whoever comes to the door walks in or goes home. New art for each place, smoother steps, and a dash that crosses water.
 - **A speedrun:** all thirteen rooms on one clock, with the time of each room and a ghost of your best one.
 - **The page beside the game says what to do:** the contract in plain words, the question, and three steps. Making a room has three steps too, with ideas to start from, a word on each answer as you type, and undo.
 
-### Fixed
-- **A contract with four or more "for all" numbers no longer takes minutes.** `cheat`, `passes` and `strength` tried every combination, and one short line could keep them busy for over two minutes. There is a limit now, as there was for definitions that call themselves. On 1,187 public folders, no result changed.
+### Tests
+- **Over 1,300 tries to lead the MCP server out of a project:** each kind of file that it reads as a link, a chain of links or in a linked folder, and paths that climb. None got out.
+- **The fuzzer writes contracts of its own now**, and compares every word of both engines. That found the slow `scan`. [Join the hunt](https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt) with a seed of your own.
 
 ## [0.13.0] - 2026-12-26
 

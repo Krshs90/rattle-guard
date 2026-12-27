@@ -77,7 +77,7 @@ rattle-guard label . --receipt proof.json --svg     # put it on the card of proo
       <p>The receipt has the commit, the compiler's SHA-256, each target with its result and axioms, each function with a hash of its contract, and the SHA-256 of each file. Checking it takes a moment and builds nothing.</p>
       <p><strong>It is a claim and not a proof.</strong> Anyone can write such a file. It says what somebody ran, so that you can run the same and compare.</p>
       <h2 id="in-ci">In CI</h2>
-      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.13.0
+      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.13.1
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle</code></pre>

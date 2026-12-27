@@ -3,7 +3,7 @@
 // `scripts/check_parity.mjs` compares the two.
 import { withMacros } from "./macros.js";
 import { cleanRt, findWord, isIdentChar, lineIndex, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
-import { NOTHING, U128, bool, list, minus1, num, plus1, some } from "./eval.js";
+import { NOTHING, U128, bool, list, minus1, num, plus1, sizeOf, some } from "./eval.js";
 import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, isKnown, isPlainType, readContract, show } from "./passes.js";
 
 // The endings of a name that only say for which type it is.
@@ -251,6 +251,7 @@ function unmeetable(contract) {
   return isAll ? "No argument meets every `requires` of" : "No value that we tried meets every `requires` of";
 }
 
+const MOST_WORK = 100_000_000;
 // An example of two answers, if a contract lets every answer through.
 function empties(contract) {
   const result = contract.result.maybe ?? contract.result;
@@ -259,6 +260,8 @@ function empties(contract) {
   if (!isSettled && !(isSmall(result) && contract.params.length === 1)) return null;
   const [inputs, isAll] = settling(contract, [...contract.requires, ...contract.ensures], 2_000) ?? [];
   if (!inputs || (!isSettled && !isAll)) return null;
+  // A claim about many numbers takes too long for that.
+  if (!isSettled && inputs.length * 256 * contract.ensures.reduce((n, e) => n + sizeOf(e), 0) > MOST_WORK) return null;
   const constants = constantsOf(contract);
   let shown = null;
   for (const input of inputs.filter((i) => accepts(contract, i))) {

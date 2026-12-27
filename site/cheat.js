@@ -109,6 +109,14 @@ function find(contract, body) {
   return null;
 }
 
+// Not `main`, and not a function that takes nothing or only reads itself. What those answer comes
+// from somewhere that this can't see, so a short answer can be right.
+function hasInput(decl) {
+  const first = normalizeWs(decl.params).replace(/,+$/, "").trim();
+  const isSelf = !first.includes(",") && first.replace(/^[& ]+/, "").split(" ").at(-1) === "self" && !first.includes("mut ");
+  return decl.name !== "main" && first !== "" && !isSelf;
+}
+
 // The cheats for the public contracts of one file.
 export function cheatsIn(file, raw, specs) {
   const chars = Array.from(cleanRt(withMacros(raw)));
@@ -121,7 +129,7 @@ export function cheatsIn(file, raw, specs) {
         out.push({
           name: f.decl.name, file, line: f.line, ensures: ensuresText(f.decl),
           code: `fn ${f.decl.name}(${normalizeWs(f.decl.params).replace(/,+$/, "")})${gives} ${lazy.code ? `{ ${lazy.code} }` : "{}"}`,
-          call: lazy.call, returns: lazy.returns, yours: null, inputs_tried: lazy.tried, proved: false,
+          call: lazy.call, returns: lazy.returns, yours: null, inputs_tried: lazy.tried, has_input: hasInput(f.decl), proved: false,
         });
       }
       continue;
@@ -144,6 +152,8 @@ export function cheatsIn(file, raw, specs) {
       returns: show(evaluate(found.answer, scope)),
       yours: yours ? show(yours) : null,
       inputs_tried: found.tried,
+      // Where the code itself gives another answer, there is something to compare with.
+      has_input: hasInput(f.decl) || (Boolean(yours) && f.decl.name !== "main"),
       proved: false,
     });
   }

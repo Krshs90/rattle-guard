@@ -19,7 +19,8 @@ const EMPTY = list([]);
 // for as long as its argument is large.
 const MAX_STEPS = 4000;
 // How many numbers to try for all the `(x : ℕ)` of one claim. One in another multiplies them.
-const MAX_NUMBERS = 6000;
+const MAX_NUMBERS = 3500;
+const MOST_SIZE = 1_000_000;
 const MAX_CALLS = 300;
 
 // How tightly each operator binds, and to which side it groups, as AnTT declares.
@@ -348,7 +349,30 @@ function uses(e, name) {
 
 // The least number that the claim says nothing about from there on, going by a guard such
 // as `x < n → ..` or `(x < n) × ..`. The other is the only number that counts, as in `x ≡ n`.
+// Where those can stand only depends on the text, and this is asked for each number of the one around it.
+const known = new WeakMap();
 function limits(isAll, name, body, evaluate) {
+  let found = known.get(body);
+  if (!found) known.set(body, (found = guardsOf(isAll, name, body)));
+  const value = (e) => {
+    const got = evaluate(e);
+    return got?.t === "num" ? got.v : null;
+  };
+  let most = null;
+  let only = null;
+  for (const { op, by } of found) {
+    const n = value(by);
+    if (op === "≡") only = n ?? only;
+    else if (n !== null) {
+      const end = op === "≤" && n + 1n < U128 ? n + 1n : n;
+      most = most === null || end < most ? end : most;
+    }
+  }
+  return [most, only];
+}
+
+// The guards on a name, each with what it's compared with.
+function guardsOf(isAll, name, body) {
   const parts = [body];
   const guards = [];
   const hidden = [name];
@@ -373,25 +397,16 @@ function limits(isAll, name, body, evaluate) {
     } else if (!isAll) guards.push(part);
   }
   const isOther = (e) => !hidden.some((n) => uses(e, n));
-  const value = (e) => {
-    const found = evaluate(e);
-    return found?.t === "num" ? found.v : null;
-  };
-  let most = null;
-  let only = null;
+  const out = [];
   for (const { op, left, right } of guards) {
-    if ((op === "<" || op === "≤") && left.name === name && isOther(right)) {
-      const n = value(right);
-      if (n !== null) {
-        const end = op === "≤" && n + 1n < U128 ? n + 1n : n;
-        most = most === null || end < most ? end : most;
-      }
-    } else if (op === "≡" && left.name === name && isOther(right)) only = value(right) ?? only;
-    else if (op === "≡" && right.name === name && isOther(left)) only = value(left) ?? only;
+    if ((op === "<" || op === "≤") && left.name === name && isOther(right)) out.push({ op, by: right });
+    else if (op === "≡" && left.name === name && isOther(right)) out.push({ op, by: right });
+    else if (op === "≡" && right.name === name && isOther(left)) out.push({ op, by: left });
   }
-  return [most, only];
+  return out;
 }
 
+const FIRST = Array.from({ length: Number(MOST_EACH) }, (_, n) => BigInt(n));
 let steps = 0;
 let numbers = 0;
 
@@ -429,8 +444,9 @@ function evaluateIn(expr, scope, rules, depth) {
     if (only !== null && only + 1n >= U128) return null;
     let isSure = only !== null || (most !== null && most <= MOST_EACH);
     const end = only !== null ? only + 1n : most !== null && most < MOST_EACH ? most : MOST_EACH;
-    const all = [];
-    for (let n = only ?? 0n; n < end; n += 1n) all.push(n);
+    const all = only === null ? FIRST.slice(0, Number(end)) : [only];
+    // One scope for all of them, since nothing keeps it.
+    const inner = new Map(scope);
     // With no end to them, the numbers at hand are the likely ones.
     if (!isSure) {
       for (const value of scope.values()) {
@@ -441,7 +457,7 @@ function evaluateIn(expr, scope, rules, depth) {
     for (const n of all) {
       if (numbers === 0) return null;
       numbers -= 1;
-      const value = at(n);
+      const value = n < U128 ? evaluate(body, inner.set(pattern.name, num(n))) : null;
       // One that breaks it settles `for all`, and one that fits `for some`.
       if (value?.t === "prop" && value.v !== isAll) return value;
       if (value && value.t !== "prop") return null;
@@ -541,7 +557,8 @@ export function hasCases(expr) {
 }
 
 // How many operations, names and values a claim has.
-export function sizeOf(expr) {
+export const sizeOf = (expr) => Math.min(MOST_SIZE, sizeIn(expr));
+function sizeIn(expr) {
   // Each number that it tries is work.
   if (expr.elim && isBinder(expr.elim)) return 1 + 12 * sizeOf(expr.cases[0][1]);
   if (expr.elim) return 1 + sizeOf(expr.elim) + expr.cases.reduce((n, [, e]) => n + sizeOf(e), 0);

@@ -2707,6 +2707,13 @@ fn analyze_rt(
             c.io && c.keyword == "ensures" && words == ["io.new", "≡", "io.old"]
         });
         if free_io && !is_silent && !decl.has("always") && !decl.never_returns() {
+            // A claim about `io.new` covers every call that it made, but only once it has returned.
+            let is_limited_after = decl.clauses.iter().any(|c| {
+                c.io && c.keyword == "ensures"
+                    && c.body.contains("io.new")
+                    && clause_truth(&c.body, &unsigned_vars(decl)) != Truth::AlwaysTrue
+            });
+            let is_unconfined = decl.prefix.contains("#[unconfined]");
             push_finding(
                 findings,
                 "RG026",
@@ -2714,8 +2721,17 @@ fn analyze_rt(
                 line,
                 column,
                 raw_line(line),
-                format!("Public function `{name}` may do IO and has no `always io` or limit, so its contract allows any IO."),
+                if is_limited_after && is_unconfined {
+                    format!("Public function `{name}` limits its IO only in `ensures io`, which counts once it has returned. It is `#[unconfined]`, so until then it may do any IO, and exit.")
+                } else if is_limited_after {
+                    format!("Public function `{name}` limits its IO only in `ensures io`, which counts once it has returned. With no `always io`, nothing limits a call that never returns.")
+                } else {
+                    format!("Public function `{name}` may do IO and has no `always io` or limit, so its contract allows any IO.")
+                },
             );
+            if is_limited_after && !is_unconfined {
+                lower(findings);
+            }
         }
         if decl.never_returns() {
             continue;
@@ -2798,6 +2814,7 @@ fn analyze_rt(
             .iter()
             .any(|c| chars.get(c.offset + c.keyword.len()) == Some(&'*'));
         if ret != "()" && !decl.has_mut_param() && !mentions_result && is_plain {
+            let is_all_io = solid.iter().all(|c| c.io);
             let (line, column) = lines.locate(first.offset);
             push_finding(
                 findings,
@@ -2806,8 +2823,15 @@ fn analyze_rt(
                 line,
                 column,
                 raw_line(line),
-                format!("Public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`."),
+                if is_all_io {
+                    format!("The contract of `{name}` is about its IO only, so nothing says what the `{ret}` that it returns means.")
+                } else {
+                    format!("Public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`.")
+                },
             );
+            if is_all_io {
+                lower(findings);
+            }
         }
         if ret != "()"
             && ret != "bool"

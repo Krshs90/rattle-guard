@@ -5,7 +5,7 @@ import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
 import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 
-export const TOOL_VERSION = "0.13.0";
+export const TOOL_VERSION = "0.13.1";
 
 export const RULES = [
   {
@@ -2427,7 +2427,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
   rawLines.forEach((text, i) => {
     const trimmed = trim(text);
     if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/su.test(trimmed)) {
-      push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a specification was disabled.");
+      push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a formal specification was disabled.");
     }
     if (trimmed.includes("rattle-guard:ignore") || trimmed.includes("allow(unverified)")) {
       push("RG012", i + 1, 1, "Explicit audit suppression directive detected.");
@@ -2451,7 +2451,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const { keyword, body } = clause;
     const from = findings.length;
     if (keyword === "ensures" && truth === "true") {
-      push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about behavior.`);
+      push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about function behavior.`);
     } else if (keyword === "ensures" && !clause.io && specs && alwaysTrue(specs, body)) {
       push("RG001", line, column, `Postcondition \`ensures { ${body} }\` is always true, since \`${alwaysTrue(specs, body)}\` is \`⊤\` whatever it is given.`);
     } else if (keyword === "requires" && truth === "false" && !neverReturns) {
@@ -2497,7 +2497,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const unsafeCol = findWord(line, "unsafe");
     if (unsafeCol !== -1) {
       metrics.unsafeCount += 1;
-      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual justification against memory invariants.");
+      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual verification against memory model invariants.");
     }
     const extCol = findWord(line, "extern");
     if (extCol !== -1) {
@@ -2603,7 +2603,14 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     // This says that it does none.
     const isSilent = decl.clauses.some((c) => c.io && c.keyword === "ensures" && normalizeWs(c.body) === "io.new ≡ io.old");
     if ((decl.isUnconfined || decl.clauses.some((c) => c.io)) && !isSilent && !decl.has("always") && decl.returnType !== "!") {
-      push("RG026", line, column, `Public function \`${decl.name}\` may do IO and has no \`always io\` or limit, so its contract allows any IO.`);
+      // A claim about `io.new` covers every call that it made, but only once it has returned.
+      const isLimitedAfter = decl.clauses.some((c) => c.io && c.keyword === "ensures" && c.body.includes("io.new") && clauseTruth(c.body, decl) !== "true");
+      push("RG026", line, column, isLimitedAfter && decl.isUnconfined
+        ? `Public function \`${decl.name}\` limits its IO only in \`ensures io\`, which counts once it has returned. It is \`#[unconfined]\`, so until then it may do any IO, and exit.`
+        : isLimitedAfter
+        ? `Public function \`${decl.name}\` limits its IO only in \`ensures io\`, which counts once it has returned. With no \`always io\`, nothing limits a call that never returns.`
+        : `Public function \`${decl.name}\` may do IO and has no \`always io\` or limit, so its contract allows any IO.`);
+      if (isLimitedAfter && !decl.isUnconfined) lower(findings);
     }
     if (decl.returnType === "!") continue;
     const ensures = decl.clauses.filter((c) => c.keyword === "ensures");
@@ -2631,7 +2638,11 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");
     if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1 || trim(c.body).startsWith("|"))) {
       const [l, c] = locate(solid[0].offset);
-      push("RG014", l, c, `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
+      const isAllIo = solid.every((clause) => clause.io);
+      push("RG014", l, c, isAllIo
+        ? `The contract of \`${decl.name}\` is about its IO only, so nothing says what the \`${decl.returnType}\` that it returns means.`
+        : `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` contract never references \`result\`.`);
+      if (isAllIo) lower(findings);
     }
     const ret = unsignedTypeMax(decl.returnType);
     if (decl.returnType !== "()" && decl.returnType !== "bool" && !ret && isPlain && ignoresInput(decl, solid)) {

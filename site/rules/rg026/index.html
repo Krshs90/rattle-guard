@@ -38,6 +38,7 @@
       <h1>Unlimited IO</h1>
       <div class="rule-body">
         <p>Flags a <code>pub fn</code> that is <code>#[unconfined]</code>, or has a <code>requires io</code> or <code>ensures io</code>, with no <code>always io</code> or <code>spec</code>. As Rattle's docs put it, such a contract allows any IO.</p>
+        <p>It is <strong>LOW</strong> if an <code>ensures io</code> says something of <code>io.new</code>. That covers each call that the function made, but only once it has returned. An <code>#[unconfined]</code> function stays <strong>MEDIUM</strong>, since it may do any IO and exit before that.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

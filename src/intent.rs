@@ -435,6 +435,8 @@ fn unmeetable(contract: &Contract) -> Option<&'static str> {
     })
 }
 
+const MOST_WORK: usize = 100_000_000;
+
 /// An example of two answers, if a contract lets every answer through.
 fn empties(contract: &Contract) -> Option<String> {
     let result = contract.result.inner().unwrap_or(contract.result);
@@ -452,6 +454,11 @@ fn empties(contract: &Contract) -> Option<String> {
         .collect();
     let (inputs, is_all) = settling(contract, &claims, 2_000)?;
     if !is_settled && !is_all {
+        return None;
+    }
+    // A claim about many numbers takes too long for that.
+    let size: usize = contract.ensures.iter().map(Expr::size).sum();
+    if !is_settled && inputs.len().saturating_mul(256).saturating_mul(size) > MOST_WORK {
         return None;
     }
     let constants = contract.constants();

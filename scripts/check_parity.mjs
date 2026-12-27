@@ -85,8 +85,8 @@ for (const dir of dirs) {
   const settings = readSettings(existsSync(own) ? readFileSync(own, "utf8") : "");
   const files = Object.entries(readTree(path)).filter(([name]) => !isLeftOut(settings, name));
   const web = auditFiles(Object.fromEntries(files), path, settings);
-  const a = new Set(cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line}`));
-  const b = new Set(web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line}`));
+  const a = new Set(cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${f.message}`));
+  const b = new Set(web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${f.message}`));
   const onlyCli = [...a].filter((x) => !b.has(x));
   const onlyWeb = [...b].filter((x) => !a.has(x));
   if (onlyCli.length || onlyWeb.length) {

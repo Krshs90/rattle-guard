@@ -1,10 +1,10 @@
 name: Bug Report
-description: Something crashed, hangs or doesn't work as the docs say
+description: Something crashed, hangs, is slow or doesn't work as the docs say
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for helping improve `rattle-guard`!
+      value: Thanks for helping improve `rattle-guard`! For a file that crashes or slows it down, the file is all we need. If the fuzzer found it, the seed is enough.
   - type: textarea
     id: description
     attributes:
@@ -30,6 +30,6 @@ body:
     id: version
     attributes:
       label: rattle-guard version & OS
-      placeholder: "v0.13.0 on Linux x86_64"
+      placeholder: "v0.13.1 on Linux x86_64"
     validations:
       required: false

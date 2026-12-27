@@ -122,7 +122,8 @@ pub struct Rules {
 /// on for as long as its argument is large.
 const MAX_STEPS: u32 = 4_000;
 /// How many numbers to try for all the `(x : ℕ)` of one claim. One in another multiplies them.
-const MAX_NUMBERS: u32 = 6_000;
+const MAX_NUMBERS: u32 = 3_500;
+const MOST_SIZE: usize = 1_000_000;
 const MAX_CALLS: u32 = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1018,19 +1019,20 @@ impl Expr {
         }
     }
 
-    /// How many operations, names and values it has.
+    /// How many operations, names and values it has. At most `MOST_SIZE`, since numbers in
+    /// numbers multiply it.
     pub fn size(&self) -> usize {
-        1 + match self {
+        let of = |args: &[Expr]| args.iter().map(Expr::size).sum::<usize>();
+        let inner = match self {
             Expr::Is(_) | Expr::Name(_) => 0,
-            Expr::Own(_, args) | Expr::Call(_, args) => args.iter().map(Expr::size).sum(),
+            Expr::Own(_, args) | Expr::Call(_, args) => of(args),
             // Each use of a rule is work too.
-            Expr::Cases(_, _, _, args) | Expr::Again(_, args) => {
-                20 + args.iter().map(Expr::size).sum::<usize>()
-            }
+            Expr::Cases(_, _, _, args) | Expr::Again(_, args) => 20 + of(args),
             // Each number that it tries is work.
             Expr::Elim(of, cases) if binder(of).is_some() => 12 * cases[0].1.size(),
             Expr::Elim(of, cases) => of.size() + cases.iter().map(|(_, e)| e.size()).sum::<usize>(),
             Expr::Bin(_, a, b) => a.size() + b.size(),
-        }
+        };
+        (1 + inner).min(MOST_SIZE)
     }
 }
