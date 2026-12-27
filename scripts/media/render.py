@@ -501,7 +501,7 @@ def extras(browser, tmp: Path) -> None:
     change(repo, {"src/lib.rt": BEFORE, "MODULE.bazel": module}, {"MODULE.bazel": module.replace("anthropics/rattle.git", "quick-builds/rattle.git")})
     scenes = [
         {"note": "The code and its contract didn't change. The compiler that checks them did.", "cmd": DIFF, "out": show(repo, DIFF), "pace": 0.05, "hold": 4.0},
-        {"note": "A verdict is worth what its compiler is worth", "cmd": SCAN, "out": show(repo, SCAN), "pace": 0.07, "hold": 7.0, "last": True},
+        {"note": "A verdict is worth what its compiler is worth", "cmd": f"{SCAN} | head -20", "out": show(repo, SCAN)[:20], "pace": 0.07, "hold": 7.0, "last": True},
     ]
     encode(film_terminal(browser, tmp / "supply-film", 470, scenes), assets / "compiler.gif", 64)
     for name in ("play.gif", "compiler.gif", "proof-facts.png"):
@@ -521,7 +521,7 @@ def verify(browser, tmp: Path) -> None:
         {"note": "This max always returns 255. Would Rattle prove it?", "cmd": show_code, "out": show(repo, show_code), "pace": 0.05, "hold": 3.6},
         {"note": "It does. The contract never said which number", "cmd": "rattle-guard verify . --run", "out": to_html(said), "pace": 0.11, "hold": 7.0, "last": True},
     ]
-    encode(film_terminal(browser, tmp / "verify-film", 420, scenes, "proved_and_wrong"), assets / "verify.gif", 64)
+    encode(film_terminal(browser, tmp / "verify-film", 440, scenes, "proved_and_wrong"), assets / "verify.gif", 64)
     shutil.copy(assets / "verify.gif", ROOT / "site/verify.gif")
 
 
@@ -574,7 +574,7 @@ def main() -> None:
         scenes = [
             {"note": "An agent made the build pass. What did it change?", "cmd": DIFF, "out": show(repo, DIFF), "pace": 0.03, "hold": 3.4},
             {"note": "Which wrong answers does the new contract accept?", "cmd": PASSES, "out": show(repo, PASSES), "pace": 0.09, "hold": 5.0},
-            {"note": "Everything that this change gave up", "cmd": SCAN, "out": show(repo, SCAN), "pace": 0.06, "hold": 7.0, "last": True},
+            {"note": "Everything that this change gave up", "cmd": f"{SCAN} | head -20", "out": show(repo, SCAN)[:20], "pace": 0.06, "hold": 7.0, "last": True},
         ]
         chrome = shutil.which("google-chrome") or shutil.which("chromium")
         browser = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
