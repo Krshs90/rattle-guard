@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::thread;
 
 use crate::allow;
@@ -29,6 +30,7 @@ use crate::own::{self, OwnRule};
 use crate::passes::{self, specs_of};
 use crate::prove::{Fact, Said};
 use crate::review::TRUST_RULES;
+use crate::refused;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
@@ -66,6 +68,8 @@ pub struct ScanOptions {
     pub own_rules: Vec<OwnRule>,
     /// The contracts that someone approved, if the project keeps a list.
     pub reviewed: Option<Reviewed>,
+    /// Wrong answers that the project's contracts have to refuse.
+    pub refused: Option<Arc<refused::Refused>>,
     /// Code that somebody else sent. What it says of itself has no say, and no folder is left out.
     pub is_from_stranger: bool,
 }
@@ -349,6 +353,9 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
     }
+    if let Some(refused) = &opts.refused {
+        findings.extend(refused::check(target, opts, refused)?);
+    }
     if let Some(facts) = &opts.facts {
         add_facts(facts, &context.files, &mut findings);
     }
@@ -494,11 +501,32 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 }
             }
         }
-        for settings in ["rattle-guard.toml", signoff::FILE] {
+        for settings in ["rattle-guard.toml", signoff::FILE, refused::FILE] {
             if !is_wanted(settings) || !base_dir.join(settings).is_file() {
                 continue;
             }
             let old = git::file_at(&base_dir, base_ref, settings);
+            if settings == refused::FILE {
+                // More of them is what everyone wants. One that is gone may have been in the way.
+                let now = read_text_lossy(&base_dir.join(settings)).unwrap_or_default();
+                let now: HashSet<&str> = now.lines().map(str::trim).collect();
+                let gone = old.iter().flat_map(|o| o.lines()).map(str::trim).filter(|l| {
+                    !l.is_empty() && !l.starts_with('#') && !now.contains(l)
+                });
+                let gone: Vec<&str> = gone.collect();
+                if let Some(first) = gone.first() {
+                    push_finding(
+                        &mut findings,
+                        "RG029",
+                        settings,
+                        1,
+                        1,
+                        "",
+                        format!("This change takes {} wrong answer(s) off the list that contracts have to refuse, such as `{first}`.", gone.len()),
+                    );
+                }
+                continue;
+            }
             push_finding(
                 &mut findings,
                 "RG029",
@@ -828,7 +856,7 @@ pub fn is_scanned(path: &Path) -> bool {
     SourceKind::of(path).is_some()
         || path
             .file_name()
-            .is_some_and(|n| n == "rattle-guard.toml" || n == signoff::FILE)
+            .is_some_and(|n| n == "rattle-guard.toml" || n == signoff::FILE || n == refused::FILE)
 }
 
 /// What a test path leaves as serious as elsewhere: what a change does, and what

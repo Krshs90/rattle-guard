@@ -37,7 +37,7 @@ fn key(contract: &Contract) -> (String, String) {
     (visible(&contract.file), contract.name.clone())
 }
 
-fn folder(target: &Path) -> PathBuf {
+pub fn folder(target: &Path) -> PathBuf {
     if target.is_dir() {
         target.to_path_buf()
     } else {

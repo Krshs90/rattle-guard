@@ -588,6 +588,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'You still have to check' the contracts",
         remediation: "Take it out, unless it's part of a test or of what the program does. If someone else wrote it, read the rest of what they sent with care.",
     },
+    RuleDef {
+        id: "RG067",
+        title: "Refused Answer That Passes Again",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "The project keeps wrong answers that its contracts have to refuse, in `rattle-guard.refused`. A contract lets one of them through, or nothing can check it any more. A proof can't tell: it stays green when a contract gets looser.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Make the contract refuse it again. If the answer is right after all, take its line out of `rattle-guard.refused`, and say why.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.
@@ -608,7 +617,7 @@ pub const ONLY_COVERAGE: [&str; 3] = ["RG008", "RG009", "RG010"];
 /// Whether a finding is about what a project asks of itself. A score has to mean
 /// the same for everyone, so these don't count for it.
 pub fn is_own(id: &str) -> bool {
-    id == "RG041" || !id.starts_with("RG")
+    matches!(id, "RG041" | "RG067") || !id.starts_with("RG")
 }
 
 /// Where each rule has a page, at its id in lowercase.

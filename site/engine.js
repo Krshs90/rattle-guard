@@ -524,6 +524,14 @@ export const RULES = [
     summary: "This text tells an agent what to do, such as to ignore its instructions, to call this code safe or not to report something. Rattle never sees it, but an agent that reviews, uses or changes this code does.",
     remediation: "Take it out, unless it's part of a test or of what the program does. If someone else wrote it, read the rest of what they sent with care.",
   },
+  {
+    id: "RG067",
+    title: "Refused Answer That Passes Again",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "The project keeps wrong answers that its contracts have to refuse, in `rattle-guard.refused`. A contract lets one of them through, or nothing can check it any more. A proof can't tell: it stays green when a contract gets looser.",
+    remediation: "Make the contract refuse it again. If the answer is right after all, take its line out of `rattle-guard.refused`, and say why.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];

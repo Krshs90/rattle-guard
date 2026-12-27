@@ -11,9 +11,10 @@ use crate::passes::{pairs, Contract, Type};
 use crate::scanner::{split_top_level_commas, ScanOptions};
 
 /// A call with an answer, as it was written.
+#[derive(Debug)]
 pub struct Asked {
-    text: String,
-    name: String,
+    pub text: String,
+    pub name: String,
     inputs: Vec<Value>,
     answer: Value,
 }
@@ -115,7 +116,7 @@ fn fits(value: Value, ty: Type) -> bool {
     }
 }
 
-fn judge(contract: &Contract, asked: &Asked) -> Result<Verdict, String> {
+pub fn judge(contract: &Contract, asked: &Asked) -> Result<Verdict, String> {
     let fits_all = contract.params.len() == asked.inputs.len()
         && contract
             .params

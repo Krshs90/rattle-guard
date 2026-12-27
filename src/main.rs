@@ -39,6 +39,7 @@ mod own;
 mod own_file;
 mod passes;
 mod prove;
+mod refused;
 mod registry;
 mod review;
 mod rules;
@@ -123,6 +124,7 @@ fn run() -> ExitCode {
         // Editors add options of their own, such as `--stdio`.
         "lsp" => ExitCode::from(u8::from(!lsp::serve())),
         "init" => cmd_init(&args[1..]),
+        "refuse" => cmd_refuse(&args[1..]),
         "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "label" => cmd_label(&args[1..]),
@@ -456,6 +458,7 @@ impl ScanArgs {
             facts: None,
             own_rules: cfg.rules,
             reviewed: signoff::Reviewed::load(target)?,
+            refused: refused::Refused::load(target)?.map(std::sync::Arc::new),
             is_from_stranger: false,
         })
     }
@@ -776,6 +779,31 @@ fn cmd_strength(args: &[String]) -> ExitCode {
         eprintln!("error: {e}");
         ExitCode::from(2)
     })
+}
+
+fn cmd_refuse(args: &[String]) -> ExitCode {
+    let run = || -> Result<String, String> {
+        let is_dry = args.iter().any(|a| a == "--dry-run");
+        let args: Vec<String> = args.iter().filter(|a| *a != "--dry-run").cloned().collect();
+        let mut args = ScanArgs::parse(&args)?;
+        if args.help {
+            print_help();
+            return Ok(String::new());
+        }
+        let opts = args.options()?;
+        let target = Path::new(&args.target);
+        refused::write(target, &opts, args.function.as_deref(), &args.answers, is_dry)
+    };
+    match run() {
+        Ok(text) => {
+            emit(&text);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn cmd_allows(args: &[String]) -> ExitCode {
@@ -1507,6 +1535,11 @@ COMMANDS:
                      and --strict exits 1 if there is any
     allows [PATH]    Say if a contract allows an answer: --answer \"larger(1, 2) = 2\",
                      or --answer - for one a line on stdin. Exits 1 if it refuses one
+    refuse [PATH]    Write down wrong answers that the contracts refuse today, in
+                     rattle-guard.refused. A scan then fails if a contract lets
+                     one through again. With --diff REF, the ones that a fix
+                     closed. --function NAME, --answer \"larger(1, 2) = 1\" for
+                     your own, and --dry-run only shows them
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
