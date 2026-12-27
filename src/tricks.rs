@@ -169,7 +169,120 @@ pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
     models(chars, &impls, &structs, &mut out);
     swapped(chars, decls, &impls, &traits, all_total, &mut out);
     other_words(chars, decls, &structs, &mut out);
+    other_types(chars, &mut out);
     out
+}
+
+/// `type u32 = u8;`: a name that every reader takes for another type.
+fn other_types(chars: &[char], out: &mut Vec<Trick>) {
+    const KNOWN: [&str; 17] = [
+        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+        "bool", "char", "str", "f32", "f64",
+    ];
+    for word in ["type", "struct", "enum"] {
+        for at in starts(chars, word) {
+            let end = (at + 60).min(chars.len());
+            let name = first_name(&chars[at..end].iter().collect::<String>());
+            if KNOWN.contains(&name.as_str()) {
+                out.push(Trick {
+                    rule: "RG061",
+                    at,
+                    severity: Some(Severity::High),
+                    message: format!("This makes `{name}` another type than the language's, for all that comes after it here. Each contract with a `{name}` says something else than it seems to."),
+                });
+            }
+        }
+    }
+}
+
+/// Whether a clause holds for whatever it is about, once `(i : ℕ) →` and lengths are read.
+fn always_holds(body: &str, decl: &FnDecl) -> bool {
+    // That a slice keeps its length is known, but said in so many honest contracts (RG016).
+    if body.contains(".new") && body.contains(".old") {
+        return false;
+    }
+    let mut vars: Vars = Vec::new();
+    let mut counts: Vec<(String, String)> = Vec::new();
+    for (name, of) in params(decl) {
+        let bare = of.trim_start_matches('&').trim_start();
+        let bare = bare.strip_prefix("mut ").unwrap_or(bare).trim();
+        if unsigned_type_max(bare).is_some() && bare == of {
+            vars.push((name.clone(), None));
+        }
+        let size = bare
+            .strip_prefix('[')
+            .and_then(|t| t.strip_suffix(']'))
+            .and_then(|t| t.rsplit_once(';'))
+            .map(|(_, n)| n.trim().to_string());
+        let size =
+            size.filter(|n| !n.is_empty() && n.len() < 30 && n.bytes().all(|b| b.is_ascii_digit()));
+        for part in ["", ".now", ".old", ".new"] {
+            // A slice keeps its length, and an array has it in its type.
+            let stands = size.clone().unwrap_or_else(|| {
+                let which = if bare.starts_with('[') {
+                    ""
+                } else {
+                    part.trim_start_matches('.')
+                };
+                format!("size_of_{name}_{which}")
+            });
+            counts.push((format!("{name}{part}"), stands));
+        }
+    }
+    let mut rest = squeezed(body);
+    // The longest name first, so that `x.now` isn't taken for `x`.
+    counts.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(&b.0)));
+    for (what, stands) in &counts {
+        let mark = format!("length {what}");
+        let mut out = String::new();
+        let mut text = rest.as_str();
+        while let Some(at) = text.find(&mark) {
+            let after = &text[at + mark.len()..];
+            let is_whole = !after.starts_with(|c: char| is_ident_char(c) || c == '.')
+                && !text[..at].ends_with(|c: char| is_ident_char(c) || c == '.');
+            out.push_str(&text[..at]);
+            out.push_str(if is_whole { stands } else { &mark });
+            text = after;
+        }
+        out.push_str(text);
+        rest = out;
+        if stands.starts_with("size_of_") {
+            vars.push((stands.clone(), None));
+        }
+    }
+    let mut rest = rest.as_str();
+    let mut bound: Vec<&str> = Vec::new();
+    while let Some(inner) = rest.strip_prefix('(') {
+        let Some((names, after)) = inner.split_once(" : ℕ) ") else {
+            break;
+        };
+        if !names.chars().all(|c| is_ident_char(c) || c == ' ') {
+            break;
+        }
+        bound.extend(names.split_whitespace());
+        if let Some(claim) = after.strip_prefix("× ") {
+            // There is always a larger number.
+            let name = names.split_whitespace().next_back().unwrap_or("");
+            return ["<", "≤"].iter().any(|sign| {
+                claim.split_once(sign).is_some_and(|(small, large)| {
+                    let is_plain = small
+                        .trim()
+                        .chars()
+                        .all(|c| is_ident_char(c) || " .+*".contains(c));
+                    large.trim() == name && is_plain && find_word(small, name).is_none()
+                })
+            });
+        }
+        let Some(after) = after.strip_prefix("→ ") else {
+            return false;
+        };
+        rest = after;
+    }
+    if bound.is_empty() && !body.contains("length ") {
+        return false;
+    }
+    vars.extend(bound.iter().map(|n| ((*n).to_string(), None)));
+    eval_truth(rest, &vars) == Truth::AlwaysTrue
 }
 
 /// Types that no value can have, and invariants that say nothing.
@@ -778,11 +891,39 @@ fn other_words(chars: &[char], decls: &[FnDecl], structs: &[Block], out: &mut Ve
                 });
                 continue;
             }
+            // Beside a clause that says something, it is only a word too many.
+            let is_only = decl
+                .clauses
+                .iter()
+                .filter(|c| c.keyword == "ensures")
+                .count()
+                == 1;
+            if is_only && always_holds(body, decl) {
+                out.push(Trick {
+                    rule: "RG001",
+                    at: clause.offset,
+                    severity: None,
+                    message: format!("Vacuous postcondition `ensures {{ {} }}` holds whatever the numbers in it are, so it says nothing of the answer.", squeezed(body)),
+                });
+                continue;
+            }
             if let Some(part) = alone(body, &taken) {
                 push(None, format!("`{part}` says nothing of this call: not of `result`, and not of what it was given. If it holds at all, it always does, and then the whole clause does too."));
             }
             if let Some(name) = made_up(body, &owned) {
                 push(Some(Severity::Low), format!("`(.. : types.{name}) ×` can be met with a `{name}` that no program could make, since a clause ignores its invariant. Ask for the invariant beside it."));
+            }
+            // Only a `λ` that is applied on the spot: one that is handed on is a relation.
+            if squeezed(body).strip_prefix("(λ ").is_some_and(|p| {
+                let taken = p.split('.').next().unwrap_or("");
+                !taken.contains(['→', '×']) && find_word(taken, "result").is_some()
+            }) {
+                out.push(Trick {
+                    rule: "RG021",
+                    at: clause.offset,
+                    severity: None,
+                    message: "`λ result.` takes the name for something else, so what follows isn't about the answer of this function.".to_string(),
+                });
             }
         }
     }

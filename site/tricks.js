@@ -105,7 +105,75 @@ export function tricks(chars, decls, allTotal) {
   models(chars, impls, structs, say);
   swapped(chars, decls, impls, traits, allTotal, say);
   otherWords(chars, decls, structs, say);
+  otherTypes(chars, say);
   return out;
+}
+
+// `type u32 = u8;`: a name that every reader takes for another type.
+const KNOWN = ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "bool", "char", "str", "f32", "f64"];
+function otherTypes(chars, say) {
+  for (const word of ["type", "struct", "enum"]) {
+    for (const at of lineStarts(chars, word)) {
+      const name = firstName(text(chars, at, at + 60));
+      if (KNOWN.includes(name)) say("RG061", at, `This makes \`${name}\` another type than the language's, for all that comes after it here. Each contract with a \`${name}\` says something else than it seems to.`, "high");
+    }
+  }
+}
+
+// Whether a clause holds for whatever it is about, once `(i : ℕ) →` and lengths are read.
+function alwaysHolds(body, decl) {
+  // That a slice keeps its length is known, but said in so many honest contracts (RG016).
+  if (body.includes(".new") && body.includes(".old")) return false;
+  const vars = new Set();
+  const counts = [];
+  for (const [name, of] of params(decl)) {
+    const bare = trim(of.replace(/^&+/, "").trimStart().replace(/^mut /, ""));
+    if (unsignedTypeMax(bare) && bare === of) vars.add(name);
+    const semi = bare.startsWith("[") && bare.endsWith("]") ? bare.lastIndexOf(";") : -1;
+    const size = semi === -1 ? "" : trim(bare.slice(semi + 1, -1));
+    for (const part of ["", ".now", ".old", ".new"]) {
+      // A slice keeps its length, and an array has it in its type.
+      counts.push([name + part, /^\d{1,29}$/.test(size) ? size : `size_of_${name}_${bare.startsWith("[") ? "" : part.slice(1)}`]);
+    }
+  }
+  let rest = normalizeWs(body);
+  // The longest name first, so that `x.now` isn't taken for `x`.
+  counts.sort(([a], [b]) => encoder.encode(b).length - encoder.encode(a).length || byBytes(a, b));
+  const isPart = (c) => c !== undefined && (isIdentChar(c) || c === ".");
+  for (const [what, stands] of counts) {
+    const mark = `length ${what}`;
+    let out = "";
+    for (let at; (at = rest.indexOf(mark)) !== -1; rest = rest.slice(at + mark.length)) {
+      const isWhole = !isPart(Array.from(rest.slice(at + mark.length, at + mark.length + 2))[0]) && !isPart(Array.from(rest.slice(Math.max(0, at - 2), at)).pop());
+      out += rest.slice(0, at) + (isWhole ? stands : mark);
+    }
+    rest = out + rest;
+    if (stands.startsWith("size_of_")) vars.add(stands);
+  }
+  const bound = [];
+  while (rest.startsWith("(")) {
+    const at = rest.indexOf(" : ℕ) ");
+    const names = at === -1 ? "" : rest.slice(1, at);
+    if (at === -1 || !Array.from(names).every((c) => isIdentChar(c) || c === " ")) break;
+    bound.push(...wordsOf(names));
+    const after = rest.slice(at + 6);
+    if (after.startsWith("× ")) {
+      // There is always a larger number.
+      const claim = after.slice(2);
+      const name = wordsOf(names).pop() ?? "";
+      return ["<", "≤"].some((sign) => {
+        const cut = claim.indexOf(sign);
+        if (cut === -1) return false;
+        const small = claim.slice(0, cut);
+        return trim(claim.slice(cut + 1)) === name && Array.from(trim(small)).every((c) => isIdentChar(c) || " .+*".includes(c)) && !has(small, name);
+      });
+    }
+    if (!after.startsWith("→ ")) return false;
+    rest = after.slice(2);
+  }
+  if (!bound.length && !body.includes("length ")) return false;
+  for (const n of bound) vars.add(n);
+  return evalTruth(rest, vars) === "true";
 }
 
 // Types that no value can have, and invariants that say nothing.
@@ -442,6 +510,16 @@ function otherWords(chars, decls, structs, say) {
       if (idle !== undefined) {
         say("RG001", clause.offset, `Vacuous postcondition \`ensures { ${normalizeWs(body)} }\`: \`${trim(idle)}\` holds for every list, and one side of a \`⊎\` is enough.`);
         continue;
+      }
+      // Beside a clause that says something, it is only a word too many.
+      if (decl.clauses.filter((c) => c.keyword === "ensures").length === 1 && alwaysHolds(body, decl)) {
+        say("RG001", clause.offset, `Vacuous postcondition \`ensures { ${normalizeWs(body)} }\` holds whatever the numbers in it are, so it says nothing of the answer.`);
+        continue;
+      }
+      // Only a `λ` that is applied on the spot: one that is handed on is a relation.
+      const lambda = normalizeWs(body).startsWith("(λ ") ? normalizeWs(body).slice(3).split(".")[0] : "";
+      if (!/[→×]/.test(lambda) && has(lambda, "result")) {
+        say("RG021", clause.offset, "`λ result.` takes the name for something else, so what follows isn't about the answer of this function.");
       }
       const part = alone(body, taken);
       if (part !== null) push(`\`${part}\` says nothing of this call: not of \`result\`, and not of what it was given. If it holds at all, it always does, and then the whole clause does too.`);

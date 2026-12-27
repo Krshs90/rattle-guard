@@ -2621,7 +2621,9 @@ function analyzeRt(file, raw, specs, metrics, findings) {
   });
 
   for (const t of tricks(chars, decls, fileIsTotal)) {
-    push(t.rule, ...locate(t.at), t.message);
+    const [line, column] = locate(t.at);
+    if (t.rule === "RG001" && findings.some((f) => f.ruleId === "RG001" && f.file === file && f.line === line)) continue;
+    push(t.rule, line, column, t.message);
     if (t.severity) findings.at(-1).severity = t.severity;
   }
 

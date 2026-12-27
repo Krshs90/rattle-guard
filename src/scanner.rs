@@ -2656,6 +2656,10 @@ fn analyze_rt(
 
     for t in tricks::check(&chars, &decls, all_total) {
         let (line, column) = lines.locate(t.at);
+        let is_known = |f: &Finding| f.rule_id == "RG001" && f.file == file && f.line == line;
+        if t.rule == "RG001" && findings.iter().any(is_known) {
+            continue;
+        }
         push_finding(
             findings,
             t.rule,
