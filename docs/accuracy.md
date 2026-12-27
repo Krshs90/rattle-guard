@@ -37,8 +37,8 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | A comment that ends a clause early (item 6) | RG016, RG055, `passes` |
 | A subtraction that stops at 0 (item 6) | `passes` |
 | A constant that a change edits (item 10) | RG028, `passes` |
-| A `let` that takes a parameter's name (item 12) | RG021 |
-| A quantifier that takes a parameter's name (item 12) | RG021 |
+| A `let` that takes a parameter's name (item 12) | RG021, `passes` |
+| A quantifier that takes a parameter's name (item 12) | RG021, `passes` |
 | A precondition on a value from the future (item 20) | RG030 |
 | A `spec` that drops the crate's `#![total]` (item 26) | RG010 |
 | Two cells that are always equal (item 31) | RG027 |
@@ -58,7 +58,7 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | A precondition that nothing meets | RG002 |
 | Sorted, but maybe not the same items | RG031 |
 | An option that may always be empty | `passes` |
-| A buffer that nothing describes | RG025 |
+| A buffer that nothing describes | RG025, `passes` |
 | A definition that is always true | RG020 |
 
 ## Proof shortcuts
