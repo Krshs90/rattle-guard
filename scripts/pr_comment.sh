@@ -15,6 +15,9 @@ fi
 if [ -n "${INPUT_BASELINE:-}" ]; then
   args+=(--baseline "$INPUT_BASELINE")
 fi
+if [ "${INPUT_VERIFY:-}" = "true" ]; then
+  args+=(--receipt "$INPUT_RECEIPT")
+fi
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
 "$BIN" comment "${args[@]}" -- "${INPUT_PATH:-.}" > "$body" ||

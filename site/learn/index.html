@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Learn Rattle security: 8 short lessons</title>
+  <meta name="description" content="What a Rattle proof does and doesn&#x27;t show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/learn/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Learn Rattle security: 8 short lessons" />
+  <meta property="og:description" content="What a Rattle proof does and doesn&#x27;t show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/learn/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Learn
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="learn-rattle-security">Learn Rattle security</h1>
+      <p>Eight short lessons on what a proof does and doesn't show. They start from zero, and each ends with something to break. Read them in order, or <a href="https://krshs90.github.io/rattle-guard/play/">play the game</a> first, which has the same ideas with a fox in it.</p>
+      <p>You need nothing installed. To try things for real, <code>cargo install rattle-guard</code> is enough, and you only need Rattle itself to run proofs.</p>
+      <h2 id="1-what-a-proof-is">1. What a proof is</h2>
+      <p>Rattle is a programming language by Anthropic. It looks like Rust, and a function can have a <strong>contract</strong>: a promise about what it returns.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn larger(a: u8, b: u8) -&gt; u8
+    ensures { result ≡ max a b }
+{
+    if a &lt; b { b } else { a }
+}</code></pre>
+      <p><code>ensures</code> is the promise. <code>≡</code> means "is equal to". When you build this, Rattle proves that the code keeps the promise <strong>for every possible input</strong>. A test tries a few inputs. A proof leaves none out.</p>
+      <p>So when a proof passes, one thing is certain: the code does what the contract says.</p>
+      <p><strong>Try it:</strong> what does the proof say about a function with no <code>ensures</code> at all?</p>
+      <details><summary>Answer</summary>
+      <p>Nothing about its result. Rattle still checks that its memory is safe, but the function may return anything. <a href="../rules/rg009/">RG009</a> looks for these.</p>
+      </details>
+      <h2 id="2-the-proof-is-right-and-the-code-is-wrong">2. The proof is right, and the code is wrong</h2>
+      <p>Here is another <code>larger</code>:</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn larger(a: u8, b: u8) -&gt; u8
+    ensures { (a ≤ result) × (b ≤ result) }
+{
+    255
+}</code></pre>
+      <p><code>×</code> means "and". The result is at least <code>a</code>, and at least <code>b</code>. That is true of the larger one. It is true of 255 as well, for any <code>a</code> and <code>b</code>. <strong>Rattle proves this code, and it should:</strong> the code keeps its promise. The promise is too small.</p>
+      <p>This is the one idea behind most of Rattle security. A proof compares code with a contract. No proof compares the contract with what you meant.</p>
+      <p><strong>Try it:</strong> which wrong code meets <code>ensures { result ≤ 100 }</code>, for a function that turns a score into a percentage?</p>
+      <details><summary>Answer</summary>
+      <p><code>0</code>, for everybody. Any fixed number up to 100 does.</p>
+      </details>
+      <h2 id="3-how-to-read-a-contract">3. How to read a contract</h2>
+      <p>Don't ask "is this true of my function?" Ask <strong>"what else is this true of?"</strong> Try the laziest answers first:</p>
+      <ul><li><code>0</code>, <code>255</code>, <code>true</code>, <code>false</code>, <code>None</code> and an empty list</li><li>one of the inputs, as it came</li><li>the right answer to a simpler question</li></ul>
+      <pre class="rule-code" tabindex="0"><code>pub fn sort(items: &amp;[u8]) -&gt; Vec&lt;u8&gt;
+    ensures { specs.Sorted result }</code></pre>
+      <p>An empty list is sorted. So this function may throw everything away.</p>
+      <p><code>rattle-guard cheat .</code> does this for you: it writes the laziest wrong code that each contract would accept. With <code>--rattle --run</code>, Rattle proves that code in front of you.</p>
+      <p><strong>Try it:</strong> somebody adds <code>length result ≡ length items.now</code>. Is the sort safe now?</p>
+      <details><summary>Answer</summary>
+      <p>No. <code>[0, 0, 0]</code> is sorted, and as long as <code>[3, 1, 2]</code>. The contract has to say that the items are the same ones, each as often as before.</p>
+      </details>
+      <h2 id="4-four-traps">4. Four traps</h2>
+      <p>These are easy to write by accident. Each is in <a href="../golden/">the golden set</a>, where Rattle proves wrong code against it.</p>
+      <p><strong>An arrow points one way.</strong> This says when the answer may be <code>true</code>. An answer that is always <code>false</code> breaks nothing. Use <code>↔</code> for both ways.</p>
+      <pre class="rule-code" tabindex="0"><code>ensures { result ≡ true → (48 ≤ byte) × (byte &lt; 58) }</code></pre>
+      <p><strong>A name in a pattern is a new name.</strong> <code>LIMIT</code> here isn't your constant. It matches any value.</p>
+      <pre class="rule-code" tabindex="0"><code>ensures { elim result [ Some LIMIT ↦ ⊤ | None ↦ ⊥ ] }</code></pre>
+      <p><strong>Numbers stop at 0.</strong> In a contract, <code>15 - 20</code> is 0. So this holds for any change that is too small.</p>
+      <pre class="rule-code" tabindex="0"><code>ensures { price + result - paid ≡ 0 }</code></pre>
+      <p><strong><code>⊤</code> is always true.</strong> Where it stands beside <code>None</code>, giving up is always allowed.</p>
+      <pre class="rule-code" tabindex="0"><code>ensures { elim result [ Some n ↦ n ≡ a + b | None ↦ ⊤ ] }</code></pre>
+      <p><strong>Try it:</strong> who gets in here?</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn may_open(user: u32, owner: u32) -&gt; bool
+    ensures { user ≡ owner → result ≡ true }</code></pre>
+      <details><summary>Answer</summary>
+      <p>Everybody. It promises that the owner gets in, and says nothing about anyone else. <code>result ≡ true ↔ user ≡ owner</code> does.</p>
+      </details>
+      <h2 id="5-what-else-did-it-do">5. What else did it do?</h2>
+      <p>A contract about <code>result</code> says nothing about the rest of the world. Read what isn't there:</p>
+      <ul><li><strong>Other values.</strong> If a function takes <code>&amp;mut owner</code> and the contract doesn't mention it, <code>owner</code> may be anything afterwards. Say <code>owner.new ≡ owner.old</code>.</li><li><strong>Files and the network.</strong> Only <code>always io</code> and <code>specs/Allows.antt</code> limit those.</li><li><strong>Not ending.</strong> Only <code>#[total]</code> promises that a function returns. Only <code>#[never_panics]</code> promises that it doesn't stop.</li></ul>
+      <p><strong>Try it:</strong> <code>fn set_level(level: &amp;mut u8, owner: &amp;mut u8, wanted: u8) ensures { level.new ≡ wanted }</code>. What would an attacker do?</p>
+      <details><summary>Answer</summary>
+      <p>Set <code>*owner = wanted</code> too. The proof still passes.</p>
+      </details>
+      <h2 id="6-what-a-proof-takes-on-trust">6. What a proof takes on trust</h2>
+      <p>Some things are not proved, and a proof builds on them all the same:</p>
+      <ul><li><strong>An axiom</strong> is a claim that nobody has to prove. One that is false proves anything, and that means anything at all.</li><li><strong><code>extern</code> code</strong> is written in C or Rust. Its contract is an axiom: Rattle believes it.</li><li><strong><code>unsafe</code></strong> and a proof with a hole in it.</li></ul>
+      <p>This isn't cheating. Real programs need some of it. But each of these is a place where a person has to look, since the proof can't.</p>
+      <p><code>rattle-guard label .</code> counts them on one card, like the facts on a box of cereal.</p>
+      <p><strong>Try it:</strong> a project has 400 proved functions and one axiom. How many of the 400 does the axiom matter to?</p>
+      <details><summary>Answer</summary>
+      <p>Perhaps all of them. If their proofs lean on it, and it is false, they show nothing. That is why one axiom is worth more of your time than a hundred functions.</p>
+      </details>
+      <h2 id="7-did-anything-check-it">7. Did anything check it?</h2>
+      <p>"Proved" is a claim about a build. The build can be told not to look:</p>
+      <ul><li><code>proved = False</code> in <code>BUILD.bazel</code>, or a module on the <code>unproved</code> list</li><li>a flag in <code>.bazelrc</code>, or in a script that CI runs</li><li><code>|| true</code> after the build, so that a failed proof still gives a green check</li><li>a compiler that isn't Anthropic's, which can say "proved" to anything</li></ul>
+      <p>So look at the build before you look at the contracts. <code>rattle-guard scan .</code> finds these in the files. <code>rattle-guard verify . --run</code> has Rattle check the proofs again, and says what each is worth.</p>
+      <p><strong>Try it:</strong> you get a repository with a "proved" badge. What do you do first?</p>
+      <details><summary>Answer</summary>
+      <p>Run the proofs yourself, with a compiler that you trust. A badge is a picture.</p>
+      </details>
+      <h2 id="8-keep-it-that-way">8. Keep it that way</h2>
+      <p>A contract that was good last week can be weaker today. That happens by accident. It also happens when a coding agent can't finish a proof, and makes the contract smaller until it can.</p>
+      <p>The change is often one line, and the build stays green. So somebody has to look at <strong>each change to a contract</strong>, and a tool can point at it:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard scan . --diff origin/main --new-only</code></pre>
+      <p><code>rattle-guard init</code> sets that up for every pull request, and <code>rattle-guard hook</code> stops an agent while it is at it.</p>
+      <p><strong>Try it:</strong> a pull request says "simplify the contract of <code>withdraw</code>". The line was <code>left + amount ≡ balance</code>, and is now <code>left ≤ balance</code>. What can the function do that it couldn't before?</p>
+      <details><summary>Answer</summary>
+      <p>Pay out the money and leave the balance as it was. <a href="../golden/#free-money">The golden set</a> has this one, with the proof.</p>
+      </details>
+      <h2 id="where-to-go-from-here">Where to go from here</h2>
+      <ul><li><a href="../checklist/">The checklist</a> puts all of this in the order that you'd use it.</li><li><a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> lets you be the one who cheats.</li><li><a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md">The rules</a> have a page for each mistake, with a bad and a good example.</li><li><a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">Rattle's own threat model</a> is the best text on the subject.</li></ul>
+      <p><strong>Was something here unclear, or wrong?</strong> <a href="https://github.com/Krshs90/rattle-guard/issues/new/choose">Tell us</a>. We'd rather fix a sentence than explain it twice. We aren't Anthropic, and this course isn't theirs.</p>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

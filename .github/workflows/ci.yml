@@ -48,11 +48,16 @@ jobs:
       - name: Check that the browser and CLI engines agree
         run: |
           node scripts/check_parity.mjs
+          node scripts/check_modules.mjs
           node scripts/check_levels.mjs
+          python3 scripts/golden.py --check
           node scripts/fuzz.mjs 15 "$GITHUB_RUN_NUMBER"
 
       - name: Check that the accuracy page is up to date
-        run: python3 scripts/accuracy.py --check
+        run: |
+          python3 scripts/accuracy.py --check
+          python3 scripts/audit_ranges.py --check
+          python3 scripts/sureness.py --check
 
       - name: Check that the rule pages are up to date
         run: python3 scripts/rule_pages.py --check

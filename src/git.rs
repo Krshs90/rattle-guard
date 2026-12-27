@@ -189,6 +189,11 @@ fn blobs(dir: &Path, ids: &[&str], mut use_blob: impl FnMut(&[u8])) -> Option<()
     done
 }
 
+/// The commit that is checked out.
+pub fn head(dir: &Path) -> Option<String> {
+    line(git(dir).args(["rev-parse", "HEAD"]))
+}
+
 pub fn merge_base(dir: &Path, base_ref: &str) -> String {
     line(git(dir).args(["merge-base", base_ref, "HEAD"])).unwrap_or_else(|| base_ref.to_string())
 }

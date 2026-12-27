@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG056: C Declares It Another Way in Rattle</title>
+  <meta name="description" content="Neither compiler sees both sides of an extern &quot;C&quot; block. If they disagree, the program links without a word, and the proof assumes what Rattle was told.…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg056/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG056: C Declares It Another Way in Rattle" />
+  <meta property="og:description" content="Neither compiler sees both sides of an extern &quot;C&quot; block. If they disagree, the program links without a word, and the proof assumes what Rattle was told.…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg056/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG056 <span class="rule-sev is-high">high</span></p>
+      <h1>C Declares It Another Way</h1>
+      <div class="rule-body">
+        <p>Neither compiler sees both sides of an <code>extern &quot;C&quot;</code> block. If they disagree, the program links without a word, and the proof assumes what Rattle was told. This compares each such function with its declaration in the project's own <code>.h</code> and <code>.c</code> files, as x86-64 Linux passes values: how many there are, their size, and whether each is a number, a float or a pointer.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>unsafe extern &quot;C&quot; {
+    safe fn send(data: &amp;[u8]) -&gt; i32;   // C: int send(const uint8_t *data, uint32_t count);
+}</code></pre>
+        <p><strong>Good:</strong> <code>size_t count</code> in C. A slice is passed as a pointer and a length of 8 bytes.</p>
+        <p>It says nothing about types that it doesn't know, <code>static</code> functions, declarations with callbacks or <code>...</code>, and C files for tests. If one of several declarations fits, that is enough. It doesn't compare signs or the fields of a struct. <a href="https://github.com/LiyangWan/rattle-ffi-check">rattle-ffi-check</a> looks at those too.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG056</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg055/"><span>Before</span>RG055 Contract Against the Name or Comment</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

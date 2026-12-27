@@ -907,6 +907,13 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   font-size: 12px;
   font-weight: 700;
 }
+.finding-sure {
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-bottom: 1px dotted currentcolor;
+  cursor: help;
+}
+
 .finding-loc {
   font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11.5px;
@@ -1658,11 +1665,12 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .faq summary { padding: 16px 0; font-weight: 600; font-size: 15.5px; cursor: pointer; }
 .faq p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; line-height: 1.65; max-width: 70ch; }
 .footer a { color: inherit; text-underline-offset: 3px; }
-.hero-actions a.btn-primary { display: inline-flex; align-items: center; text-decoration: none; }
+.hero-actions a.btn-primary, .play-invite a.btn-primary { display: inline-flex; align-items: center; text-decoration: none; }
 .hero-actions .btn-secondary { min-block-size: 44px; padding: 0 18px; font-size: 14px; }
 
 @media (min-width: 720px) {
-  .facts, .find-grid { grid-template-columns: repeat(3, 1fr); }
+  .facts { grid-template-columns: repeat(3, 1fr); }
+  .find-grid { grid-template-columns: 1fr 1fr; }
   .run-grid { grid-template-columns: 1fr 1fr; }
   .news li { grid-template-columns: 150px 1fr; }
 }
@@ -1738,9 +1746,94 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
 .play-invite p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.55; max-inline-size: 56ch; }
 .play-invite a { white-space: nowrap; }
 
+/* The game with pictures. */
+.rule-page:has(.game) { max-width: 1160px; }
+.play:has(.game) { max-inline-size: none; }
+.play-lead { max-inline-size: 68ch; }
+.game { display: grid; gap: 20px 28px; }
+.game-canvas { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 256 / 208; background: #14121f; border-radius: 6px; image-rendering: pixelated; cursor: pointer; touch-action: manipulation; }
+.game-canvas:focus { outline: none; }
+.game-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.game-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.game-keys { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.game-keys kbd { padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 4px; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.game-side { min-inline-size: 0; }
+.game-side .rule-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.game-side:empty { display: none; }
+.game-rest .play-says { margin: 0 0 8px; }
+.game-side > .btn-primary, .play-after .btn-primary { min-block-size: 44px; font-size: 15px; }
+.game .play-ask { margin: 16px 0 12px; font-weight: 500; line-height: 1.5; }
+.game-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.game-own label { flex-basis: 100%; color: var(--muted); font-size: 14px; }
+.game-own .btn-secondary { min-block-size: 42px; font-size: 14px; }
+.game-tablets { margin: 14px 0 0; padding-inline-start: 24px; line-height: 1.9; }
+.game-tablets code { font-size: 13.5px; overflow-wrap: anywhere; }
+.game-stars { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 16px; padding: 0; list-style: none; color: var(--muted); font-size: 14.5px; }
+.game-stars .is-got { color: var(--text); }
+.game-stars .is-got span:first-child { color: var(--warn); }
+.game-rooms { margin-top: 22px; }
+.game-rooms summary { padding: 6px 0; color: var(--muted); font-size: 14px; cursor: pointer; }
+.game-rooms .play-steps { margin: 8px 0 0; }
+.game-rooms .play-step { display: grid; place-content: center; min-inline-size: 44px; min-block-size: 46px; line-height: 1.1; }
+.game-rooms .play-step small { font-size: 9px; letter-spacing: -.5px; }
+.game-note { margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.game-pad { display: none; }
+.is-touch .game-pad { display: flex; align-items: center; justify-content: space-between; padding: 14px 10px 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.is-touch .game-keys { display: none; }
+.game-way { display: grid; place-items: center; inline-size: 124px; block-size: 124px; border: 2px solid var(--border-strong); border-radius: 50%; touch-action: none; }
+.game-way i { inline-size: 50px; block-size: 50px; border-radius: 50%; background: var(--border-strong); }
+.game-buttons { display: flex; align-items: center; gap: 14px; }
+.game-button { inline-size: 66px; block-size: 66px; border: 2px solid var(--border-strong); border-radius: 50%; background: transparent; color: var(--text); font: 700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; touch-action: none; }
+.game-button:first-child { margin-top: 44px; }
+.game-button:active { background: var(--border-strong); }
+.play.is-plain { max-inline-size: 680px; }
+.play.is-plain #play > .btn-secondary { margin-bottom: 18px; min-block-size: 40px; font-size: 14px; }
+@media (min-width: 900px) {
+  .game { grid-template: "stage brief" auto "stage rest" 1fr / minmax(0, 1.75fr) minmax(300px, 1fr); align-items: start; row-gap: 12px; }
+  .game-stage { grid-area: stage; }
+  .game-brief { grid-area: brief; }
+  .game-rest { grid-area: rest; }
+}
+@media (max-width: 899px) {
+  .is-touch:has(.game) .play-lead, .is-touch:has(.game-brief:not(:empty)) h1 { display: none; }
+  .is-touch .game .play-goal { margin-bottom: 8px; }
+  .is-touch .game .play-ask { margin: 10px 0 0; }
+  .is-touch .game { gap: 14px; }
+}
+
+/* Where a player makes a room. */
+.is-maker .game-pad, .is-maker .game-bar, .is-maker .game-keys { display: none !important; }
+.game-canvas.is-paper { cursor: crosshair; touch-action: none; }
+.maker-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.maker-tools .btn-secondary { min-block-size: 40px; padding: 4px 11px; font-size: 13.5px; }
+.maker-tools .btn-secondary[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.maker-field { margin: 0 0 14px; }
+.maker-field label, .maker-field summary { display: block; margin-bottom: 5px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.maker-field summary { cursor: pointer; color: var(--muted); font-weight: 500; }
+.maker-field .play-answer { inline-size: 100%; max-inline-size: none; }
+.maker-field .play-editor { padding: 9px 12px; }
+.maker-field .is-prose { font-family: inherit; font-size: 15px; }
+.maker-signs { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.maker-signs .btn-secondary { min-inline-size: 40px; min-block-size: 38px; padding: 0 8px; border-radius: 8px; font-size: 16px; }
+.maker-checks { margin: 0 0 14px; padding: 0; list-style: none; line-height: 1.75; }
+.maker-checks:empty { display: none; }
+.maker-checks .is-open::before { content: "○ "; color: var(--muted); }
+.maker-share { display: flex; flex-wrap: wrap; gap: 8px; }
+.maker-share .maker-link { flex: 1 1 100%; max-inline-size: none; }
+.maker-share .btn-primary, .maker-share .btn-secondary { min-block-size: 44px; font-size: 15px; }
+.game-rest .tour-actions { margin-top: 16px; }
+@media (min-width: 900px) {
+  .game:has(.is-maker) { grid-template: "stage brief" auto "rest brief" 1fr / minmax(0, 1.5fr) minmax(320px, 1fr); }
+}
+
 /* The proof facts of a report. */
 .facts-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 28px; margin-top: 18px; }
 .facts-card[hidden] { display: none; }
 .facts-card img { inline-size: min(340px, 100%); block-size: auto; }
 .facts-card p { margin: 0 0 14px; max-inline-size: 40ch; color: var(--muted); line-height: 1.6; }
 .facts-card > div { flex: 1 1 220px; }
+
+/* The parts of a doc that open. */
+.doc-page details { margin: 14px 0 22px; padding: 4px 16px; border: 1px solid var(--border); border-radius: 10px; }
+.doc-page details[open] { padding-bottom: 6px; }
+.doc-page summary { padding: 8px 0; font-weight: 600; cursor: pointer; }

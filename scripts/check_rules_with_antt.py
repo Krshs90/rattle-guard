@@ -167,7 +167,7 @@ def main() -> None:
     # AnTT can't read or type would say nothing about the rule.
     unproved = {int(n) for n in re.findall(r"NoProofFound: .*?\bin `c(\d+)`", output)}
     refuted = {int(n) for n in re.findall(r"NoProofFound: in `c(\d+)`.*the goal does not follow", output)}
-    if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != len(cases) + 1:
+    if not done or int(done[2]) != len(unproved) or int(done[1]) + int(done[2]) != len(cases) + 2:
         raise SystemExit(f"seed {seed}: couldn't read what AnTT says:\n{output[-2000:]}")
 
     again = [c for i, (_, c, _) in enumerate(FIXED, count) if i in unproved or (FIXED[i - count][0], i) not in found]

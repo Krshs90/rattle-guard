@@ -1,12 +1,13 @@
 // What to show for one file. This knows nothing of the editor.
-import { auditFiles, cleanRt, isScannablePath, lineIndex, parseFns } from "./engine/engine.js";
+import { auditFiles, cleanRt, isC, isScannablePath as isRead, lineIndex, parseFns } from "./engine/engine.js";
 import { cheats } from "./engine/cheat.js";
 import { passes } from "./engine/passes.js";
 import { linesOf, says } from "./engine/says.js";
 import { crateOf, readSpecs } from "./engine/specs.js";
 import { fixesFor } from "./engine/suggest.js";
 
-export { crateOf, isScannablePath };
+export { crateOf };
+export const isScannablePath = (path) => isRead(path) && !isC(path);
 
 export const SEVERITIES = ["info", "low", "medium", "high", "critical"];
 

@@ -1,6 +1,6 @@
 // What a crate's `specs/` define, so that a contract that cites a definition can
 // be read as if it were written out. The same code as `src/specs.rs`.
-import { cleanAntt, cleanRt, findClauses, findWord, isSpace, normalizeWs, splitLines, trim, trivialDefinitions } from "./engine.js";
+import { cleanAntt, cleanRt, findClauses, findWord, isSpace, isTotalFile, neverPanics, normalizeWs, splitLines, trim, trivialDefinitions } from "./engine.js";
 import { isFunction, isPlainName, namesIn, num, parsePatterns, parseWords, patternBinds, sizeOf, words } from "./eval.js";
 
 const MAX_SIZE = 400;
@@ -45,7 +45,12 @@ export function readSpecs(filesMap) {
       const at = splitAt(path, "src/");
       if (at?.[1] !== "lib.rt" && at?.[1] !== "main.rt") continue;
       roots.set(at[0], (roots.get(at[0]) ?? 0) + 1);
-      of(at[0]).constants = readConstants(raw);
+      const specs = of(at[0]);
+      specs.constants = readConstants(raw);
+      // With two roots, a file could be part of either.
+      const isFirst = roots.get(at[0]) === 1;
+      specs.isTotal = isTotalFile(raw) && (isFirst || specs.isTotal);
+      specs.neverPanics = neverPanics(raw) && (isFirst || specs.neverPanics);
     }
   }
   // With both a `lib.rt` and a `main.rt`, `types` could be either's.

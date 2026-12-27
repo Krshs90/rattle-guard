@@ -77,9 +77,10 @@ const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fix
 for (const dir of dirs) {
   const path = resolve(root, dir);
   const cli = JSON.parse(run("scan", path, "--format", "json", "--all"));
-  // A browser has no links to skip, so only the CLI reports RG023.
-  const isPartial = cli.findings.some((f) => f.rule_id === "RG023");
-  cli.findings = cli.findings.filter((f) => f.rule_id !== "RG023");
+  // A browser has no links to skip, so only the CLI reports that.
+  const isSkip = (f) => f.rule_id === "RG023" && !f.message.includes("takes more options");
+  const isPartial = cli.findings.some(isSkip);
+  cli.findings = cli.findings.filter((f) => !isSkip(f));
   const own = join(path, "rattle-guard.toml");
   const settings = readSettings(existsSync(own) ? readFileSync(own, "utf8") : "");
   const files = Object.entries(readTree(path)).filter(([name]) => !isLeftOut(settings, name));

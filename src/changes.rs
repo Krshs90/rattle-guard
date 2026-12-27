@@ -24,7 +24,7 @@ struct Claim {
 }
 
 pub fn shared_contracts(raw: &str) -> Vec<Shared> {
-    let clean = clean_rt(raw);
+    let clean = clean_rt(&crate::macros::text(raw));
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     let all_total = file_is_total(&clean);
@@ -142,7 +142,8 @@ fn claims_of(decl: &FnDecl, keyword: &str, names: &[(String, String)]) -> Vec<Cl
 
 fn renamed(text: &str, names: &[(String, String)]) -> String {
     let word = |w: &str| {
-        let (head, rest) = w.split_at(w.find('.').unwrap_or(w.len()));
+        // `x.now`, and `x-model`, which Rattle makes for a parameter `x`.
+        let (head, rest) = w.split_at(w.find(['.', '-']).unwrap_or(w.len()));
         match names.iter().find(|(name, _)| name == head) {
             Some((_, to)) => format!("{to}{rest}"),
             None => w.to_string(),

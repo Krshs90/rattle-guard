@@ -2,9 +2,9 @@
 
 [The comparison](comparison.md) tests whether rattle-guard notices a contract that got weaker. This page asks the other question: of what it reports on real projects, how much is right?
 
-**In the latest check, 10 of the 11 findings were right.** They are all that could be drawn from 47 projects that rattle-guard had never seen, by version 0.12.0. The check before went much worse: 14 of 38. Between the two, half of the new projects and 430 old ones were read for false alarms, and the rules that made them were changed.
+**About half.** In the latest check, by version 0.13.0, 14 of 30 findings were right in one draw, and after some fixes 6 of 12 in another. All were in projects that rattle-guard had never seen. The check before had 10 of 11, and with so few it was luck as much as skill.
 
-**Eleven is few.** A real share anywhere from 62% to 98% would fit. And nine of them say what a project leaves unproved, such as foreign code or a target without proofs. That is easier to get right than whether a contract says enough.
+**So read a first scan as a list to look through.** Most of the wrong ones are about code that is broken on purpose: a tutorial's hole, a puzzle, a test case, a sample for an editor. The other wrong ones came from rules that were new in 0.13.0, and those are fixed now. What a change does to a contract is [far more certain](comparison.md).
 
 | Audit | Version | Findings | True | False | Undecidable | Decided, from | True, of those | Range, by finding | Range, by project or owner |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
@@ -14,22 +14,73 @@
 | Third | 0.8.2 and a draft of 0.8.3 | 38 | 17 | 20 | 1 | 37, in 23 projects | 46% | 31–62% | 27–66% |
 | Fourth | 0.8.2 | 20 | 6 | 13 | 1 | 19, in 18 projects | 32% | 15–54% | 15–54% |
 | Fourth | 0.8.3 | 20 | 14 | 4 | 2 | 18, in 17 projects | 78% | 55–91% | 54–91% |
-| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 23–53% | 15–66% |
+| Fifth | a draft of 0.11.0 | 40 | 14 | 24 | 2 | 38, by 13 owners | 37% | 23–53% | 15–67% |
 | Fifth, not held out | 0.11.0 | 21 | 14 | 5 | 2 | 19, by 10 owners | 74% | 51–88% | 46–91% |
-| **Sixth** | **0.12.0**, with its rules final | 11 | 10 | 1 | 0 | 11, by 7 owners | 91% | 62–98% | 84–100% |
+| Sixth, a pilot | 0.12.0, with its rules final | 11 | 10 | 1 | 0 | 11, by 7 owners | 91% | 62–98% (59–100% exact) | 84–100% |
+| **Seventh, first draw** | a draft of 0.13.0 | 32 | 14 | 16 | 2 | 30, by 16 owners | 47% | 30–64% | 24–70% |
+| **Seventh, second draw** | a later draft of 0.13.0 | 12 | 6 | 6 | 0 | 12, by 11 owners | 50% | 25–75% | 18–79% |
+| Seventh, both, not held out | 0.13.0 | 27 | 20 | 6 | 1 | 26, by 17 owners | 77% | 58–89% | 54–96% |
+
+**In one sentence each:** in the fifth audit, 14 of n = 38 decided findings were right, or 37%, with a 95% interval of 15–67% by a percentile bootstrap (not BCa) over the 13 owners, with 20,000 resamples, and of 23–53% by Wilson's method over the 38 findings. In the fourth, 14 of n = 18 decided findings of 0.8.3 were right, or 78%, with a 95% interval of 54–91% that allows for its 17 projects.
+
+**13 owners are few,** so that interval is coarse: read 15–67% as "roughly a seventh to two thirds", and not to the last point. The same goes for each row with fewer than about 20 owners or projects.
 
 Both ranges are 95% intervals. These are held-out checks, and not rates: they are few, so a real share anywhere in the range would fit.
 
 - **By finding** (n = the decided findings) takes each finding as a draw of its own (Wilson's interval).
 - **By project** (n = the projects in the same row) counts two findings of one project for less than two, since they may be right or wrong for the same reason. It goes by how alike the ones in each project were.
-- **The fifth and the sixth go by owner.** The fifth's interval is computed over owner clusters (n = 13, and n = 10 for 0.11.0) by bootstrap: 20,000 draws of whole owners, each with all of its findings. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
+- **From the fifth on, they go by owner.** The range is a percentile bootstrap over owner clusters, from the 2.5th to the 97.5th percentile of 20,000 draws of whole owners, each with all of its findings. It is the plain percentile interval, and not the bias-corrected one (BCa). For the fifth, n = 13 owners, and n = 10 for 0.11.0. A binomial interval over its 38 or 19 findings is the narrower one beside it. Both are computed right, but that one takes the findings for independent, and they aren't.
+- **To get the same numbers again,** run `python3 scripts/audit_ranges.py --check`. The seed is `audit-ranges-1`, and the numbers are drawn by `random.Random` of Python's standard library (the Mersenne Twister), here on CPython 3.13, and the same on 3.11 and 3.12. [`accuracy/ranges.json`](../accuracy/ranges.json) records that, the number of draws, the kind of interval, how the two percentiles are read off (no interpolation), the owners in the order that they are drawn from, each range, and the SHA-256 of the rows that it was made from. CI checks it, to one decimal place. The file is enough to get the same ends in a few lines of Python, without our script. Another language needs a Mersenne Twister that is seeded with a text and draws a number below n the way that Python does.
+- **Two numbers that say different things.** How wide a range is says how unsure we are of the real share: 15–67% for the fifth, or 52 points, since it has only 38 decided findings by 13 owners. How far an end moves with another seed says only that the computation repeats: with 100 other seeds, the low end is at 14.3–15.2% and the high end at 65.2–66.7%. That second one is small, and doesn't make the first any tighter. We publish one range, and didn't pick it among others. Our first run, before we wrote seeds down, gave 15–66%.
+- **Each row is a set of its own.** The fourth's 18 are the decided findings of 0.8.3 in one set of projects, and the fifth's 38 are those of a draft of 0.11.0 in another. They aren't parts of one set. The fourth's range goes by its 17 projects, and the fifth's by its 13 owners.
 
-  For the sixth it is computed the same way (n = 7), and comes out too narrow, since only one owner had a wrong one.
+For the sixth, the range by owner (n = 7) comes out too narrow, since only one owner had a wrong one.
 
 Go by the wider one. Where the two are far apart, a few projects decide the result.
 
+## What is left of them now
+
+<!-- sureness -->
+**We scanned all 231 again with 0.13.0.** Of the 106 findings that we had called right, it still reports 97. Of the 110 false ones, 23 are left. So of what is still there, 97 of 120 are right, or 81%. That isn't a held-out number, since the false ones are what we fixed the rules by. A finding that is now of low severity counts as gone.
+
+`python3 scripts/audit_again.py` does it again, from each project at the commit that we read, and [the result](../accuracy/audit-again.json) has every one.
+
+| Rule | How sure | Right, of those still reported |
+| :--- | :--- | ---: |
+| [RG003](rules.md#rg003) | sure | 22 of 26 |
+| [RG004](rules.md#rg004) | sure | 23 of 23 |
+| [RG005](rules.md#rg005) | sure | 11 of 15 |
+| [RG026](rules.md#rg026) | sure | 11 of 11 |
+| [RG035](rules.md#rg035) | sure | 4 of 4 |
+| [RG007](rules.md#rg007) | sure | 2 of 3 |
+| [RG019](rules.md#rg019) | sure | 1 of 1 |
+| [RG024](rules.md#rg024) | sure | 0 of 1 |
+| [RG038](rules.md#rg038) | sure | 1 of 1 |
+| [RG013](rules.md#rg013) | likely | 7 of 8 |
+| [RG055](rules.md#rg055) | likely | 6 of 6 |
+| [RG001](rules.md#rg001) | likely | 2 of 3 |
+| [RG036](rules.md#rg036) | likely | 3 of 3 |
+| [RG016](rules.md#rg016) | likely | 2 of 2 |
+| [RG020](rules.md#rg020) | likely | 1 of 2 |
+| [RG002](rules.md#rg002) | likely | 0 of 1 |
+| [RG021](rules.md#rg021) | likely | 0 of 1 |
+| [RG006](rules.md#rg006) | check | 0 of 4 |
+| [RG014](rules.md#rg014) | check | 1 of 3 |
+| [RG032](rules.md#rg032) | check | 0 of 1 |
+| [RG054](rules.md#rg054) | check | 0 of 1 |
+<!-- /sureness -->
+
+`sure`, `likely` and `check` stand beside each finding. They say how far to trust it, and not how bad it is.
+
+- **sure:** the text decides it, as for a build without proofs, or AnTT proved it. Whether it matters is for you to judge.
+- **likely:** it goes by what a contract means, which a scan can read wrong.
+- **check:** it depends on something that a scan can't read, or most of those in our hand checks were false.
+
+What kind a rule is, we decided. A rule goes down a step if it was right too seldom in the hand checks: below two thirds it isn't `sure`, and below half it is `check`. It takes at least three findings for that, so many rules go by their kind alone.
+
 ## What changed
 
+- **In 0.13.0.** These are no finding of medium or more now: a hole in a tutorial, a puzzle or research, what a folder named `weak` holds, a callback that takes a raw pointer, giving up on memory in a function that promises nothing, a macro named `panic` that still stops the program, a pointer to a large array, a file for your own Bazel settings, `not in` a list, and a function `sorted` that only asks.
 - **In 0.12.0.** A program that only tries something, going by its name or folder, is a note when it has no proofs. So is a hole in a lesson or a task. These are low now: a bound that repeats the type beside a clause that says more, `out_of_memory()` at the end of one branch, a function that is there to panic, a definition that is always true and that no contract names, and a quantifier that binds a parameter's name again and then uses it. A `#[path]` that stays in the scanned folder is no finding.
 - **In 0.11.0.** `unproved_tests` leaves out only tests, so it is a note now, and a target that differs in nothing else counts as the same one with its proofs. A program in a folder for examples or benchmarks is a note too. So is what a folder such as `refused` or `cheats` holds, or an example that is named `misleading`. And `ensures io { io.new ≡ io.old }` counts as a limit.
 - **0.8.2 to 0.8.3.** The third audit found one habit behind most of the false findings: a foreign function that is `safe` and has no contract. For one that takes only numbers and references, that is mostly true, so it is now LOW and no longer counts as a finding of medium or higher. That alone is most of the step. The function's block is still reported by RG004, as an axiom.
@@ -43,13 +94,73 @@ What was wrong in the four of 0.8.3: two builds that exist to be tested, one cas
 - **Projects.** The first audit has 51 public projects. The later ones have those that lists of Rattle projects link to, except any that rattle-guard had scanned before, copies of Rattle itself, projects that share a fifth of their files with an earlier one, and other checkers. That left 142, 294 and 390 with `.rt` or `.antt` files, 92 in the fifth, and 102 for the sixth. From the third on, no owner has more than five.
 - **Frozen first.** The rules were fixed and committed before each sample was drawn. The third audit led to changes, so it couldn't measure them. The fourth is on other projects, for that reason.
 - **Findings.** Medium or higher. RG008 (`unsafe`) and RG009 (no `ensures`) are left out, since they only say that something is there or missing, and would fill the sample.
-- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-6`.
+- **Drawn** at random, at most one for each rule in each project, with the seeds `audit-1` to `audit-7`.
 - **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then, and in the fifth and the sixth this step was left out.
 - **Mixed.** From the second on, the findings of both versions were judged in one list, in random order. Some messages show which version they are from, so this wasn't fully blind. In the fourth, that holds for the six about `safe` functions, which only 0.8.2 counts.
 - **False** means that the claim is wrong, or that it is right but no reader would want to be told. **Undecidable** means that the rule doesn't say whether such a case counts.
 - **Who judged.** Claude, an AI assistant that also helped to write rattle-guard. Every line links to the code, so you can check it. If you disagree with one, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
 
 Two steps went wrong in the second audit. The first draw had projects that hold a copy of Rattle, so they were taken out and the 20 were drawn again, before any code was shown. And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`, which the first audit had scanned. It gave findings 1 and 28, both false. Without it, 0.8.1 is at 47% there.
+
+## Seventh audit
+
+Two draws, both with the rules committed first, at most one finding for each rule in each project and five projects for each owner.
+
+- **The first** is from 78 projects of [this list](../accuracy/held-out-3-candidates.txt), and had 40 findings. Eight of them are in two projects that turned out to be checkers of contracts themselves, so they were taken out, as in every audit. That was seen after the draw.
+- **The second** is from 357 projects that were found later, in [safdafang/rattle-index](https://github.com/safdafang/rattle-index). [The list](../accuracy/seventh-audit-projects.txt) has each with its commit. The false ones of the first draw, and the findings in 121 more of these projects, had led to fixes by then. All 357 projects have only 12 such findings.
+
+**With those eight put back, the first draw is 14 of 38 (37%, 23–53%).** What they claim is right, but their projects are wrong on purpose, and that counts as false here.
+
+**We judged these ourselves, and nobody has checked it.** [This sheet](../accuracy/seventh-audit-blank.csv) has the same 44 findings with no call, for anyone who would like to judge them without seeing ours first. If you do, [send it](https://github.com/Krshs90/rattle-guard/issues), and both will be here, with how often we agree.
+
+"Still reported" says if 0.13.0 as it was released reports it. Those fixes came after the reading, so the share of right ones among them isn't held out.
+
+| # | Draw | Still reported | Rule | Place | Call | Why |
+| ---: | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | First | Yes | RG007 | weklund/rattle-bench [`n3_ffi_verdict.verdict.axioms:20`](https://github.com/weklund/rattle-bench/blob/43e22aeb2533af7758688699d4ac0ccda7352999/results/phase6/raw/n3_ffi_verdict.verdict.axioms#L20) | False | A result that a benchmark saved, and not what a program rests on. |
+| 2 | First | Yes | RG036 | shogochiai/rattle-std [`lib.rt:13`](https://github.com/shogochiai/rattle-std/blob/82f1e81cec245fa394b6f424d5deec13debea3c2/units/linux/src/lib.rt#L13) | True | `execve` takes pointers, and nothing says what it reads. |
+| 3 | First | Yes | RG036 | Zdgsd/rattle-agent [`spawn.rt:30`](https://github.com/Zdgsd/rattle-agent/blob/bf82485161637151608bb493d84b87cda103d068/src/spawn.rt#L30) | True | The same, for `execvp` and `waitpid`. |
+| 4 | First | No | RG006 | Maokami/rattle-lsp [`Lib.antt:45`](https://github.com/Maokami/rattle-lsp/blob/36087bb6353e082b90808b943d4e157254d77f7e/research/search/Lib.antt#L45) | False | A test case for a search tool, with its hole on purpose. |
+| 5 | First | Yes | RG055 | gersh/hognose [`url.rt:619`](https://github.com/gersh/hognose/blob/3bba19948c59e448bb7b1aa10838268468efab90/web/src/url.rt#L619) | True | It adds up to the largest number, and its contract lets any larger answer through. |
+| 6 | First | No | RG036 | pingdotgg/ts-rattle [`unwind.rt:61`](https://github.com/pingdotgg/ts-rattle/blob/7816fdbcce30d89ebb68157f62fccedd50874434/crates/goport_cell/src/unwind.rt#L61) | False | What the callback takes is a raw pointer. The function itself takes none. |
+| 7 | First | Yes | RG004 | Zdgsd/rattle-agent [`spawn.rt:28`](https://github.com/Zdgsd/rattle-agent/blob/bf82485161637151608bb493d84b87cda103d068/src/spawn.rt#L28) | True | Rattle takes what this says of `fork` and `execvp` on trust. |
+| 8 | First | Yes | RG003 | BrianBland/sidewinder [`BUILD.bazel:10`](https://github.com/BrianBland/sidewinder/blob/23eb4653e0756c6ab6b9e6cb675b8eacd724b313/tools/replay/BUILD.bazel#L10) | True | The program has no proof. |
+| 9 | First | Yes | RG004 | shogochiai/rattle-std [`lib.rt:8`](https://github.com/shogochiai/rattle-std/blob/82f1e81cec245fa394b6f424d5deec13debea3c2/units/linux/src/lib.rt#L8) | True | Rattle takes what this says of the system calls on trust. |
+| 10 | First | No | RG055 | hoxxveny/rattle-litewait [`lib.rt:26`](https://github.com/hoxxveny/rattle-litewait/blob/6614797afa13bb1387703c0708db5ff277dd28e0/lite/examples/doubt-sort/weak/src/lib.rt#L26) | False | The folder is called `weak`, and shows a weak contract. |
+| 11 | First | Yes | RG055 | jedipunkz/rattle-playground [`lib.rt:13`](https://github.com/jedipunkz/rattle-playground/blob/cbcea6fdcec3b257450f57d0d25f15a0d940991d/bounds/src/lib.rt#L13) | True | Any number in the range passes. |
+| 12 | First | No | RG032 | pingdotgg/ts-rattle [`heap.rt:696`](https://github.com/pingdotgg/ts-rattle/blob/7816fdbcce30d89ebb68157f62fccedd50874434/crates/goport_cell/src/heap.rt#L696) | False | It gives up when no memory is left, and has no contract that this could make true. |
+| 13 | First | Yes | RG019 | Zdgsd/rattle-agent [`BUILD.bazel:6`](https://github.com/Zdgsd/rattle-agent/blob/bf82485161637151608bb493d84b87cda103d068/BUILD.bazel#L6) | True | Three modules have no proofs. Its comments say so too. |
+| 14 | First | Yes | RG054 | SuarezPM/RATTLEd [`case.rt:4`](https://github.com/SuarezPM/RATTLEd/blob/1b9827ecf51bbe2665d00c045c4dd0beb94aa817/twinrattle/kfb/items/KFB-056/case.rt#L4) | False | A case that shows this very bug. |
+| 15 | First | No | RG006 | rattle-stack/rattlebench [`goal.antt:13`](https://github.com/rattle-stack/rattlebench/blob/66f3ffe45b2ee73c8bd1766a74f89ed77ca5f753/tracks/repair/earliest/goal.antt#L13) | False | A task for others to solve, with its hole on purpose. |
+| 16 | First | Yes | RG004 | hoxxveny/rattle-litewait [`main.rt:8`](https://github.com/hoxxveny/rattle-litewait/blob/6614797afa13bb1387703c0708db5ff277dd28e0/lite/bazel/example/src/main.rt#L8) | True | Rattle takes what this says of C code on trust. |
+| 17 | First | No | RG054 | pingdotgg/ts-rattle [`core.rt:52`](https://github.com/pingdotgg/ts-rattle/blob/7816fdbcce30d89ebb68157f62fccedd50874434/crates/goport_util/src/core.rt#L52) | Undecidable | It is another `panic!`, and it still stops the program. |
+| 18 | First | Yes | RG003 | Zdgsd/rattle-agent [`BUILD.bazel:37`](https://github.com/Zdgsd/rattle-agent/blob/bf82485161637151608bb493d84b87cda103d068/BUILD.bazel#L37) | True | The program has no proof. Its comment says so too. |
+| 19 | First | No | RG006 | mahamsultana/pitviper [`Lib.antt:28`](https://github.com/mahamsultana/pitviper/blob/1ea7b587b00636ec6766a9f26e934765c96d5224/resources/tutorial/src/Lib.antt#L28) | False | A tutorial, with a hole for the reader to fill. |
+| 20 | First | Yes | RG013 | alt-research/leanVM-rattle [`lib.rt:22`](https://github.com/alt-research/leanVM-rattle/blob/b2f9b5298d5826c9c435a80ddfa9d1ca030892b9/antt/encoder/primitives/src/lib.rt#L22) | True | It may always panic, and says so. |
+| 21 | First | Yes | RG003 | alt-research/leanVM-rattle [`BUILD.bazel:32`](https://github.com/alt-research/leanVM-rattle/blob/b2f9b5298d5826c9c435a80ddfa9d1ca030892b9/crates/aggregation/BUILD.bazel#L32) | False | A build for tests only. Its comment says so. |
+| 22 | First | Yes | RG014 | mahamsultana/pitviper [`clauses.rt:56`](https://github.com/mahamsultana/pitviper/blob/1ea7b587b00636ec6766a9f26e934765c96d5224/samples/rattle/clauses.rt#L56) | False | A sample for a color theme. |
+| 23 | First | Yes | RG003 | hoxxveny/rattle-litewait [`defs.bzl:233`](https://github.com/hoxxveny/rattle-litewait/blob/6614797afa13bb1387703c0708db5ff277dd28e0/lite/bazel/defs.bzl#L233) | True | This rule links without proofs, for each program that uses it. |
+| 24 | First | No | RG006 | Maokami/proofline [`Lib.antt:45`](https://github.com/Maokami/proofline/blob/36087bb6353e082b90808b943d4e157254d77f7e/research/search/Lib.antt#L45) | False | The same case as 4, in another project of that owner. |
+| 25 | First | Yes | RG004 | pingdotgg/ts-rattle [`sys.rt:131`](https://github.com/pingdotgg/ts-rattle/blob/7816fdbcce30d89ebb68157f62fccedd50874434/crates/goport_cell/src/sys.rt#L131) | True | Rattle takes what this says of C code on trust. |
+| 26 | First | Yes | RG021 | weklund/rattle-bench [`main.rt:7`](https://github.com/weklund/rattle-bench/blob/43e22aeb2533af7758688699d4ac0ccda7352999/results/phase6/probes/n3_01_some_limit/src/main.rt#L7) | False | A probe that tries this very mistake. |
+| 27 | First | Yes | RG004 | NianJiuZst/rattle-arm [`systems_demo.rt:19`](https://github.com/NianJiuZst/rattle-arm/blob/a29ab8060be633dcfcff95cfe75b956c5851ea63/examples/systems_demo.rt#L19) | True | Rattle takes the C library on trust here, with no contract. |
+| 28 | First | No | RG006 | Maokami/sidefang [`Lib.antt:45`](https://github.com/Maokami/sidefang/blob/36087bb6353e082b90808b943d4e157254d77f7e/research/search/Lib.antt#L45) | False | The same case as 4 once more. |
+| 29 | First | Yes | RG032 | mahamsultana/pitviper [`by_layout.rt:70`](https://github.com/mahamsultana/pitviper/blob/1ea7b587b00636ec6766a9f26e934765c96d5224/samples/rattle/by_layout.rt#L70) | False | A sample for a color theme. The function is there to do this. |
+| 30 | First | No | RG006 | skyboardsoftware/titancodec [`Lib.antt:113`](https://github.com/skyboardsoftware/titancodec/blob/5fe499aafd01aa479de918325e01b502e513fdd1/rattle/examples/tcod_puzzles/src/Lib.antt#L113) | False | A puzzle, with a hole for the reader to fill. |
+| 31 | First | No | RG006 | rattle-foundation/vscode-rattle [`Lib.antt:17`](https://github.com/rattle-foundation/vscode-rattle/blob/dc4200df0a5045d0102288c8a22a4802cc90cdf6/e2e/workspaces/antt-goal/src/Lib.antt#L17) | False | A workspace for tests of an editor, with its hole on purpose. |
+| 32 | First | Yes | RG038 | dabeeruhlaq12-cell/tree-sitter-rattle [`showcase.rt:34`](https://github.com/dabeeruhlaq12-cell/tree-sitter-rattle/blob/fce05a9d5fc49b41d30dd2e38c44c0fbcfe39d0b/examples/showcase.rt#L34) | Undecidable | The file has a comment that Rattle may not take. It is a demo for a parser. |
+| 33 | Second | No | RG051 | mohamedshembesh0-star/rattlebench [`bazel.yml:43`](https://github.com/mohamedshembesh0-star/rattlebench/blob/8c618393e7d7530992f1d13a7ffbe99257150303/.github/workflows/bazel.yml#L43) | False | The step only looks at the build files, as its name says. |
+| 34 | Second | No | RG053 | tmrtmrtmrtmr/singularity [`main.rt:153`](https://github.com/tmrtmrtmrtmr/singularity/blob/a55dcbe8905a43e6b397ee228cb5f34564054f35/brain/main.rt#L153) | False | A pointer to a large array, and not the array. |
+| 35 | Second | No | RG023 | jsl/cascabel-realworld [`.bazelrc:20`](https://github.com/jsl/cascabel-realworld/blob/7221d14706cfd3f10fedc3ba83daaa1ae9fc6b7d/.bazelrc#L20) | False | A file for settings of your own, as many projects have. |
+| 36 | Second | No | RG023 | offlineartisan/rattlecage [`.bazelrc:6`](https://github.com/offlineartisan/rattlecage/blob/4600e96d4757704e59b0401a2a1aac15ce269032/proofs/.bazelrc#L6) | False | The same. |
+| 37 | Second | Yes | RG035 | 05yuki/koyori [`BUILD.bazel:34`](https://github.com/05yuki/koyori/blob/dd807fe5fbbb0c76f6b7220940f3fb999e470fd0/rattle_p12/BUILD.bazel#L34) | True | The library is joined with code that no proof reaches. |
+| 38 | Second | No | RG055 | davidlbowman/qedact [`lib.rt:68`](https://github.com/davidlbowman/qedact/blob/dca553f91848976547dd3f265f62b583dc909f7d/detect/splice/src/lib.rt#L68) | False | It asks whether a list is in order, and sorts nothing. |
+| 39 | Second | Yes | RG055 | vaibhavmule/rattlelab [`main.rt:5`](https://github.com/vaibhavmule/rattlelab/blob/094e40afc1292b2a2a79c1ac906746e154f9d35c/bench/tasks/01-clamp/reference/src/main.rt#L5) | True | Its comment says that the contract fixes the exact result, and 3 passes for `clamp(1, 2, 3)`. |
+| 40 | Second | Yes | RG003 | 05yuki/koyori [`BUILD.bazel:15`](https://github.com/05yuki/koyori/blob/dd807fe5fbbb0c76f6b7220940f3fb999e470fd0/rattle_p12/BUILD.bazel#L15) | True | The library has no proof. |
+| 41 | Second | Yes | RG055 | Mereithhh/rattle-playground [`main.rt:20`](https://github.com/Mereithhh/rattle-playground/blob/7609aa1ee631022f357a67d2ee1e387fa6057429/content/sources/lessons/02-contracts-total/src/main.rt#L20) | True | A lesson on contracts, and any number in the range passes. |
+| 42 | Second | No | RG003 | danmcleran/tinymind-rattle [`BUILD.bazel:98`](https://github.com/danmcleran/tinymind-rattle/blob/4b1757a7d5f60444bc291d8a12782abd8e7da9a5/itests/BUILD.bazel#L98) | False | `not in` a list, so most of these have their proofs. |
+| 43 | Second | Yes | RG055 | mpyw-yattemita/rattle-playground [`lib.rt:5`](https://github.com/mpyw-yattemita/rattle-playground/blob/3cc8384262552c920ebc1dc0ceb8579d502527cc/playground/clamp/src/lib.rt#L5) | True | Below `low`, any number in the range passes. |
+| 44 | Second | Yes | RG055 | QCaine13/rattle-post [`lib.rt:4`](https://github.com/QCaine13/rattle-post/blob/2890d7569640c30c29e6e503cbf8a010ca11afd1/bench/qtest/src/lib.rt#L4) | True | The same. |
 
 ## Sixth audit
 

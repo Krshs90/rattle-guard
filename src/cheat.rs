@@ -9,7 +9,8 @@ use std::io;
 use std::path::Path;
 
 use crate::eval::{eval, Expr, List, Op, Value};
-use crate::lexer::clean_rt;
+use crate::holes::Said;
+use crate::lexer::{clean_rt, FnDecl};
 use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::passes::{self, judge, show, specs_of, Contract, Type, Verdict};
@@ -37,6 +38,19 @@ pub struct Cheat {
     pub is_proved: bool,
     /// That claim, for AnTT.
     claim: Option<String>,
+    /// Where the function is, for a copy of it with this code.
+    pub place: Place,
+    /// What Rattle says of it, if it was asked.
+    pub rattle: Option<Said>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The `fn` keyword and the end of the header, in characters.
+    pub start: usize,
+    pub header_end: usize,
+    /// The wrong code between the braces.
+    pub body: String,
 }
 
 /// The largest value of a type, as code.
@@ -51,7 +65,7 @@ fn most_name(ty: Type) -> &'static str {
 }
 
 /// An answer as Rattle code. Each one that `answers` makes can be written.
-fn code(expr: &Expr, contract: &Contract) -> String {
+pub fn code(expr: &Expr, contract: &Contract) -> String {
     let ty = contract.result.inner().unwrap_or(contract.result);
     let part = |e: &Expr| code(e, contract);
     match expr {
@@ -206,11 +220,56 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Cheat> {
 }
 
 /// The same, with how many contracts this could try.
+fn place(decl: &FnDecl, body: String) -> Place {
+    Place {
+        start: decl.offset,
+        header_end: decl.header_end,
+        body,
+    }
+}
+
 fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
+    let raw = &*crate::macros::text(raw);
     let chars: Vec<char> = clean_rt(raw).chars().collect();
     let mut out = Vec::new();
     let mut tried = 0;
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     for f in passes::all_functions(raw, specs) {
+        if let Some(changed) = &f.changed {
+            let verdict = changed.judge();
+            tried += usize::from(f.decl.has("ensures") && verdict != Verdict::Unknown);
+            let lazy = matches!(verdict, Verdict::Several { .. })
+                .then(|| changed.laziest())
+                .flatten();
+            if let Some(lazy) = lazy {
+                let body = format!("{{ {} }}", lazy.code);
+                out.push(Cheat {
+                    name: f.decl.name.clone(),
+                    file: file.to_string(),
+                    line: f.line,
+                    ensures: passes::ensures_text(&f.decl),
+                    code: format!(
+                        "fn {}({}){} {}",
+                        f.decl.name,
+                        words(&f.decl.params).trim_end_matches(','),
+                        f.decl
+                            .return_type
+                            .as_deref()
+                            .map_or(String::new(), |t| format!(" -> {t}")),
+                        if lazy.code.is_empty() { "{}" } else { &body }
+                    ),
+                    call: changed.base.call(&lazy.input),
+                    returns: changed.show(&lazy.given),
+                    yours: None,
+                    inputs: lazy.inputs,
+                    is_proved: false,
+                    claim: None,
+                    place: place(&f.decl, lazy.code.clone()),
+                    rattle: None,
+                });
+            }
+            continue;
+        }
         let Some(contract) = &f.contract else {
             continue;
         };
@@ -232,7 +291,6 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
         };
         let scope = contract.scope(&input);
         let value = |e: &Expr| eval(e, &scope).map(show);
-        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
         out.push(Cheat {
             name: f.decl.name.clone(),
             file: file.to_string(),
@@ -251,6 +309,8 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
             inputs,
             is_proved: false,
             claim: crate::prove::meets(contract, &answer),
+            place: place(&f.decl, code(&answer, contract)),
+            rattle: None,
         });
     }
     (out, tried)
@@ -317,7 +377,9 @@ pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> Strin
             let _ = writeln!(out, "    ensures {{ {} }}", visible(clause));
         }
         let _ = writeln!(out, "\n    {red}{}{reset}", visible(&c.code));
-        let how = if c.is_proved {
+        let how = if c.rattle == Some(Said::Proved) {
+            "Rattle built this, with a proof that it meets the contract.".to_string()
+        } else if c.is_proved {
             "AnTT proved that this meets the contract for every input.".to_string()
         } else if c.inputs == 1 {
             "This meets the contract.".to_string()
@@ -325,6 +387,16 @@ pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> Strin
             format!("This meets the contract for all {} inputs tried.", c.inputs)
         };
         let _ = writeln!(out, "\n    {how}");
+        let _ = match &c.rattle {
+            Some(Said::NoProof) => writeln!(
+                out,
+                "    Rattle's tactics found no proof of it, so it may need one by hand."
+            ),
+            Some(Said::Unasked(why)) => {
+                writeln!(out, "    Rattle wasn't asked: {}.", visible(why))
+            }
+            _ => Ok(()),
+        };
         let _ = match &c.yours {
             Some(yours) => writeln!(
                 out,
@@ -340,6 +412,19 @@ pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> Strin
                 visible(&c.returns)
             ),
         };
+    }
+    if all.iter().any(|c| c.rattle.is_some()) {
+        let of = |key: &str| {
+            let is_it = |c: &&Cheat| c.rattle.as_ref().is_some_and(|r| r.key() == key);
+            all.iter().filter(is_it).count()
+        };
+        let _ = writeln!(
+            out,
+            "\nRattle built {} of these with a proof, found no proof for {}, and wasn't asked about {}.",
+            of("proved"),
+            of("no-proof"),
+            of("unasked")
+        );
     }
     let _ = writeln!(
         out,
@@ -357,7 +442,7 @@ pub fn json(all: &[Cheat]) -> String {
         .iter()
         .map(|c| {
             format!(
-                "    {{\"name\": {}, \"file\": {}, \"line\": {}, \"code\": {}, \"call\": {}, \"returns\": {}, \"yours\": {}, \"inputs_tried\": {}, \"proved\": {}}}",
+                "    {{\"name\": {}, \"file\": {}, \"line\": {}, \"code\": {}, \"call\": {}, \"returns\": {}, \"yours\": {}, \"inputs_tried\": {}, \"proved\": {}{}}}",
                 quoted(&c.name),
                 quoted(&c.file),
                 c.line,
@@ -366,7 +451,13 @@ pub fn json(all: &[Cheat]) -> String {
                 quoted(&c.returns),
                 c.yours.as_deref().map_or("null".to_string(), quoted),
                 c.inputs,
-                c.is_proved
+                c.is_proved,
+                match &c.rattle {
+                    Some(Said::Unasked(why)) =>
+                        format!(", \"rattle\": \"unasked\", \"why\": {}", quoted(why)),
+                    Some(said) => format!(", \"rattle\": \"{}\"", said.key()),
+                    None => String::new(),
+                }
             )
         })
         .collect();

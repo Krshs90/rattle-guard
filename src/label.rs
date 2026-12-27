@@ -8,6 +8,12 @@ use crate::model::{AuditReport, Severity};
 use crate::scanner::{read_text_lossy, source_files, ScanOptions};
 use crate::supply;
 
+/// What a receipt from `verify` says, for the card.
+pub struct Claim {
+    pub says: String,
+    pub is_open: bool,
+}
+
 /// One line of the card. A heading has no value.
 struct Row {
     name: &'static str,
@@ -16,7 +22,7 @@ struct Row {
     is_open: bool,
 }
 
-fn rows(report: &AuditReport, compiler: &str) -> Vec<Row> {
+fn rows(report: &AuditReport, compiler: &str, proved: Option<&Claim>) -> Vec<Row> {
     let m = &report.metrics;
     let of_all = |n: usize| match m.pub_fn_count {
         0 => n.to_string(),
@@ -33,7 +39,7 @@ fn rows(report: &AuditReport, compiler: &str) -> Vec<Row> {
         .iter()
         .filter(|f| f.severity >= Severity::Medium)
         .count();
-    vec![
+    let mut out = vec![
         row("Public functions", m.pub_fn_count.to_string(), false),
         row("With a contract", of_all(m.ensures_count), false),
         row("Never panic or loop", of_all(m.total_count), false),
@@ -50,7 +56,15 @@ fn rows(report: &AuditReport, compiler: &str) -> Vec<Row> {
             !compiler.starts_with("Anthropic's at"),
         ),
         trust("Findings to look at", weak),
-    ]
+    ];
+    if let Some(claim) = proved {
+        let at = out.len() - 1;
+        out.insert(
+            at,
+            row("Proved, by its receipt", claim.says.clone(), claim.is_open),
+        );
+    }
+    out
 }
 
 fn escape(text: &str) -> String {
@@ -86,9 +100,9 @@ pub fn compiler(target: &Path, opts: &ScanOptions) -> io::Result<String> {
 }
 
 /// The card as text, for a terminal.
-pub fn text(report: &AuditReport, name: &str, compiler: &str) -> String {
+pub fn text(report: &AuditReport, name: &str, compiler: &str, proved: Option<&Claim>) -> String {
     let mut out = format!("Proof facts: {}\n", short(name, 60));
-    for row in rows(report, compiler) {
+    for row in rows(report, compiler, proved) {
         if row.value.is_empty() {
             out.push_str(&format!("\n{}\n", row.name));
         } else {
@@ -100,13 +114,13 @@ pub fn text(report: &AuditReport, name: &str, compiler: &str) -> String {
 }
 
 /// The card as a picture that any README can show.
-pub fn svg(report: &AuditReport, name: &str, compiler: &str) -> String {
+pub fn svg(report: &AuditReport, name: &str, compiler: &str, proved: Option<&Claim>) -> String {
     const WIDTH: usize = 340;
     const FONT: &str = "Helvetica,Arial,sans-serif";
     let name = escape(&short(name, 34));
     let mut body = String::new();
     let mut y = 103;
-    for row in rows(report, compiler) {
+    for row in rows(report, compiler, proved) {
         if row.value.is_empty() {
             body.push_str(&format!(
                 "  <rect x=\"14\" y=\"{}\" width=\"312\" height=\"5\"/>\n  <text x=\"14\" y=\"{}\" font-size=\"12\" font-weight=\"700\">{}</text>\n",

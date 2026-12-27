@@ -122,6 +122,7 @@ pub fn render(report: &AuditReport) -> String {
         let _ = writeln!(out, "    {{");
         let _ = writeln!(out, "      \"rule_id\": \"{}\",", f.rule_id);
         let _ = writeln!(out, "      \"severity\": \"{}\",", f.severity.as_str());
+        let _ = writeln!(out, "      \"confidence\": \"{}\",", f.sure().as_str());
         let _ = writeln!(
             out,
             "      \"category\": \"{}\",",

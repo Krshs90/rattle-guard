@@ -25,17 +25,26 @@ HEADER = """from Prim.Native.Nat use max, min, suc, zero, ℕ, ◌%◌, ◌*◌,
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from native.List use drop, length, take
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use Empty, ◌↔◌, ◌≢◌, ◌⊎◌
 from std.Option use Option, none as None, some as Some
 from std.Path use ◌≡◌
 """
-BOTTOM = "\nabbrev ⊥ : Type 0\n⊥ = Empty\n"
+BOTTOM = """
+abbrev ⊥ : Type 0
+⊥ = Empty
+
+abbrev All : (ℕ → Type 0) → List ℕ → Type 0
+All P [] = 0 ≤ 0
+All P (x ∷ xs) = P x × All P xs
+"""
 
 
 # What a random part may use besides numbers: `(name, kind, how many arguments)`.
 FUNCTIONS: list[tuple[str, str, int]] = []
 NAMES: list[str] = []
+# Whether claims may bind names. Definitions here don't.
+ALSO_BINDS: list[bool] = []
 
 
 def own(r: random.Random, depth: int, kind: str) -> str | None:
@@ -112,7 +121,28 @@ def boolean(r: random.Random, depth: int) -> str:
     return f"({r.choice(['ltb', 'leb', 'eqb'])} {atom(number(r, depth - 1))} {atom(number(r, depth - 1))})"
 
 
+def binding(r: random.Random) -> str:
+    """A claim with a name of its own: `let`, `λ`, or for all or some numbers below a limit."""
+    before = list(NAMES)
+    name = r.choice(["q", "k"])
+    NAMES[:] = [*before, name, name]
+    body = f"0 + {number(r, 1)} {r.choice(['≡', '≢', '≤', '<'])} {number(r, 1)}"
+    NAMES[:] = before
+    few, pick = r.randrange(4), r.random()
+    if pick < 0.25:
+        return f"(let {name} = 0 + {atom(number(r, 1))} in {body})"
+    if pick < 0.45:
+        return f"(({name} : ℕ) → {name} < {few} → {body})"
+    if pick < 0.65:
+        return f"(({name} : ℕ) × ({name} < {few}) × ({body}))"
+    if pick < 0.85:
+        return f"(All (λ {name}. {body}) {numbers(r, 1)})"
+    return f"((0 + 0) ∷ map (λ {name}. {name} + {atom(number(r, 0))}) {numbers(r, 1)} {r.choice(['≡', '≢'])} {numbers(r, 1)})"
+
+
 def claim(r: random.Random, depth: int) -> str:
+    if ALSO_BINDS and r.random() < 0.2:
+        return binding(r)
     if call := own(r, depth, "Type 0"):
         return call
     if depth <= 1 or r.random() < 0.35:
@@ -187,6 +217,7 @@ def main() -> None:
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(1 << 30)
     r = random.Random(seed)
     specs = spec_files(r)
+    ALSO_BINDS.append(True)
     claims = [claim(r, 3) for _ in range(count)]
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -223,7 +254,7 @@ def main() -> None:
         ran = subprocess.run([os.environ["ANTT"], "check", "src/Claims.antt"], cwd=folder, capture_output=True, text=True, check=False, encoding="utf-8")
         output = ran.stdout + ran.stderr
         done = re.search(r"(\d+) declaration\(s\) admitted, (\d+) rejected", output)
-        if not done or int(done[1]) != len(wanted) + 1 or done[2] != "0":
+        if not done or int(done[1]) != len(wanted) + 2 or done[2] != "0":
             print("\n".join(l for l in output.splitlines() if "DependsOn" not in l)[:5000])
             for i in sorted({int(n) for n in re.findall(r"in `c(\d+)`", output)})[:10]:
                 print(f"c{i}: {claims[i]}  rattle-guard: {verdicts[i]}")

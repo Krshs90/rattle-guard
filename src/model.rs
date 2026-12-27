@@ -2,6 +2,7 @@ use std::fmt;
 
 use crate::rules::rule_by_id;
 use crate::scanner::is_test_path;
+use crate::sure::Sure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
@@ -141,6 +142,9 @@ pub struct CrateMetrics {
     pub axiom_count: usize,
     pub hole_count: usize,
     pub unproved_targets: usize,
+    /// The public contracts, and how many of them this can work out.
+    pub promised: usize,
+    pub decided: usize,
 }
 
 impl CrateMetrics {
@@ -158,6 +162,12 @@ impl CrateMetrics {
             foreign_files: self.foreign_files,
             ..CrateMetrics::default()
         }
+    }
+
+    /// Whether nearly all contracts are ones that this can work out. If not, a
+    /// project without a finding isn't one without a fault.
+    pub fn is_worked_out(&self) -> bool {
+        self.decided * 10 >= self.promised * 9
     }
 
     pub fn add(&mut self, other: &CrateMetrics) {
@@ -179,6 +189,8 @@ impl CrateMetrics {
         self.axiom_count += other.axiom_count;
         self.hole_count += other.hole_count;
         self.unproved_targets += other.unproved_targets;
+        self.promised += other.promised;
+        self.decided += other.decided;
     }
 
     pub fn total_files(&self) -> usize {
@@ -328,6 +340,14 @@ impl Finding {
             "RG040" => "AnTT proved that no answer meets it.",
             _ => "AnTT proved that every answer meets it.",
         })
+    }
+
+    /// How far to trust it, which isn't how bad it is.
+    pub fn sure(&self) -> Sure {
+        if self.proved == Some(true) {
+            return Sure::Sure;
+        }
+        crate::sure::of(self.rule_id)
     }
 
     /// The message, and what AnTT proved.

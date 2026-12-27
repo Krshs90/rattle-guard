@@ -1,15 +1,15 @@
 [package]
 name = "rattle-guard"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 rust-version = "1.82"
 authors = ["Krshs90"]
-description = "Finds Rattle contracts that say less than they seem to, and builds that skip proofs"
+description = "Security checker for Rattle: finds contracts that say too little and builds that skip proofs, runs the proofs, and says what each is worth"
 license = "MIT"
 repository = "https://github.com/Krshs90/rattle-guard"
 homepage = "https://krshs90.github.io/rattle-guard/"
 documentation = "https://github.com/Krshs90/rattle-guard#readme"
-keywords = ["rattle", "antt", "formal-verification", "contracts", "linter"]
+keywords = ["rattle", "antt", "formal-verification", "security", "linter"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
 exclude = [

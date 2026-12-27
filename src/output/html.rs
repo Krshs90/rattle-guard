@@ -34,6 +34,7 @@ pub fn render(report: &AuditReport) -> String {
     <span class="pill pill-{sev}">{}</span>
     <span class="rule-id">{}</span>
     <span class="finding-title">{}</span>
+    <span class="sure">{}</span>
     <span class="finding-loc">{}:{}:{}</span>
   </div>
   <p class="finding-msg">{}</p>
@@ -43,6 +44,7 @@ pub fn render(report: &AuditReport) -> String {
             f.severity.upper_str(),
             f.rule_id,
             escape_html(f.title),
+            f.sure().as_str(),
             escape_html(&f.file),
             f.line,
             f.column,
@@ -190,6 +192,7 @@ pub fn render(report: &AuditReport) -> String {
   .pill-info {{ background: rgba(100,116,139,.25); color: #cbd5e1; }}
   .rule-id {{ font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; font-size: 13px; }}
   .finding-title {{ font-weight: 600; }}
+  .sure {{ font-size: 12px; color: var(--muted); }}
   .finding-loc {{ margin-left: auto; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: var(--muted); }}
   .finding-msg {{ margin: 8px 0; font-size: 14px; color: #cbd5e1; }}
   .snippet {{

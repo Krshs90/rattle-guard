@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::model::Severity;
 use crate::own::{OwnRule, Place, REQUIRED};
+use crate::own_file;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
@@ -15,7 +16,23 @@ pub struct Config {
     pub rules: Vec<OwnRule>,
 }
 
+/// Where a project has its settings.
+pub const FILE: &str = "rattle-guard.toml";
+
+// No error here quotes the file. It might not be a settings file at all, and
+// whoever reads the error may not be allowed to read the file.
 impl Config {
+    /// The project's own settings, or none if it has no such file.
+    pub fn of_project(folder: &Path) -> Result<Option<Self>, String> {
+        let Some(text) = own_file::read(folder, FILE)? else {
+            return Ok(None);
+        };
+        Self::parse_toml(&text)
+            .map(Some)
+            .map_err(|e| format!("{FILE}, {e}"))
+    }
+
+    /// A file that the user named, wherever it is.
     pub fn load_file(path: &Path) -> Result<Self, String> {
         let content = fs::read_to_string(path)
             .map_err(|e| format!("failed to read config '{}': {e}", path.display()))?;
@@ -75,7 +92,7 @@ impl Config {
                 "min_score" | "min_covered" => {
                     let v = val
                         .parse::<u32>()
-                        .map_err(|_| format!("line {line_no}: invalid {key} '{val}'"))?;
+                        .map_err(|_| format!("line {line_no}: {key} must be a number"))?;
                     if v > 100 {
                         return Err(format!("line {line_no}: {key} must be in 0..=100"));
                     }
@@ -88,12 +105,13 @@ impl Config {
                 }
                 "fail_on" => {
                     let s = parse_string(val, line_no)?;
-                    let sev = Severity::parse(&s)
-                        .ok_or_else(|| format!("line {line_no}: invalid fail_on '{s}'"))?;
+                    let sev = Severity::parse(&s).ok_or_else(|| {
+                        format!("line {line_no}: fail_on is info, low, medium, high or critical")
+                    })?;
                     cfg.fail_on = Some(sev);
                 }
-                other => {
-                    return Err(format!("line {line_no}: unknown config key '{other}'"));
+                _ => {
+                    return Err(format!("line {line_no}: no such setting; there are ignore, disable_rules, min_score, min_covered, fail_on and [[rule]]"));
                 }
             }
         }
@@ -143,7 +161,7 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
         "severity" => {
             let s = parse_string(val, line_no)?;
             rule.severity = Severity::parse(&s)
-                .ok_or_else(|| format!("line {line_no}: invalid severity '{s}'"))?;
+                .ok_or_else(|| format!("line {line_no}: severity is info, low, medium, high or critical"))?;
         }
         "files" => rule.files = list(val)?,
         "forbid" => {
@@ -159,18 +177,18 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
         "in" => {
             let s = parse_string(val, line_no)?;
             rule.place = Place::read(&s).ok_or_else(|| {
-                format!("line {line_no}: `in` is code, contracts, proofs or builds, and not '{s}'")
+                format!("line {line_no}: `in` is code, contracts, proofs or builds")
             })?;
         }
         "require" => {
             rule.require = list(val)?;
-            if let Some(odd) = rule
+            if rule
                 .require
                 .iter()
-                .find(|r| !REQUIRED.contains(&r.as_str()))
+                .any(|r| !REQUIRED.contains(&r.as_str()))
             {
                 return Err(format!(
-                    "line {line_no}: can't require '{odd}'; it can be {}",
+                    "line {line_no}: `require` can be {}",
                     REQUIRED.join(", ")
                 ));
             }
@@ -180,7 +198,7 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
             rule.min_strength =
                 Some(n.ok_or_else(|| format!("line {line_no}: min_strength must be in 1..=100"))?);
         }
-        other => return Err(format!("line {line_no}: a rule has no key '{other}'")),
+        _ => return Err(format!("line {line_no}: a rule has id, message, severity, files, in, forbid, require and min_strength")),
     }
     Ok(())
 }
@@ -213,14 +231,16 @@ fn parse_string(val: &str, line_no: usize) -> Result<String, String> {
     {
         Ok(v[1..v.len() - 1].to_string())
     } else {
-        Err(format!("line {line_no}: expected quoted string, got '{v}'"))
+        Err(format!("line {line_no}: expected a quoted text"))
     }
 }
 
 fn parse_string_array(val: &str, line_no: usize) -> Result<Vec<String>, String> {
     let v = val.trim();
     if !v.starts_with('[') || !v.ends_with(']') {
-        return Err(format!("line {line_no}: expected array [...], got '{v}'"));
+        return Err(format!(
+            "line {line_no}: expected a list, as in [\"a\", \"b\"]"
+        ));
     }
     let inner = v[1..v.len() - 1].trim();
     if inner.is_empty() {

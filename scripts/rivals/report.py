@@ -39,6 +39,12 @@ class Changes:
         return sum(bool(c["found"][tool]) and not isinstance(c["found"][tool], str)
                    for c in self.cases if c["weaker"] == bad and kind in (None, c["kind"]))
 
+    def without(self, owner: str) -> "Changes":
+        some = Changes.__new__(Changes)
+        some.cases = [c for c in self.cases if c["project"].split("__")[0] != owner]
+        some.size = {bad: sum(c["weaker"] == bad for c in some.cases) for bad in (True, False)}
+        return some
+
     def failed(self, tool: str) -> int:
         return sum(isinstance(c["found"][tool], str) for c in self.cases)
 
@@ -55,10 +61,11 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("changes", type=Path)
     p.add_argument("--results", type=Path, default=ROOT / "target/rivals/results.json")
+    p.add_argument("--builds", type=Path, default=ROOT / "target/rivals/builds.json")
     args = p.parse_args()
 
     run = Changes(args.changes)
-    lock = json.loads((ROOT / "accuracy/held-out-2.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / "accuracy/held-out-3.json").read_text(encoding="utf-8"))
     others = [t for t in run.cases[0]["found"] if t not in (OURS, ALONE)]
     # The letters go by the result, so they say nothing about the order in the Dockerfile.
     others.sort(key=lambda t: (-run.hits(t, True), run.hits(t, False), t))
@@ -76,6 +83,11 @@ def main() -> None:
     for bad, key in ((True, "weaker"), (False, "harmless")):
         text[key] = table([("Change" if bad else "Harmless change"), "How many", OURS, *(letter[t] for t in others)],
                           [[k, n, *(run.hits(t, bad, k) for t in tools)] for k, n in sorted(run.kinds(bad).items())])
+    # The same without the owner that has the most of the code, since one author's contracts are alike.
+    most, text["most"] = collections.Counter(c["project"].split("__")[0] for c in run.cases).most_common(1)[0]
+    rest = run.without(most)
+    text["without"] = table(["Tool", f"Caught, of {rest.size[True]} that weaken", f"False alarms, of {rest.size[False]} harmless"],
+                            [[names[t], share(rest.hits(t, True), rest.size[True]), share(rest.hits(t, False), rest.size[False])] for t in tools])
     text["failed"] = "\n".join(
         f"- {names[t]} couldn't run on {run.failed(t)} of the {len(run.cases)} changes. Those count as not caught, and as no false alarm."
         for t in tools if run.failed(t)) or "Every tool ran on every change."
@@ -113,6 +125,14 @@ def main() -> None:
         [[names[t], *(c[t] for _, _, c, _ in sums), sum(n[t] for *_, n in sums), f"{work[t]['total']:,}", f"{work[t]['seconds']:.1f}"] for t in tools])
     text["lists"] = "\n\n".join(lists)
     text["lost"] = "\n".join(f"- {name}" for name in lost) or "None."
+
+    builds = json.loads(args.builds.read_text(encoding="utf-8"))
+    order = sorted(tools, key=lambda t: (-builds["tools"][t]["caught"], builds["tools"][t]["false"], names[t]))
+    text["builds"] = table(
+        ["Tool", f"Noticed, of {builds['weaker']} that weaken the check", f"False alarms, of {builds['harmless']} harmless"],
+        [[names[t], share(builds["tools"][t]["caught"], builds["weaker"]), share(builds["tools"][t]["false"], builds["harmless"])] for t in order])
+    text["builds_failed"] = "; ".join(f"{letter[t]} on {builds['tools'][t]['failed']}" for t in others if builds["tools"][t]["failed"])
+    text["build_each"] = builds["each"]
 
     page = (Path(__file__).with_name("report.md")).read_text(encoding="utf-8").format(
         **text, date=datetime.date.today().isoformat(), version=version(), count=len(run.cases), projects=len({c["project"] for c in run.cases}),

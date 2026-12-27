@@ -1,0 +1,48 @@
+//! What a function changes, names of its own in a contract, and what a macro writes.
+
+pub fn a(n: u8) -> u8 ensures { (m : ℕ) × (result ≡ m) } { 0 }
+pub fn b(n: u8) -> u8 ensures { (m : ℕ) × (m < 3) × (result ≡ n + m) } { 0 }
+pub fn c(n: u8) -> bool ensures { result ≡ true ↔ ((i : ℕ) → i < n → 2 ≤ i) } { true }
+pub fn d(n: u8) -> u8 ensures { let k = n / 2 in result ≡ k + 1 } { 0 }
+pub fn e(xs: &[u8]) -> Vec<u8> ensures { result ≡ map (λ x. x / 2) xs.now } { Vec::new() }
+pub fn f(xs: &[u8]) -> bool ensures { result ≡ true ↔ All (λ x. x < 3) xs.now } { true }
+pub fn g(n: u8) -> bool ensures { result ≡ true → (k : ℕ) × (n ≡ 2 * k) } { true }
+pub fn h(n: u8) -> bool ensures { result ≡ true ↔ specs.Even n } { true }
+pub fn i(n: u8) -> u8 ensures { (i j : ℕ) → i < n → j < 2 → i + j ≤ result } { 0 }
+pub fn m1(count: &mut u8) ensures { count.new ≤ count.old } {}
+pub fn m2(level: &mut u8, owner: &mut u8, wanted: u8) ensures { level.new ≡ wanted } {}
+pub fn m3(level: &mut u8, owner: &mut u8, wanted: u8) ensures { (level.new ≡ wanted) × (owner.new ≡ owner.old) } {}
+pub fn m4(xs: &mut Vec<u8>) -> Option<u8> ensures { elim result [ Some x ↦ xs.old ≡ xs.new ++ [ x ] | None ↦ xs.old ≡ [] ] } { None }
+pub fn m5(xs: &mut [u8]) ensures { length xs.new ≡ length xs.old } {}
+pub fn m6(&mut self, value: T) ensures { self.new ≡ self.old ++ [ value ] } {}
+pub fn m7(&mut self) -> u8 ensures { result ≡ 3 } {}
+pub fn m8(count: &mut u8) requires { count.old < 255 } ensures { count.new ≡ count.old + 1 } {}
+pub fn m9(a: &mut Option<u8>, b: &mut bool) -> bool ensures { result ≡ b.old } ensures { a.new ≡ None } {}
+impl Meter {
+    pub fn cap(&self, x: u8) -> u8 ensures { result ≤ 9 } { 1 }
+    pub fn cup(&self, x: u8) -> u8 ensures { result ≤ self.now.n } { 1 }
+    pub fn mup(&mut self, x: u8) -> u8 ensures { result ≤ 3 } { 1 }
+}
+pub fn unread_a(m: &Meter, x: u8, n: Foo) -> u8 ensures { x ≤ result } { x }
+pub fn unread_b(m: &Meter, x: &mut u8) ensures { x.new ≤ 4 } { *x = 0 }
+
+macro_rules! limits {
+    ($($(#[$note:meta])* $name:ident: $ty:ty = $limit:literal;)*) => {$(
+        $(#[$note])*
+        pub fn $name(x: $ty) -> $ty
+            ensures { result ≤ $limit }
+        {
+            0
+        }
+    )*};
+}
+limits! {
+    /// At most ten.
+    ten: u8 = 10;
+    many: u32 = 70000;
+}
+
+macro_rules! both {
+    ($a:ident, $b:ident) => { limits!($a: u8 = 1; $b: u8 = 255;); };
+}
+both!(one_or_none, whatever);

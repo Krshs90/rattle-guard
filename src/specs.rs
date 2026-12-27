@@ -12,7 +12,7 @@ use crate::eval::{
     Value, FUNCTIONS,
 };
 use crate::lexer::{clean_antt, clean_rt, find_clauses, find_word};
-use crate::scanner::{in_parallel, trivial_definitions};
+use crate::scanner::{file_is_total, in_parallel, trivial_definitions};
 
 /// The largest claim to build from definitions, in operations and names.
 const MAX_SIZE: usize = 400;
@@ -79,6 +79,9 @@ pub struct Specs {
     passed: Arc<HashSet<String>>,
     /// The definitions that are always true, and that a clause names.
     in_clauses: Arc<HashSet<String>>,
+    /// Whether its root says `#![total]`, and `#![never_panics]`, for all of it.
+    pub is_total: bool,
+    pub never_panics: bool,
 }
 
 /// The folder of the crate that a file belongs to, such as `lib/json/`.
@@ -119,8 +122,19 @@ pub fn read_all<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> BTreeMap
                 modules.push((home, module, raw));
             }
         } else if let Some((home, "lib.rt" | "main.rt")) = split_at(path, "src/") {
-            *roots.entry(home.to_string()).or_default() += 1;
-            out.entry(home.to_string()).or_default().constants = read_constants(raw);
+            let nth = roots.entry(home.to_string()).or_default();
+            *nth += 1;
+            let specs = out.entry(home.to_string()).or_default();
+            specs.constants = read_constants(raw);
+            // With two roots, a file could be part of either.
+            let clean = clean_rt(raw);
+            let is_total = file_is_total(&clean);
+            let never_panics = is_total
+                || clean
+                    .lines()
+                    .any(|l| l.trim().starts_with("#![never_panics]"));
+            specs.is_total = is_total && (*nth == 1 || specs.is_total);
+            specs.never_panics = never_panics && (*nth == 1 || specs.never_panics);
         }
     }
     let read = in_parallel(&modules, |(_, name, raw)| read_module(raw, name));

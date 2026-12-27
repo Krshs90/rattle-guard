@@ -26,12 +26,19 @@ SEVERITIES = {"CRITICAL": "crit", "HIGH": "high", "MEDIUM": "warn", "LOW": "clea
 
 # The docs that have a page of their own, with its title and description.
 DOCS = {
+    "learn": ("Learn Rattle security: 8 short lessons", "What a Rattle proof does and doesn't show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer."),
+    "golden": ("The golden set: contracts that let wrong Rattle code through", "Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on."),
     "guide": ("How to use rattle-guard: guide", "Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting."),
+    "verify": ("Run Rattle proofs, and see what they prove", "rattle-guard verify runs a Rattle project's proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too."),
+    "checklist": ("Rattle security checklist", "What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step."),
+    "questions": ("Questions about rattle-guard, and honest answers", "Why check contracts that are proved, how often rattle-guard is right, who judged that, what it gets wrong, and whether it is safe to run on code you don't trust."),
+    "limits": ("What rattle-guard can and can't do", "What rattle-guard can tell you about a Rattle project, what it can't, and how it fits beside Rattle, AnTT and a code reviewer."),
+    "threats": ("rattle-guard's threat model: Rattle security, attacked by its authors", "Who might want to fool a checker of Rattle proofs, how we attacked our own, what still gets through, and what it trusts."),
     "ci": ("Check Rattle contracts on GitLab, CircleCI and others", "Settings to copy that run rattle-guard on GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins."),
     "editors": ("Check Rattle contracts in your editor", "Set up rattle-guard in VS Code, Neovim, Emacs, Helix, Zed, JetBrains IDEs and Sublime Text."),
-    "comparison": ("rattle-guard next to six other Rattle checkers", "452 changes to public Rattle projects, given to seven checkers: what each one catches, its false alarms, and what others catch that rattle-guard doesn't."),
-    "audit": ("How often is a rattle-guard finding right?", "Four audits by hand of what rattle-guard reports on public Rattle projects, with a call and a reason for every finding."),
-    "versions": ("rattle-guard from v0.1.1 to v0.8.0", "Every release of rattle-guard, run on the same cases and the same public Rattle code: what got better, and what got slower."),
+    "comparison": ("rattle-guard next to 14 other Rattle checkers", "Changes to public Rattle projects, given to fifteen checkers: what each one catches, its false alarms, and what others catch that rattle-guard doesn't."),
+    "audit": ("How often is a rattle-guard finding right?", "Audits by hand of what rattle-guard reports on public Rattle projects, with a call and a reason for every finding."),
+    "versions": ("Every rattle-guard release, on the same test", "Every release of rattle-guard, run on the same cases and the same public Rattle code: what got better, and what got slower."),
 }
 
 
@@ -57,15 +64,16 @@ def place(to: str, up: str) -> str:
 
 def inline(text: str, up: str = "../../") -> str:
     """Code, bold and links. Everything else is text."""
-    out = []
+    out, codes = [], []
     for part in re.split(r"(`[^`]+`)", text):
         if len(part) > 2 and part.startswith("`"):
-            out.append(f"<code>{html.escape(part[1:-1])}</code>")
-            continue
-        part = html.escape(part, quote=False)
-        part = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", part)
-        out.append(part)
-    joined = "".join(out)
+            # Bold can have code in it, so that goes back in last.
+            codes.append(f"<code>{html.escape(part[1:-1])}</code>")
+            out.append(f"\x00{len(codes) - 1}\x00")
+        else:
+            out.append(html.escape(part, quote=False))
+    joined = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", "".join(out))
+    joined = re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m[1])], joined)
 
     def link(m: re.Match) -> str:
         to = place(m[2], up)
@@ -99,7 +107,7 @@ def body(markdown: str) -> str:
             out.append(f'<pre class="rule-code" tabindex="0"><code>{html.escape(code)}</code></pre>')
         elif block.startswith("- "):
             items = block[2:].split("\n- ")
-            out.append("<ul>" + "".join(f"<li>{inline(i)}</li>" for i in items) + "</ul>")
+            out.append("<ul>" + "".join(f"<li>{inline(i.replace('[ ] ', '☐ ', 1))}</li>" for i in items) + "</ul>")
         else:
             out.append(f"<p>{inline(block)}</p>")
     return "\n        ".join(out)
@@ -140,7 +148,9 @@ def doc(name: str) -> str:
     """The page of one of DOCS."""
     title, description = DOCS[name]
     up, seen, out = "../", {}, []
-    for block in blocks((ROOT / f"docs/{name}.md").read_text(encoding="utf-8")):
+    # A comment marks what another script writes.
+    text = re.sub(r"<!--.*?-->\n", "", (ROOT / f"docs/{name}.md").read_text(encoding="utf-8"))
+    for block in blocks(text):
         lines = block.split("\n")
         if m := re.fullmatch(r"(#{1,4}) (.+)", lines[0]):
             level = len(m[1])
@@ -156,10 +166,14 @@ def doc(name: str) -> str:
             out.append(picture(block, up))
         elif lines[0].startswith("- "):
             items = re.split(r"\n- ", "\n".join(lines)[2:])
-            out.append("<ul>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ul>")
+            out.append("<ul>" + "".join(f"<li>{inline(i.replace('[ ] ', '☐ ', 1), up)}</li>" for i in items) + "</ul>")
         elif re.match(r"\d+\. ", lines[0]):
             items = re.split(r"\n\d+\. ", re.sub(r"^\d+\. ", "", "\n".join(lines)))
             out.append("<ol>" + "".join(f"<li>{inline(i, up)}</li>" for i in items) + "</ol>")
+        elif block == "</details>":
+            out.append(block)
+        elif m := re.fullmatch(r"<details>\n<summary>(.+)</summary>", block):
+            out.append(f"<details><summary>{inline(m[1], up)}</summary>")
         else:
             assert not re.match(r"\s*<(?!/?(details|summary))", lines[0]), f"{name}: can't show {lines[0]}"
             out.append(f"<p>{inline(' '.join(lines), up)}</p>")
@@ -174,11 +188,12 @@ def llms(rules: list[dict]) -> str:
 
 > A free, open-source checker for Rattle, Anthropic's verified programming language, and for AnTT, its proof assistant. It finds contracts that say too little, builds that skip their proofs, and the wrong code that would still pass. It is not made by Anthropic.
 
-A Rattle proof shows that code meets its contract, and not that the contract says enough. For example, `ensures {{ Sorted result }}` lets a sort return an empty list. rattle-guard reads `.rt`, `.antt` and Bazel files as text, so a scan with no findings is no proof.
+A Rattle proof shows that code meets its contract, and not that the contract says enough. For example, `ensures {{ Sorted result }}` lets a sort return an empty list. rattle-guard finds such contracts, and `rattle-guard verify` runs Rattle's own proofs and says which proved functions have one. A scan alone reads files as text, so one with no findings is no proof.
 
 Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHub Action, as a Docker image (`ghcr.io/krshs90/rattle-guard`), as a VS Code extension (`krshs90.rattle-guard`), as plugins for Neovim and Emacs, as a language server, and as an MCP server for coding agents.
 
 - `rattle-guard scan .` lists weak contracts and skipped proofs, with what to read first
+- `rattle-guard verify . --run` has Rattle and AnTT check the proofs with Bazel, makes sure that none was skipped, and says what each one is worth
 - `rattle-guard scan . --min-score 80 --min-covered 50` fails if contracts are unsound, or too few functions have one
 - `rattle-guard scan . --diff main --new-only` lists only what a change adds or weakens
 - `rattle-guard cheat .` writes the simplest wrong code that each contract would accept
@@ -243,7 +258,7 @@ def page(title: str, description: str, path: str, content: str, crumb: str = "",
   <footer class="footer">
     <div class="container footer-inner">
       <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
-      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
     </div>
   </footer>
 </body>
@@ -251,13 +266,13 @@ def page(title: str, description: str, path: str, content: str, crumb: str = "",
 """
 
 
-GAME = "Rattle proves that code meets its contract. In each level, find a wrong answer that the contract still accepts. A free game in the browser."
+GAME = "Rattle proves that code meets its contract. Play a fox that brings wrong answers past a golem that takes every contract at its word. A free pixel art game in the browser."
 
 
 def game() -> str:
     content = f"""<article class="play">
       <h1>Fool the proof</h1>
-      <p class="play-lead">A proof shows that code does what its contract says. If the contract says too little, wrong code passes too. Each function below would be proved, so find an answer that is wrong and still fits. Then fix the contracts yourself.</p>
+      <p class="play-lead">A proof shows that code does what its contract says. If the contract says too little, wrong code passes too. At each door here is a contract that looks fine. Find the wrong answer that it lets in, and in the end, write better ones.</p>
       <div id="play"><noscript><p>The game needs JavaScript. It runs in your browser and sends nothing.</p></noscript></div>
     </article>
     <script type="module" src="play.js"></script>"""

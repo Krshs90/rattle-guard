@@ -147,8 +147,9 @@ pub fn render(report: &AuditReport) -> String {
     for f in report.findings.iter().take(MAX_ROWS) {
         let _ = writeln!(
             out,
-            "| **{}** | `{}` | {} | {} |",
+            "| **{}**, {} | `{}` | {} | {} |",
             f.severity.upper_str(),
+            f.sure().as_str(),
             f.rule_id,
             markdown_code(&format!("{}:{}", f.file, f.line)),
             markdown(&f.says())

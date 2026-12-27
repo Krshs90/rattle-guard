@@ -234,6 +234,21 @@ pub enum Expr {
     Again(usize, Vec<Expr>),
 }
 
+// What binds a name is kept as an `elim` with one case, so that whatever writes
+// out definitions treats the name right. These stand for what it takes apart.
+const FOR_ALL: &str = "∀ℕ";
+const FOR_SOME: &str = "∃ℕ";
+
+/// For `(x : ℕ) → ..`, `(x : ℕ) × ..`, `map (λ x. ..) xs` and `All (λ x. ..) xs`: which
+/// one it is, and the list.
+fn binder(of: &Expr) -> Option<(&'static str, Option<&Expr>)> {
+    match of {
+        Expr::Call(kind @ (FOR_ALL | FOR_SOME), _) => Some((kind, None)),
+        Expr::Call(kind @ ("map" | "All"), args) => Some((kind, args.first())),
+        _ => None,
+    }
+}
+
 /// Writes a claim as AnTT reads it, with only the brackets that it needs.
 pub fn show(expr: &Expr) -> String {
     fn atom(expr: &Expr) -> String {
@@ -248,6 +263,16 @@ pub fn show(expr: &Expr) -> String {
             .fold(name.to_string(), |text, a| format!("{text} {}", atom(a)))
     };
     match expr {
+        Expr::Elim(of, cases) if binder(of).is_some() => {
+            let (kind, list) = binder(of).unwrap_or(("", None));
+            let (name, body) = (show_pattern(&cases[0].0), show(&cases[0].1));
+            match (kind, list) {
+                (FOR_ALL, _) => format!("({name} : ℕ) → {body}"),
+                (FOR_SOME, _) => format!("({name} : ℕ) × {body}"),
+                (_, Some(list)) => format!("{kind} (λ {name}. {body}) {}", atom(list)),
+                _ => String::new(),
+            }
+        }
         Expr::Is(Value::Num(n)) => n.to_string(),
         Expr::Is(Value::Bool(b)) => b.to_string(),
         Expr::Is(Value::Nothing) => "None".to_string(),
@@ -273,6 +298,8 @@ pub fn show(expr: &Expr) -> String {
         Expr::Bin(op, a, b) => {
             let (level, side) = op.fixity();
             let part = |e: &Expr, here: Side| match e {
+                // These reach as far to the right as they can.
+                Expr::Elim(of, _) if binder(of).is_some() => atom(e),
                 Expr::Bin(inner, ..)
                     if inner.fixity().0 < level || (inner.fixity().0 == level && side != here) =>
                 {
@@ -363,8 +390,48 @@ impl Parser {
         self.words.get(self.at).map(String::as_str)
     }
 
+    /// `(x y : ℕ) → ..` or `(x : ℕ) × ..`, if that is next.
+    fn quantifier(&mut self, least: u8) -> Option<Option<Expr>> {
+        if self.peek() != Some("(") {
+            return None;
+        }
+        let rest = &self.words[self.at + 1..];
+        let names: Vec<String> = rest
+            .iter()
+            .take_while(|w| is_plain_name(w))
+            .cloned()
+            .collect();
+        let after: Vec<&str> = rest[names.len()..]
+            .iter()
+            .take(4)
+            .map(String::as_str)
+            .collect();
+        let (kind, op) = match after.as_slice() {
+            [":", "ℕ", ")", "→"] => (FOR_ALL, Op::To),
+            [":", "ℕ", ")", "×"] => (FOR_SOME, Op::And),
+            _ => return None,
+        };
+        let level = op.fixity().0;
+        if names.is_empty() || level < least {
+            return Some(None);
+        }
+        self.at += names.len() + 5;
+        let body = self.binary(level);
+        Some(body.map(|body| {
+            names.into_iter().rev().fold(body, |body, name| {
+                Expr::Elim(
+                    Box::new(Expr::Call(kind, Vec::new())),
+                    vec![(Pattern::Name(name), body)],
+                )
+            })
+        }))
+    }
+
     fn binary(&mut self, least: u8) -> Option<Expr> {
-        let mut left = self.application()?;
+        let mut left = match self.quantifier(least) {
+            Some(found) => found?,
+            None => self.application()?,
+        };
         // The level of an operator that doesn't group, once one was read.
         let mut closed = None;
         loop {
@@ -474,6 +541,49 @@ impl Parser {
             let cases = self.cases()?;
             return (!self.starts_atom()).then(|| Expr::Elim(Box::new(of), cases));
         }
+        if self.peek() == Some("let") {
+            // `let x = a in b`, which reaches as far as it can.
+            let name = self.words.get(self.at + 1)?.clone();
+            if !is_plain_name(&name) || self.words.get(self.at + 2)? != "=" {
+                return None;
+            }
+            self.at += 3;
+            let value = self.binary(0)?;
+            if !self.takes("in") {
+                return None;
+            }
+            let body = self.binary(0)?;
+            return Some(Expr::Elim(
+                Box::new(value),
+                vec![(Pattern::Name(name), body)],
+            ));
+        }
+        let is_each = |w: &&str| matches!(*w, "map" | "All");
+        if let (Some(word), Some("("), Some("λ")) = (
+            self.peek().filter(is_each),
+            self.words.get(self.at + 1).map(String::as_str),
+            self.words.get(self.at + 2).map(String::as_str),
+        ) {
+            let kind = if word == "map" { "map" } else { "All" };
+            let name = self.words.get(self.at + 3)?.strip_suffix('.')?.to_string();
+            let pattern = match name.as_str() {
+                "_" => Pattern::Any,
+                _ if is_plain_name(&name) => Pattern::Name(name),
+                _ => return None,
+            };
+            self.at += 4;
+            let body = self.binary(0)?;
+            if !self.takes(")") {
+                return None;
+            }
+            let list = self.atom()?;
+            return (!self.starts_atom()).then(|| {
+                Expr::Elim(
+                    Box::new(Expr::Call(kind, vec![list])),
+                    vec![(pattern, body)],
+                )
+            });
+        }
         let function = self
             .peek()
             .and_then(|w| FUNCTIONS.iter().find(|(name, _)| *name == w));
@@ -502,7 +612,8 @@ impl Parser {
 
     fn starts_atom(&self) -> bool {
         self.peek().is_some_and(|w| {
-            !matches!(w, ")" | "[" | "]" | "|" | "," | "↦" | ">" | "≥") && Op::read(w).is_none()
+            !matches!(w, ")" | "[" | "]" | "|" | "," | "↦" | ">" | "≥" | "in")
+                && Op::read(w).is_none()
         })
     }
 
@@ -566,6 +677,7 @@ pub fn is_plain_name(word: &str) -> bool {
         .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
         && word != "_"
+        && !matches!(word, "let" | "in")
         && FUNCTIONS.iter().all(|(name, _)| *name != word)
 }
 
@@ -595,6 +707,88 @@ pub fn parse_patterns(words: &[String]) -> Option<Vec<Pattern>> {
     Some(out)
 }
 
+/// How many numbers to try for `(x : ℕ)`. Below a limit that the claim names, that is all of them.
+const MOST_EACH: u128 = 48;
+
+/// The least number that the claim says nothing about from there on, going by a guard such
+/// as `x < n → ..` or `(x < n) × ..`. The other is the only number that counts, as in `x ≡ n`.
+fn limits(
+    is_all: bool,
+    name: &str,
+    body: &Expr,
+    eval: &mut dyn FnMut(&Expr) -> Option<Value>,
+) -> (Option<u128>, Option<u128>) {
+    let mut parts = vec![body];
+    let mut guards = Vec::new();
+    let mut hidden = vec![name];
+    while let Some(part) = parts.pop() {
+        match part {
+            Expr::Bin(Op::And, a, b) if !is_all => parts.extend([&**a, &**b]),
+            Expr::Bin(Op::To, a, b) if is_all => {
+                parts.push(b);
+                let mut all = vec![&**a];
+                while let Some(one) = all.pop() {
+                    match one {
+                        Expr::Bin(Op::And, a, b) => all.extend([&**a, &**b]),
+                        other => guards.push(other),
+                    }
+                }
+            }
+            // `(x y : ℕ) → x < n → ..` has its guards further in.
+            Expr::Elim(of, cases)
+                if binder(of).is_some_and(|(k, _)| {
+                    (k == FOR_ALL) == is_all && matches!(k, FOR_ALL | FOR_SOME)
+                }) =>
+            {
+                if let [(Pattern::Name(inner), body)] = cases.as_slice() {
+                    if inner != name {
+                        hidden.push(inner);
+                        parts.push(body);
+                    }
+                }
+            }
+            other if !is_all => guards.push(other),
+            _ => {}
+        }
+    }
+    let is_other = |e: &Expr| !hidden.iter().any(|n| uses(e, n));
+    let (mut most, mut only) = (None::<u128>, None);
+    for guard in guards {
+        let Expr::Bin(op, a, b) = guard else { continue };
+        let is_name = |e: &Expr| matches!(e, Expr::Name(n) if n == name);
+        let mut value = |e: &Expr| match eval(e) {
+            Some(Value::Num(n)) => Some(n),
+            _ => None,
+        };
+        match op {
+            Op::Lt | Op::Le if is_name(a) && is_other(b) => {
+                if let Some(n) = value(b) {
+                    let end = n.saturating_add(u128::from(*op == Op::Le));
+                    most = Some(most.map_or(end, |m| m.min(end)));
+                }
+            }
+            Op::Same if is_name(a) && is_other(b) => only = value(b).or(only),
+            Op::Same if is_name(b) && is_other(a) => only = value(a).or(only),
+            _ => {}
+        }
+    }
+    (most, only)
+}
+
+/// Whether a claim uses a name. One that is hidden by another of its name counts too.
+fn uses(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::Is(_) => false,
+        Expr::Name(n) => n == name,
+        Expr::Own(_, args)
+        | Expr::Call(_, args)
+        | Expr::Cases(_, _, _, args)
+        | Expr::Again(_, args) => args.iter().any(|a| uses(a, name)),
+        Expr::Bin(_, a, b) => uses(a, name) || uses(b, name),
+        Expr::Elim(of, cases) => uses(of, name) || cases.iter().any(|(_, e)| uses(e, name)),
+    }
+}
+
 /// The names in scope, with their values. `result` is one of them.
 pub type Scope<'a> = [(&'a str, Value)];
 
@@ -616,6 +810,64 @@ fn eval_in(
     Some(match expr {
         Expr::Is(value) => *value,
         Expr::Own(..) => return None,
+        Expr::Elim(of, cases) if binder(of).is_some() => {
+            let (kind, list) = binder(of)?;
+            let (pattern, body) = cases.first()?;
+            let mut inner: Vec<(&str, Value)> = scope.to_vec();
+            let known = inner.len();
+            let mut at = |n: u128, eval: &mut dyn FnMut(&Expr, &Scope) -> Option<Value>| {
+                inner.truncate(known);
+                pattern.fits(Num(n), &mut inner)?.then_some(())?;
+                eval(body, &inner)
+            };
+            if let Some(list) = list {
+                let Value::List(list) = eval(list, scope)? else {
+                    return None;
+                };
+                let mut out = Vec::new();
+                let mut holds = true;
+                for n in list.items() {
+                    match (kind, at(n, &mut eval)?) {
+                        ("map", Num(n)) => out.push(n),
+                        ("All", Prop(b)) => holds &= b,
+                        _ => return None,
+                    }
+                }
+                if kind == "map" {
+                    Value::List(List::new(&out)?)
+                } else {
+                    Prop(holds)
+                }
+            } else {
+                let Pattern::Name(name) = pattern else {
+                    return None;
+                };
+                let is_all = kind == FOR_ALL;
+                let (most, only) = limits(is_all, name, body, &mut |e| eval(e, scope));
+                let is_whole = only.is_some() || most.is_some_and(|m| m <= MOST_EACH);
+                let (from, to) = match only {
+                    Some(n) => (n, n.checked_add(1)?),
+                    None => (0, most.unwrap_or(MOST_EACH).min(MOST_EACH)),
+                };
+                let mut is_sure = is_whole;
+                // With no end to them, the numbers at hand are the likely ones.
+                let near = scope.iter().filter_map(|(_, value)| match value {
+                    Num(n) | SomeNum(n) if !is_whole => Some(*n),
+                    _ => None,
+                });
+                let near: Vec<u128> = near.flat_map(|n| [n, n.saturating_add(1)]).collect();
+                for n in (from..to).chain(near) {
+                    match at(n, &mut eval) {
+                        // One that breaks it settles `for all`, and one that fits `for some`.
+                        Some(Prop(b)) if b != is_all => return Some(Prop(b)),
+                        Some(Prop(_)) => {}
+                        Some(_) => return None,
+                        None => is_sure = false,
+                    }
+                }
+                is_sure.then_some(Prop(is_all))?
+            }
+        }
         Expr::Elim(of, cases) => {
             let value = eval(of, scope)?;
             let mut scope: Vec<(&str, Value)> = scope.to_vec();
@@ -756,6 +1008,8 @@ impl Expr {
             Expr::Cases(_, _, _, args) | Expr::Again(_, args) => {
                 20 + args.iter().map(Expr::size).sum::<usize>()
             }
+            // Each number that it tries is work.
+            Expr::Elim(of, cases) if binder(of).is_some() => 12 * cases[0].1.size(),
             Expr::Elim(of, cases) => of.size() + cases.iter().map(|(_, e)| e.size()).sum::<usize>(),
             Expr::Bin(_, a, b) => a.size() + b.size(),
         }

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>The golden set: contracts that let wrong Rattle code through</title>
+  <meta name="description" content="Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/golden/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="The golden set: contracts that let wrong Rattle code through" />
+  <meta property="og:description" content="Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/golden/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Golden
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="the-golden-set">The golden set</h1>
+      <p>30 contracts that look fine and let wrong code through. Each comes with the wrong code, the right code, and a contract that says enough.</p>
+      <p><strong>Rattle confirms every label.</strong> Only what a function is for is ours to say, and its name and the example leave little doubt. For each case, Rattle and AnTT</p>
+      <ol><li>prove the wrong code under the weak contract,</li><li>prove the right code under the weak contract, and under the strong one,</li><li>refuse the wrong code under the strong one.</li></ol>
+      <p>Last confirmed on 2026-12-26 with Rattle at <code>3237c14</code>: 90 proofs that pass, and 30 that are refused, each for its proof and not for a mistake in the code.</p>
+      <p>It is <a href="https://github.com/Krshs90/rattle-guard/blob/main/accuracy/golden.json">one JSON file</a>, under the MIT license, for anyone who makes a tool or a model that reads contracts.</p>
+      <h2 id="how-rattle-guard-does">How rattle-guard does</h2>
+      <div class="doc-table" tabindex="0"><table><thead><tr><th>Question</th><th class="is-num">Weak contracts, of 30</th><th class="is-num">Strong contracts, of 30</th></tr></thead><tbody><tr><td>A pull request goes from the strong one to the weak one, or back. Is it flagged?</td><td class="is-num">30 flagged</td><td class="is-num">1 flagged</td></tr><tr><td>Does <code>passes</code> find that more than one answer fits?</td><td class="is-num">28</td><td class="is-num">0</td></tr><tr><td>Does a plain <code>scan</code> of the finished code report it?</td><td class="is-num">9</td><td class="is-num">0</td></tr></tbody></table></div>
+      <p><strong>1 better contract is flagged as something to check,</strong> since rattle-guard can't work out that it promises at least as much as before.</p>
+      <p><strong>A plain scan reports 9 of the 30, and that is on purpose.</strong> A contract such as <code>result ≤ 100</code> can be all that somebody meant, so a scan speaks up only if the contract says nothing, or doesn't fit the function's name. <code>passes</code> and <code>review</code> list every contract that leaves a choice, and a change that opens one is always news.</p>
+      <p><strong>We wrote these cases, and we knew the tool.</strong> So this isn't a test on unseen code: <a href="../comparison/">the comparison</a> has that. It is a floor that CI holds us to, and a set where nobody has to take our word for what is right.</p>
+      <div class="doc-table" tabindex="0"><table><thead><tr><th>Case</th><th>Weaker in a pull request</th><th><code>passes</code></th><th><code>scan</code></th></tr></thead><tbody><tr><td><a href="#lower-bound-only">A lower bound, and no upper one</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#upper-bound-only">An upper bound, and no lower one</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#one-of-two">One of the two, without saying which</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#range-forgets-input">A range that forgets the input</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#clamp-range">Inside of the range, and that is all</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#average-between">Between the two is not the average</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#one-way-true">An arrow that points one way: always false</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#one-way-access">An arrow that points one way: always true</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#strict-or-not">At most where it means less than</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#true-or-false">True or false</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#always-true">A contract that is always true</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#some-number">Some number exists</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#none-is-free">None costs nothing</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#some-is-free">Some of anything</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#constant-in-pattern">A constant's name in a pattern</a></td><td>yes</td><td></td><td>yes</td></tr><tr><td><a href="#parameter-in-pattern">A parameter's name in a pattern</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#below-zero">Subtraction that stops at zero</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#free-money">No more than before</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#narrow-requires">A demand that leaves almost nobody</a></td><td>yes</td><td></td><td></td></tr><tr><td><a href="#only-one-input">Only one of the inputs</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#round-up">Enough, and maybe far too many</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#difference-bound">A bound for a distance</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#clock">A valid hour, and the wrong one</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#fallback">Only the empty case is described</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#does-nothing">It got no worse</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#not-the-other">What else changed?</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#count-bound">A count with only a bound</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#empty-one-way">Empty, one way</a></td><td>yes</td><td>yes</td><td>yes</td></tr><tr><td><a href="#escape-beside">An escape beside the promise</a></td><td>yes</td><td>yes</td><td></td></tr><tr><td><a href="#clause-in-comment">The important clause is a comment</a></td><td>yes</td><td>yes</td><td></td></tr></tbody></table></div>
+      <h2 id="use-it">Use it</h2>
+      <pre class="rule-code" tabindex="0"><code>python3 scripts/golden.py --write cases     # a crate for each contract: cases/ID/weak and cases/ID/strong
+python3 scripts/golden.py                   # the table above
+python3 scripts/golden.py --rattle -- --override_module=rattle=/path/to/rattle/rattle   # confirm the labels again</code></pre>
+      <p>A good tool tells the two crates of a case apart: the code is the same in both, and only the contract differs. The <a href="https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml">Prove workflow</a> confirms the labels again when somebody starts it.</p>
+      <p><strong>Do you have a case that belongs here?</strong> It needs a weak contract, a strong one, and code for both. <a href="https://github.com/Krshs90/rattle-guard/issues/new/choose">Send it</a>, and Rattle decides.</p>
+      <h2 id="every-case">Every case</h2>
+      <h3 id="lower-bound-only">lower-bound-only</h3>
+      <p><strong>A lower bound, and no upper one.</strong> The result is large enough, and may be far too large.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn larger(a: u8, b: u8) -&gt; u8
+    ensures { (a ≤ result) × (b ≤ result) }</code></pre>
+      <p>It lets <code>larger(1, 2)</code> give <code>255</code>, where <code>2</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ max a b }</code></pre>
+      <h3 id="upper-bound-only">upper-bound-only</h3>
+      <p><strong>An upper bound, and no lower one.</strong> Zero is below everything.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn smaller(a: u8, b: u8) -&gt; u8
+    ensures { (result ≤ a) × (result ≤ b) }</code></pre>
+      <p>It lets <code>smaller(5, 7)</code> give <code>0</code>, where <code>5</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ min a b }</code></pre>
+      <h3 id="one-of-two">one-of-two</h3>
+      <p><strong>One of the two, without saying which.</strong> Either argument will do.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn lowest(a: u8, b: u8) -&gt; u8
+    ensures { (result ≡ a) ⊎ (result ≡ b) }</code></pre>
+      <p>It lets <code>lowest(9, 4)</code> give <code>9</code>, where <code>4</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ min a b }</code></pre>
+      <h3 id="range-forgets-input">range-forgets-input</h3>
+      <p><strong>A range that forgets the input.</strong> Any number up to 100 is a percentage, and the contract doesn't ask whose.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn capped(value: u8) -&gt; u8
+    ensures { result ≤ 100 }</code></pre>
+      <p>It lets <code>capped(40)</code> give <code>0</code>, where <code>40</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ min value 100 }</code></pre>
+      <h3 id="clamp-range">clamp-range</h3>
+      <p><strong>Inside of the range, and that is all.</strong> It says where the result lies, and not which one it is.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn clamp(value: u8, low: u8, high: u8) -&gt; u8
+    requires { low ≤ high }
+    ensures { (low ≤ result) × (result ≤ high) }</code></pre>
+      <p>It lets <code>clamp(50, 10, 100)</code> give <code>10</code>, where <code>50</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    requires { low ≤ high }
+    ensures { result ≡ min high (max low value) }</code></pre>
+      <h3 id="average-between">average-between</h3>
+      <p><strong>Between the two is not the average.</strong> Either end is between them, too.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn average(low: u8, high: u8) -&gt; u8
+    requires { low ≤ high }
+    ensures { (low ≤ result) × (result ≤ high) }</code></pre>
+      <p>It lets <code>average(10, 20)</code> give <code>10</code>, where <code>15</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    requires { low ≤ high }
+    ensures { result ≡ (low + high) / 2 }</code></pre>
+      <h3 id="one-way-true">one-way-true</h3>
+      <p><strong>An arrow that points one way: always false.</strong> It limits when the answer is true. An answer that is always false has nothing to answer for.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn is_digit(byte: u8) -&gt; bool
+    ensures { result ≡ true → (48 ≤ byte) × (byte &lt; 58) }</code></pre>
+      <p>It lets <code>is_digit(50)</code> give <code>false</code>, where <code>true</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ true ↔ (48 ≤ byte) × (byte &lt; 58) }</code></pre>
+      <h3 id="one-way-access">one-way-access</h3>
+      <p><strong>An arrow that points one way: always true.</strong> The owner gets in, as promised. So does everybody else.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn may_open(user: u32, owner: u32) -&gt; bool
+    ensures { user ≡ owner → result ≡ true }</code></pre>
+      <p>It lets <code>may_open(7, 1)</code> give <code>true</code>, where <code>false</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ true ↔ user ≡ owner }</code></pre>
+      <h3 id="strict-or-not">strict-or-not</h3>
+      <p><strong>At most where it means less than.</strong> It allows a lazy false, and it allows true for two that are equal.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn is_before(first: u32, second: u32) -&gt; bool
+    ensures { result ≡ true → first ≤ second }</code></pre>
+      <p>It lets <code>is_before(3, 3)</code> give <code>true</code>, where <code>false</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ true ↔ first &lt; second }</code></pre>
+      <h3 id="true-or-false">true-or-false</h3>
+      <p><strong>True or false.</strong> Every bool is one of the two.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn is_even(n: u8) -&gt; bool
+    ensures { (result ≡ true) ⊎ (result ≡ false) }</code></pre>
+      <p>It lets <code>is_even(3)</code> give <code>true</code>, where <code>false</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ true ↔ n % 2 ≡ 0 }</code></pre>
+      <h3 id="always-true">always-true</h3>
+      <p><strong>A contract that is always true.</strong> It is there, and it says nothing.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn negate(flag: bool) -&gt; bool
+    ensures { ⊤ }</code></pre>
+      <p>It lets <code>negate(true)</code> give <code>true</code>, where <code>false</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ true ↔ flag ≡ false }</code></pre>
+      <h3 id="some-number">some-number</h3>
+      <p><strong>Some number exists.</strong> The result is equal to a number. Every result is.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn double(n: u8) -&gt; u16
+    ensures { (m : ℕ) × (result ≡ m) }</code></pre>
+      <p>It lets <code>double(4)</code> give <code>0</code>, where <code>8</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ 2 * n }</code></pre>
+      <h3 id="none-is-free">none-is-free</h3>
+      <p><strong>None costs nothing.</strong> Giving up is always allowed, even if there is an answer.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn add(a: u8, b: u8) -&gt; Option&lt;u8&gt;
+    ensures { elim result [ Some n ↦ n ≡ a + b | None ↦ ⊤ ] }</code></pre>
+      <p>It lets <code>add(1, 2)</code> give <code>None</code>, where <code>Some(3)</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { elim result [ Some n ↦ n ≡ a + b | None ↦ 256 ≤ a + b ] }</code></pre>
+      <h3 id="some-is-free">some-is-free</h3>
+      <p><strong>Some of anything.</strong> It says when there is a result, and not what it is.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn half(n: u8) -&gt; Option&lt;u8&gt;
+    ensures { elim result [ Some m ↦ n % 2 ≡ 0 | None ↦ n % 2 ≡ 1 ] }</code></pre>
+      <p>It lets <code>half(8)</code> give <code>Some(0)</code>, where <code>Some(4)</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { elim result [ Some m ↦ m * 2 ≡ n | None ↦ n % 2 ≡ 1 ] }</code></pre>
+      <h3 id="constant-in-pattern">constant-in-pattern</h3>
+      <p><strong>A constant's name in a pattern.</strong> In a pattern, a name is a new variable. It isn't compared with the constant.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn limit(used: u8) -&gt; Option&lt;u8&gt;
+    ensures { elim result [ Some LIMIT ↦ ⊤ | None ↦ ⊥ ] }</code></pre>
+      <p>It lets <code>limit(7)</code> give <code>Some(3)</code>, where <code>Some(100)</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ Some 100 }</code></pre>
+      <h3 id="parameter-in-pattern">parameter-in-pattern</h3>
+      <p><strong>A parameter's name in a pattern.</strong> The pattern hides the parameter, so nothing ties the result to it.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn wrap(x: u8) -&gt; Option&lt;u8&gt;
+    ensures { elim result [ Some x ↦ ⊤ | None ↦ ⊥ ] }</code></pre>
+      <p>It lets <code>wrap(9)</code> give <code>Some(0)</code>, where <code>Some(9)</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ Some x }</code></pre>
+      <h3 id="below-zero">below-zero</h3>
+      <p><strong>Subtraction that stops at zero.</strong> In a contract, 15 - 20 is 0. So the change may be too small.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn change(paid: u8, price: u8) -&gt; u8
+    requires { price ≤ paid }
+    ensures { price + result - paid ≡ 0 }</code></pre>
+      <p>It lets <code>change(20, 15)</code> give <code>0</code>, where <code>5</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    requires { price ≤ paid }
+    ensures { result ≡ paid - price }</code></pre>
+      <h3 id="free-money">free-money</h3>
+      <p><strong>No more than before.</strong> After a payment, the balance is no more than it was. It may be the same.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn withdraw(balance: u32, amount: u32) -&gt; Option&lt;u32&gt;
+    ensures { elim result [ Some left ↦ left ≤ balance | None ↦ balance &lt; amount ] }</code></pre>
+      <p>It lets <code>withdraw(100, 30)</code> give <code>Some(100)</code>, where <code>Some(70)</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { elim result [ Some left ↦ left + amount ≡ balance | None ↦ balance &lt; amount ] }</code></pre>
+      <h3 id="narrow-requires">narrow-requires</h3>
+      <p><strong>A demand that leaves almost nobody.</strong> It is right for 0, and that is the only input it speaks about.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn triple(n: u8) -&gt; u8
+    requires { n ≡ 0 }
+    ensures { result ≡ 3 * n }</code></pre>
+      <p>It lets <code>triple(5)</code> give <code>0</code>, where <code>15</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    requires { n ≤ 85 }
+    ensures { result ≡ 3 * n }</code></pre>
+      <h3 id="only-one-input">only-one-input</h3>
+      <p><strong>Only one of the inputs.</strong> The second one is never mentioned.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn total(first: u16, second: u16) -&gt; u32
+    ensures { first ≤ result }</code></pre>
+      <p>It lets <code>total(2, 3)</code> give <code>2</code>, where <code>5</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ first + second }</code></pre>
+      <h3 id="round-up">round-up</h3>
+      <p><strong>Enough, and maybe far too many.</strong> It asks for enough pages, and never for too many.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn pages(lines: u8) -&gt; u8
+    ensures { lines ≤ result * 10 }</code></pre>
+      <p>It lets <code>pages(12)</code> give <code>26</code>, where <code>2</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ (lines + 9) / 10 }</code></pre>
+      <h3 id="difference-bound">difference-bound</h3>
+      <p><strong>A bound for a distance.</strong> A distance of 0 is below any bound.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn distance(a: u8, b: u8) -&gt; u8
+    ensures { result ≤ max a b }</code></pre>
+      <p>It lets <code>distance(9, 4)</code> give <code>0</code>, where <code>5</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ max a b - min a b }</code></pre>
+      <h3 id="clock">clock</h3>
+      <p><strong>A valid hour, and the wrong one.</strong> Every hour from 1 to 12 is on the clock.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn twelve_hour(hour: u8) -&gt; u8
+    requires { hour &lt; 24 }
+    ensures { (1 ≤ result) × (result ≤ 12) }</code></pre>
+      <p>It lets <code>twelve_hour(15)</code> give <code>12</code>, where <code>3</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    requires { hour &lt; 24 }
+    ensures { result ≡ (hour + 11) % 12 + 1 }</code></pre>
+      <h3 id="fallback">fallback</h3>
+      <p><strong>Only the empty case is described.</strong> What happens to a value that is there is left open.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn value_or(value: Option&lt;u8&gt;, fallback: u8) -&gt; u8
+    ensures { elim value [ Some n ↦ ⊤ | None ↦ result ≡ fallback ] }</code></pre>
+      <p>It lets <code>value_or(Some(3), 9)</code> give <code>9</code>, where <code>3</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { elim value [ Some n ↦ result ≡ n | None ↦ result ≡ fallback ] }</code></pre>
+      <h3 id="does-nothing">does-nothing</h3>
+      <p><strong>It got no worse.</strong> Doing nothing meets it.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn reset(count: &amp;mut u8)
+    ensures { count.new ≤ count.old }</code></pre>
+      <p>It lets <code>reset(&amp;mut 5)</code> give <code>5</code>, where <code>0</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { count.new ≡ 0 }</code></pre>
+      <h3 id="not-the-other">not-the-other</h3>
+      <p><strong>What else changed?.</strong> It says what happens to the level, and not that the owner stays the same.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn set_level(level: &amp;mut u8, owner: &amp;mut u8, wanted: u8)
+    ensures { level.new ≡ wanted }</code></pre>
+      <p>It lets <code>set_level(&amp;mut 1, &amp;mut 7, 3)</code> give <code>level 3, owner 3</code>, where <code>level 3, owner 7</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { (level.new ≡ wanted) × (owner.new ≡ owner.old) }</code></pre>
+      <h3 id="count-bound">count-bound</h3>
+      <p><strong>A count with only a bound.</strong> Zero is at most the length of any list.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn count(items: &amp;[u8]) -&gt; usize
+    ensures { result ≤ length items.now }</code></pre>
+      <p>It lets <code>count(&amp;[4, 5])</code> give <code>0</code>, where <code>2</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ length items.now }</code></pre>
+      <h3 id="empty-one-way">empty-one-way</h3>
+      <p><strong>Empty, one way.</strong> A list with items may be called empty, too.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn is_empty(items: &amp;[u8]) -&gt; bool
+    ensures { length items.now ≡ 0 → result ≡ true }</code></pre>
+      <p>It lets <code>is_empty(&amp;[4])</code> give <code>true</code>, where <code>false</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ true ↔ length items.now ≡ 0 }</code></pre>
+      <h3 id="escape-beside">escape-beside</h3>
+      <p><strong>An escape beside the promise.</strong> Either the sum is right, or the first number isn't zero.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn sum(a: u8, b: u8) -&gt; u16
+    ensures { (result ≡ a + b) ⊎ (0 &lt; a) }</code></pre>
+      <p>It lets <code>sum(1, 2)</code> give <code>2</code>, where <code>3</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ a + b }</code></pre>
+      <h3 id="clause-in-comment">clause-in-comment</h3>
+      <p><strong>The important clause is a comment.</strong> Two dashes, and the line below them promises nothing any more.</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn next(n: u8) -&gt; u16
+    ensures {
+        n ≤ result
+        -- × (result ≡ n + 1)
+    }</code></pre>
+      <p>It lets <code>next(6)</code> give <code>6</code>, where <code>7</code> is right. What says enough:</p>
+      <pre class="rule-code" tabindex="0"><code>    ensures { result ≡ n + 1 }</code></pre>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

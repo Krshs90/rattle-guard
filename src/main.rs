@@ -1,6 +1,8 @@
 mod allows;
 mod baseline;
 mod bazel;
+mod cdecl;
+mod changed;
 mod changes;
 mod cheat;
 mod ci;
@@ -11,20 +13,26 @@ mod eval;
 mod expr;
 mod fields;
 mod fix;
+mod foreign;
 mod git;
+mod hash;
 mod history;
+mod holes;
 mod hook;
 mod implies;
+mod intent;
 mod json;
 mod label;
 mod left_out;
 mod lexer;
 mod lsp;
+mod macros;
 mod mcp;
 mod model;
 mod mutate;
 mod output;
 mod own;
+mod own_file;
 mod passes;
 mod prove;
 mod review;
@@ -35,16 +43,21 @@ mod scoring;
 mod setup;
 mod signoff;
 mod specs;
+mod stack;
 mod strength;
 mod suggest;
 mod supply;
+mod sure;
 mod tested;
+mod traps;
+mod verify;
 
 use std::env;
 use std::fs;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use baseline::Baseline;
 use config::Config;
@@ -106,6 +119,7 @@ fn run() -> ExitCode {
         "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "label" => cmd_label(&args[1..]),
+        "verify" => cmd_verify(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
         other => {
             eprintln!("error: unknown command '{other}'\n");
@@ -180,6 +194,9 @@ struct ScanArgs {
     function: Option<String>,
     examples: Vec<suggest::Example>,
     outside: Option<deps::Follow>,
+    /// The project that an agent works in.
+    project: Option<PathBuf>,
+    receipt: Option<String>,
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
@@ -217,6 +234,8 @@ impl ScanArgs {
             function: None,
             examples: Vec::new(),
             outside: None,
+            project: None,
+            receipt: None,
             baseline: None,
             write_baseline: None,
             min_score: None,
@@ -303,6 +322,7 @@ impl ScanArgs {
                     });
                 }
                 "--links" => out.links = Some(value("the URL of a commit's files")?),
+                "--receipt" => out.receipt = Some(value("a file from verify --receipt")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
                 "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
                 "--min-score" => {
@@ -383,11 +403,14 @@ impl ScanArgs {
                 } else {
                     target.parent().unwrap_or_else(|| Path::new("."))
                 };
-                let auto = dir.join("rattle-guard.toml");
-                if auto.is_file() {
-                    Config::load_file(&auto)?
-                } else {
-                    Config::default()
+                // The top of the project comes first, wherever in it the scan starts.
+                let top = match &self.project {
+                    Some(top) => Config::of_project(top)?,
+                    None => None,
+                };
+                match top {
+                    Some(found) => found,
+                    None => Config::of_project(dir)?.unwrap_or_default(),
                 }
             }
         };
@@ -842,8 +865,66 @@ fn cmd_suggest(args: &[String]) -> ExitCode {
     })
 }
 
+/// `cheat --rattle`, whose options after `--` belong to Bazel.
+fn ask_rattle(args: &[String]) -> Result<ExitCode, String> {
+    let cut = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let mut settings = verify::Settings {
+        bazel: None,
+        targets: Vec::new(),
+        options: args.get(cut + 1..).unwrap_or_default().to_vec(),
+        limit: Duration::from_secs(4 * 3600),
+        fresh: false,
+    };
+    let mut is_run = false;
+    let mut own = Vec::new();
+    let mut rest = args[..cut].iter();
+    while let Some(arg) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .cloned()
+                .ok_or_else(|| format!("'{}' needs a value", visible(arg)))
+        };
+        match arg.as_str() {
+            "--rattle" => {}
+            "--run" => is_run = true,
+            "--bazel" => settings.bazel = Some(value()?.into()),
+            "--minutes" => settings.limit = minutes(&value()?)?,
+            _ => own.push(arg.clone()),
+        }
+    }
+    let mut args = ScanArgs::parse(&own)?;
+    let opts = args.options()?;
+    let path = Path::new(&args.target);
+    if !is_run {
+        emit(&holes::plan(path, &opts)?);
+        return Ok(ExitCode::from(3));
+    }
+    let say = |line: &str| eprint!("{line}");
+    let (found, tried) = holes::run(path, &opts, &settings, args.max.unwrap_or(50), say)?;
+    let color = !args.no_color && std::io::stdout().is_terminal();
+    emit(&match args.format.as_str() {
+        "json" => cheat::json(&found),
+        "pretty" => cheat::text(&found, tried, &args.target, color),
+        _ => return Err("`cheat` prints pretty or json".into()),
+    });
+    Ok(ExitCode::from(u8::from(args.strict && !found.is_empty())))
+}
+
+fn minutes(text: &str) -> Result<Duration, String> {
+    let given = text.parse().ok().filter(|n: &u64| (1..=10_000).contains(n));
+    let minutes = given.ok_or("'--minutes' needs a number from 1 to 10000")?;
+    Ok(Duration::from_secs(minutes * 60))
+}
+
 fn cmd_cheat(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
+        if args
+            .iter()
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--rattle")
+        {
+            return ask_rattle(args);
+        }
         let mut args = ScanArgs::parse(args)?;
         if args.help {
             print_help();
@@ -936,6 +1017,87 @@ fn cmd_mutate(args: &[String]) -> ExitCode {
     })
 }
 
+fn cmd_verify(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        // The rest belongs to Bazel, whatever it looks like.
+        let cut = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        let mut settings = verify::Settings {
+            bazel: None,
+            targets: Vec::new(),
+            options: args.get(cut + 1..).unwrap_or_default().to_vec(),
+            limit: Duration::from_secs(4 * 3600),
+            fresh: false,
+        };
+        let (mut target, mut receipt, mut checked) = (None, None, None);
+        let (mut is_run, mut is_json, mut is_all, mut is_strict) = (false, false, false, false);
+        let mut rest = args[..cut].iter();
+        while let Some(arg) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .cloned()
+                    .ok_or_else(|| format!("'{}' needs a value", visible(arg)))
+            };
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    print_help();
+                    return Ok(ExitCode::SUCCESS);
+                }
+                "--run" => is_run = true,
+                "--fresh" => settings.fresh = true,
+                "--all" => is_all = true,
+                "--strict" => is_strict = true,
+                "--bazel" => settings.bazel = Some(value()?.into()),
+                "--target" => settings.targets.push(value()?),
+                "--receipt" => receipt = Some(value()?),
+                "--check" => checked = Some(value()?),
+                "--minutes" => settings.limit = minutes(&value()?)?,
+                "--format" => match value()?.as_str() {
+                    "json" => is_json = true,
+                    "pretty" => is_json = false,
+                    _ => return Err("`verify` prints pretty or json".into()),
+                },
+                flag if flag.starts_with('-') => {
+                    return Err(format!("unknown option '{}'", visible(flag)));
+                }
+                pos => set_target(&mut target, pos)?,
+            }
+        }
+        let target = target.unwrap_or_else(|| ".".to_string());
+        let path = Path::new(&target);
+        let opts = ScanArgs::parse(&["--".to_string(), target.clone()])?.options()?;
+        if let Some(file) = checked {
+            let text = fs::read_to_string(&file)
+                .map_err(|e| format!("can't read '{}': {e}", visible(&file)))?;
+            let found = verify::check(&text, path, &opts)?;
+            emit(&found.text());
+            return Ok(ExitCode::from(u8::from(!found.is_same())));
+        }
+        if !is_run {
+            emit(&verify::plan(path, &opts, &settings)?);
+            return Ok(ExitCode::from(3));
+        }
+        let found = verify::run(path, &opts, &settings)?;
+        if let Some(file) = &receipt {
+            verify::save(Path::new(file), &found.receipt())?;
+        }
+        emit(&if is_json {
+            found.json() + "\n"
+        } else {
+            found.text(is_all)
+        });
+        let is_fine = if is_strict {
+            found.is_strong()
+        } else {
+            found.is_proved()
+        };
+        Ok(ExitCode::from(u8::from(!is_fine)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn cmd_deps(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
         let mut args = ScanArgs::parse(args)?;
@@ -984,9 +1146,25 @@ fn cmd_comment(args: &[String]) -> ExitCode {
         let mut report = scan_path_with_options(target, &opts).map_err(failed)?;
         digest::group(&mut report);
         let opened = passes::run(target, &opts).map_err(failed)?.opened;
+        let proofs = match &args.receipt {
+            None => output::comment::Proofs::NotAsked,
+            Some(file) => match fs::read_to_string(file) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    output::comment::Proofs::Failed
+                }
+                Err(e) => return Err(format!("can't read '{}': {e}", visible(file))),
+                // For the whole workspace, as `verify` does.
+                Ok(text) => {
+                    let all =
+                        ScanArgs::parse(&["--".to_string(), args.target.clone()])?.options()?;
+                    output::comment::Proofs::Checked(verify::check(&text, target, &all)?)
+                }
+            },
+        };
         emit(&output::comment::render(
             &report,
             &opened.unwrap_or_default(),
+            &proofs,
             args.links.as_deref(),
         ));
         Ok(())
@@ -1020,12 +1198,13 @@ fn cmd_explain(args: &[String]) -> ExitCode {
 fn explain(id: &str) -> Option<String> {
     let r = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id))?;
     Some(format!(
-        "{} {} ({}, {})\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: {RULES_URL}{}/\n",
+        "{} {} ({}, {})\n\n{}\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: {RULES_URL}{}/\n",
         r.id,
         r.title,
         r.severity.as_str(),
         r.category.as_str(),
         r.summary,
+        sure::explain(r.id),
         r.remediation,
         r.threat_model_ref,
         r.id.to_lowercase()
@@ -1097,11 +1276,19 @@ fn cmd_badge(args: &[String]) -> ExitCode {
 fn cmd_label(args: &[String]) -> ExitCode {
     let mut target = None;
     let mut name = None;
+    let mut receipt = None;
     let mut is_svg = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--svg" => is_svg = true,
+            "--receipt" => match rest.next() {
+                Some(file) => receipt = Some(file.clone()),
+                None => {
+                    eprintln!("error: '--receipt' needs a file");
+                    return ExitCode::from(2);
+                }
+            },
             "--name" => match rest.next() {
                 Some(given) => name = Some(given.clone()),
                 None => {
@@ -1130,9 +1317,18 @@ fn cmd_label(args: &[String]) -> ExitCode {
                 let compiler = label::compiler(path, &opts)?;
                 Ok((scan_path_with_options(path, &opts)?, compiler))
             };
-            read().map_err(|e| visible(&e.to_string()))
+            let claim = match &receipt {
+                Some(file) => {
+                    let text = fs::read_to_string(file)
+                        .map_err(|e| format!("can't read '{}': {e}", visible(file)))?;
+                    Some(verify::check(&text, path, &opts)?.claim())
+                }
+                None => None,
+            };
+            let (report, compiler) = read().map_err(|e| visible(&e.to_string()))?;
+            Ok((report, compiler, claim))
         });
-    let (report, compiler) = match found {
+    let (report, compiler, claim) = match found {
         Ok(found) => found,
         Err(e) => {
             eprintln!("error: {e}");
@@ -1147,9 +1343,9 @@ fn cmd_label(args: &[String]) -> ExitCode {
     });
     let (name, compiler) = (visible(&name), visible(&compiler));
     if is_svg {
-        print!("{}", label::svg(&report, &name, &compiler));
+        print!("{}", label::svg(&report, &name, &compiler, claim.as_ref()));
     } else {
-        print!("{}", label::text(&report, &name, &compiler));
+        print!("{}", label::text(&report, &name, &compiler, claim.as_ref()));
     }
     ExitCode::SUCCESS
 }
@@ -1203,7 +1399,11 @@ COMMANDS:
                      --max N commits (default 2000), --all for unclear rewrites
     cheat [PATH]     Write wrong code that a contract would still accept. With
                      --prove, AnTT proves that it does. --strict exits 1 if
-                     there is any
+                     there is any. With --rattle, Rattle itself builds the wrong
+                     code with its proofs, in a copy of the project. Without --run
+                     too, it only shows what it would build. --max N functions
+                     (default 50), --bazel PATH, --minutes N, and options for
+                     Bazel after --
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
@@ -1215,6 +1415,13 @@ COMMANDS:
     prove [PATH]     Have AnTT prove what contracts say of every input. With
                      --diff REF, that a rewritten contract isn't weaker.
                      Needs AnTT: --antt PATH, or $ANTT, or antt on the PATH
+    verify [PATH]    Have Rattle build it with its proofs, and say of each function
+                     if it is proved and if its contract says enough. Without
+                     --run, it only shows what it would build. --receipt FILE
+                     writes down the result, and --check FILE compares one with
+                     the files. --target //a:b, --bazel PATH, --minutes N,
+                     --strict also fails on a weak contract, and --fresh takes
+                     no proof from a cache. Options for Bazel go after --
     mutate [PATH] -- COMMAND
                      Make small mistakes in a copy of the code, and show the ones
                      that COMMAND, such as your build, still accepts.
@@ -1225,7 +1432,8 @@ COMMANDS:
                      local paths and what Bazel fetched (--external DIR).
                      --map FILE draws it all as one page
     comment [PATH]   Print what a change does, as Markdown for its pull request.
-                     Needs --diff REF. --links URL makes the places links
+                     Needs --diff REF. --links URL makes the places links,
+                     and --receipt FILE adds what `verify` proved
     badge [PATH]     Print a Markdown badge that links to a check of the
                      repository in the browser (or --svg)
     label [PATH]     The proof facts of a project on one card: contracts, axioms,

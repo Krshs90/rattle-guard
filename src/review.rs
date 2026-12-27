@@ -10,8 +10,8 @@ use std::path::Path;
 use crate::lexer::{clean_rt, is_ident_char, parse_fns, LineIndex};
 use crate::output::text::visible;
 use crate::scanner::{
-    constants, file_is_total, read_text_lossy, scan_path_with_options, source_files,
-    spec_definitions, ScanOptions,
+    constants, file_is_total, foreign_blocks, read_text_lossy, scan_path_with_options,
+    source_files, spec_definitions, ScanOptions,
 };
 
 /// What makes a build rest on something unproved.
@@ -41,6 +41,8 @@ pub struct Contract {
     cites: BTreeSet<String>,
     /// Its types and clauses, and each definition that they cite, however deep.
     pub says: String,
+    /// Whether it is about code in another language, which no proof covers.
+    pub is_foreign: bool,
 }
 
 /// The contracts of a folder, the definitions that they may cite, and the
@@ -79,17 +81,21 @@ fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
                 .or_default()
                 .push((format!("{rel}:{line}"), text));
         }
-        let clean = clean_rt(&raw);
+        let clean = clean_rt(&crate::macros::text(&raw));
         let chars: Vec<char> = clean.chars().collect();
         let lines = LineIndex::new(&chars);
         let raw_lines: Vec<&str> = raw.lines().collect();
         let all_total = file_is_total(&clean);
+        let foreign = foreign_blocks(&chars, &raw);
         for decl in parse_fns(&chars) {
-            if !decl.is_pub && decl.name != "main" {
+            let is_foreign = foreign
+                .iter()
+                .any(|(a, b)| *a < decl.offset && decl.offset < *b);
+            if !decl.is_pub && decl.name != "main" && !is_foreign {
                 continue;
             }
             let line = lines.locate(decl.offset).0;
-            if decl.clauses.is_empty() {
+            if decl.clauses.is_empty() && !is_foreign {
                 out.silent.push(format!("{rel}:{line}  {}", decl.name));
                 continue;
             }
@@ -109,7 +115,8 @@ fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
             let params: Vec<&str> = decl.params.split_whitespace().collect();
             out.contracts.push(Contract {
                 says: format!(
-                    "{marks} {is_total} {}({}) -> {}\n{}\n",
+                    "{marks}{} {is_total} {}({}) -> {}\n{}\n",
+                    if is_foreign { " foreign" } else { "" },
                     decl.name,
                     params.join(" "),
                     decl.return_type.as_deref().unwrap_or("()"),
@@ -121,6 +128,7 @@ fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
                 head: raw_lines.get(line - 1).unwrap_or(&"").trim().to_string(),
                 name: decl.name,
                 clauses,
+                is_foreign,
             });
         }
     }
@@ -175,7 +183,17 @@ pub fn render(target: &Path, opts: &ScanOptions) -> io::Result<String> {
         let _ = writeln!(
             contracts,
             "  {}",
-            visible(&format!("{}:{}  {}", c.file, c.line, c.name))
+            visible(&format!(
+                "{}:{}  {}{}",
+                c.file,
+                c.line,
+                c.name,
+                if c.is_foreign {
+                    "  (foreign: Rattle takes this on trust)"
+                } else {
+                    ""
+                }
+            ))
         );
         for clause in &c.clauses {
             let _ = writeln!(contracts, "      {}", visible(clause));

@@ -59,7 +59,7 @@ Instead of shaming early prototypes (Rattle is only 5 days old!), here are the h
 
 ## Methodology & Caveats
 
-- **Static analysis only:** `rattle-guard` reads `.rt`, `.antt`, `BUILD.bazel`/`*.bzl`, and `*.verdict.axioms` files directly and does **not** run AnTT or compile Rattle code.
+- **A scan of the files:** for this report, `rattle-guard` reads `.rt`, `.antt`, `BUILD.bazel`/`*.bzl`, and `*.verdict.axioms` files directly and does **not** run AnTT or compile Rattle code.
 - **Early ecosystem context:** Rattle launched on December 17, 2026 as an unmaintained research preview. Many community repos are active experiments, emulators, OS kernels, or FFI wrappers where `unsafe` or `proved = False` is temporarily expected during prototyping.
 - **Reproduce on your own repo:**
   ```bash

@@ -237,6 +237,21 @@ async function activate(context) {
       await context.workspaceState.update("mutateCommand", command);
       await runProgram("Test proofs with mistakes", at.folder, ["mutate", ".", "--only", at.path, "--", ...words]);
     }),
+    vscode.commands.registerCommand("rattleGuard.verify", async () => {
+      const at = current();
+      if (!at) return;
+      const options = await vscode.window.showInputBox({
+        title: "Run the Proofs, and Say What They Prove",
+        prompt: "This runs the project's own build with Bazel, which can take an hour the first time. Options for Bazel, if it needs any:",
+        placeHolder: "--override_module=rattle=/path/to/rattle",
+        value: context.workspaceState.get("verifyOptions", ""),
+        ignoreFocusOut: true,
+      });
+      if (options === undefined) return;
+      await context.workspaceState.update("verifyOptions", options);
+      const crate = engine.crateOf(at.path).replace(/\/$/, "") || ".";
+      await runProgram("Run the proofs", at.folder, ["verify", crate, "--run", "--", ...engine.wordsOf(options)]);
+    }),
     vscode.commands.registerCommand("rattleGuard.openLab", (line) => {
       const editor = vscode.window.activeTextEditor;
       const contract = editor && engine.contractAt(editor.document.getText(), line ?? editor.selection.active.line + 1);

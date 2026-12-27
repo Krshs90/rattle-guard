@@ -16,8 +16,8 @@ RUN set -eu; mkdir /tools; cd /tools; \
     get rattle-audit dhruvildarji/rattle-audit 4306e18bbd37bfb8b3f653facd9526126a10e77d; \
     get rattle-specguard DevModee/rattle-specguard d585cda62c8536f6a92def548880442794efaa92; \
     get rattlekit ohernandezdev/rattlekit 0b2aad46ce55fd175fe705db236d9339a30795b7; \
-    get codeql-rattle flisk-sh/codeql-rattle 0c4402397e8ed0495f8ac41a80506916f012f191; \
-    get charmer Tracework1/Charmer a61e0b97eb8372faa3909a24198ba7b12ac36d50; \
+    get codeql-rattle flisk-sh/codeql-rattle 6c8f8135af622a68ac78f5f28968feb27876c065; \
+    get charmer Tracework1/Charmer 88b6329b400fb6df67591db655b48407016676e8; \
     get rattle-warden davesanvil/rattle-warden 82d2f07f07330d490b38d936411bd6a6456687fe; \
     get rattle-diff MacHatter1/rattle-diff c6c2f359d8ae45e2239a5cb31ac986466fabf303; \
     get proofread web3wikis/proofread 0447898a5794d46c4b7423a389434bc2f41f7750; \

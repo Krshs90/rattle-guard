@@ -44,6 +44,61 @@ jobs:
             bazel build --override_module=rattle="$RATTLE_WORKSPACE" //:score | tee mutate.txt
           { echo '```'; cat mutate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+  wrong:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - uses: CS21B043/setup-rattle@0f790c421bc7aa635cd3db409cca551f849e0fa5 # v1.0.3
+      - name: Prove a max that always returns 255
+        run: |
+          cargo build --release --locked
+          cp -r examples/proved_and_wrong "$RUNNER_TEMP/wrong"
+          target/release/rattle-guard verify "$RUNNER_TEMP/wrong" --run --receipt receipt.json \
+            -- --override_module=rattle="$RATTLE_WORKSPACE" | tee verify.txt
+          { echo '```text'; cat verify.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -q "1 proved with one answer, 1 proved but weak" verify.txt
+      # A check that can't fail shows nothing. This `min` returns the larger one.
+      - name: Break the code, and expect no proof
+        run: |
+          set -o pipefail
+          sed -i 's/if a < b { a } else { b }/if a < b { b } else { a }/' "$RUNNER_TEMP/wrong/src/lib.rt"
+          grep -q 'if a < b { b } else { a }' "$RUNNER_TEMP/wrong/src/lib.rt"
+          if target/release/rattle-guard verify "$RUNNER_TEMP/wrong" --run \
+            -- --override_module=rattle="$RATTLE_WORKSPACE" | tee broken.txt; then
+            echo "::error::wrong code got a proof"
+            exit 1
+          fi
+          grep -q "0 proved with one answer, 0 proved but weak, 0 proved and not worked out, 2 not proved" broken.txt
+      # Rattle proves code that empties the account, and has to refuse the control beside it.
+      - name: Have Rattle prove the wrong code that a contract lets through
+        run: |
+          cp -r examples/empties_the_account "$RUNNER_TEMP/account"
+          target/release/rattle-guard cheat "$RUNNER_TEMP/account" --rattle --run \
+            -- --override_module=rattle="$RATTLE_WORKSPACE" | tee cheat.txt
+          { echo '```text'; cat cheat.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -q "Rattle built this, with a proof that it meets the contract" cheat.txt
+
+  # Rattle proves the wrong code of each golden case, and refuses it under the better contract.
+  golden:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - uses: CS21B043/setup-rattle@0f790c421bc7aa635cd3db409cca551f849e0fa5 # v1.0.3
+      - name: Confirm every label of the golden set
+        run: |
+          set -o pipefail
+          python3 -u scripts/golden.py --rattle -- --override_module=rattle="$RATTLE_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+
   antt:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

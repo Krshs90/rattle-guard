@@ -2,7 +2,7 @@
 
 A contract isn't the only thing that a change can weaken. It can also stop the proof from running, take the test out of CI, or build with another compiler. This page is about those changes. [The comparison](comparison.md) is about contracts.
 
-A script makes one small change to a file of a public project, and rattle-guard 0.12.0 looks at the diff. It drew from 430 projects.
+A script makes one small change to a file of a public project, and rattle-guard 0.13.0 looks at the diff. It drew from 430 projects.
 
 - **865 of 867** changes that weaken the check are noticed.
 - **0 of 579** harmless changes get a finding.

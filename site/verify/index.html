@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Run Rattle proofs, and see what they prove</title>
+  <meta name="description" content="rattle-guard verify runs a Rattle project&#x27;s proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/verify/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="Run Rattle proofs, and see what they prove" />
+  <meta property="og:description" content="rattle-guard verify runs a Rattle project&#x27;s proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/verify/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../">rattle-guard</a> <span aria-hidden="true">/</span>
+      Verify
+    </nav>
+    <article class="doc-page rule-body">
+      <h1 id="run-the-proofs-and-see-what-they-prove">Run the proofs, and see what they prove</h1>
+      <p><code>rattle-guard verify</code> has Rattle check a project's proofs, and says of each public function what that is worth. Rattle and AnTT do the proving. rattle-guard makes sure that they did, and reads the contracts beside it.</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard verify .                          # what it would run. Nothing runs yet
+rattle-guard verify . --run                    # run it
+rattle-guard verify . --run -- --jobs=2        # what comes after -- goes to Bazel</code></pre>
+      <h2 id="why-a-green-build-isnt-enough">Why a green build isn't enough</h2>
+      <p>This <code>max</code> always returns 255, and <a href="https://github.com/Krshs90/rattle-guard/tree/main/examples/proved_and_wrong">Rattle proves it</a>:</p>
+      <pre class="rule-code" tabindex="0"><code>pub fn max(a: u8, b: u8) -&gt; u8
+    ensures { (result ≥ a) × (result ≥ b) }
+{
+    255
+}</code></pre>
+      <p>The proof is right, and the contract isn't what anyone meant. <code>verify</code> puts both in one answer:</p>
+      <img src="../verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." loading="lazy" />
+      <pre class="rule-code" tabindex="0"><code>What Rattle and AnTT proved
+
+  //:numbers  library, proved
+
+Proved, but the contract is weak
+  max  src/lib.rt:4
+      RG055: By its name, `max(1, 2)` is 2, and this contract also lets it return 3. Code that is wrong can have this proof.
+
+Proved, and one answer fits
+  min  src/lib.rt:11
+
+1 proved with one answer, 1 proved but weak, 0 proved and not worked out, 0 not proved
+Compiler: sha256 f33002fbf311…, the same as others built from Rattle 3237c14</code></pre>
+      <h2 id="what-it-says-of-each-function">What it says of each function</h2>
+      <div class="doc-table" tabindex="0"><table><thead><tr><th>Group</th><th>What it means</th></tr></thead><tbody><tr><td>Proved, and one answer fits</td><td>Rattle checked the proof. For each small input tried, the contract allows one answer.</td></tr><tr><td>Proved, but the contract is weak</td><td>Rattle checked the proof, and wrong code could have it too.</td></tr><tr><td>Proved, and this can't tell how much the contract says</td><td>Rattle checked the proof, and a person has to read the contract.</td></tr><tr><td>Not proved</td><td>The build failed, left the proofs out, or never asked for them.</td></tr></tbody></table></div>
+      <p>It exits with 0 if everything here is proved, 1 if not, 2 if it couldn't run, and 3 if you left out <code>--run</code>. With <code>--strict</code>, a weak contract is a 1 too.</p>
+      <h2 id="what-it-checks-about-the-build">What it checks about the build</h2>
+      <p>A project's own settings can make a build pass without a proof. So <code>verify</code></p>
+      <ul><li>sets the options that decide whether proofs run, after those in <code>.bazelrc</code>,</li><li>asks Bazel which steps the rules really made, and doesn't go by what a build file seems to say,</li><li>skips a <code>tools/bazel</code> script, which would run in place of Bazel,</li><li>turns remote caches off, and says when a result came from a cache on this machine (<code>--fresh</code> runs all of it again),</li><li>hashes the compiler, and says if it is one that several people have built from Rattle's sources,</li><li>says when a rule comes from somewhere else than Rattle,</li><li>lists each axiom behind a program's verdict, and</li><li>hashes every file before and after, so that nothing changes while it runs.</li></ul>
+      <h2 id="is-it-safe-to-run">Is it safe to run?</h2>
+      <p><strong>Only for a project that you trust, or in a container.</strong> A Bazel build runs programs that the project picks, as you. That goes for every Rattle build, and is why <code>verify</code> shows what it would do first. Bazel gets only the environment variables that it needs, so a token in your shell stays there. <code>--minutes 30</code> stops a build that takes longer.</p>
+      <p>Everything else in rattle-guard, apart from <code>mutate</code>, only reads files.</p>
+      <h2 id="a-receipt">A receipt</h2>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard verify . --run --receipt proof.json    # write down what was proved
+rattle-guard verify . --check proof.json            # are these still the same files?
+rattle-guard label . --receipt proof.json --svg     # put it on the card of proof facts</code></pre>
+      <p>The receipt has the commit, the compiler's SHA-256, each target with its result and axioms, each function with a hash of its contract, and the SHA-256 of each file. Checking it takes a moment and builds nothing.</p>
+      <p><strong>It is a claim and not a proof.</strong> Anyone can write such a file. It says what somebody ran, so that you can run the same and compare.</p>
+      <h2 id="in-ci">In CI</h2>
+      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.13.0
+        with:
+          verify: true
+          verify-options: --override_module=rattle=/path/to/rattle</code></pre>
+      <p>It needs Bazel and Rattle in the job. The result is in the job's summary, with <code>comment: true</code> also in the comment on the pull request, and the receipt in <code>rattle-guard.receipt.json</code>. A program that uses the standard library needs about 16 GB of memory for its first proof.</p>
+      <h2 id="what-it-needs">What it needs</h2>
+      <p>x86-64 Linux, since Rattle runs only there, with <a href="https://github.com/anthropics/rattle/blob/main/rattle/README.md">Rattle set up</a>, Bazel or Bazelisk, and a <code>MODULE.bazel</code>. The rest of rattle-guard runs on macOS and Windows too. For a library, Rattle runs some checks only once a program uses it, and <code>verify</code> says so.</p>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

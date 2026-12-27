@@ -1,0 +1,29 @@
+name: False alarm
+description: rattle-guard flagged something that is fine
+labels: ["false alarm"]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Which rule?
+      placeholder: "RG031"
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The code that it flagged, or a link to the line
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it fine?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "The output of rattle-guard --version"

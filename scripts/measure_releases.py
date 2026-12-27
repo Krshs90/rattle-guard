@@ -74,7 +74,7 @@ def measure(program: str, root: Path, crates: dict[str, list[tuple[int, dict]]])
 
 def main() -> None:
     root, given = Path(sys.argv[1]).resolve(), json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-    lock = json.loads((ROOT / "accuracy/held-out-2.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / f"accuracy/{given['seed']}.json").read_text(encoding="utf-8"))
     assert given["sha256"] == lock["sha256"], "these aren't the held-out changes"
     left_out = {c["case"] for c in lock["left_out"]}
     crates = collections.defaultdict(list)
@@ -89,14 +89,15 @@ def main() -> None:
         noticed, failed = measure(str(Path(program).resolve()), root, crates)
         kinds = collections.Counter(kept[i]["kind"] for i, hit in noticed.items() if hit != kept[i]["weaker"])
         row = {"version": version, "caught": sum(noticed[i] for i, c in kept.items() if c["weaker"]),
-               "false": sum(noticed[i] for i, c in kept.items() if not c["weaker"]), "failed": failed, "wrong": dict(sorted(kinds.items()))}
+               "false": sum(noticed[i] for i, c in kept.items() if not c["weaker"]), "failed": failed, "wrong": dict(sorted(kinds.items())),
+               "wrong_cases": sorted(i for i, hit in noticed.items() if hit != kept[i]["weaker"])}
         print(row["version"], row["caught"], row["false"], failed, flush=True)
         return row
 
     with ThreadPoolExecutor(2) as pool:
         rows = list(pool.map(one, sys.argv[3:]))
     # The releases that this run leaves out keep what an earlier one found.
-    path = ROOT / "accuracy/releases.json"
+    path = ROOT / ("accuracy/releases.json" if given["seed"] == "held-out-2" else f"accuracy/releases-{given['seed']}.json")
     known = json.loads(path.read_text(encoding="utf-8"))["releases"] if path.exists() else []
     rows += [r for r in known if r["version"] not in {row["version"] for row in rows}]
     rows.sort(key=lambda r: [int(n) for n in r["version"].split(".")], reverse=True)

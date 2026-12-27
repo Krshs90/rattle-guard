@@ -12,9 +12,10 @@ A [Rattle](https://github.com/anthropics/rattle) proof shows that code meets its
 
 For all of this it needs no other program and runs nothing. It sends nothing anywhere, except that a click opens the lab with your contract in the link, after `#`, which browsers don't send to a server.
 
-It doesn't run proofs, and its answers come from trying small inputs. For more, run one of these from the Command Palette. Both need the [`rattle-guard`](https://github.com/Krshs90/rattle-guard#install) program, and a folder that you trust:
+It doesn't run proofs, and its answers come from trying small inputs. For more, run one of these from the Command Palette. All three need the [`rattle-guard`](https://github.com/Krshs90/rattle-guard#install) program, and a folder that you trust:
 
 - **Prove This Crate's Contracts with AnTT** covers every input. It also needs AnTT.
+- **Run the Proofs, and Say What They Prove** has Rattle check the crate with Bazel, and says which proved functions wrong code could stand in for. It runs the project's own build, which can take an hour the first time.
 - **Test This File's Proofs with Mistakes** puts small mistakes in a copy of your code and runs your build on each, to show the ones that it accepts.
 
 ## Settings

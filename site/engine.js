@@ -1,7 +1,11 @@
+import { checkC } from "./cdecl.js";
+import { checkIntent } from "./intent.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
+import { withMacros } from "./macros.js";
+import { LEVELS } from "./sure.js";
 
-export const TOOL_VERSION = "0.12.0";
+export const TOOL_VERSION = "0.13.0";
 
 export const RULES = [
   {
@@ -388,6 +392,54 @@ export const RULES = [
     summary: "Compared against the `--diff` base ref, `bazel build //...` no longer builds or tests a target that it used to: it is gone, or skipped by the tag `manual`, a platform that nothing fits, `.bazelignore` or an option in `.bazelrc`.",
     remediation: "Let the build see the target again, or give it a CI step of its own that names it. Nothing says that a proof fails if no build asks for it.",
   },
+  {
+    id: "RG051",
+    title: "CI That Checks No Proof",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "A CI workflow, a Makefile or a script builds Rattle code only with its proofs turned off, or lets the build pass whatever it finds, so nobody would notice a broken proof.",
+    remediation: "Add a build or a test without that flag, such as `bazel test //...`. A quick build without proofs beside it is fine.",
+  },
+  {
+    id: "RG052",
+    title: "Foreign Contract Changed",
+    severity: "high",
+    category: "Axiom Boundary",
+    summary: "Compared against the `--diff` base ref, the declaration of a foreign function is new or says something else. Rattle takes it as an axiom, so no proof fails if it is wrong.",
+    remediation: "Read the foreign code beside its declaration, and have a person approve it. `rattle-guard review --approve` keeps a list of what somebody has read.",
+  },
+  {
+    id: "RG053",
+    title: "Can Run Out of Stack",
+    severity: "medium",
+    category: "Proof Hygiene",
+    summary: "A function calls itself once for each step of its input, or puts an array of 1 MiB or more on the stack. Rattle's theorems let a program stop when the stack runs out, so a proof doesn't rule that out.",
+    remediation: "Use a loop, or halve the input instead of taking one off. Put a large buffer in a `Vec` or a static.",
+  },
+  {
+    id: "RG054",
+    title: "Known Compiler Trap",
+    severity: "medium",
+    category: "Proof Hygiene",
+    summary: "This line does something else than it says, by Rattle's own list of what its front end gets wrong, or it replaces a macro such as `assert!`. A verdict is about the code that runs, not about what a reader sees.",
+    remediation: "Write it in the plain way: import a derive under its own name, give your macro a name of its own, and leave `DerefMove` and `__test_` names to Rattle.",
+  },
+  {
+    id: "RG055",
+    title: "Contract Against the Name or Comment",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "The contract refuses the answer that the function's name or the example in its comment gives, or also accepts another, or the comment promises more than it. A proof shows that the code meets the contract, and not that the contract is what you meant.",
+    remediation: "Decide which of the two is right. If the name is, say it in the contract, such as `result ≡ max a b`, or for a sort, that the items are the same ones.",
+  },
+  {
+    id: "RG056",
+    title: "C Declares It Another Way",
+    severity: "high",
+    category: "Axiom Boundary",
+    summary: "A foreign function takes or gives something else here than in the project's own C files: another number of values, another size, or a number in place of a pointer. The two link without a word, and the proof assumes what Rattle was told.",
+    remediation: "Make the two the same. For a slice, C has to take a pointer and a `size_t`. `int` is `i32`, and `long` is `i64`.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
@@ -396,6 +448,14 @@ const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
 const UNREAD = "RG038";
 
 const RULE_MAP = new Map(RULES.map((r) => [r.id, r]));
+// How far to trust a finding of this rule, which isn't how bad it is.
+export const sureOf = (rule) => LEVELS[rule]?.[0] ?? "sure";
+export const SURE_MEANS = {
+  sure: "What this says is there in the text. Whether it matters is for you to judge.",
+  likely: "This goes by what the contract means, which a scan can read wrong.",
+  check: "This depends on something that a scan can't read, so look before you act on it.",
+};
+const SURE_ORDER = { sure: 2, likely: 1, check: 0 };
 const SEV_ORDER = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 const SEV_PENALTY = { critical: 25, high: 12, medium: 5, low: 2, info: 0 };
 const MAX_MEDIUM_PENALTY = 30;
@@ -403,7 +463,7 @@ const MAX_LOW_PENALTY = 10;
 
 // This file mirrors `src/lexer.rs`, `src/expr.rs` and `src/scanner.rs`.
 // `node scripts/check_parity.mjs` fails if the two engines disagree.
-function isIdentChar(ch) {
+export function isIdentChar(ch) {
   if (ch === undefined) return false;
   const c = ch.codePointAt(0);
   if (c < 128) {
@@ -423,6 +483,8 @@ export function isSpace(ch) {
   if (c < 128) return c === 32 || (c >= 9 && c <= 13);
   return SPACE_CHAR.test(ch);
 }
+const trimStart = (s) => s.replace(/^\p{White_Space}+/u, "");
+
 export function trim(s) {
   let start = 0;
   let end = s.length;
@@ -1590,6 +1652,10 @@ function disguisedVariable(body) {
   return null;
 }
 
+const hasMark = (raw, marks) => splitLines(Array.from(cleanRt(raw)).join("")).some((l) => marks.some((m) => trim(l).startsWith(m)));
+export const isTotalFile = (raw) => hasMark(raw, ["#![total]"]);
+export const neverPanics = (raw) => hasMark(raw, ["#![total]", "#![never_panics]"]);
+
 // A `spec` of this form takes the place of the crate's `#![total]`.
 const specIsPartial = (decl) => decl.clauses.some(({ keyword, body }) =>
   keyword === "spec" && findWord(body, "partial") !== -1 && trim(body).endsWith("requires run ensures"));
@@ -1762,6 +1828,65 @@ function variantOfReference(decl, body) {
   return `${ctor} ${arg.replace(/^[(),]+|[(),]+$/g, "")}`;
 }
 
+// Parameters without the types of functions among them. What a callback takes isn't
+// what this takes.
+function withoutFunctions(params) {
+  let out = "";
+  let rest = params;
+  for (;;) {
+    const at = rest.indexOf("fn(");
+    if (at === -1) return out + rest;
+    out += rest.slice(0, at);
+    let depth = 0;
+    let end = at + 2;
+    for (; end < rest.length; end += 1) {
+      if (rest[end] === "(") depth += 1;
+      else if (rest[end] === ")") depth -= 1;
+      if (depth === 0) break;
+    }
+    rest = rest.slice(end + 1);
+  }
+}
+
+const LENGTHS = ["len", "length", "size", "count", "n", "nbytes", "nbyte", "bytes", "num", "cap"];
+const NUMBERS = ["usize", "u32", "u64", "i32", "i64", "size_t", "c_int"];
+
+// The length of a raw buffer that no clause mentions, for a foreign function that
+// has some. A pointer without a length says nothing of how far the code may go.
+function looseLength(decl) {
+  const params = splitTopLevelCommas(decl.params).filter((p) => p.includes(":"))
+    .map((p) => [trim(p.slice(0, p.indexOf(":"))), trim(p.slice(p.indexOf(":") + 1))]);
+  const buffer = params.find(([, type]) => type.startsWith("*mut ") || type.startsWith("*const "))?.[0];
+  const length = params.find(([name, type]) => LENGTHS.includes(name.split("_").pop()) && NUMBERS.includes(type))?.[0];
+  if (buffer === undefined || length === undefined) return null;
+  const isNamed = (name) => decl.clauses.some((c) => findWord(c.body, name) !== -1);
+  return isNamed(buffer) && !isNamed(length) ? [buffer, length] : null;
+}
+
+// The names of a file's constants.
+function constantNames(clean) {
+  const out = new Set();
+  for (const line of clean.split("\n")) {
+    const at = findWord(line, "const");
+    const colon = at === -1 ? -1 : line.indexOf(":", at + 5);
+    const name = colon === -1 ? "" : trim(line.slice(at + 5, colon));
+    if (name && Array.from(name).every(isIdentChar)) out.add(name);
+  }
+  return out;
+}
+
+// The name of a constant of this file in a pattern, where it is only a new
+// variable, and whether that case uses it.
+function constantInPattern(constants, body) {
+  for (const [isLet, pattern, from] of clausePatterns(body)) {
+    // After a colon there is a type, as in `let n : ℕ = ..`.
+    const words = pattern.split(":")[0].split(/[^\p{Alphabetic}\p{N}_.-]/u);
+    const name = words.find((w) => w !== "_" && constants.has(w));
+    if (name !== undefined) return [name, isLet || findWord(armOf(body.slice(from)), name) !== -1];
+  }
+  return null;
+}
+
 function misleadingPattern(body) {
   const words = wordsOf(body.replace(/[(),]/g, " "));
   for (let i = 0; i + 1 < words.length; i += 1) {
@@ -1779,6 +1904,139 @@ function misleadingPattern(body) {
 function lower(findings) {
   const last = findings.at(-1);
   if (SEV_ORDER[last.severity] > SEV_ORDER.low) last.severity = "low";
+}
+
+// Words for a number that is there to stop a recursion.
+const BOUNDS = ["depth", "level", "fuel", "limit", "height", "budget", "gas", "left", "tries", "retries"];
+
+// Whether what is given is one smaller, and isn't a limit that counts down.
+function isOneLess(given) {
+  if (given.endsWith("[1..]")) return true;
+  const inner = given.replace(/\)+$/, "");
+  if (!inner.endsWith("-1")) return false;
+  const name = inner.toLowerCase();
+  return !BOUNDS.some((b) => name.includes(b));
+}
+
+// Where a function calls itself, only once, for an input that is one smaller, so
+// that it needs a frame for each step: `f(n - 1)` or `f(&items[1..])`. One that
+// calls itself twice for each step is a tree, and those aren't deep.
+function deepRecursion(chars, decl) {
+  if (chars[decl.headerEnd] !== "{") return -1;
+  let depth = 0;
+  let end = decl.headerEnd;
+  for (; end < chars.length; end += 1) {
+    if (chars[end] === "{") depth += 1;
+    else if (chars[end] === "}") depth -= 1;
+    if (depth <= 0) break;
+  }
+  const name = Array.from(decl.name);
+  let at = decl.headerEnd + 1;
+  let found = -1;
+  let calls = 0;
+  while (at + name.length < end) {
+    const isCall = name.every((c, k) => chars[at + k] === c) && chars[at + name.length] === "("
+      && !isIdentChar(chars[at - 1]) && chars[at - 1] !== "." && chars[at - 1] !== ":";
+    if (!isCall) {
+      at += 1;
+      continue;
+    }
+    const from = at + name.length + 1;
+    let open = 1;
+    let to = from;
+    while (to < end && open > 0) {
+      if (chars[to] === "(") open += 1;
+      else if (chars[to] === ")") open -= 1;
+      to += 1;
+    }
+    const given = chars.slice(from, Math.max(to, from + 1) - 1).filter((c) => trim(c) !== "").join("");
+    calls += 1;
+    if (given.split(",").some(isOneLess)) found = at;
+    at = from;
+  }
+  return calls === 1 ? found : -1;
+}
+
+const DERIVES = ["Clone", "Copy", "Debug", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "Default"];
+
+// Macros that a reader takes for the library's, and that stop a program.
+const CHECKS = ["assert", "assert_eq", "assert_ne", "panic", "unreachable", "todo", "unimplemented", "prove"];
+
+// `Clone as Debug`, as [what it is, what it is called].
+function renamedDerive(line) {
+  if (!trimStart(line).startsWith("use ") && !line.includes("pub use ")) return null;
+  const parts = line.split(" as ");
+  for (let i = 1; i < parts.length; i += 1) {
+    const is = /[\p{L}\p{N}_]*$/u.exec(parts[i - 1])[0];
+    const called = /^[\p{L}\p{N}_]*/u.exec(parts[i])[0];
+    if (is !== called && DERIVES.includes(is) && DERIVES.includes(called)) return [is, called];
+  }
+  return null;
+}
+
+// Whether the body of a macro stops the program in some way that a reader can see.
+function stops(name, lines, from) {
+  let depth = 0;
+  for (let i = from; i < lines.length; i += 1) {
+    const line = i === from ? lines[i].slice(lines[i].indexOf(name) + name.length) : lines[i];
+    if (["panic", "assert", "abort", "unreachable", "exit("].some((w) => line.includes(w))) return true;
+    for (const c of line) depth += ("{([".includes(c) ? 1 : 0) - ("})]".includes(c) ? 1 : 0);
+    if ((i > from || line.includes("}")) && depth <= 0) return false;
+  }
+  return false;
+}
+
+// What of Rattle's own list of front-end bugs a line shows, with its place.
+function trap(line, lines, at0) {
+  const start = line.length - trimStart(line).length;
+  const renamed = renamedDerive(line);
+  if (renamed) return [start, `\`${renamed[0]}\` is imported as \`${renamed[1]}\`, so a derive of \`${renamed[1]}\` makes a \`${renamed[0]}\`. Rattle runs that without a word.`];
+  if (line.includes(" DerefMove for ") && findWord(line, "impl") !== -1) {
+    return [start, "Only Rattle's library should implement `DerefMove`. For a pointer to a trait of your own, the compiler leaves out calls of it."];
+  }
+  for (const word of ["fn", "static", "const", "mod"]) {
+    const at = findWord(line, word);
+    if (at !== -1 && /^__test_[0-9]/.test(trimStart(line.slice(at + word.length)))) {
+      return [start, "A name such as `__test_0` is what the compiler gives a test, so this one can take the place of a real test."];
+    }
+  }
+  const at = line.indexOf("macro_rules!");
+  if (at === -1) return null;
+  const name = /^[\p{L}\p{N}_]*/u.exec(trimStart(line.slice(at + 12)))[0];
+  return CHECKS.includes(name) && !stops(name, lines, at0) ? [at, `This is another \`${name}!\` than the library's, for all code that it reaches. One that does less makes a check there say nothing.`] : null;
+}
+
+const LARGE_ARRAY = 2 ** 20;
+const SIZES = [["8", 1], ["16", 2], ["32", 4], ["64", 8], ["128", 16], ["size", 8]];
+
+// The place and the bytes of an array on this line that lives on the stack, if it
+// is large.
+function largeArray(line) {
+  const start = findWord(line, "let");
+  if (start === -1) return null;
+  let from = start;
+  for (;;) {
+    const open = line.indexOf("[", from);
+    if (open === -1) return null;
+    from = open + 1;
+    // `vec![..]` is on the heap.
+    if (line[open - 1] === "!") continue;
+    // A pointer to an array is small.
+    if (/(\*const|\*mut|&|&mut)\s*$/.test(line.slice(0, open))) continue;
+    const semi = line.indexOf(";", from);
+    if (semi === -1) continue;
+    const close = line.indexOf("]", semi + 1);
+    if (close === -1) continue;
+    let count = trim(line.slice(semi + 1, close)).replaceAll("_", "");
+    if (count.endsWith("usize")) count = count.slice(0, -5);
+    if (!/^[0-9]{1,15}$/.test(count)) continue;
+    // `[[1, 2]; 3]` has another array in it.
+    if (line.slice(from, semi).includes("]")) continue;
+    const what = trim(line.slice(from, semi));
+    const size = SIZES.find(([e]) => what.endsWith(e) && /[uif]$/.test(what.slice(0, -e.length)))?.[1] ?? 1;
+    const bytes = Number(count) * size;
+    if (bytes >= LARGE_ARRAY) return [open, bytes];
+  }
 }
 
 // Whether a function that gives nothing back panics by a line of its own, or is
@@ -1966,7 +2224,7 @@ function uncheckedBy(file, clean, raw) {
 }
 
 // The text inside each foreign block, as [start, end] offsets.
-function foreignBlocks(chars, raw) {
+export function foreignBlocks(chars, raw) {
   const out = [];
   const text = [...raw];
   for (let i = 0; i < chars.length; i += 1) {
@@ -1989,6 +2247,7 @@ function foreignBlocks(chars, raw) {
 // Folders with one of these words in their name hold code that is wrong on
 // purpose, as a lesson, a benchmark or a check of the checker.
 const WRONG_ON_PURPOSE = [
+  "unsound", "weak",
   "bad", "broken", "buggy", "cheat", "cheats", "counterexample", "counterexamples", "exercise", "exercises", "exploit", "misleading", "mutant", "mutants",
   "refused", "rejected", "vacuous", "vuln",
   "vulnerable", "wrong",
@@ -2004,12 +2263,14 @@ const isTestPath = (file) => file.split("/").some((seg, i, all) =>
   || (i === all.length - 1 && all.slice(0, -1).includes("examples") && isWrongOnPurpose(seg.split(".")[0])));
 
 // Whether a path names a lesson or a task that somebody is meant to finish.
-const TASKS = ["hole", "holes", "lesson", "lessons", "quiz", "starter", "stub", "stubs", "task", "tasks", "violation", "violations"];
+const TASKS = ["hole", "holes", "lesson", "lessons", "quiz", "starter", "stub", "stubs", "task", "tasks", "violation", "violations",
+  "e2e", "experiment", "experiments", "goal", "goals", "puzzle", "puzzles", "research", "scratch", "tutorial", "tutorials"];
 const isTask = (file) => file.replace(/\.[^.]*$/, "").split(/[/_-]/).some((w) => TASKS.includes(w));
 
 // What only counts outside of tests.
 const PROMISES = [
   "fnCount", "pubFnCount", "ensuresCount", "totalCount", "unsafeCount", "externCount", "axiomCount", "holeCount", "unprovedTargets",
+  "promised", "decided",
 ];
 
 // What a test path leaves as serious as elsewhere.
@@ -2098,6 +2359,41 @@ function bazelNames(code) {
   };
 }
 
+// Whether a value for `proved` is `False`, or something that comes out as it.
+function isOff(value) {
+  const plain = value.replace(/^[() ]+|[() ]+$/g, "");
+  return findWord(value, "False") !== -1 || (findWord(value, "not") !== -1 && !/^\s*in /.test(value.slice(findWord(value, "not") + 3)))
+    || ["0", "None", "[]", "{}", '""', "''", "bool(0", "bool("].includes(plain)
+    || ((value.includes("==") || value.includes("!=")) && findWord(value, "True") === -1);
+}
+
+// The values of a key in quotes, as in `{"proved": False}`, with their places.
+function entriesOf(text, key) {
+  const out = [];
+  for (const quote of ['"', "'"]) {
+    const word = `${quote}${key}${quote}`;
+    for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) {
+      const rest = text.slice(at + word.length).trimStart();
+      if (rest.startsWith(":")) out.push([at, trim(/^[^,}\n]*/.exec(rest.slice(1))[0])]);
+    }
+  }
+  return out;
+}
+
+// The lines of a file, from 0. In a `.bazelrc`, a line goes on after a backslash.
+function joined(text, isOptions) {
+  const out = [];
+  let goesOn = false;
+  splitLines(text).forEach((raw, i) => {
+    const next = isOptions && raw.endsWith("\\");
+    const line = next ? raw.slice(0, -1) : raw;
+    if (goesOn && out.length) out.at(-1)[1] = wordsOf(`${out.at(-1)[1]} ${line}`).join(" ");
+    else out.push([i, line]);
+    goesOn = next;
+  });
+  return out;
+}
+
 const isNonemptyList = (value) => value.includes("[") && /["']/.test(value);
 
 // As much of a line as a finding holds. A file can be one line of many megabytes, with
@@ -2138,10 +2434,11 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
   });
 
-  const chars = cleanRt(raw);
+  const chars = cleanRt(withMacros(raw));
   const cleanLines = splitLines(chars.join(""));
+  const constants = constantNames(chars.join(""));
   const locate = lineIndex(chars);
-  const fileIsTotal = cleanLines.some((l) => trim(l).startsWith("#![total]"));
+  const fileIsTotal = cleanLines.some((l) => trim(l).startsWith("#![total]")) || Boolean(specs?.isTotal);
   const decls = parseFns(chars);
   metrics.fnCount += decls.length;
   const fields = readFields(chars);
@@ -2187,6 +2484,12 @@ function analyzeRt(file, raw, specs, metrics, findings) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
       // An arm that uses the name that its pattern binds most often means that one.
       if (rebound?.[1]) findings.at(-1).severity = "low";
+    } else {
+      const [name, isUsed] = constantInPattern(constants, body) ?? [];
+      if (name !== undefined) {
+        push("RG021", line, column, `In a pattern, \`${name}\` isn't the constant of that name. It binds a new variable and matches any value, so this clause may say less than it seems to.`);
+        if (isUsed) lower(findings);
+      }
     }
   }
 
@@ -2227,10 +2530,20 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (endless !== -1) push("RG032", i + 1, endless + 1, "If this runs, it asks for more memory than there can be and never returns. The contract then holds, whatever the answer should have been.");
     // A guard on a counter that can't get that far is no trick, and giving up in
     // one branch is often meant.
+    // Where nothing is promised, this makes no contract true. A `!` is a promise.
+    const here = endless === -1 ? undefined : decls.findLast((d) => locate(d.offset)[0] <= i + 1);
+    const isFree = here !== undefined && !here.clauses.length && here.returnType !== "!";
     const isGuard = guard !== line && /checked_(add|mul)\(/.test(guard) && findWord(guard, "else") !== -1 && !/MAX|!0/.test(line);
     const givesUp = endless !== -1 && (inBranch || line.includes("=> ") || isEndOfBranch(cleanLines, i));
-    if (endless !== -1 && (isGuard || (givesUp && line.includes("out_of_memory")))) {
+    if (endless !== -1 && (isGuard || ((givesUp || isFree) && line.includes("out_of_memory")))) {
       findings.at(-1).severity = "low";
+    }
+    const known = trap(line, cleanLines, i);
+    if (known) push("RG054", i + 1, Array.from(line.slice(0, known[0])).length + 1, known[1]);
+    const large = largeArray(line);
+    if (large) {
+      push("RG053", i + 1, Array.from(line.slice(0, large[0])).length + 1, `This array takes ${Math.floor(large[1] / 2 ** 20)} MiB of the stack, and a proof allows a program to stop when that runs out.`);
+      if (large[1] < 8 * 2 ** 20) findings.at(-1).severity = "low";
     }
     const unchecked = uncheckedBy(file, line, rawLines[i] ?? "");
     if (unchecked === "off") push("RG037", i + 1, 1, "This `cfg` is never true, so nothing checks or proves the item under it.");
@@ -2240,13 +2553,26 @@ function analyzeRt(file, raw, specs, metrics, findings) {
   const foreign = foreignBlocks(chars, raw);
   for (const decl of decls) {
     const [line, column] = locate(decl.offset);
+    const deep = deepRecursion(chars, decl);
+    if (deep !== -1) {
+      push("RG053", line, column, `\`${decl.name}\` calls itself once for each step of its input, on line ${locate(deep)[0]}. A large input can use up the stack, and a proof allows a program to stop there.`);
+      findings.at(-1).severity = "low";
+    }
     if (decl.isConst && decl.isShared && decl.has("requires")) {
       push("RG033", line, column, `\`${decl.name}\` is a \`const fn\`, so its \`requires\` doesn't bind a constant that calls it.`);
     }
     if (!foreign.some(([a, b]) => a < decl.offset && decl.offset < b)) continue;
     const isStarred = decl.clauses.some((c) => chars[c.offset + c.keyword.length] === "*");
-    if (decl.params.includes("*mut ") || decl.params.includes("*const ")) {
+    const params = withoutFunctions(decl.params);
+    if (params.includes("*mut ") || params.includes("*const ")) {
       if (!isStarred && (decl.isSafe || decl.clauses.length > 0)) push("RG036", line, column, `Foreign function \`${decl.name}\` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there.`);
+      else {
+        const loose = looseLength(decl);
+        if (loose) {
+          push("RG036", line, column, `Foreign function \`${decl.name}\` has a contract about \`${loose[0]}\` that never mentions \`${loose[1]}\`, so nothing says how far it may go.`);
+          findings.at(-1).severity = "medium";
+        }
+      }
     } else if (decl.isSafe && decl.clauses.length === 0) {
       push("RG036", line, column, `Foreign function \`${decl.name}\` is \`safe\` with no contract, so Rattle assumes that any call to it is safe.`);
       // With numbers and references alone, that is mostly true.
@@ -2386,6 +2712,7 @@ const FREE = ["name", "proved", "o3", "visibility", "tags", "testonly", "size", 
 const namesATest = (name) => name.split(/[^A-Za-z0-9]/).some((word) => word === "test" || word === "tests");
 
 const FOR_SHOW = [
+  "trial", "trials",
   "bench", "benches", "benchmark", "benchmarks", "corpus", "demo", "demos", "example", "examples", "experiment", "experimental",
   "experiments", "fixture", "fixtures", "fuzz", "harness", "interop", "parity", "probe", "probes", "smoke",
 ];
@@ -2479,7 +2806,7 @@ function linesOf(code) {
 }
 
 // What `supply.js` reads these files with.
-export const TOOLS = { bazelNames, bazelSettings, cleanBazel, findWord, linesOf, splitLines, wordsOf };
+export const TOOLS = { bazelNames, bazelSettings, cleanBazel, findWord, linesOf, splitLines, trim, wordsOf };
 
 const setupFinding = (findings, file, rawLines) => (rule, line, message, severity) => {
   // The same thing said twice of one line helps nobody.
@@ -2508,13 +2835,19 @@ function analyzeBazel(file, raw, metrics, findings) {
   const byChoice = [];
   const unproved = [];
   settings.forEach(([at, value], i) => {
-    if (findWord(resolve(value), "False") === -1) return;
+    if (!isOff(resolve(value))) return;
     const line = lineOf(at);
     if (quoted.length === settings.length && /^\s*select\([^]*?\/\/conditions:default["' :]*True/.test(quoted[i][1])) byChoice.push(line);
     unproved.push(line);
   });
-  splitLines(cleanBazel(raw, false)).forEach((line, i) => {
-    const flag = line.includes("--output_groups=code") || /--unproved(?![-_])/.test(line);
+  // `**{"proved": False}`
+  const withText = cleanBazel(raw, false);
+  for (const [at, value] of entriesOf(withText, "proved")) {
+    const line = splitLines(withText.slice(0, at + 1)).length;
+    if (isOff(value) && !unproved.includes(line)) unproved.push(line);
+  }
+  joined(withText, file.endsWith(".bazelrc")).forEach(([i, line]) => {
+    const flag = line.includes("--output_groups=code") || line.includes("--output_groups code") || /--unproved(?![-_])/.test(line);
     if (flag && !unproved.includes(i + 1)) unproved.push(i + 1);
   });
   for (const line of unproved) {
@@ -2616,6 +2949,9 @@ function analyzeVerdictAxioms(file, raw, metrics, findings) {
   }
 }
 
+// A project's own C files are read only for how they declare what its Rattle code calls.
+export const isC = (path) => path.endsWith(".h") || path.endsWith(".c");
+
 export function isScannablePath(path) {
   const norm = path.replace(/\\/g, "/");
   const name = norm.split("/").pop() || "";
@@ -2630,6 +2966,7 @@ export function isScannablePath(path) {
     name.endsWith(".bzl") ||
     name.endsWith(".bazelrc") ||
     name.endsWith(".verdict.axioms") ||
+    isC(name) ||
     setupKind(norm) !== ""
   );
 }
@@ -2710,6 +3047,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     axiomCount: 0,
     holeCount: 0,
     unprovedTargets: 0,
+    promised: 0,
+    decided: 0,
   };
   let findings = [];
 
@@ -2728,6 +3067,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     const before = { ...metrics };
     if (name.endsWith(".rt")) {
       analyzeRt(file, text, specs.get(crateOf(file)), metrics, findings);
+      const intent = checkIntent(text, specs.get(crateOf(file)), findings.slice(begin));
+      metrics.promised += intent.promised;
+      metrics.decided += intent.decided;
+      const say = setupFinding(findings, file, splitLines(text));
+      for (const [rule, line, message, isMinor] of intent.found) say(rule, line, message, isMinor ? "low" : undefined);
       checkHiddenText("rt", file, content, findings);
       checkUnread("rt", file, content, findings);
     } else if (name.endsWith(".antt")) {
@@ -2766,6 +3110,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     }
   }
 
+  const rattle = entries.map(([path, text]) => [path.replace(/\\/g, "/"), text]);
+  for (const m of checkC(rattle.filter(([path]) => path.endsWith(".rt") && !isTestPath(path)), rattle.filter(([path]) => isC(path) && !isTestPath(path) && !path.split("/").includes("target")))) {
+    pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
+  }
+
   findings = findings.filter((f) => !settings.disableRules.includes(f.ruleId));
 
   // What wasn't read comes before anything that was.
@@ -2774,6 +3123,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     (a, b) =>
       isUnread(b) - isUnread(a) ||
       SEV_ORDER[b.severity] - SEV_ORDER[a.severity] ||
+      SURE_ORDER[sureOf(b.ruleId)] - SURE_ORDER[sureOf(a.ruleId)] ||
       inOrder(a.file, b.file) ||
       a.line - b.line ||
       inOrder(a.ruleId, b.ruleId)
@@ -2810,7 +3160,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   const isGraded = scored && (coveredPct === null || coveredPct >= 50);
   const grade =
     !isGraded ? "N/A" :
-    trustScore >= 97 ? "A+" :
+    // With contracts that this can't work out, no finding isn't the same as no fault.
+    trustScore >= 97 && metrics.decided * 10 >= metrics.promised * 9 ? "A+" :
     trustScore >= 90 ? "A" :
     trustScore >= 80 ? "B" :
     trustScore >= 70 ? "C" :
@@ -2893,6 +3244,7 @@ export function toSarif(report) {
                 shortDescription: { text: r.title },
                 fullDescription: { text: r.summary },
                 defaultConfiguration: { level: levelFor(r.severity) },
+                properties: { precision: { sure: "high", likely: "medium", check: "low" }[sureOf(r.id)] },
                 help: { text: r.remediation },
               })),
             },

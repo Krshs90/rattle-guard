@@ -137,8 +137,11 @@ fn find(line: &str, pattern: &str) -> Option<usize> {
     None
 }
 
-pub fn check(file: &str, raw: &str, rules: &[OwnRule]) -> Vec<Finding> {
+pub fn check(file: &str, raw: &str, rules: &[OwnRule], in_total: bool) -> Vec<Finding> {
     let mut out = Vec::new();
+    if rules.is_empty() {
+        return out;
+    }
     let raw_lines: Vec<&str> = raw.lines().collect();
     let shown = |line: usize| raw_lines.get(line - 1).copied().unwrap_or("");
     let (is_rt, is_antt) = (file.ends_with(".rt"), file.ends_with(".antt"));
@@ -183,10 +186,10 @@ pub fn check(file: &str, raw: &str, rules: &[OwnRule]) -> Vec<Finding> {
             }
         }
         if !rule.require.is_empty() && is_rt {
-            let clean = clean_rt(raw);
+            let clean = clean_rt(&crate::macros::text(raw));
             let chars: Vec<char> = clean.chars().collect();
             let lines = LineIndex::new(&chars);
-            let all_total = file_is_total(&clean);
+            let all_total = in_total || file_is_total(&clean);
             for decl in parse_fns(&chars).iter().filter(|d| d.is_pub) {
                 let is_total = decl.is_total || (all_total && !decl.is_partial());
                 let has = |what: &str| match what {

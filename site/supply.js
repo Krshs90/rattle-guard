@@ -4,6 +4,94 @@
 const HOME = "anthropics/rattle";
 const LOW = "low";
 
+const SCRIPTS = ["Makefile", "GNUmakefile", "makefile", "Justfile", "justfile", ".justfile"];
+
+// Whether a path ends as the settings of a CI service do.
+const isCiName = (name, folders) =>
+  (/\.ya?ml$/.test(name) && folders.at(-1) === "workflows" && folders.at(-2) === ".github") ||
+  [".gitlab-ci.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile"].includes(name) ||
+  (name === "config.yml" && folders.at(-1) === ".circleci") ||
+  (name === "pipeline.yml" && folders.at(-1) === ".buildkite");
+
+// Flags with which a build proves nothing.
+const PROOFS_OFF = [
+  "--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no",
+  "--output_groups=code", "--unproved",
+];
+
+// The variables of a script that hold one of these flags, with that flag.
+function namedFlags(lines, tools) {
+  const out = [];
+  for (const raw of lines) {
+    const line = tools.trim(raw).replace(/^(export )+/, "");
+    const [, name, value] = /^([A-Za-z0-9_]+)\s*[:=]([^]*)$/.exec(line) ?? [];
+    if (!name) continue;
+    const words = tools.wordsOf(value).map((w) => w.replace(/^["']+|["']+$/g, ""));
+    const flag = words.find((w) => PROOFS_OFF.includes(w));
+    if (flag) out.push([name, flag]);
+  }
+  return out;
+}
+
+// Whether a word of a command stands for this variable: `$F`, `${F}` or `${{ env.F }}`.
+const usesName = (word, name) => new RegExp(`(\\$|\\$\\{|\\$\\(|env\\.)${name}(?![A-Za-z0-9_])`).test(word);
+
+// What lets the step of a workflow fail, or keeps it from running, whatever it does.
+function stepSetting(lines, at, tools) {
+  const indent = (line) => line.length - line.trimStart().length;
+  let first = at;
+  while (first >= 0 && !(lines[first].trimStart().startsWith("- ") && indent(lines[first]) <= indent(lines[at]))) first -= 1;
+  if (first < 0) return null;
+  for (let i = first; i < lines.length && (i === first || !lines[i].trim() || indent(lines[i]) > indent(lines[first])); i += 1) {
+    const words = tools.wordsOf(lines[i]).filter((w) => w !== "-").join(" ");
+    if (words === "continue-on-error: true") return words;
+    if (words === "if: false" || words === "if: ${{ false }}") return "if: false";
+  }
+  return null;
+}
+
+// The builds of a script that prove nothing, or that pass whatever they find, if
+// it has no other that checks the proofs.
+function checkScript(file, lines, tools, push) {
+  const folders = file.split(/[/\\]/);
+  const isCi = isCiName(folders.pop(), folders);
+  const found = [];
+  const off = namedFlags(lines, tools);
+  let command = "";
+  let start = 0;
+  for (const [i, raw] of lines.entries()) {
+    if (command === "") start = i + 1;
+    let line = tools.trim(raw);
+    if (line.startsWith("#") || line.startsWith("//")) line = "";
+    if (line.includes(" #")) line = line.slice(0, line.indexOf(" #"));
+    line = tools.wordsOf(line).join(" ").replace(/^- /, "").replace(/^run: /, "").replace(/^[@ ]+/, "");
+    // A command goes on after a backslash.
+    if (line.endsWith("\\")) {
+      command += `${line.slice(0, -1)} `;
+      continue;
+    }
+    const whole = command + line;
+    command = "";
+    const words = tools.wordsOf(whole).map((w) => w.replace(/^["';()`]+|["';()`]+$/g, ""));
+    const builds = (isTool, steps) => words.some((w, n) => isTool(w.split("/").pop()) && steps.includes(words[n + 1]));
+    const isBazel = builds((w) => ["bazel", "bazelisk", "$(BAZEL", "$BAZEL", "${BAZEL}"].includes(w), ["build", "test"]);
+    // Lean or AnTT by itself checks proofs too.
+    const isProver = (w) => ["lake", "lean", "antt"].includes(w.split("/").pop());
+    if (isProver(words[0] ?? "") || words.some((w, n) => n > 0 && isProver(w) && ["&&", "env", "timeout", "exec"].includes(words[n - 1]))) return;
+    if (["echo", "name:", "printf"].includes(words[0]) || !(isBazel || builds((w) => w === "rattle", ["build"]))) continue;
+    const flag = PROOFS_OFF.find((f) => words.includes(f)) ?? off.find(([name]) => words.some((w) => usesName(w, name)))?.[1];
+    const end = isCi && !whole.includes("exit 1") && ["|| true", "|| :", "|| exit 0", "|| echo", "|| printf"].find((e) => whole.includes(e));
+    const setting = isCi && stepSetting(lines, start - 1, tools);
+    if (flag) found.push([start, `With \`${flag}\`, this builds without checking a proof, and nothing else in this file checks them.`]);
+    else if (!isBazel) continue;
+    else if (end) found.push([start, `After \`${end}\`, this passes even if a proof fails, and nothing else in this file checks them.`]);
+    else if (setting) found.push([start, `With \`${setting}\`, no proof that fails here stops anything, and nothing else in this file checks them.`]);
+    // One build with its proofs is enough.
+    else return;
+  }
+  for (const [line, message] of found) push("RG051", line, message, isCi ? undefined : LOW);
+}
+
 // Which of these files a path names, if any.
 export function setupKind(path) {
   const parts = path.split(/[/\\]/);
@@ -13,7 +101,8 @@ export function setupKind(path) {
   if (name === ".bazeliskrc") return "bazelisk";
   if (name === ".gitmodules") return "submodules";
   if (name === "antt-project.json") return "project";
-  if (["bazel", "bazel.ps1", "bazel.bat"].includes(name) && parts.pop() === "tools") return "wrapper";
+  if (["bazel", "bazel.ps1", "bazel.bat"].includes(name) && parts.at(-1) === "tools") return "wrapper";
+  if (isCiName(name, parts) || SCRIPTS.includes(name) || name.endsWith(".mk") || name.endsWith(".sh")) return "script";
   return "";
 }
 
@@ -186,6 +275,10 @@ export function checkSetup(file, raw, tools, metrics, push) {
   const say = (line, message, severity) => push("RG045", line, message, severity);
   const lines = tools.splitLines(raw);
   const kind = setupKind(file);
+  if (kind === "script") {
+    checkScript(file, lines, tools, push);
+    return;
+  }
   metrics.bazelFiles += 1;
   if (kind === "module") checkModule(file, raw, tools, say);
   else if (kind === "version") {
@@ -229,6 +322,13 @@ export function checkSetup(file, raw, tools, metrics, push) {
 // What a `.bazelrc` says of where the compiler and the checked proofs come from.
 export function checkOptions(file, raw, tools, push) {
   tools.splitLines(tools.cleanBazel(raw, false)).forEach((line, i) => {
+    const [first, path] = tools.wordsOf(line).map((w) => w.replace(/^["']+|["']+$/g, ""));
+    if ((first === "import" || first === "try-import") && path !== undefined) {
+      const isInside = path.startsWith("%workspace%");
+      if (!isInside || !path.endsWith(".bazelrc")) {
+        push("RG023", i + 1, `Bazel takes more options from \`${path}\`, which this scan doesn't read. One line there can skip the proofs.`, isInside && first === "import" ? undefined : LOW);
+      }
+    }
     for (const word of tools.wordsOf(line)) {
       const at = word.indexOf("=");
       if (at === -1) continue;

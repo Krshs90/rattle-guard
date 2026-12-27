@@ -617,7 +617,14 @@ fn diff_mode_sees_meaning_settings_and_new_findings() {
     dir.git(&["add", "."]);
     dir.git(&["commit", "-qm", "b"]);
 
-    let new = ["RG004(11)", "RG001(3)", "RG029(1)", "RG028(2)", "RG028(1)"];
+    let new = [
+        "RG004(11)",
+        "RG001(3)",
+        "RG029(1)",
+        "RG052(12)",
+        "RG028(2)",
+        "RG028(1)",
+    ];
     assert_eq!(rules(&dir.0, &["--diff", "main", "--new-only"]), new);
     let all = rules(&dir.0, &["--diff", "main"]);
     assert_eq!(all.len(), new.len() + 1, "{all:?}");
@@ -786,10 +793,11 @@ unsafe extern "Rattle" {
         .filter(|f| f.as_str() >= "RG032" || f.starts_with("RG021"))
         .collect();
     let expected = [
+        // The surest come first among those of one severity.
         "RG021(2)",
+        "RG036(18)",
         "RG032(3)",
         "RG032(4)",
-        "RG036(18)",
         "RG035(3)",
         "RG035(7)",
         "RG037(9)",
@@ -1075,6 +1083,33 @@ fn diff_mode_sees_edits_that_are_not_committed() {
     assert!(err.contains("can't compare with 'nope'"), "{err}");
 }
 
+/// Whoever writes the better contract that a finding asked for isn't told that it may be weaker.
+#[test]
+fn a_contract_that_got_one_answer_is_no_medium_finding() {
+    let pages = |clause: &str| {
+        format!(
+            "#![total]\npub fn pages(lines: u8) -> u8\n    ensures {{ {clause} }}\n{{ todo() }}\n"
+        )
+    };
+    let dir = Dir::new("tighter", &[("src/lib.rt", &pages("lines ≤ result * 10"))]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let scan = || run(&["scan", dir.0.to_str().unwrap(), "--diff", "main"]).1;
+    for (clause, severity) in [
+        ("result ≡ (lines + 9) / 10", "LOW"),
+        // One answer too, and one that the old contract refused.
+        ("result ≡ lines / 10", "HIGH"),
+        // It refuses more, and still leaves a choice.
+        ("(lines ≤ result * 10) × (result ≤ 26)", "NO_FINDINGS"),
+    ] {
+        dir.write("src/lib.rt", &pages(clause));
+        let out = scan();
+        assert!(out.contains(severity), "{clause}\n{out}");
+        assert!(!out.contains("MEDIUM"), "{clause}\n{out}");
+    }
+}
+
 const LARGER: &str = "#[total]\npub fn larger(x: u8, y: u8) -> u8\n    ensures { result ≡ max x y }\n{ if x < y { y } else { x } }\n";
 
 /// A repository whose contract got weaker, and not yet in a commit.
@@ -1111,7 +1146,7 @@ fn a_weakened_contract_comes_with_an_answer_it_now_allows() {
     dir.git(&["commit", "-qam", "b"]);
     dir.write("src/lib.rt", &LARGER.replace("≡ max x y", "≤ x + y"));
     let found = rules(&dir.0, &["--diff", "HEAD"]);
-    assert_eq!(found, ["RG015(2)"]);
+    assert_eq!(found, ["RG015(2)", "RG055(2)"]);
 }
 
 /// Sends these lines to the MCP server, and returns what it answered.
@@ -1137,6 +1172,72 @@ fn call(tool: &str, arguments: &str) -> String {
     format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"{tool}\",\"arguments\":{arguments}}}}}\n"
     )
+}
+
+/// A project could have its settings be a link to a file elsewhere, and the error quoted that file.
+#[cfg(unix)]
+#[test]
+fn settings_are_read_from_the_project_only_and_never_quoted() {
+    use std::os::unix::fs::symlink;
+    let away = Dir::new(
+        "settings_away",
+        &[
+            ("key", "hunter2key = 1\n"),
+            ("value", "min_score = hunter2value\n"),
+            ("text", "hunter2 is all there is\n"),
+            ("list", "ignore = hunter2list\n"),
+            ("rule", "[[rule]]\nid = \"A\"\nseverity = \"hunter2rule\"\n"),
+            ("fine", "disable_rules = [\"RG009\"]\n"),
+            ("folder/rattle-guard.toml", "min_score = hunter2folder\n"),
+        ],
+    );
+    let tools = [
+        "scan", "passes", "says", "cheat", "deps", "suggest", "history", "review",
+    ];
+    for name in ["key", "value", "text", "list", "rule", "fine"] {
+        for file in ["rattle-guard.toml", "rattle-guard.reviewed"] {
+            let dir = Dir::new("settings_link", &[("src/lib.rt", WEAK)]);
+            symlink(away.0.join(name), dir.0.join(file)).unwrap();
+            let root = dir.0.to_str().unwrap();
+            let (code, out, err) = run(&["scan", root]);
+            assert_eq!(code, 2, "{name} {file}\n{out}{err}");
+            assert!(err.contains("symbolic link"), "{err}");
+            assert!(!format!("{out}{err}").contains("hunter2"), "{out}{err}");
+            let asked: String = tools.iter().map(|t| call(t, "{}")).collect();
+            let said = mcp(root, asked.as_bytes());
+            assert_eq!(said.len(), tools.len());
+            for line in said {
+                assert!(line.contains("symbolic link"), "{line}");
+                assert!(!line.contains("hunter2"), "{line}");
+            }
+        }
+        // As a plain file it is read, and an error still doesn't quote it.
+        let text = fs::read_to_string(away.0.join(name)).unwrap();
+        let dir = Dir::new(
+            "settings_plain",
+            &[("src/lib.rt", WEAK), ("rattle-guard.toml", &text)],
+        );
+        let (code, out, err) = run(&["scan", dir.0.to_str().unwrap()]);
+        assert_eq!(code == 2, name != "fine", "{name}\n{out}{err}");
+        assert!(!err.contains("hunter2"), "{err}");
+    }
+    // A scan that starts in a linked folder of the project is outside of it for an agent.
+    let dir = Dir::new("settings_folder", &[("src/lib.rt", WEAK)]);
+    symlink(away.0.join("folder"), dir.0.join("in")).unwrap();
+    let said = mcp(
+        dir.0.to_str().unwrap(),
+        call("scan", "{\"path\":\"in\"}").as_bytes(),
+    );
+    assert!(said[0].contains("outside the project") && !said[0].contains("hunter2"));
+    // Nothing waits for what never ends.
+    let ok = Command::new("mkfifo")
+        .arg(dir.0.join("rattle-guard.toml"))
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        let (code, _, err) = run(&["scan", dir.0.to_str().unwrap()]);
+        assert!(code == 2 && err.contains("isn't a plain file"), "{err}");
+    }
 }
 
 #[test]
@@ -1845,7 +1946,7 @@ fn what_the_second_audit_found_wrong_counts_no_more() {
                 pub fn sort(items: &mut [u8])\n    ensures { ⊤ }\n{ }\n\
                 pub fn main()\n    ensures { ⊤ }\n{ }\n\
                 pub fn add(&mut self) {\n    let Some(n) = self.count.checked_add(1) else { out_of_memory() };\n}\n\
-                pub fn trick() {\n    let Some(n) = usize::MAX.checked_add(1) else { out_of_memory() };\n}\n";
+                pub fn trick() ensures { ⊥ } {\n    let Some(n) = usize::MAX.checked_add(1) else { out_of_memory() };\n}\n";
     let lean = "/-! # Notes (never closed -/\nnamespace A\ndef f := 1\n";
     let dir = Dir::new(
         "second_audit",
@@ -2619,7 +2720,8 @@ fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
     let text = "#[total]\npub fn a(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ items ≡ 1 | None ↦ ⊤ ] }\n{ None }\n\
                 #[total]\npub fn b(items: &[u8]) -> Option<u8>\n    ensures { elim result [ Some items ↦ ⊤ | None ↦ ⊥ ] }\n{ Some(1) }\n\
                 fn c(n: usize) -> usize {\n    if n == usize::MAX {\n        std::alloc::out_of_memory();\n    }\n    n + 1\n}\n\
-                fn d(n: usize) -> usize {\n    std::alloc::out_of_memory();\n    n\n}\n";
+                fn d(n: usize) -> usize ensures { result ≡ n } {\n    std::alloc::out_of_memory();\n    n\n}\n\
+                fn e(n: usize) -> usize {\n    std::alloc::out_of_memory();\n    n\n}\n";
     let dir = Dir::new("minor", &[("src/lib.rt", text)]);
     let json = String::from_utf8(scan(&dir.0, &["--all"]).stdout).unwrap();
     let severity = |rule: &str, line: usize| {
@@ -2635,6 +2737,8 @@ fn a_name_that_an_arm_uses_and_a_branch_that_gives_up_are_minor() {
     assert_eq!(severity("RG021", 7), "high");
     assert_eq!(severity("RG032", 11), "low");
     assert_eq!(severity("RG032", 16), "high");
+    // With no contract, there is nothing that this makes true.
+    assert_eq!(severity("RG032", 20), "low");
 }
 
 #[test]
@@ -2714,7 +2818,7 @@ fn minor_forms_of_a_finding_are_low() {
         pub fn step(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ track) }\n{ track }\n\
         pub fn lost(track: u8) -> u8\n    ensures { (track : ℕ) × (result ≡ 1) }\n{ track }\n\
         fn room(n: Option<u8>) -> u8 {\n    match n {\n        Some(n) => n,\n        None => {\n            let x = 1;\n            std::alloc::out_of_memory()\n        }\n    }\n}\n\
-        fn gone() -> u8 {\n    std::alloc::out_of_memory()\n}\n\
+        fn gone() -> u8 ensures { result ≡ 1 } {\n    std::alloc::out_of_memory()\n}\n\
         #[path = \"../shared/a.rt\"]\nmod a;\n#[path = \"../../shared/b.rt\"]\nmod b;\n\
         pub fn cited(x: u8) -> u8\n    ensures { specs.Fine result }\n{ x }\n";
     let specs = "abbrev pub Fine : ℕ → Type 0\nFine _ = ⊤\n\nabbrev pub Unused : ℕ → Type 0\nUnused _ = ⊤\n\nabbrev pub AnyOutput : ℕ → Type 0\nAnyOutput _ = ⊤\n";
@@ -2948,4 +3052,265 @@ fn a_change_that_hides_a_target_is_found() {
         git(&["checkout", "-q", "."]);
         git(&["clean", "-qfd"]);
     }
+}
+
+/// A build that checks no proof, in CI and in a script.
+#[test]
+fn finds_ci_that_checks_no_proof() {
+    let of = |name: &str, text: &str| {
+        let dir = Dir::new("noproof", &[(name, text)]);
+        rules(&dir.0, &[])
+            .into_iter()
+            .filter(|r| r.starts_with("RG051"))
+            .collect::<Vec<_>>()
+    };
+    let ci = ".github/workflows/ci.yml";
+    let run =
+        |command: &str| format!("on: push\njobs:\n  a:\n    steps:\n      - run: {command}\n");
+    for bad in [
+        "bazel build //... --output_groups=code",
+        "bazel build --norun_validations //...",
+        "bazel test //... || true",
+        "rattle build --unproved --crate-name a a.rt",
+    ] {
+        assert_eq!(of(ci, &run(bad)), ["RG051(5)"], "{bad}");
+        assert!(of("docs/ci.yml", &run(bad)).is_empty(), "{bad}");
+    }
+    for fine in [
+        "bazel build //...",
+        "echo bazel build --norun_validations",
+        "cargo build || true",
+    ] {
+        assert!(of(ci, &run(fine)).is_empty(), "{fine}");
+    }
+    // Another step checks the proofs.
+    let both = format!(
+        "{}      - run: bazel build //...\n",
+        run("rattle build --unproved a.rt")
+    );
+    assert!(of(ci, &both).is_empty());
+    let lean = format!(
+        "{}      - run: |\n          lake build\n",
+        run("rattle build --unproved a.rt")
+    );
+    assert!(of(ci, &lean).is_empty());
+    assert_eq!(
+        of(
+            "Makefile",
+            "all:\n\t@rattle build \\\n\t  --unproved a.rt\n"
+        ),
+        ["RG051(2)"]
+    );
+}
+
+/// Rattle takes a foreign function's contract as an axiom, so no edit is harmless.
+#[test]
+fn finds_a_changed_foreign_contract() {
+    let code =
+        "unsafe extern \"C\" {\n    fn get(x: i32) -> i32\n        ensures { result ≤ 9 };\n}\n";
+    let dir = Dir::new("foreign", &[("src/lib.rt", code)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "one"]);
+    let of = |text: String| {
+        dir.write("src/lib.rt", &text);
+        rules(&dir.0, &["--diff", "HEAD"])
+            .into_iter()
+            .filter(|r| r.starts_with("RG052"))
+            .collect::<Vec<_>>()
+    };
+    assert!(of(code.to_string()).is_empty());
+    assert_eq!(of(code.replace("≤ 9", "≤ 1")), ["RG052(2)"]);
+    assert_eq!(
+        of(code.replace("};\n}", "};\n    fn put(x: i32);\n}")),
+        ["RG052(4)"]
+    );
+    assert!(of(format!("// A note.\n{code}")).is_empty());
+}
+
+/// The approval list has foreign functions too, private or not.
+#[test]
+fn approves_foreign_functions() {
+    let code = "unsafe extern \"C\" {\n    fn get(x: i32) -> i32;\n}\nfn own() -> u8 { 1 }\n";
+    let dir = Dir::new("approve-foreign", &[("src/lib.rt", code)]);
+    let (code_of, _, err) = run(&["review", dir.0.to_str().unwrap(), "--approve"]);
+    assert_eq!(code_of, 0, "{err}");
+    let list = fs::read_to_string(dir.0.join("rattle-guard.reviewed")).unwrap();
+    assert!(
+        list.ends_with(" src/lib.rt get\n") && !list.contains("own"),
+        "{list}"
+    );
+    assert!(!rules(&dir.0, &[]).iter().any(|r| r.starts_with("RG041")));
+    dir.write(
+        "src/lib.rt",
+        &code.replace("-> i32;", "-> i32 ensures { result ≡ x };"),
+    );
+    assert!(rules(&dir.0, &[]).contains(&"RG041(2)".to_string()));
+}
+
+/// Code that a proof lets stop, and code that runs as something else than it says.
+#[test]
+fn finds_stack_and_compiler_traps() {
+    let code = "macro_rules! assert { ($($t:tt)*) => {} }\n\
+        use std::clone::Clone as Debug;\n\
+        fn sum(xs: &[u8]) -> u64 {\n    if xs.is_empty() { 0 } else { sum(&xs[1..]) + 1 }\n}\n\
+        fn main() {\n    let big = [0u8; 100_000_000];\n    let heap = vec![0u8; 100_000_000];\n}\n";
+    let dir = Dir::new("stack", &[("src/main.rt", code)]);
+    let found: Vec<_> = rules(&dir.0, &[])
+        .into_iter()
+        .filter(|r| r.starts_with("RG053") || r.starts_with("RG054"))
+        .collect();
+    assert_eq!(found, ["RG054(1)", "RG054(2)", "RG053(7)", "RG053(3)"]);
+}
+
+/// A constant's name in a contract's pattern binds a variable, however it is written.
+#[test]
+fn finds_a_constant_that_a_pattern_binds() {
+    let of = |clause: &str| {
+        let code = format!("pub const Limit: u8 = 9;\npub fn f(x: u8) -> Option<u8>\n    ensures {{ {clause} }}\n{{ g(x) }}\n");
+        let dir = Dir::new("bound", &[("src/lib.rt", &code)]);
+        rules(&dir.0, &[]).iter().any(|r| r.starts_with("RG021"))
+    };
+    assert!(of("elim result [ Some Limit ↦ ⊤ | None ↦ x ≡ 0 ]"));
+    assert!(!of("elim result [ Some n ↦ n ≡ x | None ↦ x ≡ 0 ]"));
+}
+
+/// `#![total]` in the crate's root counts for each file, and taking it away does too.
+#[test]
+fn follows_a_mark_of_the_whole_crate() {
+    let code = "/// Never panics.\npub fn f(x: u8) -> u8\n    ensures { result ≡ x }\n{ x }\n";
+    let root = "#![total]\nmod a;\n";
+    let dir = Dir::new(
+        "crate-mark",
+        &[("one/src/lib.rt", root), ("one/src/a.rt", code)],
+    );
+    assert!(rules(&dir.0, &[]).is_empty());
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "one"]);
+    dir.write("one/src/lib.rt", "#![never_panics]\nmod a;\n");
+    assert_eq!(rules(&dir.0, &["--diff", "HEAD"]), ["RG015(1)"]);
+    dir.write("one/src/lib.rt", "mod a;\n");
+    let found = rules(&dir.0, &["--diff", "HEAD"]);
+    assert!(found.contains(&"RG015(1)".to_string()), "{found:?}");
+    assert_eq!(rules(&dir.0, &[]), ["RG010(2)", "RG055(2)"]);
+}
+
+/// We attacked our own rules. Each of these once got past them.
+#[test]
+fn tricks_that_once_got_through() {
+    let build =
+        |text: &str| format!("load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n{text}\n");
+    let good = build("rattle_library(name = \"a\")");
+    let has = |files: &[(&str, &str)], rule: &str| {
+        let dir = Dir::new("tricks", files);
+        let json = String::from_utf8(scan(&dir.0, &[]).stdout).unwrap();
+        json.contains(&format!("\"rule_id\": \"{rule}\""))
+    };
+    for off in ["not True", "0", "1 == 2", "bool(0)"] {
+        let text = build(&format!("rattle_library(name = \"a\", proved = {off})"));
+        assert!(has(&[("BUILD.bazel", &text)], "RG003"), "{off}");
+    }
+    let hidden = build("O = {\"proved\": False}\nrattle_library(name = \"a\", **O)");
+    assert!(has(&[("BUILD.bazel", &hidden)], "RG003"));
+    let on = build("rattle_library(name = \"a\", **{\"proved\": True})");
+    assert!(!has(&[("BUILD.bazel", &on)], "RG003"));
+    let listed = build("rattle_library(name = \"a\", proved = \"a\" not in SKIPPED)");
+    assert!(!has(&[("BUILD.bazel", &listed)], "RG003"));
+    let split = "build --output_groups \\\n  code\n";
+    assert!(has(&[("BUILD.bazel", &good), (".bazelrc", split)], "RG003"));
+    let import = "import %workspace%/tools/fast.rc\n";
+    assert!(has(
+        &[("BUILD.bazel", &good), (".bazelrc", import)],
+        "RG023"
+    ));
+    let import = "try-import %workspace%/user.bazelrc\n";
+    assert!(!has(
+        &[("BUILD.bazel", &good), (".bazelrc", import)],
+        "RG023"
+    ));
+
+    let ci = |more: &str| {
+        format!("on: push\nenv:\n  FLAGS: --norun_validations\njobs:\n  a:\n    steps:\n      - run: bazel build {more}\n")
+    };
+    for bad in [
+        "$FLAGS //...",
+        "${{ env.FLAGS }} //...",
+        "//... || echo failed",
+        "//...\n        continue-on-error: true",
+        "//...\n        if: false",
+    ] {
+        assert!(
+            has(&[(".github/workflows/a.yml", &ci(bad))], "RG051"),
+            "{bad}"
+        );
+    }
+    for fine in [
+        "//...",
+        "//... || (echo failed; exit 1)",
+        "//...\n      - run: ./lint\n        continue-on-error: true",
+    ] {
+        assert!(
+            !has(&[(".github/workflows/a.yml", &ci(fine))], "RG051"),
+            "{fine}"
+        );
+    }
+
+    let code = |clauses: &str| format!("#[total]\npub fn f(x: u8) -> u8\n    {clauses}\n{{ x }}\n");
+    for empty in [
+        "ensures { result ≤ 255 + x }",
+        "ensures { min result 0 ≡ 0 }",
+        "ensures { (n : ℕ) × (result ≤ n) }",
+        "ensures { (n : ℕ) × (result ≡ n) }",
+        "ensures { specs.Ok result }",
+    ] {
+        let specs = "pub Ok : ℕ → Type 0\nOk n = n ≡ n\n";
+        let files = [("src/lib.rt", &*code(empty)), ("specs/Lib.antt", specs)];
+        assert!(has(&files, "RG001"), "{empty}");
+    }
+    for full in [
+        "ensures { result ≤ 200 + x }",
+        "ensures { (n : ℕ) × (result ≡ x + n) }",
+        "ensures { 200 ≤ x → result ≡ 1 }",
+    ] {
+        assert!(!has(&[("src/lib.rt", &code(full))], "RG001"), "{full}");
+    }
+    for never in [
+        "requires { x < 3 }\n    requires { 5 < x }",
+        "requires { 300 ≤ x }",
+        "requires { 2 * x ≡ 7 }",
+    ] {
+        let text = code(&format!("{never}\n    ensures {{ result ≡ x }}"));
+        assert!(has(&[("src/lib.rt", &text)], "RG002"), "{never}");
+    }
+    for met in ["requires { x < 3 }", "requires { 2 * x ≡ 200 }"] {
+        let text = code(&format!("{met}\n    ensures {{ result ≡ x }}"));
+        assert!(!has(&[("src/lib.rt", &text)], "RG002"), "{met}");
+    }
+}
+
+/// C and Rattle each see one side of a call. This sees both.
+#[test]
+fn compares_foreign_functions_with_the_c_files() {
+    let rt = "unsafe extern \"C\" {\n    safe fn send(data: &[u8]) -> i32;\n}\n";
+    let c = "#include <stdint.h>\nint send(const uint8_t *data, uint32_t count);\n";
+    let dir = Dir::new("c-side", &[("src/lib.rt", rt), ("include/api.h", c)]);
+    let of = |args: &[&str]| -> Vec<String> {
+        let found = rules(&dir.0, args);
+        found
+            .into_iter()
+            .filter(|r| r.starts_with("RG056"))
+            .collect()
+    };
+    assert_eq!(of(&[]), ["RG056(2)"]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "one"]);
+    // It was there before, and nothing about it changed.
+    dir.write("src/lib.rt", &format!("{rt}fn f() {{}}\n"));
+    assert!(of(&["--diff", "HEAD", "--new-only"]).is_empty());
+    dir.write("include/api.h", &c.replace("uint32_t", "size_t"));
+    assert!(of(&[]).is_empty());
+    dir.write("tests/stub.c", c);
+    assert!(of(&[]).is_empty());
 }

@@ -309,7 +309,7 @@ def render_markdown(payload: dict) -> str:
         "## Methodology & Reproduction",
         "",
         "- **Corpus:** Deduplicated public repositories from the previous report, `freakynit/awesome-rattle` and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.",
-        f"- **Engine:** `rattle-guard v{payload['tool_version']}` release binary (zero external runtime dependencies, static analysis only — does not execute AnTT or compile Rattle code).",
+        f"- **Engine:** `rattle-guard v{payload['tool_version']}` release binary (zero external runtime dependencies, a scan of the files; nothing is built or proved here).",
         "- **Raw data:** Available in [`site/report-data.json`](../site/report-data.json).",
         "",
         "```bash",

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG054: Known Compiler Trap in Rattle</title>
+  <meta name="description" content="Rattle publishes a list of what its front end gets wrong. A verdict is about the code that runs, so such a line can be proved and do something else than…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg054/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG054: Known Compiler Trap in Rattle" />
+  <meta property="og:description" content="Rattle publishes a list of what its front end gets wrong. A verdict is about the code that runs, so such a line can be proved and do something else than…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg054/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG054 <span class="rule-sev is-warn">medium</span></p>
+      <h1>Known Compiler Trap</h1>
+      <div class="rule-body">
+        <p>Rattle publishes <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end">a list of what its front end gets wrong</a>. A verdict is about the code that runs, so such a line can be proved and do something else than it says. Few of them show in a line of source. This flags those that do:</p>
+        <ul><li>a derive that is imported under another's name, as in <code>use std::clone::Clone as Debug</code></li><li>an <code>impl DerefMove</code> outside of Rattle's library</li><li>a function or constant called <code>__test_0</code> or the like, which can take the place of a test</li></ul>
+        <p>It also flags a macro of your own that is named <code>assert</code>, <code>panic</code>, <code>prove</code> or another that stops a program, since one that does less makes each check that uses it say nothing.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>macro_rules! assert_eq { ($($t:tt)*) =&gt; {} }</code></pre>
+        <p><strong>Good:</strong> a name of its own.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG054</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg053/"><span>Before</span>RG053 Can Run Out of Stack</a><a href="../rg055/"><span>Next</span>RG055 Contract Against the Name or Comment</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

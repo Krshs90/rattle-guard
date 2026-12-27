@@ -11,15 +11,15 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 [![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
-[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [How it compares](docs/comparison.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Learn Rattle security](docs/learn.md) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Security checklist](docs/checklist.md) · [How it compares](docs/comparison.md) · [Fair questions](docs/questions.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
-<img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
+<img src="assets/verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." width="820" />
 
 </div>
 
 [Rattle](https://github.com/anthropics/rattle) is Anthropic's verified, Rust-like language. A proof there covers the code, and [not the contract](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md): you still have to check that yourself. An agent can make a build pass by weakening one.
 
-`rattle-guard` finds contracts that say too little, builds that skip their proofs, and changes that weaken a promise. It needs no Rattle build and has no dependencies.
+`rattle-guard` finds contracts that say too little, builds that skip their proofs, and changes that weaken a promise. It can also [run the proofs](docs/verify.md) with Rattle and say what each one is worth. It has no dependencies, and only that last part needs a Rattle build.
 
 ## Install
 
@@ -57,14 +57,18 @@ docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard scan .
 
 ```sh
 rattle-guard scan .          # weak contracts and skipped proofs, with what to read first
-rattle-guard cheat .         # wrong code that your contracts would accept
+rattle-guard cheat .         # wrong code that your contracts would accept. With --rattle, Rattle proves it
+rattle-guard verify .        # have Rattle check the proofs, and see what each one is worth
 rattle-guard init --badge    # check every pull request on GitHub, with a badge
 ```
+
+<img src="assets/holes.gif" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." width="820" />
 
 `init` keeps a list of what is there today, so only new problems fail a build.
 
 | To | Run |
 | :--- | :--- |
+| Have Rattle check the proofs, and keep a receipt | `rattle-guard verify . --run --receipt proof.json` |
 | See only what a change adds or weakens | `rattle-guard scan . --diff main --new-only` |
 | See which answers a contract lets through | `rattle-guard passes .` |
 | Read each contract in plain words | `rattle-guard says .` |
@@ -97,16 +101,22 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 [The website](https://krshs90.github.io/rattle-guard/?tab=auditor) makes one for any public repository.
 
+## Learn it by playing
+
+You are a fox. A stone golem guards thirteen doors, and lets in whatever its contract allows. Bring it an answer that is wrong and still fits, and in the last rooms, write it better contracts. [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/), make a room of your own and send it as a link, or read [eight short lessons](docs/learn.md) that start from zero.
+
+<img src="assets/play.gif" alt="A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong. For a sort, it lets in an empty list." width="820" />
+
 ## What it finds
 
 | Kind | Such as |
 | :--- | :--- |
 | **Contracts that say too little** | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
-| **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract, code under a `cfg` that is never true |
+| **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract or another one than its C file, code under a `cfg` that is never true |
 | **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache |
 | **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
-[Each of the 48 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 54 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 <img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 
@@ -128,32 +138,34 @@ Did it find something in your project? [Tell us](https://github.com/Krshs90/ratt
 
 ## How accurate it is
 
-**On 1,064 changes that it had never seen, in 191 projects, v0.11.0 caught 600 of the 602 that weaken a promise, with 2 false alarms in 462.** v0.10.0 caught 579, with 58 false alarms. On 85 edits that people really made, it missed none of the 18 that promise less. [The details](docs/comparison.md) say what is behind these numbers, and what they don't cover.
+**On 1,441 changes that it had never seen, in 98 projects, it caught 809 of the 810 that weaken a promise, with 2 false alarms in 631.** We locked the projects before we wrote a rule of v0.13.0. A script made the changes, and more than half are in one account's code. Without that account it is 313 of 314, and 1 in 250. [The details](docs/comparison.md) have the ranges, the seeds and what this doesn't cover.
 
-v0.12.0 gets the same result on them, and this is what every release did:
+On an older set, this is what every release did:
 
-<img src="assets/progress.png" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2." width="820" />
+<img src="assets/progress.png" alt="Weaker contracts caught of 602, and false alarms of 462, by release: v0.1.1 138 and 0, v0.2.0 320 and 218, v0.3.0 360 and 235, v0.4.0 517 and 134, v0.5.0 517 and 134, v0.6.0 518 and 134, v0.7.0 518 and 134, v0.8.0 578 and 58, v0.9.0 579 and 58, v0.10.0 579 and 58, v0.11.0 600 and 2, v0.12.0 600 and 2, v0.13.0 600 and 2." width="820" />
 
-We also ran 14 other public checkers for Rattle, each at its newest version, on 438 of these changes:
+We also ran 14 other public checkers for Rattle, each at its newest version, on 444 of the unseen changes, the first 12 of each kind:
 
-<img src="assets/comparison.png" alt="rattle-guard: 245 of 246 caught, 0 of 192 false alarms. Tool A: 246 of 246 caught, 108 of 192 false alarms. Tool B: 222 of 246 caught, 109 of 192 false alarms. Tool C: 210 of 246 caught, 70 of 192 false alarms. Tool D: 209 of 246 caught, 82 of 192 false alarms. Tool E: 205 of 246 caught, 136 of 192 false alarms. Tool F: 185 of 246 caught, 88 of 192 false alarms. Tool G: 174 of 246 caught, 108 of 192 false alarms. Tool H: 171 of 246 caught, 33 of 192 false alarms. Tool I: 168 of 246 caught, 78 of 192 false alarms. Tool J: 157 of 246 caught, 89 of 192 false alarms. Tool K: 138 of 246 caught, 44 of 192 false alarms. Tool L: 47 of 246 caught, 0 of 192 false alarms. Tool M: 32 of 246 caught, 0 of 192 false alarms. Tool N: 24 of 246 caught, 0 of 192 false alarms" width="820" />
+<img src="assets/comparison.png" alt="rattle-guard: 252 of 252 caught, 0 of 192 false alarms. Tool A: 252 of 252 caught, 109 of 192 false alarms. Tool B: 228 of 252 caught, 106 of 192 false alarms. Tool C: 216 of 252 caught, 71 of 192 false alarms. Tool D: 216 of 252 caught, 83 of 192 false alarms. Tool E: 214 of 252 caught, 147 of 192 false alarms. Tool F: 190 of 252 caught, 99 of 192 false alarms. Tool G: 180 of 252 caught, 109 of 192 false alarms. Tool H: 171 of 252 caught, 74 of 192 false alarms. Tool I: 170 of 252 caught, 33 of 192 false alarms. Tool J: 157 of 252 caught, 94 of 192 false alarms. Tool K: 155 of 252 caught, 42 of 192 false alarms. Tool L: 47 of 252 caught, 0 of 192 false alarms. Tool M: 29 of 252 caught, 0 of 192 false alarms. Tool N: 24 of 252 caught, 0 of 192 false alarms" width="820" />
 
-One of them caught the one change that rattle-guard missed, and flagged more than half of the harmless ones too. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
+Tool A caught all of them too, and flagged more than half of the harmless ones. We made this test, and knew what kinds of change were in it. [How it compares](docs/comparison.md) has the method, every number, and what others catch that rattle-guard doesn't.
 
 A change can also weaken what runs the proofs. [Changes to builds, CI and tests](docs/builds.md) tries 24 ways to do that on public projects: 865 of 867 were noticed, with no alarm on 579 harmless changes. We wrote both those changes and the rules, so it shows what is covered, and not what a clever person could still find.
 
-**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), 10 of 11 findings were right, in 47 projects that it had never seen. That is few, and in the check before, only 14 of 38 were. So take a first scan as a list to look through, and let the check on changes block a merge.
+**A scan of a whole project is less sure than a check of a change.** In [our last check by hand](docs/audit.md), about half of what it reported was right: 14 of 30 in one draw and 6 of 12 in another, in projects that it had never seen. Many of the others are code that is broken on purpose, such as a tutorial's hole. So take a first scan as a list to look through, and let the check on changes block a merge.
+
+**You don't have to take our word for what is wrong.** [The golden set](docs/golden.md) has 30 contracts that look fine. For each, Rattle proves wrong code against it, and refuses that code under a better one. It is one file, free for testing your own tool or model.
 
 It also catches all of [39 contracts and builds that mislead](docs/accuracy.md), with no false alarm on the fixed versions. Most of those shaped its rules, so that is a floor to hold, and not a promise. [What each release caught](docs/versions.md) shows how it got there.
 
 ## What it can't tell you
 
-- **It doesn't prove your code.** It reads text, and only `prove` runs AnTT, on contracts alone. `NO_FINDINGS` means that no rule matched, not that a crate is verified or its contracts are right.
-- **It can't judge meaning.** A contract can be specific and still wrong.
-- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows definitions of numbers, booleans, options and lists, tries them on small values, and doesn't expand macros.
-- **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. The rules point at what to read.
+- **A scan isn't a proof.** `NO_FINDINGS` means that no rule matched. To check the proofs, run `verify`, where Rattle and AnTT do the proving.
+- **It can't know what you meant.** It compares a contract with its function's name for about 40 names, such as `max` and `sort`. Any other contract can be exact and still wrong.
+- **It can be fooled.** Fuzzing and Rattle's own list of [contracts that mislead](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) shape its rules, but it covers only the parts of that list that text can show. It decides simple logic and arithmetic, and leaves what it can't parse alone. It follows definitions of numbers, booleans, options and lists, tries them on small values, and reads a macro only in the file that uses it.
+- **A finding isn't always a mistake.** An `unsafe` block or a foreign call may be needed. Each finding says how sure it is: `sure`, `likely` or `check`, [going by the ones that we checked by hand](docs/audit.md#what-is-left-of-them-now).
 
-Use it next to a verified build. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
+[What it can and can't do](docs/limits.md) is the full list, and [our threat model](docs/threats.md) says how we attacked it and what still gets through. [rattle-audit](https://github.com/dhruvildarji/rattle-audit) is another mutation tester for Rattle.
 
 ## The ecosystem
 
@@ -161,11 +173,11 @@ On 2026-12-26, v0.12.0 scanned 200 public Rattle repos (25,973 files) in 16 seco
 
 ## Safe on code you don't trust
 
-It never builds or runs what it scans, apart from `mutate`, which runs the build that you give it. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
+A scan never builds or runs what it reads. Only `verify` and `mutate` start a build, and only when you ask. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
 
 ## Contributing
 
-False positives and missed cases are the most useful reports: a few lines of Rattle that get the wrong answer are enough. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The most useful thing you can send is a contract that passed and shouldn't have. A few lines are enough, and you don't need to know Rust. There are [nine ways to help](CONTRIBUTING.md#ways-to-help), from two minutes to an afternoon.
 
 ---
 

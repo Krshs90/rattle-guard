@@ -49,6 +49,7 @@ rattle-guard cheat .                                # wrong code that a contract
 rattle-guard says .                                 # each contract in plain words
 rattle-guard suggest .                              # contracts that leave one answer
 rattle-guard prove . --diff origin/main             # have AnTT prove that a rewrite isn&#x27;t weaker
+rattle-guard verify . --run                          # have Rattle check the proofs, and say what they are worth
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
 rattle-guard review .                               # print what a person still has to read
@@ -59,8 +60,12 @@ rattle-guard deps . --map trust.html                # a picture of what the proo
 rattle-guard scan . --watch                         # scan again whenever you save
 rattle-guard label . --svg &gt; proof-facts.svg        # what the proofs rest on, as one card
 rattle-guard explain RG021                          # one rule and its fix</code></pre>
-      <p><code>prove</code> needs AnTT and <code>mutate</code> needs your build. The rest need nothing.</p>
+      <p><code>prove</code> needs AnTT, and <code>verify</code>, <code>mutate</code> and <code>cheat --rattle</code> need your build. The rest need nothing.</p>
       <p>To gate a build, add <code>--min-score 80</code>, <code>--min-covered 50</code>, <code>--fail-on high</code> or <code>--strict</code>. Exit code 1 is a failed gate, and 2 means that it couldn't run. <code>--html FILE</code> writes a one-file report, and <code>--format</code> takes:</p>
+      <h3 id="how-sure-a-finding-is">How sure a finding is</h3>
+      <p>Each finding has a word beside it. It says how far to trust it, and not how bad it is:</p>
+      <ul><li><strong>sure:</strong> the text decides it, or AnTT proved it. Whether it matters is for you to judge.</li><li><strong>likely:</strong> it goes by what a contract means, which a scan can read wrong.</li><li><strong>check:</strong> it depends on something that a scan can't read, or most of those that we checked by hand were false.</li></ul>
+      <p>Within a severity, the surest come first. <code>explain RG006</code> says how many of a rule's findings were right <a href="../audit/#what-is-left-of-them-now">when we checked by hand</a>. The JSON has it as <code>confidence</code>, and code scanning on GitHub as <code>precision</code>.</p>
       <div class="doc-table" tabindex="0"><table><thead><tr><th>Format</th><th>For</th></tr></thead><tbody><tr><td><code>json</code></td><td>Scripts</td></tr><tr><td><code>sarif</code></td><td>GitHub code scanning, and other tools that read SARIF</td></tr><tr><td><code>github</code></td><td>Notes on the lines of a pull request</td></tr><tr><td><code>gitlab</code></td><td>GitLab's code quality report</td></tr><tr><td><code>markdown</code></td><td>A comment or a job summary</td></tr><tr><td><code>short</code></td><td>Editors: one line for each finding, as <code>file:line:column: severity: rule: text</code></td></tr></tbody></table></div>
       <p><code>--diff</code> counts edits that you haven't committed yet.</p>
       <p><strong>Starting with an old codebase?</strong> Save today's findings, and fail only on new ones:</p>
@@ -93,8 +98,8 @@ fail_on = &quot;high&quot;</code></pre>
 larger(1, 2) = 2: allowed  (src/lib.rt:3)
 larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It takes numbers, <code>true</code>, <code>false</code>, <code>None</code>, <code>Some 1</code> and short lists such as <code>[1, 2]</code>. <code>--answer -</code> reads one a line from stdin, and it exits with 1 if the contract refuses one.</p>
-      <p><strong>Want to get a feel for it?</strong> <a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> is a game of eleven short levels. In each, a function is proved, and you look for the wrong answer that it could still give.</p>
-      <img src="../play.gif" alt="The game. For a function that returns the larger of two numbers, the contract refuses 1 and accepts 200, which is wrong." loading="lazy" />
+      <p><strong>Want to get a feel for it?</strong> <a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits. In the last rooms, you write it better contracts. Then make a room of your own, and send it to a friend as a link. <a href="../learn/">Eight short lessons</a> cover the same ground in words.</p>
+      <img src="../play.gif" alt="The game. A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong." loading="lazy" />
       <h2 id="how-strong-each-contract-is">How strong each contract is</h2>
       <p><code>strength</code> puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:</p>
       <pre class="rule-code" tabindex="0"><code>    0%  up_to_32  src/island.rt:424
@@ -108,6 +113,12 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p><code>cheat</code> writes the laziest wrong function that still meets a contract. If it finds one, a proof of your code doesn't tell the two apart:</p>
       <img src="../cheat.gif" alt="A contract says that a sort's result is sorted. cheat finds that returning an empty list meets it. With a full contract, it finds nothing." loading="lazy" />
       <p>With <code>--prove</code>, AnTT proves that the wrong code meets the contract for every input, for contracts over whole numbers and booleans. It tries short answers only: a constant, a parameter, or two parameters put together. So finding nothing doesn't mean that a contract is strong. <code>--strict</code> exits with 1 if it finds any.</p>
+      <p><strong>Don't take our word for it.</strong> With <code>--rattle</code>, Rattle itself builds the wrong code, with its proofs:</p>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard cheat . --rattle          # what it would build
+rattle-guard cheat . --rattle --run    # build it, in a copy of the project</code></pre>
+      <img src="../holes.gif" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." loading="lazy" />
+      <p><a href="https://github.com/Krshs90/rattle-guard/tree/main/examples/empties_the_account">This example</a> is in the repository, with what it printed.</p>
+      <p>Each wrong function goes right beside yours, so that it sees the same imports and definitions. Next to it goes a second one that breaks its contract. If Rattle doesn't refuse that one, nothing there is checked, and the answer doesn't count. On <a href="../golden/">the golden set</a>, it wrote wrong code for 26 of the 30 weak contracts, and Rattle proved all 26. "No proof" means that Rattle's own tactics didn't find one, so a longer proof by hand could still exist. It needs <a href="../verify/#what-it-needs">what <code>verify</code> needs</a>, and options for Bazel go after <code>--</code>. A copy builds everything again unless you share a cache, as in <code>-- --disk_cache=$HOME/.cache/bazel-disk</code>.</p>
       <h2 id="say-it-in-plain-words-and-get-a-stronger-one">Say it in plain words, and get a stronger one</h2>
       <p><code>says</code> puts each contract in plain words and looks up every definition that it cites. <code>suggest</code> writes one that leaves a single answer:</p>
       <img src="../suggest.gif" alt="says explains that a contract promises only that x is at most result, and that another says nothing when the result is false. suggest gives a full contract for each." loading="lazy" />
@@ -129,6 +140,10 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It covers contracts over whole numbers and booleans, which is a small part of most projects. In 14 public ones, that was 303 contracts, and AnTT proved 281 of them exact. Each proof rests on AnTT and on how rattle-guard reads the contract, and says nothing of the function's body.</p>
       <p><code>scan --prove</code> does the same for findings. AnTT proves what a finding says of a contract, and the report marks it, so that nobody has to take that on trust. It also finds what no rule sees, such as <code>ensures { (result ≡ true) ⊎ (result ≡ false) }</code>, and contracts that no answer meets, which is <a href="../rules/rg040/">RG040</a>. JSON has <code>&quot;proved&quot;: true</code> for these, and <code>false</code> where AnTT found no proof or the contract can't be stated for it. In 924 public projects it proved 59 findings. It added 11 that no rule had, and 10 of those are in tests and examples that are wrong on purpose. The score counts what it adds, so compare scores only with or only without it.</p>
       <p>It needs the <code>antt</code> program: run <code>cargo build --release</code> in the <code>antt</code> folder of a <a href="https://github.com/anthropics/rattle">Rattle</a> checkout, then pass <code>--antt PATH</code> or set <code>ANTT</code>.</p>
+      <h2 id="run-the-proofs">Run the proofs</h2>
+      <pre class="rule-code" tabindex="0"><code>rattle-guard verify .                               # what it would run
+rattle-guard verify . --run                         # run it</code></pre>
+      <p>Rattle and AnTT check the project's proofs with Bazel. <code>verify</code> makes sure that the build skipped none, and says of each function whether it is proved and whether its contract leaves one answer. <code>--receipt FILE</code> writes down what was proved, by which compiler and for which files. <a href="../verify/">Its own page</a> has an example, what it checks, and when it is safe to run.</p>
       <h2 id="which-commit-weakened-a-contract">Which commit weakened a contract</h2>
       <p><code>history</code> goes through the commits, compares each contract with the version before it, and lists the commits that made one promise less or turned off a proof:</p>
       <pre class="rule-code" tabindex="0"><code>9f1c2ab034  2026-12-20  Sam
@@ -151,8 +166,9 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <h2 id="proof-facts-on-one-card">Proof facts on one card</h2>
       <pre class="rule-code" tabindex="0"><code>rattle-guard label .                              # as text
 rattle-guard label . --svg &gt; proof-facts.svg      # as a picture for a README or a release
-rattle-guard label . --svg --name &quot;My library&quot;    # with a name of your own</code></pre>
-      <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. It proves nothing, and says so on the card.</p>
+rattle-guard label . --svg --name &quot;My library&quot;    # with a name of your own
+rattle-guard label . --receipt proof.json         # with what `verify` proved</code></pre>
+      <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. With <code>--receipt FILE</code> it also shows what <a href="../verify/"><code>verify</code></a> proved. Otherwise it proves nothing, and says so on the card.</p>
       <img src="../proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." loading="lazy" />
       <p><a href="https://krshs90.github.io/rattle-guard/?tab=auditor">The website</a> makes one too: check a repository, then press <strong>Proof Facts</strong>.</p>
       <h2 id="mistakes-that-your-build-accepts">Mistakes that your build accepts</h2>
@@ -220,12 +236,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.12.0
+      - uses: Krshs90/rattle-guard@v0.13.0
         with:
           fail-on: &quot;high&quot;
           comment: &quot;true&quot;</code></pre>
       <p>On a pull request, it reports only what the change adds or weakens, so old problems don't bury new ones. That needs <code>fetch-depth: 0</code>. Without it, or with <code>changes-only: &quot;false&quot;</code>, it reports the whole project.</p>
-      <p>Findings show up on the changed lines and in the job's summary. With <code>comment</code>, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For <a href="https://pre-commit.com">pre-commit</a>, use this repo with the hook <code>rattle-guard</code>. For GitLab and other services, see <a href="../ci/">their settings</a>.</p>
+      <p>Findings show up on the changed lines and in the job's summary. With <code>comment</code>, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. With <code>verify: &quot;true&quot;</code> as well, it says what Rattle proved, and names each function without a proof. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For <a href="https://pre-commit.com">pre-commit</a>, use this repo with the hook <code>rattle-guard</code>. For GitLab and other services, see <a href="../ci/">their settings</a>.</p>
       <h2 id="a-badge-with-your-score">A badge with your score</h2>
       <p><a href="https://krshs90.github.io/rattle-guard/#badge">The website makes one</a> for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.</p>
       <ul><li><strong>Every change is checked.</strong> <code>rattle-guard init --badge</code> sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.</li><li><strong>One that stays up to date with your score.</strong> Set <code>badge: &quot;true&quot;</code> on the Action, in a job for pushes with <code>contents: write</code>. After each push to the default branch, it saves the score as one small file on a branch of its own, <code>rattle-guard-badge</code>, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.</li><li><strong>The score of one day.</strong> <code>rattle-guard badge .</code> prints it, with its date, since it doesn't change when your code does.</li></ul>
@@ -240,7 +256,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.12.0
+      - uses: Krshs90/rattle-guard@v0.13.0
         with:
           badge: &quot;true&quot;
           min-score: &quot;0&quot;
@@ -258,7 +274,7 @@ jobs:
   <footer class="footer">
     <div class="container footer-inner">
       <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
-      <span>It reads text and proves nothing. A person still has to read the contracts.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
     </div>
   </footer>
 </body>

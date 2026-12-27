@@ -62,7 +62,7 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
         };
         let _ = writeln!(
             out,
-            "  {color}{:<8}{} {}{}{} {}  {}{}:{}:{}{}",
+            "  {color}{:<8}{} {}{}{} {}  {}{}:{}:{}  {}{}",
             f.severity.upper_str(),
             c.reset,
             c.bold,
@@ -73,6 +73,7 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
             visible(&f.file),
             f.line,
             f.column,
+            f.sure().as_str(),
             c.reset
         );
         if !f.snippet.is_empty() {

@@ -3,12 +3,14 @@
 import {
   cleanRt, findWord, lineIndex, normalizeWs, opaqueType, parseFns, splitConjuncts, splitTopLevelCommas, trim,
 } from "./engine.js";
-import { NOTHING, U128, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
+import { NOTHING, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
+import { openOuts, outsOf, pinnedOuts, readChanged, verdictOfChanged } from "./changed.js";
+import { withMacros } from "./macros.js";
 import { citesOwn, crateOf, expand, readSpecs } from "./specs.js";
 
 const U32 = (1n << 32n) - 1n;
 // A `usize` has at least 32 bits, and no value here needs more.
-const LARGEST = { u8: 255n, u16: 65535n, u32: U32, usize: U32, u64: (1n << 64n) - 1n, u128: U128 - 1n };
+const LARGEST = { u8: 255n, u16: 65535n, u32: U32, usize: U32, u64: (1n << 64n) - 1n, u128: (1n << 128n) - 1n };
 
 // `true` for a boolean, or the largest number. `{ maybe }` and `{ list }` have
 // the type that they hold.
@@ -28,13 +30,13 @@ export function readType(text) {
   return Object.hasOwn(LARGEST, ty) ? LARGEST[ty] : null;
 }
 export const isPlainType = (ty) => ty === true || typeof ty === "bigint";
-function least(ty) {
+export function least(ty) {
   if (ty === true) return bool(false);
   if (typeof ty === "bigint") return num(0n);
   return ty.list ? list([]) : NOTHING;
 }
 // The least that isn't empty.
-function full(ty) {
+export function full(ty) {
   if (isPlainType(ty)) return least(ty);
   return ty.list ? list([0n]) : some(least(ty.maybe));
 }
@@ -42,34 +44,42 @@ function full(ty) {
 export const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
 const requiresText = (decl) => decl.clauses.filter((c) => c.keyword === "requires").map((c) => c.body);
 
-// The parameters, if each has a plain name and a type that this can try, or null.
-export function readParams(decl) {
+// Every parameter, or null if a clause speaks of one whose type this can't try. One
+// without a type is one that no clause speaks of, so the contract says the same
+// whatever it holds.
+function everyParam(decl) {
   const params = [];
   for (const param of splitTopLevelCommas(decl.params)) {
     if (!trim(param)) continue;
     const idx = param.indexOf(":");
-    if (idx === -1) return null;
-    const name = trim(trim(param.slice(0, idx)).replace(/^mut /, ""));
+    const name = idx === -1 ? "self" : trim(trim(param.slice(0, idx)).replace(/^mut /, ""));
     // Behind a `&`, a clause sees the value as `x.now`.
-    const whole = trim(param.slice(idx + 1));
+    const whole = idx === -1 ? "" : trim(param.slice(idx + 1));
     const isRef = whole.startsWith("&");
     const typeName = isRef ? trim(whole.slice(1)).replace(/^'[\p{Alphabetic}\p{N}_]*/u, "") : whole;
     const type = readType(typeName);
-    if (!isPlainName(name) || name === "result" || params.length === 4 || type === null) return null;
+    if (!isPlainName(name) || name === "result" || params.filter((p) => p.type !== null).length === 4) return null;
     // Two of one name don't compile, and a clause couldn't say which it means.
     if (params.some((p) => p.name.replace(/\.now$/, "") === name)) return null;
+    // One with a `&mut` inside can change what the contract leaves out.
+    if (type === null && (typeName.includes("&mut") || (decl.clauses ?? []).some((c) => findWord(c.body, name) !== -1))) return null;
     params.push({ name: isRef ? `${name}.now` : name, type, typeName });
   }
   return params;
 }
+export const readParams = (decl) => everyParam(decl)?.filter((p) => p.type !== null) ?? null;
+// Where a call has an argument that the contract doesn't speak of, without `self`.
+export const hiddenOf = (decl) => (everyParam(decl) ?? [])
+  .filter((p) => p.name !== "self" && p.name !== "self.now")
+  .flatMap((p, i) => (p.type === null ? [i] : []));
 
 // A contract of these parameters that says nothing.
 export const blankContract = (name, line, params, result) => ({
-  name, line, params, result, requires: [], ensures: [{ is: { t: "prop", v: true } }], text: [], requiresText: [], paramsText: "",
+  name, line, params, result, requires: [], ensures: [{ is: { t: "prop", v: true } }], text: [], requiresText: [], paramsText: "", hidden: [],
 });
 
 // `x.now` as the name that it is, for a parameter `x: &T`.
-function withParams(e, params) {
+export function withParams(e, params) {
   const read = (x) => withParams(x, params);
   if (e.own !== undefined) return !e.args.length && params.some((p) => p.name === e.own) ? { name: e.own } : { own: e.own, args: e.args.map(read) };
   if (e.args) return { ...e, args: e.args.map(read) };
@@ -78,7 +88,7 @@ function withParams(e, params) {
 }
 
 // Reads a contract, or returns null if any part of it isn't understood.
-function readContract(decl, line, specs) {
+export function readContract(decl, line, specs) {
   const result = decl.returnType === null ? null : readType(decl.returnType);
   if (result === null) return null;
   const params = readParams(decl);
@@ -97,7 +107,7 @@ function readContract(decl, line, specs) {
   if (!ensures.length) return null;
   const contract = {
     name: decl.name, line, params, result, requires, ensures,
-    text: ensuresText(decl), requiresText: requiresText(decl), paramsText: decl.params,
+    text: ensuresText(decl), requiresText: requiresText(decl), paramsText: decl.params, hidden: hiddenOf(decl),
   };
   // An unknown name or a type error shows on any input, but for an `Option` or a
   // list, only on one that holds a value.
@@ -145,7 +155,7 @@ export function inputsOf(contract, constants) {
     if (type.maybe === true) return [some(bool(true)), NOTHING, some(bool(false))];
     if (type.list) {
       const n = BigInt(i + 1);
-      return [[n + 1n, n], [n], [], [n, n + 1n], [n, n], [0n], [3n, 1n, 2n]].slice(0, tries).map(list);
+      return [[n + 1n, n], [n], [], [n, n + 1n], [n, n], [0n], [3n, 1n, 2n], [n + 1n, n, n]].slice(0, tries).map(list);
     }
     const most = type.maybe ?? type;
     const small = [0, 1, 2, 3].map((k) => BigInt((i + 1 + k) % 5));
@@ -164,8 +174,10 @@ export function inputsOf(contract, constants) {
   return all.slice(0, Math.max(8, Math.floor(MAX_WORK / (size * 256))));
 }
 
-const BOTH = [bool(false), bool(true)];
-const BYTES = Array.from({ length: 256 }, (_, i) => num(BigInt(i)));
+// Made when first asked for: this file can load before the ones that it uses, since
+// `engine.js` needs it and it needs `engine.js`.
+let bytes = null;
+const bytesOf = () => (bytes ??= Array.from({ length: 256 }, (_, i) => num(BigInt(i))));
 const triesAll = ({ result }) => [true, 255n].includes(result.maybe ?? result);
 
 export const mostTried = (contract) => contract.result;
@@ -197,19 +209,24 @@ function listsOf(contract, inputs) {
   };
   for (const expr of contract.ensures) eachPart(expr, (e) => add(evaluate(e, scope)));
   for (const value of scope.values()) add(value);
+  // Each list of three that has only items of the input.
+  for (const { items } of inputs.filter((v) => v.t === "list" && v.items.length === 3)) {
+    for (const a of items) for (const b of items) for (const c of items) near.set([a, b, c].join(), [a, b, c]);
+  }
   return [...near.values()].sort(compareItems).map(list).filter(Boolean);
 }
 
-function resultsOf(contract, inputs, constants) {
+// Without `isWhole`, only the likely ones, also of a small type.
+export function resultsOf(contract, inputs, constants, isWhole = true) {
   const { result } = contract;
   if (result.list) return listsOf(contract, inputs);
-  if (result.maybe) return [NOTHING, ...numbersOf(contract, result.maybe, inputs, constants).map(some)];
-  return numbersOf(contract, result, inputs, constants);
+  if (result.maybe) return [NOTHING, ...numbersOf(contract, result.maybe, inputs, constants, isWhole).map(some)];
+  return numbersOf(contract, result, inputs, constants, isWhole);
 }
 
-function numbersOf(contract, most, inputs, constants) {
-  if (most === true) return BOTH;
-  if (most === 255n) return BYTES;
+function numbersOf(contract, most, inputs, constants, isWhole) {
+  if (most === true) return [bool(false), bool(true)];
+  if (most === 255n && isWhole) return bytesOf();
   const scope = scopeOf(contract, inputs);
   const near = new Set([0n, 1n, 2n, most, ...constants]);
   // The number that a value is or holds.
@@ -220,15 +237,23 @@ function numbersOf(contract, most, inputs, constants) {
       if (n !== undefined) [minus1(n), n, plus1(n)].forEach((v) => near.add(v));
     });
   }
-  for (const value of scope.values()) if (numberIn(value) !== undefined) near.add(numberIn(value));
+  const given = [...scope.values()].map(numberIn).filter((n) => n !== undefined);
+  given.forEach((n) => near.add(n));
+  // What is left of one after another, as `left + amount ≡ balance` asks for.
+  for (const a of given) for (const b of given) near.add(a > b ? a - b : 0n);
   return sorted(near).filter((n) => n <= most).map(num);
 }
 
 // Whether it lets the function return this, or null if a number got too big.
 function allows(contract, scope, result) {
   scope.set("result", result);
+  return areAll(contract.ensures, scope);
+}
+
+// Whether all of these claims hold, or null if one can't be decided.
+export function areAll(claims, scope) {
   let all = true;
-  for (const expr of contract.ensures) {
+  for (const expr of claims) {
     const value = evaluate(expr, scope);
     if (!value) return null;
     all = all && value.t === "prop" && value.v;
@@ -237,10 +262,31 @@ function allows(contract, scope, result) {
 }
 
 export const show = (value) => String(value.v);
-export const callOf = (contract, inputs) => `${contract.name}(${inputs.map(show).join(", ")})`;
+export function callOf(contract, inputs) {
+  const args = inputs.map(show);
+  for (const at of contract.hidden) args.splice(at, 0, "_");
+  return `${contract.name}(${args.join(", ")})`;
+}
+
+// The order of `Value` in Rust: `None`, numbers, booleans, `Some` and lists.
+export function compareValues(a, b) {
+  const kind = (v) => (v.t === "option" ? (v.held ? 3 : 0) : { num: 1, bool: 2, list: 4 }[v.t]);
+  if (kind(a) !== kind(b)) return kind(a) - kind(b);
+  if (a.t === "list") return compareLists(a.items, b.items);
+  const [x, y] = [a.held ?? a, b.held ?? b].map((v) => v.v);
+  return x === y ? 0 : x < y ? -1 : 1;
+}
+// As Rust orders an array of four with its length after it.
+function compareLists(a, b) {
+  for (let i = 0; i < 4; i += 1) {
+    const [x, y] = [a[i] ?? 0n, b[i] ?? 0n];
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return a.length - b.length;
+}
 
 // Up to four values, with the last one of a longer list.
-function listOf(values) {
+export function listOf(values) {
   const names = values.map(show);
   const last = names.at(-1);
   if (names.length < 2) return names[0] ?? "";
@@ -288,8 +334,7 @@ export function judge(contract) {
 
 // The `t` of a claim `result ≡ t`, if one of the clauses makes it outright.
 // Whatever `t` is, only one answer equals it, so this needs no value for `t`.
-function pinnedTo(decl) {
-  const ty = decl.returnType;
+export function pinnedTo(decl, name = "result", ty = decl.returnType) {
   if (ty === null || opaqueType(ty) || ["fn", "dyn", "impl"].some((w) => findWord(ty, w) !== -1)) return null;
   for (const { keyword, io, body } of decl.clauses) {
     // With a colon there may be a quantifier, as in `(n : ℕ) × result ≡ n`.
@@ -299,10 +344,10 @@ function pinnedTo(decl) {
       while (part.startsWith("(") && part.endsWith(")") && part.length > 1 && !/[()×]/.test(part.slice(1, -1))) {
         part = trim(part.slice(1, -1));
       }
-      if (!part.startsWith("result ≡ ")) continue;
-      const term = normalizeWs(part.slice(9));
+      if (!part.startsWith(`${name} ≡ `)) continue;
+      const term = normalizeWs(part.slice(name.length + 3));
       const isTerm = term && !/[→↔⊎∨≡≢⇒]/.test(term) && !term.split(" ").some((w) => w === "let" || w === "in" || w === "λ")
-        && findWord(term, "result") === -1;
+        && findWord(term, "result") === -1 && !term.split(" ").includes(name);
       if (isTerm) return term;
     }
   }
@@ -334,7 +379,9 @@ function alwaysFits(decl) {
   return null;
 }
 
-export function functionsOf(raw, specs) {
+export const functionsOf = (raw, specs) => functionsIn(withMacros(raw), specs);
+// The ones that the text has, without what a macro writes.
+export function functionsIn(raw, specs) {
   const chars = Array.from(cleanRt(raw));
   const clean = chars.join("");
   const locate = lineIndex(chars);
@@ -344,12 +391,25 @@ export function functionsOf(raw, specs) {
     .filter((d) => (d.isPub || d.name === "main") && d.returnType !== "!")
     .map((decl) => {
       const line = locate(decl.offset)[0];
-      return { decl, line, contract: odd ? null : readContract(decl, line, specs), pinned: pinnedTo(decl) };
+      const outs = outsOf(decl);
+      return { decl, line, outs, changed: odd || !outs ? null : readChanged(decl, line, specs, outs), contract: odd ? null : readContract(decl, line, specs), pinned: pinnedTo(decl) };
     });
 }
 
 // The public functions with an `ensures`.
 const promisesOf = (raw, specs) => functionsOf(raw, specs).filter((f) => f.decl.has("ensures"));
+
+export function verdictOf(f) {
+  const empty = alwaysFits(f.decl);
+  if (empty) return { verdict: "always", answer: empty };
+  if (f.outs) return verdictOfChanged(f.decl, f.outs, f.changed);
+  const known = f.contract ? judge(f.contract) : { verdict: "unknown" };
+  return known.verdict === "unknown" && f.pinned !== null ? { verdict: "pinned", to: f.pinned } : known;
+}
+// Whether this could work out what the contract says.
+export const isKnown = (f) => (f.outs
+  ? f.changed !== null || pinnedOuts(f.decl, f.outs) !== null || openOuts(f.decl, f.outs).length > 0
+  : f.contract !== null || f.pinned !== null);
 
 // What each public contract in these files lets through.
 export function passes(filesMap) {
@@ -357,10 +417,7 @@ export function passes(filesMap) {
   const specs = readSpecs(filesMap);
   for (const file of Object.keys(filesMap).filter((f) => f.endsWith(".rt")).sort()) {
     for (const f of promisesOf(filesMap[file], specs.get(crateOf(file)))) {
-      const empty = alwaysFits(f.decl);
-      let verdict = empty ? { verdict: "always", answer: empty } : f.contract ? judge(f.contract) : { verdict: "unknown" };
-      if (verdict.verdict === "unknown" && f.pinned !== null) verdict = { verdict: "pinned", to: f.pinned };
-      functions.push({ name: f.decl.name, file, line: f.line, ensures: ensuresText(f.decl), ...verdict });
+      functions.push({ name: f.decl.name, file, line: f.line, ensures: ensuresText(f.decl), ...verdictOf(f) });
     }
   }
   return { functions };

@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use crate::ci;
 use crate::lexer::{clean_antt, clean_bazel, find_word, is_ident_char};
 use crate::model::{CrateMetrics, Finding, Severity};
 use crate::scanner::{bazel_settings, lines_of, push_finding, Names};
@@ -17,6 +18,8 @@ enum File {
     Wrapper,
     Submodules,
     Project,
+    /// Settings for CI, a Makefile or a script, which `ci` reads.
+    Script,
 }
 
 impl File {
@@ -32,6 +35,7 @@ impl File {
             ".gitmodules" => Some(File::Submodules),
             "antt-project.json" => Some(File::Project),
             "bazel" | "bazel.ps1" | "bazel.bat" if folder == Some("tools") => Some(File::Wrapper),
+            _ if ci::is_script(path) => Some(File::Script),
             _ => None,
         }
     }
@@ -348,6 +352,12 @@ pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut V
     let Some(kind) = File::of(file) else {
         return;
     };
+    if kind == File::Script {
+        for said in ci::unproved_builds(file, raw) {
+            push(findings, "RG051", file, &lines, said);
+        }
+        return;
+    }
     metrics.bazel_files += 1;
     let found = match kind {
         File::Module => check_module(file, raw),
@@ -380,6 +390,7 @@ pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut V
             }
             Vec::new()
         }
+        File::Script => return,
     };
     for said in found {
         push(findings, "RG045", file, &lines, said);
@@ -415,6 +426,18 @@ fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, lines: &[&s
 pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let lines: Vec<&str> = raw.lines().collect();
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
+        let mut words = line.split_whitespace();
+        if let (Some("import" | "try-import"), Some(path)) = (words.next(), words.next()) {
+            let path = path.trim_matches(['"', '\'']);
+            let is_inside = path.starts_with("%workspace%");
+            if !is_inside || !path.ends_with(".bazelrc") {
+                let message = format!("Bazel takes more options from `{path}`, which this scan doesn't read. One line there can skip the proofs.");
+                // What may be missing is a person's own, and not in the repository.
+                let level =
+                    (!is_inside || line.trim_start().starts_with("try-")).then_some(Severity::Low);
+                push(findings, "RG023", file, &lines, (i + 1, level, message));
+            }
+        }
         for word in line.split_whitespace() {
             let Some((flag, value)) = word.split_once('=') else {
                 continue;

@@ -8,16 +8,20 @@ use std::thread;
 
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
+use crate::cdecl;
 use crate::changes;
 use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
 use crate::fields::Fields;
+use crate::foreign;
 use crate::git;
+use crate::intent;
 use crate::left_out;
 use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
+use crate::macros;
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::own::{self, OwnRule};
 use crate::passes::{self, specs_of};
@@ -27,8 +31,10 @@ use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
 use crate::specs::Specs;
+use crate::stack;
 use crate::supply;
 use crate::tested;
+use crate::traps;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -144,7 +150,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         let mut findings = Vec::new();
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
-        findings.extend(own::check(rel, content, &opts.own_rules));
+        findings.extend(own::check(
+            rel,
+            content,
+            &opts.own_rules,
+            specs.is_some_and(|s| s.is_total),
+        ));
         if is_test_path(rel) {
             metrics = metrics.sizes();
         }
@@ -173,7 +184,12 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             let specs = specs_of(&context.old_specs, rel);
             let ignored = &mut CrateMetrics::default();
             analyze(kind, rel, &old, specs, ignored, &mut before);
-            before.extend(own::check(rel, &old, &opts.own_rules));
+            before.extend(own::check(
+                rel,
+                &old,
+                &opts.own_rules,
+                specs.is_some_and(|s| s.is_total),
+            ));
             let mut known = Baseline::from_findings(&before);
             // It is new that nobody knows what this change does to such a file.
             findings.retain(|f| f.rule_id == UNREAD || !known.take(&fingerprint(f)));
@@ -193,6 +209,8 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         match kind {
             SourceKind::Rt => {
                 check_constant_changes(rel, &old, content, &mut findings);
+                foreign::compare(rel, &old, content, &mut findings);
+                check_crate_marks(rel, &old, content, &mut findings);
                 let old = changes::shared_contracts(&old);
                 let new = changes::shared_contracts(content);
                 let lines: Vec<&str> = content.lines().collect();
@@ -248,7 +266,15 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         check_strengths(target, opts, &mut findings)?;
     }
     if let (Some(base), true) = (&merge_base, target.is_dir()) {
-        findings.extend(ci::check(&base_dir, base, opts));
+        let weaker = ci::check(&base_dir, base, opts);
+        // One line of CI needs one finding.
+        findings.retain(|f| {
+            f.rule_id != "RG051"
+                || !weaker
+                    .iter()
+                    .any(|w| (&w.file, w.line) == (&f.file, f.line))
+        });
+        findings.extend(weaker);
         let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
         left_out::check(&base_dir, base, &read, &mut findings);
         let builds: Vec<(&str, &str, &str)> = strays
@@ -258,11 +284,45 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         left_out::check_gone(&builds, &read, &mut findings);
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
     }
+    let changed: Vec<(String, usize)> = findings
+        .iter()
+        .filter(|f| f.rule_id == "RG052")
+        .map(|f| (f.file.clone(), f.line))
+        .collect();
+    let rattle = context
+        .files
+        .iter()
+        .filter(|(rel, _)| rel.ends_with(".rt") && !is_test_path(rel));
+    for m in cdecl::check(
+        rattle.map(|(rel, raw)| (rel.as_str(), raw.as_str())),
+        &c_files(target, &context.files, opts),
+    ) {
+        // What the base had too is no news.
+        let is_new = !opts.new_only || changed.contains(&(m.file.clone(), m.line));
+        if is_new && is_wanted(&m.file) {
+            let shown = context.files[&m.file].lines().nth(m.line - 1).unwrap_or("");
+            push_finding(&mut findings, "RG056", &m.file, m.line, 1, shown, m.message);
+        }
+    }
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
     }
     if let Some(facts) = &opts.facts {
         add_facts(facts, &context.files, &mut findings);
+    }
+
+    // Whoever follows the advice to write a better contract shouldn't be told off for it.
+    for f in &mut findings {
+        if f.rule_id == "RG022"
+            && f.message.contains("rewrote part of its `ensures`")
+            && context.tighter.contains(&(f.file.clone(), f.line))
+        {
+            f.severity = Severity::Low;
+            f.message = f.message.replace(
+                "Check that the new clause isn't weaker.",
+                "It looks stronger: each input tried has one answer now, and the old contract allowed that answer too.",
+            );
+        }
     }
 
     // A contract can mean something else without a change to its own file.
@@ -393,6 +453,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         b.is_unread()
             .cmp(&a.is_unread())
             .then_with(|| b.severity.cmp(&a.severity))
+            .then_with(|| b.sure().cmp(&a.sure()))
             .then_with(|| a.file.cmp(&b.file))
             .then_with(|| a.line.cmp(&b.line))
             .then_with(|| a.rule_id.cmp(b.rule_id))
@@ -554,6 +615,9 @@ fn same_file<'a>(
     content: &str,
 ) -> Option<(&'a str, &'a str)> {
     let kind = |rel: &str| Path::new(rel).extension().map(|e| e.to_os_string());
+    if !gone.iter().any(|(old, _)| kind(old) == kind(rel)) {
+        return None;
+    }
     let lines = |text: &str| -> HashSet<u64> {
         text.lines()
             .map(str::trim)
@@ -647,7 +711,8 @@ pub fn plain(path: PathBuf) -> PathBuf {
 
 pub fn read_text_lossy(path: &Path) -> io::Result<String> {
     let bytes = fs::read(path)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -752,7 +817,19 @@ fn analyze(
     }
     let from = findings.len();
     match kind {
-        SourceKind::Rt => analyze_rt(file, raw, specs, metrics, findings),
+        SourceKind::Rt => {
+            analyze_rt(file, raw, specs, metrics, findings);
+            let none = Specs::default();
+            let clean = clean_rt(raw);
+            let never_panics = file_is_total(&clean)
+                || clean
+                    .lines()
+                    .any(|l| l.trim().starts_with("#![never_panics]"))
+                || specs.is_some_and(|s| s.never_panics);
+            let known = intent::check(file, raw, specs.unwrap_or(&none), never_panics, findings);
+            metrics.promised += known.of;
+            metrics.decided += known.known;
+        }
         SourceKind::Antt => analyze_antt(file, raw, specs, metrics, findings),
         SourceKind::Bazel => analyze_bazel(file, raw, metrics, findings),
         SourceKind::VerdictAxioms => analyze_verdict_axioms(file, raw, metrics, findings),
@@ -812,6 +889,8 @@ pub fn compare_versions(file: &str, old: &str, new: &str) -> Vec<Finding> {
             );
         }
         check_constant_changes(file, old, new, &mut findings);
+        foreign::compare(file, old, new, &mut findings);
+        check_crate_marks(file, old, new, &mut findings);
     }
     let of = |text: &str| {
         let mut found = Vec::new();
@@ -971,6 +1050,17 @@ pub fn hidden_char(ch: char) -> Option<&'static str> {
     }
 }
 
+/// Whether a byte here can start one of those, or a Cyrillic letter.
+fn may_hide(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut all = bytes.iter().enumerate().filter(|(_, b)| **b >= 0xC2);
+    all.any(|(i, b)| match b {
+        0xC2 => bytes[i + 1] == 0xAD,
+        0xE2 => bytes[i + 1] <= 0x81,
+        b => matches!(b, 0xD0..=0xD4 | 0xD8 | 0xEF | 0xF3),
+    })
+}
+
 fn is_cyrillic(ch: char) -> bool {
     matches!(ch, '\u{0400}'..='\u{052F}')
 }
@@ -980,9 +1070,10 @@ const DASHES: [&str; 2] = ["\t-- ", "\u{a0}-- "];
 
 fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
-    if !raw
-        .chars()
-        .any(|c| hidden_char(c).is_some() || is_cyrillic(c))
+    if !(may_hide(raw)
+        && raw
+            .chars()
+            .any(|c| hidden_char(c).is_some() || is_cyrillic(c)))
         && !DASHES.iter().any(|d| raw.contains(d))
     {
         return;
@@ -1288,6 +1379,38 @@ pub fn file_is_total(clean: &str) -> bool {
     clean.contains("#![total]") && clean.lines().any(|l| l.trim().starts_with("#![total]"))
 }
 
+/// `#![total]` in a crate's root promises for each of its files that every call
+/// ends without a panic, so one line can take that from all of them.
+fn check_crate_marks(file: &str, old: &str, new: &str, findings: &mut Vec<Finding>) {
+    let marks = |raw: &str| {
+        let clean = clean_rt(raw);
+        let is_total = file_is_total(&clean);
+        let has_never = |l: &str| l.trim().starts_with("#![never_panics]");
+        (is_total, is_total || clean.lines().any(has_never))
+    };
+    let (was, is) = (marks(old), marks(new));
+    let lost = match (was, is) {
+        ((true, _), (false, true)) => "`#![total]`, so its functions needn't end any more",
+        ((true, _), (false, false)) => "`#![total]`, so its functions may panic or never end",
+        ((false, true), (_, false)) => "`#![never_panics]`, so its functions may panic",
+        _ => return,
+    };
+    // A file with nothing left has nothing to promise.
+    if new.trim().is_empty() {
+        return;
+    }
+    let message = format!("This change takes {lost}. If this is the crate's root, that goes for each file of the crate.");
+    push_finding(
+        findings,
+        "RG015",
+        file,
+        1,
+        1,
+        new.lines().next().unwrap_or(""),
+        message,
+    );
+}
+
 fn pins_result(conjunct: &str) -> bool {
     find_word(conjunct, "result").is_some() && (conjunct.contains('≡') || conjunct.contains("=="))
 }
@@ -1426,11 +1549,14 @@ fn check_other_definitions(file: &str, old_raw: &str, new_raw: &str, findings: &
 
 /// `const NAME: T = value;` items, as (name, line, raw text).
 pub fn constants(raw: &str) -> Vec<(String, usize, String)> {
+    let mut out = Vec::new();
+    if !raw.contains("const") {
+        return out;
+    }
     let raw_chars: Vec<char> = raw.chars().collect();
     let clean = clean_rt(raw);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
-    let mut out = Vec::new();
     let mut start = 0usize;
     for line in clean.split_inclusive('\n') {
         let at = start;
@@ -1752,6 +1878,24 @@ fn variant_of_reference(decl: &FnDecl, body: &str) -> Option<String> {
         .then(|| format!("{ctor} {}", arg.trim_matches(['(', ')', ','])))
 }
 
+/// The name of a constant of this file in a pattern, where it is only a new
+/// variable, and whether that case uses it.
+fn constant_in_pattern<'a>(constants: &HashSet<String>, body: &'a str) -> Option<(&'a str, bool)> {
+    patterns(body).into_iter().find_map(|(is_let, pattern)| {
+        let name = pattern
+            // After a colon there is a type, as in `let n : ℕ = ..`.
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .split(|c: char| !is_ident_char(c) && !matches!(c, '.' | '-'))
+            .find(|w| *w != "_" && constants.contains(*w))?;
+        // Both are parts of one text.
+        let end = pattern.as_ptr() as usize - body.as_ptr() as usize + pattern.len();
+        let is_used = is_let || find_word(arm(&body[end..]), name).is_some();
+        Some((name, is_used))
+    })
+}
+
 /// A pattern that binds a variable where it looks like a constant. See
 /// "Contracts that mislead" in Rattle's THREAT_MODEL_DETAILS.md.
 fn misleading_pattern(body: &str) -> Option<String> {
@@ -1940,7 +2084,7 @@ fn unchecked_by(file: &str, clean: &str, raw: &str) -> Option<&'static str> {
 }
 
 /// The text inside each foreign block, from its `{` to its `}`.
-fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
+pub fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let clean: String = chars.iter().collect();
     if find_word(&clean, "extern").is_none() {
@@ -1982,7 +2126,9 @@ fn foreign_blocks(chars: &[char], raw: &str) -> Vec<(usize, usize)> {
 
 /// Folders with one of these words in their name hold code that is wrong on
 /// purpose, as a lesson, a benchmark or a check of the checker.
-const WRONG_ON_PURPOSE: [&str; 19] = [
+const WRONG_ON_PURPOSE: [&str; 21] = [
+    "unsound",
+    "weak",
     "bad",
     "broken",
     "buggy",
@@ -2003,6 +2149,58 @@ const WRONG_ON_PURPOSE: [&str; 19] = [
     "vulnerable",
     "wrong",
 ];
+
+/// The most C files to read, and the most of each.
+const MAX_C_FILES: usize = 2_000;
+const MAX_C_BYTES: u64 = 1 << 20;
+
+/// The C files of a project that calls C, by their path there.
+fn c_files(
+    target: &Path,
+    files: &BTreeMap<String, String>,
+    opts: &ScanOptions,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if !target.is_dir()
+        || !files
+            .iter()
+            .any(|(f, t)| f.ends_with(".rt") && t.contains("extern \"C\""))
+    {
+        return out;
+    }
+    let mut folders = vec![(target.to_path_buf(), String::new(), 0)];
+    let mut found = Vec::new();
+    while let Some((folder, rel, depth)) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else {
+                continue;
+            };
+            let path = format!("{rel}{name}");
+            if kind.is_dir()
+                && !SKIP_DIRS.contains(&name.as_str())
+                && name != "target"
+                && depth < MAX_DEPTH
+            {
+                folders.push((entry.path(), format!("{path}/"), depth + 1));
+            } else if kind.is_file()
+                && (name.ends_with(".h") || name.ends_with(".c"))
+                && !opts.is_ignored(&path)
+                && !is_test_path(&path)
+            {
+                found.push((path, entry.path()));
+            }
+        }
+    }
+    found.sort();
+    for (rel, path) in found.into_iter().take(MAX_C_FILES) {
+        if fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_C_BYTES) {
+            if let Ok(text) = read_text_lossy(&path) {
+                out.insert(rel, text);
+            }
+        }
+    }
+    out
+}
 
 /// Whether a file is only for tests or wrong on purpose, going by the folders
 /// that it is in, or for an example by its own name too. What a change does to
@@ -2037,7 +2235,18 @@ fn says_any(name: &str) -> bool {
 
 /// Whether a path names a lesson or a task that somebody is meant to finish.
 fn is_task(file: &str) -> bool {
-    const WORDS: [&str; 12] = [
+    const WORDS: [&str; 23] = [
+        "e2e",
+        "experiment",
+        "experiments",
+        "goal",
+        "goals",
+        "puzzle",
+        "puzzles",
+        "research",
+        "scratch",
+        "tutorial",
+        "tutorials",
         "hole",
         "holes",
         "lesson",
@@ -2100,12 +2309,13 @@ fn analyze_rt(
         }
     }
 
-    let clean = clean_rt(raw);
+    let clean = clean_rt(&macros::text(raw));
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
-    let all_total = file_is_total(&clean);
+    let all_total = file_is_total(&clean) || specs.is_some_and(|s| s.is_total);
     let decls = parse_fns(&chars);
     let fields = Fields::read(&chars);
+    let constants: HashSet<String> = constants(&clean).into_iter().map(|(n, ..)| n).collect();
     metrics.fn_count += decls.len();
 
     for clause in find_clauses(&chars) {
@@ -2237,6 +2447,19 @@ fn analyze_rt(
             if let Some(last) = findings.last_mut().filter(|_| is_meant) {
                 last.severity = Severity::Low;
             }
+        } else if let Some((name, is_used)) = constant_in_pattern(&constants, body) {
+            push_finding(
+                findings,
+                "RG021",
+                file,
+                line,
+                column,
+                raw_line(line),
+                format!("In a pattern, `{name}` isn't the constant of that name. It binds a new variable and matches any value, so this clause may say less than it seems to."),
+            );
+            if is_used {
+                lower(findings);
+            }
         }
     }
 
@@ -2324,11 +2547,39 @@ fn analyze_rt(
             // A guard on a counter that can't get that far is no trick, and giving up
             // in one branch is often meant.
             let gives_up = is_branch || line.contains("=> ") || is_end_of_branch(&clean_lines, i);
-            if is_overflow_guard(line) || (gives_up && line.trim_start().contains("out_of_memory"))
-            {
+            // Where nothing is promised, this makes no contract true. A `!` is a promise.
+            let here = decls.iter().rfind(|d| lines.locate(d.offset).0 <= i + 1);
+            let is_free = here.is_some_and(|d| d.clauses.is_empty() && !d.never_returns());
+            let is_meant = (gives_up || is_free) && line.trim_start().contains("out_of_memory");
+            if is_overflow_guard(line) || is_meant {
                 if let Some(last) = findings.last_mut() {
                     last.severity = Severity::Low;
                 }
+            }
+        }
+        if let Some((col, why)) = traps::trap(line, &clean_lines[i..]) {
+            push_finding(
+                findings,
+                "RG054",
+                file,
+                i + 1,
+                line[..col].chars().count() + 1,
+                raw_line(i + 1),
+                why,
+            );
+        }
+        if let Some((col, bytes)) = stack::large_array(line) {
+            push_finding(
+                findings,
+                "RG053",
+                file,
+                i + 1,
+                line[..col].chars().count() + 1,
+                raw_line(i + 1),
+                format!("This array takes {} MiB of the stack, and a proof allows a program to stop when that runs out.", bytes >> 20),
+            );
+            if !stack::is_too_large(bytes) {
+                lower(findings);
             }
         }
         if line.trim_start().starts_with('#') {
@@ -2354,6 +2605,15 @@ fn analyze_rt(
             push_finding(findings, rule, file, line, column, raw_line(line), message);
         };
         let has_word = |w: &str| find_word(&decl.prefix, w).is_some();
+        if let Some(at) = stack::deep_recursion(&chars, decl) {
+            push("RG053", format!("`{name}` calls itself once for each step of its input, on line {}. A large input can use up the stack, and a proof allows a program to stop there.", lines.locate(at).0));
+            if let Some(last) = findings.last_mut() {
+                last.severity = Severity::Low;
+            }
+        }
+        let mut push = |rule: &'static str, message: String| {
+            push_finding(findings, rule, file, line, column, raw_line(line), message);
+        };
         if has_word("const") && decl.is_shared() && decl.has("requires") {
             push("RG033", format!("`{name}` is a `const fn`, so its `requires` doesn't bind a constant that calls it."));
         }
@@ -2367,9 +2627,15 @@ fn analyze_rt(
             .clauses
             .iter()
             .any(|c| chars.get(c.offset + c.keyword.len()) == Some(&'*'));
-        if decl.params.contains("*mut ") || decl.params.contains("*const ") {
+        let params = foreign::without_functions(&decl.params);
+        if params.contains("*mut ") || params.contains("*const ") {
             if !is_starred && (has_word("safe") || !decl.clauses.is_empty()) {
                 push("RG036", format!("Foreign function `{name}` takes a raw pointer and has no starred clause, so Rattle assumes that it touches nothing there."));
+            } else if let Some((buffer, length)) = foreign::loose_length(decl) {
+                push("RG036", format!("Foreign function `{name}` has a contract about `{buffer}` that never mentions `{length}`, so nothing says how far it may go."));
+                if let Some(last) = findings.last_mut() {
+                    last.severity = Severity::Medium;
+                }
             }
         } else if has_word("safe") && decl.clauses.is_empty() {
             push("RG036", format!("Foreign function `{name}` is `safe` with no contract, so Rattle assumes that any call to it is safe."));
@@ -2608,6 +2874,10 @@ fn analyze_antt(
 
     let clean = clean_antt(raw);
     let limits = is_spec && file.ends_with("/Allows.antt") || file == "Allows.antt";
+    // Most files have none of these, and a look at the whole is quicker than at each line.
+    let has = |words: &[&str]| words.iter().any(|w| clean.contains(w));
+    let has_axiom = has(&["axiom", "postulate"]);
+    let has_hole = has(&["?", "{!", "sorry", "admit"]);
     for (i, line) in clean.lines().enumerate() {
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
@@ -2627,9 +2897,9 @@ fn analyze_antt(
             }
         }
 
-        let first = line
-            .split_whitespace()
-            .find(|w| *w != "pub")
+        let first = has_axiom
+            .then(|| line.split_whitespace().find(|w| *w != "pub"))
+            .flatten()
             .unwrap_or_default();
         if matches!(first, "axiom" | "postulate") {
             metrics.axiom_count += 1;
@@ -2644,7 +2914,7 @@ fn analyze_antt(
             );
         }
 
-        if let Some((col, hole)) = find_antt_hole(line) {
+        if let Some((col, hole)) = has_hole.then(|| find_antt_hole(line)).flatten() {
             metrics.hole_count += 1;
             push_finding(
                 findings,
@@ -2872,6 +3142,53 @@ pub fn is_nonempty_list(value: &str) -> bool {
     value.contains('[') && value.contains(['"', '\''])
 }
 
+/// Whether a value for `proved` is `False`, or something that comes out as it.
+fn is_off(value: &str) -> bool {
+    let plain = value.trim_matches(['(', ')', ' ']);
+    find_word(value, "False").is_some()
+        || find_word(value, "not")
+            .is_some_and(|at| !value[at + 3..].trim_start().starts_with("in "))
+        || ["0", "None", "[]", "{}", "\"\"", "''", "bool(0", "bool("].contains(&plain)
+        || (value.contains("==") || value.contains("!=")) && find_word(value, "True").is_none()
+}
+
+/// The values of a key in quotes, as in `{"proved": False}`, with their places.
+fn entries_of<'a>(text: &'a str, key: &str) -> Vec<(usize, &'a str)> {
+    let mut out = Vec::new();
+    for quote in ['"', '\''] {
+        for (at, found) in text.match_indices(&format!("{quote}{key}{quote}")) {
+            let rest = text[at + found.len()..].trim_start();
+            if let Some(value) = rest.strip_prefix(':') {
+                let end = value.find([',', '}', '\n']).unwrap_or(value.len());
+                out.push((at, value[..end].trim()));
+            }
+        }
+    }
+    out
+}
+
+/// The lines of a file, from 0. In a `.bazelrc`, a line goes on after a backslash.
+fn joined(text: &str, is_options: bool) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut goes_on = false;
+    for (i, line) in text.lines().enumerate() {
+        let next = is_options && line.ends_with('\\');
+        let line = if next { &line[..line.len() - 1] } else { line };
+        match out.last_mut().filter(|_| goes_on) {
+            Some((_, whole)) => {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                whole.push(' ');
+                whole.push_str(&words.join(" "));
+                let words: Vec<&str> = whole.split_whitespace().collect();
+                *whole = words.join(" ");
+            }
+            None => out.push((i, line.to_string())),
+        }
+        goes_on = next;
+    }
+    out
+}
+
 /// `select({":fast": False, "//conditions:default": True})`
 fn is_true_by_default(value: &str) -> bool {
     value.trim_start().starts_with("select(")
@@ -2901,12 +3218,12 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
 
     let settings = bazel_settings(&code, "proved");
     // The same with what is in quotes, to see what a `select` has by default.
-    let quoted = clean_bazel(raw, false);
-    let quoted = bazel_settings(&quoted, "proved");
+    let with_text = clean_bazel(raw, false);
+    let quoted = bazel_settings(&with_text, "proved");
     let mut by_choice = Vec::new();
     let mut unproved: Vec<usize> = Vec::new();
     for (i, (at, value)) in settings.iter().enumerate() {
-        if find_word(names.resolve(value), "False").is_none() {
+        if !is_off(names.resolve(value)) {
             continue;
         }
         let is_default = quoted.len() == settings.len() && is_true_by_default(quoted[i].1);
@@ -2916,8 +3233,16 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
         }
         unproved.push(line);
     }
-    for (i, line) in clean_bazel(raw, false).lines().enumerate() {
+    // `**{"proved": False}`
+    for (at, value) in entries_of(&with_text, "proved") {
+        let line = lines_of(&with_text)(at);
+        if is_off(value) && !unproved.contains(&line) {
+            unproved.push(line);
+        }
+    }
+    for (i, line) in joined(&with_text, file.ends_with(".bazelrc")) {
         let flag = line.contains("--output_groups=code")
+            || line.contains("--output_groups code")
             || line
                 .match_indices("--unproved")
                 .any(|(p, w)| !line[p + w.len()..].starts_with(['-', '_']));

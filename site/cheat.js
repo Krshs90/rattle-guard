@@ -1,11 +1,13 @@
 // Writes the laziest wrong function that still meets a contract. If one exists,
 // a proof of the contract doesn't tell it from yours. The same code as
 // `src/cheat.rs`; `scripts/check_parity.mjs` compares the two.
+import { withMacros } from "./macros.js";
 import { cleanRt, normalizeWs } from "./engine.js";
 import { NOTHING, bool, evaluate, list, num } from "./eval.js";
 import {
   allowsFor, answersTried, callOf, constantsOf, ensuresText, functionsOf, inputsOf, isPlainType, judge, scopeOf, show,
 } from "./passes.js";
+import { laziest, judgeChanged } from "./changed.js";
 import { crateOf, readSpecs } from "./specs.js";
 import { returned } from "./suggest.js";
 
@@ -109,9 +111,21 @@ function find(contract, body) {
 
 // The cheats for the public contracts of one file.
 export function cheatsIn(file, raw, specs) {
-  const chars = Array.from(cleanRt(raw));
+  const chars = Array.from(cleanRt(withMacros(raw)));
   const out = [];
   for (const f of functionsOf(raw, specs)) {
+    if (f.changed) {
+      const lazy = judgeChanged(f.changed).verdict === "several" ? laziest(f.changed, codeOf) : null;
+      if (lazy) {
+        const gives = f.decl.returnType === null ? "" : ` -> ${f.decl.returnType}`;
+        out.push({
+          name: f.decl.name, file, line: f.line, ensures: ensuresText(f.decl),
+          code: `fn ${f.decl.name}(${normalizeWs(f.decl.params).replace(/,+$/, "")})${gives} ${lazy.code ? `{ ${lazy.code} }` : "{}"}`,
+          call: lazy.call, returns: lazy.returns, yours: null, inputs_tried: lazy.tried, proved: false,
+        });
+      }
+      continue;
+    }
     if (!f.contract || judge(f.contract).verdict !== "several") continue;
     const contract = { ...f.contract, resultName: f.decl.returnType };
     const isPlain = isPlainType(contract.result) && contract.params.every((p) => isPlainType(p.type) && !p.name.includes("."));

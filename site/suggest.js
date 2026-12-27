@@ -1,10 +1,10 @@
 // A contract that says all of what a function returns, where the one it has
 // leaves several answers, and the changes that an editor can make. The same code
 // as `src/suggest.rs`; `scripts/check_parity.mjs` compares the two.
-import { cleanRt, findClauses, isSpace, lineIndex, parseFns, trim, wrongConstructor } from "./engine.js";
+import { cleanRt, findClauses, isSpace, lineIndex, parseFns, splitTopLevelCommas, trim, wrongConstructor } from "./engine.js";
 import { evaluate, num, bool, parse, showExpr, sizeOf, U128 } from "./eval.js";
 import {
-  accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsOf, inputsOf, isPlainType, judge, mostTried, readParams, readType, scopeOf, show,
+  accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsIn, inputsOf, isPlainType, judge, mostTried, readParams, readType, scopeOf, show,
 } from "./passes.js";
 import { tidy } from "./says.js";
 import { crateOf, readSpecs } from "./specs.js";
@@ -223,7 +223,7 @@ export function readExample(text) {
   };
   const found = /^\s*(.*?)\((.*)\)\s*=+(.*)$/s.exec(text);
   if (!found) return null;
-  const inputs = found[2].trim() ? found[2].split(",").map(value) : [];
+  const inputs = found[2].trim() ? found[2].split(",").filter((t) => trim(t) !== "_").map(value) : [];
   const result = value(found[3]);
   return result && !inputs.includes(null) ? { name: found[1].trim(), inputs, result } : null;
 }
@@ -331,6 +331,8 @@ function suggestFor(chars, f, examples) {
   const params = readParams(f.decl);
   const result = f.decl.returnType === null ? null : readType(f.decl.returnType);
   if (!params || result === null) return null;
+  // What it does may hang on something that this can't try.
+  if (splitTopLevelCommas(f.decl.params).filter((p) => trim(p)).length !== params.length) return null;
   // It suggests numbers and booleans only.
   if (!isPlainType(result) || !params.every((p) => isPlainType(p.type) && !p.name.includes("."))) return null;
   const has = (keyword) => f.decl.clauses.some((c) => c.keyword === keyword);
@@ -382,7 +384,8 @@ function suggestFor(chars, f, examples) {
 export function suggestIn(file, raw, specs, examples = []) {
   const chars = Array.from(cleanRt(raw));
   if (/ghost m(in|ax)[ :]/.test(chars.join(""))) return [];
-  return functionsOf(raw, specs).flatMap((f) => {
+  // An edit needs a place in the text.
+  return functionsIn(raw, specs).flatMap((f) => {
     const found = suggestFor(chars, f, examples);
     return found ? [{ name: f.decl.name, file, line: f.line, ...found }] : [];
   });

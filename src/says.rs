@@ -506,7 +506,7 @@ fn cited(
 
 /// What each public contract of a file says.
 pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Says> {
-    let clean = clean_rt(raw);
+    let clean = clean_rt(&crate::macros::text(raw));
     let odd = passes::renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);

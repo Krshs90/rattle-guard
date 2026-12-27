@@ -205,7 +205,7 @@ fn pick(all: Vec<Change>, most: usize) -> Vec<Change> {
 }
 
 /// A copy of the project to break, removed at the end.
-struct Copy(PathBuf);
+pub(crate) struct Copy(pub PathBuf);
 
 impl Drop for Copy {
     fn drop(&mut self) {
@@ -215,9 +215,9 @@ impl Drop for Copy {
 
 impl Copy {
     /// Next to the project, so that a `../rattle` in it still leads there.
-    fn of(project: &Path) -> io::Result<Self> {
+    pub(crate) fn of(project: &Path) -> io::Result<Self> {
         let parent = project.parent().unwrap_or(project);
-        let name = format!(".rattle-guard-mutate-{}", std::process::id());
+        let name = format!(".rattle-guard-copy-{}", std::process::id());
         let copy = Copy(parent.join(name));
         fs::create_dir(&copy.0)?;
         copy_all(project, &copy.0)?;

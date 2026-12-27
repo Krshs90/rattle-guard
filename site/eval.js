@@ -85,11 +85,20 @@ const OPERATORS = {
 
 const MAX_WORDS = 400;
 
+// What binds a name is kept as an `elim` with one case, so that whatever writes
+// out definitions treats the name right. These stand for what it takes apart:
+// `(x : ℕ) → ..`, `(x : ℕ) × ..`, `map (λ x. ..) xs` and `All (λ x. ..) xs`.
+const FOR_ALL = "∀ℕ";
+const FOR_SOME = "∃ℕ";
+const isBinder = (of) => [FOR_ALL, FOR_SOME, "map", "All"].includes(of.call);
+// How many numbers to try for `(x : ℕ)`. Below a limit that the claim names, that is all of them.
+const MOST_EACH = 48n;
+
 // Splits a clause as AnTT does: only spaces and brackets end a name, so
 // `x+1` is one name and not a sum.
 export const words = (text) => normalizeWs(text).match(/[()]|[^ ()]+/g) ?? [];
 
-export const isPlainName = (word) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(word) && word !== "_" && !isFunction(word);
+export const isPlainName = (word) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(word) && word !== "_" && word !== "let" && word !== "in" && !isFunction(word);
 
 // A name with dots, dashes or primes, such as `specs.larger` or `x.now`.
 export const isOwnName = (word) => /^[A-Za-z_][A-Za-z0-9_.'-]*$/.test(word) && word !== "_" && !isFunction(word);
@@ -100,9 +109,25 @@ class Parser {
     this.at = 0;
   }
 
+  // `(x y : ℕ) → ..` or `(x : ℕ) × ..`, if that is next, and undefined if it isn't.
+  quantifier(least) {
+    if (this.words[this.at] !== "(") return undefined;
+    const names = [];
+    while (this.at + 1 + names.length < this.words.length && isPlainName(this.words[this.at + 1 + names.length])) names.push(this.words[this.at + 1 + names.length]);
+    const after = this.words.slice(this.at + 1 + names.length, this.at + 5 + names.length).join(" ");
+    const kind = after === ": ℕ ) →" ? FOR_ALL : after === ": ℕ ) ×" ? FOR_SOME : null;
+    if (!kind) return undefined;
+    const [level] = FIXITY[kind === FOR_ALL ? "→" : "×"];
+    if (!names.length || level < least) return null;
+    this.at += names.length + 5;
+    const body = this.binary(level);
+    return body && names.reduceRight((inner, name) => ({ elim: { call: kind, args: [] }, cases: [[{ name }, inner]] }), body);
+  }
+
   // Each step returns null if it can't read what is there.
   binary(least) {
-    let left = this.application();
+    const bound = this.quantifier(least);
+    let left = bound === undefined ? this.application() : bound;
     let closed = null;
     while (left) {
       const word = this.words[this.at];
@@ -123,7 +148,7 @@ class Parser {
 
   startsAtom() {
     const word = this.words[this.at];
-    return word !== undefined && ![")", "[", "]", "|", ",", "↦", ">", "≥"].includes(word) && !isOp(word);
+    return word !== undefined && ![")", "[", "]", "|", ",", "↦", ">", "≥", "in"].includes(word) && !isOp(word);
   }
 
   takes(word) {
@@ -186,7 +211,27 @@ class Parser {
       const cases = of && this.cases();
       return cases && !this.startsAtom() ? { elim: of, cases } : null;
     }
+    if (this.words[this.at] === "let") {
+      // `let x = a in b`, which reaches as far as it can.
+      const given = this.words[this.at + 1];
+      if (given === undefined || !isPlainName(given) || this.words[this.at + 2] !== "=") return null;
+      this.at += 3;
+      const value = this.binary(0);
+      if (!value || !this.takes("in")) return null;
+      const body = this.binary(0);
+      return body && { elim: value, cases: [[{ name: given }, body]] };
+    }
     const name = this.words[this.at];
+    if ((name === "map" || name === "All") && this.words[this.at + 1] === "(" && this.words[this.at + 2] === "λ") {
+      const given = this.words[this.at + 3];
+      if (given === undefined || !given.endsWith(".")) return null;
+      const bound = given.slice(0, -1);
+      if (bound !== "_" && !isPlainName(bound)) return null;
+      this.at += 4;
+      const body = this.binary(0);
+      const of = body && this.takes(")") ? this.atom() : null;
+      return of && !this.startsAtom() ? { elim: { call: name, args: [of] }, cases: [[bound === "_" ? { any: true } : { name: bound }, body]] } : null;
+    }
     if (isFunction(name)) {
       this.at += 1;
       const args = [];
@@ -291,6 +336,60 @@ function fits(p, value, scope) {
   return first && fits(p.cons[1], list(value.items.slice(1)), scope);
 }
 
+// Whether a claim uses a name. One that is hidden by another of its name counts too.
+function uses(e, name) {
+  if (e.name !== undefined) return e.name === name;
+  if (e.elim) return uses(e.elim, name) || e.cases.some(([, body]) => uses(body, name));
+  if (e.args) return e.args.some((a) => uses(a, name));
+  return Boolean(e.op) && (uses(e.left, name) || uses(e.right, name));
+}
+
+// The least number that the claim says nothing about from there on, going by a guard such
+// as `x < n → ..` or `(x < n) × ..`. The other is the only number that counts, as in `x ≡ n`.
+function limits(isAll, name, body, evaluate) {
+  const parts = [body];
+  const guards = [];
+  const hidden = [name];
+  while (parts.length) {
+    const part = parts.pop();
+    if (part.op === "×" && !isAll) parts.push(part.left, part.right);
+    else if (part.op === "→" && isAll) {
+      parts.push(part.right);
+      const all = [part.left];
+      while (all.length) {
+        const one = all.pop();
+        if (one.op === "×") all.push(one.left, one.right);
+        else guards.push(one);
+      }
+    } else if (part.elim && part.elim.call === (isAll ? FOR_ALL : FOR_SOME)) {
+      // `(x y : ℕ) → x < n → ..` has its guards further in.
+      const [[pattern, inner]] = part.cases;
+      if (pattern.name !== undefined && pattern.name !== name) {
+        hidden.push(pattern.name);
+        parts.push(inner);
+      }
+    } else if (!isAll) guards.push(part);
+  }
+  const isOther = (e) => !hidden.some((n) => uses(e, n));
+  const value = (e) => {
+    const found = evaluate(e);
+    return found?.t === "num" ? found.v : null;
+  };
+  let most = null;
+  let only = null;
+  for (const { op, left, right } of guards) {
+    if ((op === "<" || op === "≤") && left.name === name && isOther(right)) {
+      const n = value(right);
+      if (n !== null) {
+        const end = op === "≤" && n + 1n < U128 ? n + 1n : n;
+        most = most === null || end < most ? end : most;
+      }
+    } else if (op === "≡" && left.name === name && isOther(right)) only = value(right) ?? only;
+    else if (op === "≡" && right.name === name && isOther(left)) only = value(left) ?? only;
+  }
+  return [most, only];
+}
+
 let steps = 0;
 
 export function evaluate(expr, scope) {
@@ -302,6 +401,48 @@ export function evaluate(expr, scope) {
 function evaluateIn(expr, scope, rules, depth) {
   const evaluate = (e, inner = scope) => evaluateIn(e, inner, rules, depth);
   if (expr.is) return expr.is;
+  if (expr.elim && isBinder(expr.elim)) {
+    const { call: kind, args } = expr.elim;
+    const [[pattern, body]] = expr.cases;
+    const at = (n) => {
+      const inner = new Map(scope);
+      return n < U128 && fits(pattern, num(n), inner) ? evaluate(body, inner) : null;
+    };
+    if (args.length) {
+      const items = evaluate(args[0]);
+      if (items?.t !== "list") return null;
+      const out = [];
+      for (const n of items.items) {
+        const value = at(n);
+        if (value?.t !== (kind === "map" ? "num" : "prop")) return null;
+        out.push(value.v);
+      }
+      return kind === "map" ? list(out) : prop(out.every(Boolean));
+    }
+    if (pattern.name === undefined) return null;
+    const isAll = kind === FOR_ALL;
+    const [most, only] = limits(isAll, pattern.name, body, evaluate);
+    if (only !== null && only + 1n >= U128) return null;
+    let isSure = only !== null || (most !== null && most <= MOST_EACH);
+    const end = only !== null ? only + 1n : most !== null && most < MOST_EACH ? most : MOST_EACH;
+    const all = [];
+    for (let n = only ?? 0n; n < end; n += 1n) all.push(n);
+    // With no end to them, the numbers at hand are the likely ones.
+    if (!isSure) {
+      for (const value of scope.values()) {
+        const n = [value, value.held].find((x) => x?.t === "num")?.v;
+        if (n !== undefined) all.push(n, n + 1n < U128 ? n + 1n : n);
+      }
+    }
+    for (const n of all) {
+      const value = at(n);
+      // One that breaks it settles `for all`, and one that fits `for some`.
+      if (value?.t === "prop" && value.v !== isAll) return value;
+      if (value && value.t !== "prop") return null;
+      if (!value) isSure = false;
+    }
+    return isSure ? prop(isAll) : null;
+  }
   if (expr.elim) {
     const value = evaluate(expr.elim);
     if (!value) return null;
@@ -337,6 +478,7 @@ function evaluateIn(expr, scope, rules, depth) {
       const [c, a, b] = args;
       return c.t === "bool" && a.t === b.t ? (c.v ? a : b) : null;
     }
+    if (!isFunction(expr.call)) return null;
     const [, types, run] = FUNCTIONS[expr.call];
     return args.map((a) => a.t).join(" ") === types ? run(...args.map((a) => a.v), args) : null;
   }
@@ -357,10 +499,19 @@ export function showExpr(expr) {
   const atom = (e) => (e.is || e.name !== undefined || (e.own !== undefined && !e.args.length) ? showExpr(e) : `(${showExpr(e)})`);
   if (expr.is) return expr.is.t === "prop" ? (expr.is.v ? "⊤" : "⊥") : String(expr.is.v);
   if (expr.name !== undefined) return expr.name;
+  if (expr.elim && isBinder(expr.elim)) {
+    const { call: kind, args } = expr.elim;
+    const [[pattern, body]] = expr.cases;
+    if (kind === FOR_ALL) return `(${showPattern(pattern)} : ℕ) → ${showExpr(body)}`;
+    if (kind === FOR_SOME) return `(${showPattern(pattern)} : ℕ) × ${showExpr(body)}`;
+    return `${kind} (λ ${showPattern(pattern)}. ${showExpr(body)}) ${atom(args[0])}`;
+  }
   if (expr.elim) return `elim ${atom(expr.elim)} [ ${expr.cases.map(([p, e]) => `${showPattern(p)} ↦ ${showExpr(e)}`).join(" | ")} ]`;
   if (expr.args) return [expr.own ?? expr.call ?? expr.cites ?? "…", ...expr.args.map(atom)].join(" ");
   const [level, side] = FIXITY[expr.op];
   const part = (e, here) => {
+    // These reach as far to the right as they can.
+    if (e.elim && isBinder(e.elim)) return atom(e);
     const inner = e.op ? FIXITY[e.op][0] : Infinity;
     return inner < level || (inner === level && side !== here) ? atom(e) : showExpr(e);
   };
@@ -385,6 +536,8 @@ export function hasCases(expr) {
 
 // How many operations, names and values a claim has.
 export function sizeOf(expr) {
+  // Each number that it tries is work.
+  if (expr.elim && isBinder(expr.elim)) return 1 + 12 * sizeOf(expr.cases[0][1]);
   if (expr.elim) return 1 + sizeOf(expr.elim) + expr.cases.reduce((n, [, e]) => n + sizeOf(e), 0);
   // Each use of a rule is work too.
   if (expr.at !== undefined) return 21 + expr.args.reduce((n, a) => n + sizeOf(a), 0);

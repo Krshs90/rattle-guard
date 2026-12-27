@@ -1,66 +1,66 @@
 {
- "weaker": 246,
+ "weaker": 252,
  "harmless": 192,
  "tools": [
   {
    "name": "rattle-guard",
-   "caught": 245,
+   "caught": 252,
    "false": 0
   },
   {
    "name": "Tool A",
-   "caught": 246,
-   "false": 108
-  },
-  {
-   "name": "Tool B",
-   "caught": 222,
+   "caught": 252,
    "false": 109
   },
   {
+   "name": "Tool B",
+   "caught": 228,
+   "false": 106
+  },
+  {
    "name": "Tool C",
-   "caught": 210,
-   "false": 70
+   "caught": 216,
+   "false": 71
   },
   {
    "name": "Tool D",
-   "caught": 209,
-   "false": 82
+   "caught": 216,
+   "false": 83
   },
   {
    "name": "Tool E",
-   "caught": 205,
-   "false": 136
+   "caught": 214,
+   "false": 147
   },
   {
    "name": "Tool F",
-   "caught": 185,
-   "false": 88
+   "caught": 190,
+   "false": 99
   },
   {
    "name": "Tool G",
-   "caught": 174,
-   "false": 108
+   "caught": 180,
+   "false": 109
   },
   {
    "name": "Tool H",
    "caught": 171,
-   "false": 33
+   "false": 74
   },
   {
    "name": "Tool I",
-   "caught": 168,
-   "false": 78
+   "caught": 170,
+   "false": 33
   },
   {
    "name": "Tool J",
    "caught": 157,
-   "false": 89
+   "false": 94
   },
   {
    "name": "Tool K",
-   "caught": 138,
-   "false": 44
+   "caught": 155,
+   "false": 42
   },
   {
    "name": "Tool L",
@@ -69,7 +69,7 @@
   },
   {
    "name": "Tool M",
-   "caught": 32,
+   "caught": 29,
    "false": 0
   },
   {

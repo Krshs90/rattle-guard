@@ -1,0 +1,46 @@
+# Our threat model
+
+rattle-guard checks what other people rely on, so it has to say what it guards against, and what it doesn't. If you find a way past any of this, [tell us](https://github.com/Krshs90/rattle-guard/issues/new/choose). For a way to run code or write files, please [use a private report](https://github.com/Krshs90/rattle-guard/security/policy).
+
+## Who might want to fool it
+
+| Who | What they want | What stops them |
+| :--- | :--- | :--- |
+| A coding agent that can't get a proof to pass | A green build, by asking for less | `--diff` compares each contract with the one before. The hook tells the agent at once |
+| Someone who sends a pull request | A weaker promise that nobody notices | The same, with a comment that shows an answer that got in |
+| Someone who publishes a project | To look proved, and not be | `scan` reads how it builds. `verify` runs the proofs and looks at what Bazel did |
+| Someone who writes a file for you to scan | To run code on your machine, or to forge your report | A scan runs nothing, follows no links out of the folder, and escapes what it prints |
+
+## What we did to attack it ourselves
+
+- **Tricks for every kind of rule.** For 0.13.0 we wrote 53 contracts and builds that are empty or unproved, many in unusual ways. 28 got past the rules. Now 49 are caught, and the kinds that got past are tests. The four that are left are below.
+- **Real builds that lie.** We ran `verify` with Rattle on projects whose settings skip the proofs: options in `.bazelrc`, `proved = False` behind a macro, broken code. None came out as proved.
+- **Random files.** A fuzzer changes real projects at random and checks that both of our engines still agree and end.
+- **Two engines.** The program is in Rust, and the website in JavaScript. They have the same rules and are compared on 588 public projects before each release. A mistake in one shows as a difference.
+- **Other people's eyes.** kantorcodes found what we had missed: settings could be a link to a file outside of the project, and an error quoted a piece of it. We fixed that, and then looked at every other file that we read by a fixed name. [What it was](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md#fixed).
+- **AnTT as the judge.** What we work out about contracts is compared with Rattle's own proof checker, on [random contracts](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md).
+- **Rattle's compiler as the judge.** It accepts 1,919 crates from public projects without their dependencies. We read the 53,387 functions there that are written in their files, and missed none.
+
+## What still gets through
+
+We know of these, and would rather say so.
+
+- **A contract that it can't work out,** such as one about who owns which memory, or one about all numbers where none of the small ones settles it. It is called "not worked out", and a project with many of those gets no A+.
+- **A CI file that only plans its build**, with `--nobuild`. It proves nothing, and doesn't claim to, so we leave it alone when it was always like that. A change that adds it is a finding.
+- **Options that Bazel takes from outside the project.** A `.bazelrc` can import a file from your home folder. A scan says that it does, and can't read it. `verify` sets the options that matter itself.
+- **Contracts that a macro from another file writes.** We read a macro that is used in its own file. For one that comes from elsewhere, a scan sees its text, with names like `$limit` in it, and not what it writes.
+- **A finding marked `check` that somebody waves off.** That word means that most of its kind were false when we looked. This one may not be.
+- **A name that lies.** A comment can't clear a finding, but nothing stops a function called `sorted_copy` that sorts nothing and says so in its contract.
+- **Whoever can change the checks.** Someone who can edit both the code and the workflow can take rattle-guard out. With `--diff` that is a finding, so protect the branch and have a person look.
+
+## What `verify` trusts
+
+Rattle's compiler, AnTT, Bazel, and your machine. It says which compiler ran, by its hash. A project's build can run any program as you, so one that means harm could change the files that `verify` reads. **Run it only on projects that you trust, or in a container.**
+
+A receipt is a file that anyone can write. It helps two people who want to compare what they ran, and convinces nobody else.
+
+## What the tool can touch
+
+It makes no network calls. It writes only the files that you name. Only `verify`, `mutate` and `cheat --rattle` start a build, and only `prove` starts AnTT. [The security policy](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md) has the full list.
+
+Releases come from GitHub Actions with a signed record of where they were built, which `gh attestation verify` checks. Every action that the workflows use is pinned to a commit. The program has no dependencies.

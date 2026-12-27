@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://krshs90.github.io/rattle-guard/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/learn/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/golden/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/guide/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/verify/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/checklist/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/questions/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/limits/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/threats/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/ci/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/editors/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/comparison/</loc></url>
@@ -57,4 +64,10 @@
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg048/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg049/</loc></url>
   <url><loc>https://krshs90.github.io/rattle-guard/rules/rg050/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg051/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg052/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg053/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg054/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg055/</loc></url>
+  <url><loc>https://krshs90.github.io/rattle-guard/rules/rg056/</loc></url>
 </urlset>

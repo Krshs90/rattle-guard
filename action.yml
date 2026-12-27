@@ -59,13 +59,26 @@ inputs:
     required: false
     default: "true"
   comment:
-    description: "On a pull request, keep one comment that says what the change does. Needs `pull-requests: write` and fetch-depth: 0"
+    description: "On a pull request, keep one comment that says what the change does, and with verify also what Rattle proved. Needs `pull-requests: write` and fetch-depth: 0"
     required: false
     default: "false"
   badge:
     description: "On a push to the default branch, save the score for a badge that stays up to date, on a branch named rattle-guard-badge. Needs `contents: write`"
     required: false
     default: "false"
+
+  verify:
+    description: "Also have Rattle check the proofs with Bazel, and say what each one proves. Needs Bazel and Rattle on the machine, runs the project's own build, and can take an hour"
+    required: false
+    default: "false"
+  verify-options:
+    description: "Options for Bazel with verify, separated by spaces, such as --override_module=rattle=/path/to/rattle"
+    required: false
+    default: ""
+  receipt:
+    description: "With verify, where to write down what was proved, by which compiler and for which files"
+    required: false
+    default: "rattle-guard.receipt.json"
 
 runs:
   using: "composite"
@@ -96,6 +109,9 @@ runs:
         INPUT_ANNOTATIONS: ${{ inputs.annotations }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_BADGE: ${{ inputs.badge }}
+        INPUT_VERIFY: ${{ inputs.verify }}
+        INPUT_VERIFY_OPTIONS: ${{ inputs.verify-options }}
+        INPUT_RECEIPT: ${{ inputs.receipt }}
         IS_DEFAULT_PUSH: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_SHA: ${{ github.event.pull_request.head.sha }}
@@ -148,6 +164,15 @@ runs:
         if [ -n "$INPUT_HTML_REPORT" ]; then
           GATE+=("--html" "$INPUT_HTML_REPORT")
         fi
+        PROVED=0
+        if [ "$INPUT_VERIFY" = "true" ]; then
+          # One that is in the repository says nothing about this run.
+          rm -f -- "$INPUT_RECEIPT"
+          read -ra OPTIONS <<< "$INPUT_VERIFY_OPTIONS"
+          "$BIN" verify "$INPUT_PATH" --run --receipt "$INPUT_RECEIPT" -- "${OPTIONS[@]}" > "$RUNNER_TEMP/verify.txt" || PROVED="$?"
+          cat "$RUNNER_TEMP/verify.txt"
+          { echo '```text'; sed 's/```/` ` `/g' "$RUNNER_TEMP/verify.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        fi
         if [ "$INPUT_COMMENT" = "true" ] && [ -n "$PR_NUMBER" ]; then
           BIN="$BIN" bash "$ACTION_PATH/scripts/pr_comment.sh"
         fi
@@ -155,3 +180,4 @@ runs:
           BIN="$BIN" bash "$ACTION_PATH/scripts/publish_badge.sh"
         fi
         "$BIN" scan "${COMMON[@]}" "${GATE[@]}" -- "$INPUT_PATH"
+        exit "$PROVED"

@@ -22,7 +22,7 @@ In VS Code, install [Rattle Guard](https://marketplace.visualstudio.com/items?it
 
 The shield in the activity bar opens a panel for the whole folder: its score, its findings, and each contract by how much of what is wrong it refuses, weakest first. A click leads to the code.
 
-Two commands need the `rattle-guard` program, and a folder that you trust. **Prove This Crate's Contracts with AnTT** runs `prove`. **Test This File's Proofs with Mistakes** asks for your build command and runs `mutate`.
+Three commands need the `rattle-guard` program, and a folder that you trust. **Prove This Crate's Contracts with AnTT** runs `prove`. **Test This File's Proofs with Mistakes** asks for your build command and runs `mutate`. **Run the Proofs, and Say What They Prove** runs [`verify`](verify.md).
 
 ## The language server
 

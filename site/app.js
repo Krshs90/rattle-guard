@@ -1,11 +1,14 @@
 import {
   RULES,
+  SURE_MEANS,
+  sureOf,
   isLeftOut,
   readSettings,
   TOOL_VERSION,
   TOOLS,
   auditFiles,
   badgeMarkdown,
+  isC,
   isScannablePath,
   toSarif,
 } from "./engine.js";
@@ -382,6 +385,7 @@ function renderReport(mount, fullReport, state) {
               el("span", { className: `badge ${sevBadgeClass(f.severity)}`, textContent: f.severity }),
               el("span", { className: "finding-rule", textContent: f.ruleId }),
               el("span", { className: "finding-loc", textContent: `${f.file}:${f.line}` }),
+              el("span", { className: "finding-sure", title: SURE_MEANS[sureOf(f.ruleId)], textContent: sureOf(f.ruleId) }),
             ]),
             el("p", { className: "finding-msg", textContent: f.message }),
             f.snippet ? el("code", { className: "finding-snippet", textContent: f.snippet }) : null,
@@ -440,11 +444,15 @@ const MAX_AUDIT_BYTES = 1024 * 1024;
 function pickFiles(sources) {
   const rank = ({ path }) => {
     const isTest = /(^|\/)tests?\//.test(path);
+    // Code comes before what is read beside it.
+    if (isC(path) || /\.(sh|mk|ya?ml)$|file$/i.test(path)) return 6;
     const kind = !path.endsWith(".antt") ? 0 : /(^|\/)specs\//.test(path) ? 1 : 2;
     return (isTest ? 3 : 0) + kind;
   };
+  // C files are only for comparing declarations, so a large C project goes without.
+  const fromC = sources.filter(({ path }) => isC(path)).length;
   return sources
-    .filter((item) => (item.size || 0) <= MAX_AUDIT_BYTES)
+    .filter((item) => (item.size || 0) <= MAX_AUDIT_BYTES && !(isC(item.path) && fromC > 40))
     .map((item, i) => ({ item, i, rank: rank(item) }))
     .sort((a, b) => a.rank - b.rank || a.i - b.i)
     .slice(0, MAX_AUDIT_FILES)

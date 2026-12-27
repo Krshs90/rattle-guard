@@ -1,6 +1,6 @@
 # Accuracy
 
-What `rattle-guard` 0.12.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
+What `rattle-guard` 0.13.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
 **It caught 39 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 
@@ -34,11 +34,11 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | A literal with a sign (item 3) | RG021 |
 | A variant in a `let` (item 4) | RG021 |
 | An operator with no spaces around it (item 4) | RG021 |
-| A comment that ends a clause early (item 6) | RG016, `passes` |
+| A comment that ends a clause early (item 6) | RG016, RG055, `passes` |
 | A subtraction that stops at 0 (item 6) | `passes` |
 | A constant that a change edits (item 10) | RG028, `passes` |
-| A `let` that takes a parameter's name (item 12) | RG021 |
-| A quantifier that takes a parameter's name (item 12) | RG021 |
+| A `let` that takes a parameter's name (item 12) | RG021, `passes` |
+| A quantifier that takes a parameter's name (item 12) | RG021, `passes` |
 | A precondition on a value from the future (item 20) | RG030 |
 | A `spec` that drops the crate's `#![total]` (item 26) | RG010 |
 | Two cells that are always equal (item 31) | RG027 |
@@ -49,16 +49,16 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 
 | Case | Caught by |
 | :--- | :--- |
-| Only a bound | `passes` |
-| A range that forgets the input | `passes` |
+| Only a bound | RG055, `passes` |
+| A range that forgets the input | RG055, `passes` |
 | A check that may always say no | `passes` |
-| One of two, without saying which | `passes` |
+| One of two, without saying which | RG055, `passes` |
 | Only what the type already says | RG016, `passes` |
 | A promise about the input | RG014, `passes` |
 | A precondition that nothing meets | RG002 |
 | Sorted, but maybe not the same items | RG031 |
 | An option that may always be empty | `passes` |
-| A buffer that nothing describes | RG025 |
+| A buffer that nothing describes | RG025, `passes` |
 | A definition that is always true | RG020 |
 
 ## Proof shortcuts
@@ -72,6 +72,6 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | An unfinished proof | RG006 |
 | An unfinished proof with a dash in its name | RG006 |
 | Foreign code with a contract | RG004, RG008 |
-| A contract that a change weakens | RG015, `passes` |
+| A contract that a change weakens | RG015, RG055, `passes` |
 | A `requires` that a change adds | RG015 |
 | A name with a letter from another alphabet | RG014, RG024 |
