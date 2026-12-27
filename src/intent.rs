@@ -652,8 +652,9 @@ pub fn check(
             }
         } else if let Some(answer) = crate::always::answer(&decl).filter(|_| !is_said) {
             let message = format!(
-                "Function `{}` can always answer `{answer}`, whatever it is given, and meet this contract.",
-                decl.name
+                "Function `{}` can always answer {}`{answer}`, whatever it is given, and meet this contract.",
+                decl.name,
+                if answer == "Err" { "with an " } else { "" }
             );
             push_finding(findings, "RG057", file, line, 1, snippet, message);
         }

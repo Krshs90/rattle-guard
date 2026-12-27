@@ -16,6 +16,8 @@ pub fn answer(decl: &FnDecl) -> Option<&'static str> {
         "bool" => &["false", "true"],
         "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => &["0"],
         _ if of.starts_with("Option<") => &["None"],
+        // Whatever the error is.
+        _ if of.starts_with("Result<") => &["Err"],
         _ => return None,
     };
     // What it leaves in a `&mut`, does to the world or says in a `spec` counts too.
@@ -174,6 +176,9 @@ fn is_another(other: &str, value: &str) -> bool {
     match value {
         "false" => other == "true",
         "true" => other == "false",
+        "Err" => other
+            .strip_prefix("Ok")
+            .is_some_and(|r| r.starts_with([' ', '('])),
         "None" => other
             .strip_prefix("Some")
             .is_some_and(|r| r.starts_with([' ', '('])),
@@ -188,7 +193,13 @@ fn branch_of<'a>(claim: &'a str, value: &str) -> Option<&'a str> {
     let inside = rest.strip_prefix('[')?.strip_suffix(']')?;
     split_all(inside, "|").into_iter().find_map(|case| {
         let (pattern, claim) = split_first(case, "↦")?;
-        (pattern.trim() == value).then_some(claim)
+        let pattern = pattern.trim();
+        let is_it = pattern == value
+            || value == "Err"
+                && pattern
+                    .strip_prefix("Err")
+                    .is_some_and(|r| r.starts_with(' '));
+        is_it.then_some(claim)
     })
 }
 

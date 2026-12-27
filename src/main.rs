@@ -4,6 +4,7 @@ mod always;
 mod baseline;
 mod bazel;
 mod cdecl;
+mod chain;
 mod changed;
 mod changes;
 mod cheat;
@@ -54,6 +55,7 @@ mod supply;
 mod sure;
 mod tested;
 mod traps;
+mod tricks;
 mod verify;
 
 use std::env;

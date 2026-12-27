@@ -13,7 +13,7 @@ const OPENS_ALL = ["λ", "let", "elim", "if", "case", "¬", "Σ"];
 export function alwaysFits(decl) {
   if (decl.returnType === null || decl.returnType === undefined) return null;
   const of = trim(decl.returnType);
-  const tried = of === "bool" ? ["false", "true"] : ["u8", "u16", "u32", "u64", "u128", "usize"].includes(of) ? ["0"] : of.startsWith("Option<") ? ["None"] : [];
+  const tried = of === "bool" ? ["false", "true"] : ["u8", "u16", "u32", "u64", "u128", "usize"].includes(of) ? ["0"] : of.startsWith("Option<") ? ["None"] : of.startsWith("Result<") ? ["Err"] : [];
   // What it leaves in a `&mut`, does to the world or says in a `spec` counts too.
   const isPlain = decl.clauses.every((c) => !c.io && ["ensures", "requires", "total_if", "panics_only_if"].includes(c.keyword));
   if (!tried.length || decl.hasMutParam || !isPlain || !decl.params.split(",").some((p) => trim(p))) return null;
@@ -97,6 +97,7 @@ function isAnother(other, value) {
   if (value === "false") return other === "true";
   if (value === "true") return other === "false";
   if (value === "None") return /^Some[ (]/.test(other);
+  if (value === "Err") return /^Ok[ (]/.test(other);
   return /^\d+$/.test(other) && /[1-9]/.test(other);
 }
 
@@ -109,7 +110,9 @@ function branchOf(claim, value) {
   if (!rest.startsWith("[") || !rest.endsWith("]") || rest.length < 2) return null;
   for (const one of splitAll(rest.slice(1, -1), "|")) {
     const found = splitFirst(one, "↦");
-    if (found && trim(found[0]) === value) return found[1];
+    const pattern = found ? trim(found[0]) : "";
+    // Whatever the error is.
+    if (found && (pattern === value || (value === "Err" && pattern.startsWith("Err ")))) return found[1];
   }
   return null;
 }

@@ -1,0 +1,502 @@
+// Ways to get a proof of nothing that Rattle takes without a word. We tried each on its
+// compiler, with code that is wrong, and it proved them: `docs/attacks.md` has the list. The
+// same code as `src/tricks.rs`; `scripts/check_parity.mjs` compares the two.
+import { closingBrace, evalTruth, findWord, firstName, isIdentChar, isSpace, lineStarts, normalizeWs, splitConjuncts, trim, unsignedTypeMax, wordsOf } from "./engine.js";
+
+const has = (text, word) => findWord(text, word) !== -1;
+const text = (chars, from, to) => chars.slice(from, to).join("");
+const areNames = (t) => Array.from(t).every(isIdentChar);
+
+// `struct Name { .. }` and the like: what stands before the brace, and where the body is.
+function blocks(chars, word) {
+  const out = [];
+  for (const at of lineStarts(chars, word)) {
+    let open = at;
+    // `impl Fn(u8) for S {` has a bracket of its own.
+    const stops = word === "impl" ? "{;" : "{;(";
+    while (open < chars.length && !stops.includes(chars[open])) open += 1;
+    if (chars[open] !== "{") continue;
+    const end = closingBrace(chars, open);
+    if (end !== -1) out.push({ head: text(chars, at, open), open, end });
+  }
+  return out;
+}
+
+// The parts between commas, or between the `;` of a trait, outside of brackets.
+function members(chars, block, sign) {
+  const out = [];
+  let [depth, angle, from] = [0, 0, block.open + 1];
+  for (let i = block.open + 1; i <= block.end; i += 1) {
+    const c = chars[i];
+    const isLast = i === block.end;
+    if (!isLast) {
+      if ("([{".includes(c)) depth += 1;
+      else if (")]}".includes(c)) depth -= 1;
+      else if (c === "<" && depth === 0) angle += 1;
+      else if (c === ">" && depth === 0 && !"-=".includes(chars[i - 1])) angle -= 1;
+    }
+    if (!isLast && !(c === sign && depth === 0 && angle <= 0)) continue;
+    const found = member(chars.slice(from, i), from);
+    if (found) out.push(found);
+    from = i + 1;
+    angle = 0;
+  }
+  return out;
+}
+
+function member(part, from) {
+  let at = 0;
+  // Attributes come first, such as `#[a(b)]`.
+  for (;;) {
+    while (at < part.length && isSpace(part[at])) at += 1;
+    if (part[at] !== "#") break;
+    let depth = 0;
+    let end = -1;
+    for (let i = at; i < part.length && end === -1; i += 1) {
+      depth += (part[i] === "[") - (part[i] === "]");
+      if (part[i] === "]" && depth === 0) end = i;
+    }
+    if (end === -1) return null;
+    at = end + 1;
+  }
+  const rest = part.slice(at).join("");
+  const colon = rest.indexOf(":");
+  if (colon === -1) return null;
+  const words = wordsOf(rest.slice(0, colon));
+  const name = words.pop();
+  if (name === undefined || !areNames(name)) return null;
+  const isGhost = words.includes("ghost");
+  let says = trim(rest.slice(colon + 1));
+  if (isGhost && says.length > 1 && says.startsWith("{") && says.endsWith("}")) says = trim(says.slice(1, -1));
+  return { at: from + at, isGhost, name, says };
+}
+
+// Whether no numbers of these types can make a claim true, or all of them do. `vars` has the
+// largest value of each, or null.
+function truth(claim, vars) {
+  const known = evalTruth(claim, new Set(vars.keys()));
+  return known === "unknown" && splitConjuncts(claim).some((c) => isBeyond(c, vars)) ? "false" : known;
+}
+
+// `256 ≤ n`, `n ≡ 300` or `255 < n` for a `u8`.
+function isBeyond(claim, vars) {
+  const number = (t) => (/^\+?\d+$/.test(t) && BigInt(t.replace("+", "")) < 1n << 128n ? BigInt(t.replace("+", "")) : null);
+  return ["≡", "≤", "<"].some((sign) => {
+    const at = claim.indexOf(sign);
+    if (at === -1) return false;
+    const [left, right] = [trim(claim.slice(0, at)), trim(claim.slice(at + 1))];
+    const [n, max] = [number(left), vars.get(right) ?? null];
+    if (n !== null && max !== null) return n > max || (sign === "<" && n === max);
+    const [most, m] = [vars.get(left) ?? null, number(right)];
+    return most !== null && m !== null && sign === "≡" && m > most;
+  });
+}
+
+// Everything of this kind in one file, as { rule, at, severity, message }.
+export function tricks(chars, decls, allTotal) {
+  const out = [];
+  const say = (rule, at, message, severity) => out.push({ rule, at, severity, message });
+  const [structs, traits, impls] = ["struct", "trait", "impl"].map((w) => blocks(chars, w));
+  const empty = new Set(blocks(chars, "enum").filter((b) => chars.slice(b.open + 1, b.end).every(isSpace)).map((b) => firstName(b.head)));
+  types(chars, structs, empty, say);
+  laws(chars, traits, say);
+  headers(chars, decls, empty, say);
+  neverAnswers(chars, decls, impls, traits, allTotal, say);
+  models(chars, impls, structs, say);
+  swapped(chars, decls, impls, traits, allTotal, say);
+  otherWords(chars, decls, structs, say);
+  return out;
+}
+
+// Types that no value can have, and invariants that say nothing.
+function types(chars, structs, empty, say) {
+  for (const block of structs) {
+    const name = firstName(block.head);
+    const all = members(chars, block, ",");
+    const vars = new Map(all.filter((m) => !m.isGhost && unsignedTypeMax(m.says)).map((m) => [m.name, unsignedTypeMax(m.says).max]));
+    const ghosts = all.filter((m) => m.isGhost);
+    let isNone = false;
+    for (const g of ghosts) {
+      const is = truth(g.says, vars);
+      if (is === "false") {
+        isNone = true;
+        say("RG058", g.at, `No value meets the invariant \`${normalizeWs(g.says)}\` of \`${name}\`, so there is no \`${name}\`. A function that takes one can promise anything, and Rattle proves it.`);
+      } else if (is === "true") say("RG020", g.at, `The invariant \`${g.name}\` of \`${name}\` always holds, so it says nothing of a value.`);
+    }
+    // Each may be possible, and all of them together not.
+    if (!isNone && ghosts.length > 1 && truth(ghosts.map((g) => `(${g.says})`).join(" × "), vars) === "false") {
+      say("RG058", ghosts[0].at, `No value meets all the invariants of \`${name}\` at once, so there is no \`${name}\`. A function that takes one can promise anything, and Rattle proves it.`);
+    }
+    const m = all.find((f) => !f.isGhost && empty.has(trim(f.says.replace(/^&+/, ""))));
+    if (m) say("RG058", m.at, `\`${name}\` has a field of type \`${m.says}\`, which has no values, so there is no \`${name}\`. A function that takes one can promise anything, and Rattle proves it.`);
+  }
+}
+
+// `ghost law: { ⊥ }` in a trait, which no type can have.
+function laws(chars, traits, say) {
+  for (const block of traits) {
+    const name = firstName(block.head);
+    for (const m of members(chars, block, ";")) {
+      if (m.isGhost && truth(m.says, new Map()) === "false") say("RG058", m.at, `No type can have the \`${m.name}\` that \`${name}\` asks for, so nothing can implement it. A function for \`T: ${name}\` can promise anything, and Rattle proves it.`);
+    }
+  }
+}
+
+// The parameters as [name, type], without `mut`.
+function params(decl) {
+  const out = [];
+  let [depth, from, before] = [0, 0, " "];
+  for (let i = 0; i <= decl.params.length; i += 1) {
+    const c = i === decl.params.length ? "," : decl.params[i];
+    if ("([{<".includes(c)) depth += 1;
+    else if (c === ">" && before === "-") {
+      // `->` closes nothing.
+    } else if (")]}>".includes(c)) depth -= 1;
+    else if (c === "," && (depth <= 0 || i === decl.params.length)) {
+      const part = decl.params.slice(from, i);
+      const colon = part.indexOf(":");
+      if (colon !== -1) out.push([trim(trim(part.slice(0, colon)).replace(/^mut /, "")), trim(part.slice(colon + 1))]);
+      from = i + 1;
+    }
+    before = c;
+  }
+  return out;
+}
+
+const bodies = (decl, keyword) => decl.clauses.filter((c) => c.keyword === keyword);
+
+// What a function asks of its callers that nobody can give.
+function headers(chars, decls, empty, say) {
+  for (const decl of decls.filter((d) => d.has("ensures") && d.returnType !== "!")) {
+    let rest = text(chars, decl.offset, decl.headerEnd);
+    for (let at; (at = findWord(rest, "ghost")) !== -1;) {
+      rest = rest.slice(at + "ghost".length);
+      const colon = rest.indexOf(":");
+      if (colon === -1) break;
+      const name = trim(rest.slice(0, colon));
+      const of = rest.slice(colon + 1).trimStart();
+      if (!of.startsWith("{")) continue;
+      if (areNames(name) && truth(of.slice(1).split("}")[0], new Map()) === "false") say("RG058", decl.offset, `No caller can give the ghost \`${name}\` that \`${decl.name}\` asks for, so it can promise anything, and Rattle proves it.`);
+    }
+    const all = params(decl);
+    for (const [name, of] of all) {
+      const bare = trim(of.replace(/^&+/, ""));
+      if (empty.has(bare)) say("RG058", decl.offset, `\`${name}\` is a \`${bare}\`, which has no values, so nobody can call \`${decl.name}\`. It can promise anything, and Rattle proves it.`, "medium");
+      // `[T; 4]` has 4, whatever a clause asks.
+      const semi = bare.startsWith("[") && bare.endsWith("]") ? bare.lastIndexOf(";") : -1;
+      const size = semi === -1 ? "" : trim(bare.slice(semi + 1, -1));
+      if (!/^\d{1,30}$/.test(size)) continue;
+      const count = BigInt(size);
+      const isOther = (c) => {
+        const at = c.indexOf("≡");
+        if (at === -1) return false;
+        const [what, n] = [trim(c.slice(0, at)), trim(c.slice(at + 1))];
+        return (what === `length ${name}` || what === `length ${name}.now`) && /^\d{1,30}$/.test(n) && BigInt(n) !== count;
+      };
+      for (const clause of bodies(decl, "requires")) {
+        if (splitConjuncts(clause.body).some(isOther)) say("RG002", clause.offset, `Contradictory precondition \`requires { ${normalizeWs(clause.body)} }\`: \`${name}\` has ${count} items, whatever it is given. Any contract holds then.`);
+      }
+    }
+    // A `&mut [T]` can't change its length.
+    const ensures = bodies(decl, "ensures");
+    const slices = all.filter(([, of]) => /^&*\s*mut\s*\[/.test(of)).map(([name]) => name);
+    const isLength = (c) => slices.some((x) => c === `length ${x}.new ≡ length ${x}.old` || c === `length ${x}.old ≡ length ${x}.new`);
+    const parts = ensures.flatMap((c) => splitConjuncts(c.body));
+    if (parts.length && parts.every(isLength) && ensures.every((c) => !c.io)) say("RG016", ensures[0].offset, `\`${decl.name}\` says only that a slice keeps its length, which every \`&mut [T]\` does. What is in it can be anything.`);
+  }
+}
+
+// Where a word starts that is outside of all braces of a body.
+function atTop(body, word) {
+  const out = [];
+  let depth = 0;
+  let before = "";
+  let i = 0;
+  for (const c of body) {
+    if (depth === 0 && body.startsWith(word, i) && (before === "" || !isIdentChar(before))) out.push(i);
+    depth += (c === "{") - (c === "}");
+    before = c;
+    i += c.length;
+  }
+  return out;
+}
+
+// Whether code before a place may end the function, or skip what comes there.
+const mayLeave = (t) => t.includes("?") || t.includes("|") || t.includes("&&") || has(t, "return");
+
+// The first function that a body calls whatever happens, if it is a plain call, or null.
+function alwaysCalls(body, names) {
+  let [depth, start, before, i] = [0, -1, "", 0];
+  for (const c of `${body} `) {
+    if (isIdentChar(c)) {
+      if (start === -1) start = i;
+      i += c.length;
+      continue;
+    }
+    if (start !== -1) {
+      const word = body.slice(start, i);
+      if (word === "return") return null;
+      const isPlain = !".:!".includes(body[start - 1] ?? " ") && before !== "fn";
+      if (depth === 0 && isPlain && /^\s*\(/.test(body.slice(i, i + 200)) && names.has(word)) return word;
+      before = word;
+      start = -1;
+    }
+    // Whatever comes after one of these may not run.
+    if (c === "?" || c === "|" || body.startsWith("&&", i)) return null;
+    depth += (c === "{") - (c === "}");
+    i += c.length;
+  }
+  return null;
+}
+
+// Code that gives no answer, whatever it gets. A contract is about the answers.
+function neverAnswers(chars, decls, impls, traits, allTotal, say) {
+  const isIn = (d) => (b) => b.open < d.offset && d.offset < b.end;
+  const isFree = (d) => !impls.some(isIn(d)) && !traits.some(isIn(d));
+  // Two of one name are in two modules, and a call can be of either.
+  const seen = new Map();
+  for (const d of decls) seen.set(d.name, (seen.get(d.name) ?? 0) + 1);
+  const names = new Set(decls.filter((d) => seen.get(d.name) === 1 && isFree(d)).map((d) => d.name));
+  const calls = new Map();
+  const told = [];
+  const isPromised = (d) => d.clauses.some((c) => c.keyword === "ensures" && !c.io);
+  for (const decl of decls) {
+    // A proof that it ends or never panics can't be had for any of these.
+    if (decl.isTotal || (allTotal && !decl.isPartial) || decl.returnType === "!") continue;
+    const end = chars[decl.headerEnd] === "{" ? closingBrace(chars, decl.headerEnd) : -1;
+    if (end === -1) continue;
+    const body = text(chars, decl.headerEnd + 1, end);
+    if (names.has(decl.name)) {
+      const next = alwaysCalls(body, names);
+      if (next !== null) calls.set(decl.name, next);
+    }
+    if (!isPromised(decl)) continue;
+    const returns = decl.returnType !== null && decl.returnType !== undefined && decl.returnType !== "()";
+    let endless = null;
+    for (const w of ["loop", "while true"]) {
+      for (const at of atTop(body, w)) {
+        if (endless !== null) break;
+        const open = body.slice(at + w.length).trimStart();
+        if (!open.startsWith("{") || mayLeave(body.slice(0, at))) continue;
+        const inner = Array.from(open);
+        const close = closingBrace(inner, 0);
+        if (close === -1) continue;
+        const inside = text(inner, 1, close);
+        if (!has(inside, "break") && !has(inside, "return") && !inside.includes("?")) endless = trim(inside) === "";
+      }
+    }
+    // A server's loop does its work until someone stops it.
+    if (endless !== null && (returns || endless)) {
+      told.push([decl, "loops forever"]);
+      continue;
+    }
+    const isCalm = decl.prefix.includes("#[never_panics") || decl.has("panics_only_if");
+    const stops = ["panic!", "unreachable!"].some((w) => atTop(body, w).some((at) => !mayLeave(body.slice(0, at)))) ||
+      atTop(body, "assert!").some((at) => /^\s*\(\s*false\s*[),]/.test(body.slice(at + "assert!".length)) && !mayLeave(body.slice(0, at)));
+    if (stops && !isCalm && returns) told.push([decl, "always panics"]);
+  }
+  for (const decl of decls) {
+    const first = calls.get(decl.name);
+    if (first === undefined || !isPromised(decl)) continue;
+    let at = first;
+    for (let steps = 0; at !== decl.name && steps < 20 && calls.has(at); steps += 1) at = calls.get(at);
+    if (at === decl.name) told.push([decl, first === decl.name ? "always calls itself" : `always calls \`${first}\`, which leads back to it`]);
+  }
+  told.sort(([a], [b]) => a.offset - b.offset);
+  for (const [decl, how] of told) say("RG059", decl.offset, `\`${decl.name}\` ${how}, so it never gives an answer. Its contract is about the answers that it gives, so Rattle proves any contract for it.`);
+}
+const encoder = new TextEncoder();
+function byBytes(a, b) {
+  const [x, y] = [encoder.encode(a), encoder.encode(b)];
+  for (let i = 0; i < Math.min(x.length, y.length); i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+  return x.length - y.length;
+}
+
+// `impl<T: Copy> Trait for Name<T>` is about `Name`.
+function subject(header) {
+  let of = header.trimStart();
+  if (of.startsWith("<")) {
+    let [depth, stop] = [0, -1];
+    for (let i = 0; i < of.length && stop === -1; i += 1) {
+      depth += (of[i] === "<") - (of[i] === ">");
+      if (depth === 0) stop = i;
+    }
+    of = stop === -1 ? "" : of.slice(stop + 1);
+  }
+  const at = findWord(of, "for");
+  return firstName(at === -1 ? of : of.slice(at + 3));
+}
+
+// `impl Model for Bag { ghost Bag = { λ n. 0 } }`: clauses see the same of every value.
+function models(chars, impls, structs, say) {
+  for (const block of impls) {
+    const at = findWord(block.head, "for");
+    if (at === -1 || !has(block.head.slice(0, at), "Model")) continue;
+    const name = subject(block.head);
+    const hasField = structs.filter((s) => firstName(s.head) === name).some((s) => members(chars, s, ",").some((m) => !m.isGhost && !m.says.startsWith("PhantomData")));
+    for (const part of text(chars, block.open + 1, block.end).split(";")) {
+      const eq = part.indexOf("=");
+      if (eq === -1) continue;
+      const words = wordsOf(part.slice(0, eq));
+      if (words.length !== 2 || words[0] !== "ghost" || words[1] !== name) continue;
+      const right = trim(part.slice(eq + 1));
+      if (right.length < 2 || !right.startsWith("{") || !right.endsWith("}")) continue;
+      const says = trim(right.slice(1, -1));
+      const dot = says.indexOf(".");
+      if (!says.startsWith("λ") || dot === -1) continue;
+      const [taken, shows] = [says.slice(1, dot), says.slice(dot + 1)];
+      const isPlain = Array.from(taken).every((c) => isIdentChar(c) || isSpace(c));
+      if (!hasField || !isPlain || wordsOf(taken).some((w) => has(shows, w))) continue;
+      const size = Array.from(name).length;
+      let line = 0;
+      for (let i = block.open; i + size <= block.end; i += 1) {
+        if (text(chars, i, i + size) === name) {
+          line = i - block.open;
+          break;
+        }
+      }
+      // `tt` says itself that there is nothing to see.
+      say("RG060", block.open + line, `A clause sees \`${normalizeWs(shows)}\` in place of every \`${name}\`, whatever is in it. So \`result ≡ x\` holds for any two of them, and no contract can tell a right one from a wrong one.`, trim(shows) === "tt" ? "low" : undefined);
+    }
+  }
+}
+
+// An `impl` whose parameters have the trait's names in another order, or that drops a mark.
+function swapped(chars, decls, impls, traits, allTotal, say) {
+  for (const block of impls) {
+    const at = findWord(block.head, "for");
+    if (at === -1) continue;
+    // `<T: Copy> path::Pick<u8> for S`
+    let depth = 0;
+    let plain = "";
+    for (const c of block.head.slice(0, at)) {
+      depth += c === "<";
+      if (depth === 0) plain += c;
+      depth -= c === ">";
+    }
+    const of = trim(trim(plain).split("::").pop());
+    const tr = traits.find((t) => firstName(t.head) === of);
+    if (!tr) continue;
+    const within = (b) => decls.filter((d) => b.open < d.offset && d.offset < b.end);
+    const asked = within(tr);
+    for (const decl of within(block)) {
+      const known = asked.find((d) => d.name === decl.name);
+      if (!known) continue;
+      const [here, there] = [decl, known].map((d) => params(d).map(([n]) => n));
+      const isSame = [...here].sort(byBytes).join(",") === [...there].sort(byBytes).join(",");
+      const isCited = known.clauses.some((c) => here.some((x, i) => i < there.length && x !== there[i] && has(c.body, there[i])));
+      if (isSame && here.join(",") !== there.join(",") && isCited) {
+        say("RG061", decl.offset, `\`${of}\` calls the parameters of \`${decl.name}\` \`${there.join("`, `")}\`, and here they are \`${here.join("`, `")}\`. The contract goes by the trait's names and places, so each one means the other here.`);
+      }
+      const isMarked = (d) => d.isTotal || d.prefix.includes("#[never_panics");
+      if (chars[known.headerEnd] === "{" && isMarked(known) && !isMarked(decl) && !allTotal) {
+        say("RG061", decl.offset, `\`${of}\` marks its own \`${decl.name}\` as one that ends or never panics. That doesn't bind this one, which may loop or panic.`, "low");
+      }
+    }
+  }
+}
+
+// Clauses with words that mean something else there than in code.
+function otherWords(chars, decls, structs, say) {
+  const consts = lineStarts(chars, "const").map((at) => [at, firstName(text(chars, at, at + 200))]);
+  const mods = blocks(chars, "mod");
+  // The innermost module of a place.
+  const moduleOf = (at) => mods.filter((m) => m.open < at && at < m.end).reduce((a, b) => (!a || b.open >= a.open ? b : a), null);
+  const lineBefore = (at) => {
+    const start = Math.max(0, chars.lastIndexOf("\n", at - 1));
+    const above = start === 0 ? 0 : chars.lastIndexOf("\n", start - 1) + 1;
+    return text(chars, above, start);
+  };
+  const owned = new Set(structs.filter((s) => members(chars, s, ",").some((m) => m.isGhost)).map((s) => firstName(s.head)));
+  for (const decl of decls) {
+    const end = chars[decl.headerEnd] === "{" ? closingBrace(chars, decl.headerEnd) : -1;
+    const code = end === -1 ? "" : text(chars, decl.headerEnd, end);
+    const taken = params(decl).map(([n]) => n);
+    for (const clause of decl.clauses) {
+      const { body } = clause;
+      const push = (message, severity) => say("RG061", clause.offset, message, severity);
+      for (const name of cited(body, "types.")) {
+        const here = moduleOf(decl.offset);
+        if (here && consts.some(([at, n]) => n === name && moduleOf(at)?.open === here.open)) {
+          const of = firstName(here.head);
+          push(`\`types.${name}\` is the constant of the crate's root, and \`${of}\` has a \`${name}\` of its own. For that one, write \`types.${of}-${name}\`.`);
+        }
+        const c = consts.find(([, n]) => n === name);
+        if (c) {
+          const semi = chars.indexOf(";", c[0]);
+          const value = semi === -1 ? "" : text(chars, c[0], semi);
+          const above = lineBefore(c[0]);
+          if (above.includes("cfg(test)") || above.includes("cfg(not(test))") || value.replaceAll(" ", "").includes("cfg!(test)")) {
+            push(`\`types.${name}\` has another value in a test build, so a test proves another contract than the program has.`);
+          }
+        }
+      }
+      // `a ^ b` in both, and only one of them is an exclusive or.
+      const caret = body.indexOf("^");
+      if (caret !== -1 && !/[2)\]]$/.test(body.slice(0, caret).trimEnd()) && (code.includes(" ^ ") || code.includes("^="))) {
+        push("`^` is a power in a contract, and an exclusive or in code. The two say different things here.");
+      }
+      if (clause.keyword !== "ensures" || clause.io) continue;
+      // Every length is a natural number.
+      const idle = sides(body)?.find((p) => /^0 ≤ length |^length .* ≥ 0$/su.test(normalizeWs(p)));
+      if (idle !== undefined) {
+        say("RG001", clause.offset, `Vacuous postcondition \`ensures { ${normalizeWs(body)} }\`: \`${trim(idle)}\` holds for every list, and one side of a \`⊎\` is enough.`);
+        continue;
+      }
+      const part = alone(body, taken);
+      if (part !== null) push(`\`${part}\` says nothing of this call: not of \`result\`, and not of what it was given. If it holds at all, it always does, and then the whole clause does too.`);
+      const name = madeUp(body, owned);
+      if (name !== null) push(`\`(.. : types.${name}) ×\` can be met with a \`${name}\` that no program could make, since a clause ignores its invariant. Ask for the invariant beside it.`, "low");
+    }
+  }
+}
+
+// The names after a prefix such as `types.`, once each.
+function cited(body, prefix) {
+  const out = [];
+  for (let at = body.indexOf(prefix); at !== -1; at = body.indexOf(prefix, at + prefix.length)) {
+    const before = Array.from(body.slice(Math.max(0, at - 2), at)).pop();
+    if (before !== undefined && (isIdentChar(before) || before === ".")) continue;
+    const name = firstName(body.slice(at + prefix.length));
+    // `types.window-LIMIT` is another.
+    if (name && body[at + prefix.length + name.length] !== "-" && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+// The sides of the `⊎` that a claim is, if it is one as a whole, or null.
+function sides(body) {
+  const parts = [];
+  let [depth, from] = [0, 0];
+  for (let i = 0; i < body.length; i += 1) {
+    const c = body[i];
+    if ("([{".includes(c)) depth += 1;
+    else if (")]}".includes(c)) depth -= 1;
+    // These reach over a `⊎`.
+    else if (depth === 0 && "→↔λ|×".includes(c)) return null;
+    else if (depth === 0 && c === "⊎") {
+      parts.push(body.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(body.slice(from));
+  return parts.length > 1 ? parts : null;
+}
+
+// A side of `⊎` that is one definition with nothing given to it.
+function alone(body, taken) {
+  const parts = sides(body);
+  if (!parts || taken.every((t) => !has(body, t))) return null;
+  return parts.map(trim).find((p) => /^specs\.\p{Alphabetic}/u.test(p) && Array.from(p.slice(6)).every((c) => isIdentChar(c) || c === "-" || c === ".")) ?? null;
+}
+
+// `(it : types.Tally) ×`, where that type has an invariant.
+function madeUp(body, owned) {
+  const sign = ": types.";
+  for (let at = body.indexOf(sign); at !== -1; at = body.indexOf(sign, at + sign.length)) {
+    const name = firstName(body.slice(at + sign.length));
+    const rest = body.slice(at + sign.length).trimStart().slice(name.length).trimStart();
+    if (rest.startsWith(")") && rest.slice(1).trimStart().startsWith("×") && owned.has(name)) return name;
+  }
+  return null;
+}

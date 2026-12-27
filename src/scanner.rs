@@ -10,6 +10,7 @@ use crate::allow;
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
 use crate::cdecl;
+use crate::chain;
 use crate::changes;
 use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
@@ -36,6 +37,7 @@ use crate::stack;
 use crate::supply;
 use crate::tested;
 use crate::traps;
+use crate::tricks;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -2652,6 +2654,22 @@ fn analyze_rt(
         }
     }
 
+    for t in tricks::check(&chars, &decls, all_total) {
+        let (line, column) = lines.locate(t.at);
+        push_finding(
+            findings,
+            t.rule,
+            file,
+            line,
+            column,
+            raw_line(line),
+            t.message,
+        );
+        if let (Some(severity), Some(last)) = (t.severity, findings.last_mut()) {
+            last.severity = severity;
+        }
+    }
+
     let foreign = foreign_blocks(&chars, raw);
     for decl in &decls {
         let (line, column) = lines.locate(decl.offset);
@@ -3120,14 +3138,26 @@ pub fn trivial_definitions(clean: &str) -> Vec<(usize, String)> {
     let lines: Vec<&str> = clean.lines().collect();
     let mut defs: Vec<(String, usize, bool)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let Some((lhs, rhs)) = line.split_once(" =") else {
+        let Some((lhs, rhs)) = line
+            .split_once(" = ")
+            .or_else(|| line.strip_suffix(" =").map(|l| (l, "")))
+        else {
             continue;
         };
         if line.starts_with(char::is_whitespace) || lhs.contains(" : ") {
             continue;
         }
-        let Some(name) = lhs.split_whitespace().next() else {
-            continue;
+        // `a =< b = ..` defines an operator.
+        let words: Vec<&str> = lhs.split_whitespace().collect();
+        let is_sign = |w: &str| !w.chars().any(|c| is_ident_char(c) || "([{⦃_".contains(c));
+        let sign;
+        let name = match words[..] {
+            [_, op, _] if is_sign(op) => {
+                sign = format!("◌{op}◌");
+                sign.as_str()
+            }
+            [name, ..] => name,
+            [] => continue,
         };
         let mut value = rhs.trim().to_string();
         for more in lines[i + 1..]
@@ -3279,6 +3309,12 @@ fn is_true_by_default(value: &str) -> bool {
             })
 }
 
+/// `unproved = LIST`, where another file has the list.
+fn is_from_elsewhere(file: &str, given: &str) -> bool {
+    let is_name = !given.is_empty() && given.chars().all(is_ident_char);
+    is_name && given != "None" && !file.ends_with(".bzl")
+}
+
 fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
     metrics.bazel_files += 1;
     let targets = bazel::Targets::read(raw);
@@ -3289,6 +3325,25 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     let names = Names::of(&code);
     if file.ends_with(".bazelrc") {
         supply::check_options(file, raw, findings);
+    } else {
+        for (rule, line, level, message) in chain::build(raw) {
+            let shown = raw_lines.get(line - 1).copied().unwrap_or("");
+            push_finding(findings, rule, file, line, 1, shown, message);
+            if let (Some(level), Some(last)) = (level, findings.last_mut()) {
+                last.severity = level;
+            }
+        }
+    }
+    for (at, value) in bazel_settings(&code, "unproved") {
+        let given = names.resolve(value);
+        if is_from_elsewhere(file, given) {
+            let line = line_of(at);
+            let shown = raw_lines.get(line - 1).copied().unwrap_or("");
+            let message =
+                format!("What isn't proved here is up to `{given}`, which another file has.");
+            push_finding(findings, "RG019", file, line, 1, shown, message);
+            lower(findings);
+        }
     }
     let mut push = |rule: &'static str, line: usize, message: String| {
         let snippet = raw_lines.get(line - 1).copied().unwrap_or("");
@@ -3381,7 +3436,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     }
 
     for (at, value) in bazel_settings(&code, "unproved") {
-        if !is_nonempty_list(names.resolve(value)) {
+        let given = names.resolve(value);
+        if is_from_elsewhere(file, given) {
+            continue;
+        }
+        if !is_nonempty_list(given) {
             continue;
         }
         if targets.is_for_tests(file, line_of(at)) {

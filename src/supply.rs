@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use crate::chain;
 use crate::ci;
 use crate::lexer::{clean_antt, clean_bazel, find_word, is_ident_char};
 use crate::model::{CrateMetrics, Finding, Severity};
@@ -86,7 +87,7 @@ fn is_from_home(address: &str) -> bool {
 }
 
 /// The text in quotes, for each string in a value.
-fn strings(value: &str) -> Vec<&str> {
+pub fn strings(value: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = value;
     while let Some(at) = rest.find(['"', '\'']) {
@@ -101,7 +102,7 @@ fn strings(value: &str) -> Vec<&str> {
 }
 
 /// A call such as `bazel_dep(name = "x")`, as where it starts and what is in it.
-fn calls<'a>(code: &'a str, name: &str) -> Vec<(usize, &'a str)> {
+pub fn calls<'a>(code: &'a str, name: &str) -> Vec<(usize, &'a str)> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(at) = find_word(&code[from..], name) {
@@ -131,7 +132,7 @@ fn calls<'a>(code: &'a str, name: &str) -> Vec<(usize, &'a str)> {
 }
 
 /// The strings that a call gives to one of its arguments.
-fn given<'a>(names: &Names<'a>, call: &'a str, argument: &str) -> Vec<&'a str> {
+pub fn given<'a>(names: &Names<'a>, call: &'a str, argument: &str) -> Vec<&'a str> {
     bazel_settings(call, argument)
         .first()
         .map_or_else(Vec::new, |(_, value)| strings(names.resolve(value)))
@@ -200,8 +201,13 @@ fn check_module(file: &str, raw: &str) -> Vec<Said> {
                     }
                 }
                 "local_path_override" => {
-                    if let Some(path) = of("path").first().filter(|p| leaves(file, p)) {
-                        say(Some(Severity::Low), format!("The compiler is whatever is at `{path}` on the machine that builds, and nothing here says which one."));
+                    if let Some(path) = of("path").first() {
+                        let message = if leaves(file, path) {
+                            format!("The compiler is whatever is at `{path}` on the machine that builds, and nothing here says which one.")
+                        } else {
+                            format!("The compiler is a copy in this project, at `{path}`, so an edit there changes what each proof means.")
+                        };
+                        say(Some(Severity::Low), message);
                     }
                 }
                 _ => {
@@ -356,6 +362,9 @@ pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut V
         for said in ci::unproved_builds(file, raw) {
             push(findings, "RG051", file, &lines, said);
         }
+        for (rule, line, level, message) in chain::workflow(file, raw) {
+            push(findings, rule, file, &lines, (line, level, message));
+        }
         return;
     }
     metrics.bazel_files += 1;
@@ -395,6 +404,11 @@ pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut V
     for said in found {
         push(findings, "RG045", file, &lines, said);
     }
+    if kind == File::Module {
+        for (rule, line, level, message) in chain::modules(raw) {
+            push(findings, rule, file, &lines, (line, level, message));
+        }
+    }
 }
 
 fn listed(names: &[String]) -> String {
@@ -425,6 +439,9 @@ fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, lines: &[&s
 /// What a `.bazelrc` says of where the compiler and the checked proofs come from.
 pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let lines: Vec<&str> = raw.lines().collect();
+    for (rule, line, level, message) in chain::options(raw) {
+        push(findings, rule, file, &lines, (line, level, message));
+    }
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
         let mut words = line.split_whitespace();
         if let (Some("import" | "try-import"), Some(path)) = (words.next(), words.next()) {
@@ -445,7 +462,10 @@ pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
             let value = value.trim_matches(['"', '\'']);
             match flag {
                 "--override_module" | "--override_repository" => {
-                    let Some(path) = value.strip_prefix("rattle=") else {
+                    let Some(path) = value
+                        .strip_prefix("rattle=")
+                        .or_else(|| value.strip_prefix("rattle+="))
+                    else {
                         continue;
                     };
                     if leaves(file, path) {

@@ -14,7 +14,7 @@ pub struct Fields {
     impls: Vec<(usize, usize, String)>,
 }
 
-fn close(chars: &[char], open: usize) -> Option<usize> {
+pub fn close(chars: &[char], open: usize) -> Option<usize> {
     let mut depth = 0i32;
     for (i, c) in chars.iter().enumerate().skip(open) {
         match c {
@@ -32,7 +32,7 @@ fn close(chars: &[char], open: usize) -> Option<usize> {
 }
 
 /// Where the keyword starts a line, after its `pub`, with the offset behind it.
-fn starts(chars: &[char], word: &str) -> Vec<usize> {
+pub fn starts(chars: &[char], word: &str) -> Vec<usize> {
     // This runs on each line of each file, so it copies none of them.
     let blanks =
         |at: usize, line: &[char]| at + line[at..].iter().take_while(|c| c.is_whitespace()).count();
@@ -62,7 +62,7 @@ fn starts(chars: &[char], word: &str) -> Vec<usize> {
     out
 }
 
-fn first_name(text: &str) -> String {
+pub fn first_name(text: &str) -> String {
     text.trim_start()
         .chars()
         .take_while(|c| is_ident_char(*c))
@@ -70,7 +70,7 @@ fn first_name(text: &str) -> String {
 }
 
 /// `impl<T: Copy> Trait for Name<T> where ..` is about `Name`.
-fn subject(header: &str) -> String {
+pub fn subject(header: &str) -> String {
     let mut text = header.trim_start();
     if text.starts_with('<') {
         let mut depth = 0i32;

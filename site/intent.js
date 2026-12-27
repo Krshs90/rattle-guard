@@ -362,7 +362,7 @@ export function checkIntent(raw, specs, findings) {
     if (strong ?? minor) found.push(["RG055", line, strong ?? minor, !strong]);
     else {
       const answer = isSaid ? null : alwaysFits(decl);
-      if (answer) found.push(["RG057", line, `Function \`${decl.name}\` can always answer \`${answer}\`, whatever it is given, and meet this contract.`, false]);
+      if (answer) found.push(["RG057", line, `Function \`${decl.name}\` can always answer ${answer === "Err" ? "with an " : ""}\`${answer}\`, whatever it is given, and meet this contract.`, false]);
     }
   }
   return { found, promised, decided };

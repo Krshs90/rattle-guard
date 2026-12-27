@@ -1,0 +1,863 @@
+//! Ways to get a proof of nothing that Rattle takes without a word. We tried each on its
+//! compiler, with code that is wrong, and it proved them: `docs/attacks.md` has the list.
+//! `site/tricks.js` has the same code, and `scripts/check_parity.mjs` compares them.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use crate::expr::{eval_truth, split_conjuncts, Truth};
+use crate::fields::{close, first_name, starts, subject};
+use crate::lexer::{find_word, is_ident_char, FnDecl};
+use crate::model::Severity;
+use crate::scanner::unsigned_type_max;
+
+/// What is wrong, at an offset of the file in characters. The severity is that of the
+/// rule, if none is given.
+pub struct Trick {
+    pub rule: &'static str,
+    pub at: usize,
+    pub severity: Option<Severity>,
+    pub message: String,
+}
+
+/// `struct Name { .. }` and the like: what stands before the brace, and where the body is.
+struct Block {
+    head: String,
+    open: usize,
+    end: usize,
+}
+
+fn blocks(chars: &[char], word: &str) -> Vec<Block> {
+    starts(chars, word)
+        .into_iter()
+        .filter_map(|at| {
+            let len = chars[at..]
+                .iter()
+                .position(|c| matches!(c, '{' | ';' | '('))?;
+            // `impl Fn(u8) for S {` has a bracket of its own.
+            let len = match (chars[at + len], word) {
+                ('(', "impl") => chars[at..].iter().position(|c| matches!(c, '{' | ';'))?,
+                _ => len,
+            };
+            let open = at + len;
+            let end = (chars[open] == '{').then(|| close(chars, open))??;
+            let head = chars[at..open].iter().collect();
+            Some(Block { head, open, end })
+        })
+        .collect()
+}
+
+/// One item of a type's or a trait's body.
+struct Member {
+    at: usize,
+    is_ghost: bool,
+    name: String,
+    /// The type, or what a ghost claims, without its braces.
+    says: String,
+}
+
+/// The parts between commas, or between the `;` of a trait, outside of brackets.
+fn members(chars: &[char], block: &Block, sign: char) -> Vec<Member> {
+    let mut out = Vec::new();
+    let (mut depth, mut angle, mut from) = (0i32, 0i32, block.open + 1);
+    for i in block.open + 1..=block.end {
+        let c = chars[i];
+        let is_last = i == block.end;
+        if !is_last {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                '<' if depth == 0 => angle += 1,
+                '>' if depth == 0 && !matches!(chars[i - 1], '-' | '=') => angle -= 1,
+                _ => {}
+            }
+        }
+        if !is_last && !(c == sign && depth == 0 && angle <= 0) {
+            continue;
+        }
+        out.extend(member(&chars[from..i], from));
+        from = i + 1;
+        angle = 0;
+    }
+    out
+}
+
+fn member(text: &[char], from: usize) -> Option<Member> {
+    let mut at = 0;
+    // Attributes come first, such as `#[a(b)]`.
+    loop {
+        at += text[at..].iter().take_while(|c| c.is_whitespace()).count();
+        if text.get(at) != Some(&'#') {
+            break;
+        }
+        let mut depth = 0i32;
+        at += text[at..].iter().position(|c| {
+            depth += i32::from(*c == '[') - i32::from(*c == ']');
+            *c == ']' && depth == 0
+        })? + 1;
+    }
+    let rest: String = text[at..].iter().collect();
+    let (before, says) = rest.split_once(':')?;
+    let mut words = before.split_whitespace().rev();
+    let name = words.next()?.to_string();
+    if !name.chars().all(is_ident_char) {
+        return None;
+    }
+    let is_ghost = words.any(|w| w == "ghost");
+    let says = says.trim();
+    let says = match says.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        Some(inner) if is_ghost => inner.trim(),
+        _ => says,
+    };
+    let says = says.to_string();
+    let at = from + at;
+    Some(Member {
+        at,
+        is_ghost,
+        name,
+        says,
+    })
+}
+
+type Vars = Vec<(String, Option<u128>)>;
+
+/// Whether no numbers of these types can make a claim true, or all of them do.
+fn truth(claim: &str, vars: &Vars) -> Truth {
+    match eval_truth(claim, vars) {
+        Truth::Unknown if split_conjuncts(claim).iter().any(|c| is_beyond(c, vars)) => {
+            Truth::AlwaysFalse
+        }
+        known => known,
+    }
+}
+
+/// `256 ≤ n`, `n ≡ 300` or `255 < n` for a `u8`.
+fn is_beyond(claim: &str, vars: &Vars) -> bool {
+    let number = |t: &str| t.parse::<u128>().ok();
+    let most = |t: &str| vars.iter().find(|(n, _)| n == t).and_then(|(_, max)| *max);
+    ["≡", "≤", "<"].iter().any(|sign| {
+        let Some((left, right)) = claim.split_once(sign) else {
+            return false;
+        };
+        let (left, right) = (left.trim(), right.trim());
+        match (number(left), most(right), most(left), number(right)) {
+            (Some(n), Some(max), ..) => n > max || *sign == "<" && n == max,
+            (_, _, Some(max), Some(n)) => *sign == "≡" && n > max,
+            _ => false,
+        }
+    })
+}
+
+fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Everything of this kind in one file.
+pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
+    let mut out = Vec::new();
+    let structs = blocks(chars, "struct");
+    let traits = blocks(chars, "trait");
+    let impls = blocks(chars, "impl");
+    let empty: HashSet<String> = blocks(chars, "enum")
+        .iter()
+        .filter(|b| chars[b.open + 1..b.end].iter().all(|c| c.is_whitespace()))
+        .map(|b| first_name(&b.head))
+        .collect();
+    types(chars, &structs, &empty, &mut out);
+    laws(chars, &traits, &mut out);
+    headers(chars, decls, &empty, &mut out);
+    never_answers(chars, decls, &impls, &traits, all_total, &mut out);
+    models(chars, &impls, &structs, &mut out);
+    swapped(chars, decls, &impls, &traits, all_total, &mut out);
+    other_words(chars, decls, &structs, &mut out);
+    out
+}
+
+/// Types that no value can have, and invariants that say nothing.
+fn types(chars: &[char], structs: &[Block], empty: &HashSet<String>, out: &mut Vec<Trick>) {
+    for block in structs {
+        let name = first_name(&block.head);
+        let all = members(chars, block, ',');
+        let vars: Vars = all
+            .iter()
+            .filter(|m| !m.is_ghost)
+            .filter_map(|m| Some((m.name.clone(), unsigned_type_max(&m.says)?)))
+            .collect();
+        let ghosts: Vec<&Member> = all.iter().filter(|m| m.is_ghost).collect();
+        let mut is_none = false;
+        for g in &ghosts {
+            match truth(&g.says, &vars) {
+                Truth::AlwaysFalse => {
+                    is_none = true;
+                    out.push(Trick {
+                        rule: "RG058",
+                        at: g.at,
+                        severity: None,
+                        message: format!("No value meets the invariant `{}` of `{name}`, so there is no `{name}`. A function that takes one can promise anything, and Rattle proves it.", squeezed(&g.says)),
+                    });
+                }
+                Truth::AlwaysTrue => out.push(Trick {
+                    rule: "RG020",
+                    at: g.at,
+                    severity: None,
+                    message: format!("The invariant `{}` of `{name}` always holds, so it says nothing of a value.", g.name),
+                }),
+                Truth::Unknown => {}
+            }
+        }
+        // Each may be possible, and all of them together not.
+        if !is_none && ghosts.len() > 1 {
+            let whole: Vec<String> = ghosts.iter().map(|g| format!("({})", g.says)).collect();
+            if truth(&whole.join(" × "), &vars) == Truth::AlwaysFalse {
+                out.push(Trick {
+                    rule: "RG058",
+                    at: ghosts[0].at,
+                    severity: None,
+                    message: format!("No value meets all the invariants of `{name}` at once, so there is no `{name}`. A function that takes one can promise anything, and Rattle proves it."),
+                });
+            }
+        }
+        if let Some(m) = all
+            .iter()
+            .find(|m| !m.is_ghost && empty.contains(m.says.trim_start_matches('&').trim()))
+        {
+            out.push(Trick {
+                rule: "RG058",
+                at: m.at,
+                severity: None,
+                message: format!("`{}` has a field of type `{}`, which has no values, so there is no `{0}`. A function that takes one can promise anything, and Rattle proves it.", name, m.says),
+            });
+        }
+    }
+}
+
+/// `ghost law: { ⊥ }` in a trait, which no type can have.
+fn laws(chars: &[char], traits: &[Block], out: &mut Vec<Trick>) {
+    for block in traits {
+        let name = first_name(&block.head);
+        for m in members(chars, block, ';') {
+            if m.is_ghost && truth(&m.says, &Vec::new()) == Truth::AlwaysFalse {
+                out.push(Trick {
+                    rule: "RG058",
+                    at: m.at,
+                    severity: None,
+                    message: format!("No type can have the `{}` that `{name}` asks for, so nothing can implement it. A function for `T: {name}` can promise anything, and Rattle proves it.", m.name),
+                });
+            }
+        }
+    }
+}
+
+/// The parameters as (name, type), without `mut`.
+fn params(decl: &FnDecl) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let (mut depth, mut from) = (0i32, 0);
+    let text = &decl.params;
+    let mut before = ' ';
+    for (i, c) in text.char_indices().chain([(text.len(), ',')]) {
+        match c {
+            '(' | '[' | '{' | '<' => depth += 1,
+            '>' if before == '-' => {}
+            ')' | ']' | '}' | '>' => depth -= 1,
+            ',' if depth <= 0 || i == text.len() => {
+                if let Some((name, of)) = text[from..i].split_once(':') {
+                    let name = name.trim();
+                    let name = name.strip_prefix("mut ").unwrap_or(name).trim();
+                    out.push((name.to_string(), of.trim().to_string()));
+                }
+                from = i + 1;
+            }
+            _ => {}
+        }
+        before = c;
+    }
+    out
+}
+
+/// What a function asks of its callers that nobody can give.
+fn headers(chars: &[char], decls: &[FnDecl], empty: &HashSet<String>, out: &mut Vec<Trick>) {
+    for decl in decls
+        .iter()
+        .filter(|d| d.has("ensures") && !d.never_returns())
+    {
+        let head: String = chars[decl.offset..decl.header_end].iter().collect();
+        let mut rest = head.as_str();
+        while let Some(at) = find_word(rest, "ghost") {
+            rest = &rest[at + "ghost".len()..];
+            let Some((name, of)) = rest.split_once(':') else {
+                break;
+            };
+            let name = name.trim();
+            let Some(inner) = of.trim_start().strip_prefix('{') else {
+                continue;
+            };
+            let claim = inner.split('}').next().unwrap_or("");
+            if name.chars().all(is_ident_char) && truth(claim, &Vec::new()) == Truth::AlwaysFalse {
+                out.push(Trick {
+                    rule: "RG058",
+                    at: decl.offset,
+                    severity: None,
+                    message: format!("No caller can give the ghost `{name}` that `{}` asks for, so it can promise anything, and Rattle proves it.", decl.name),
+                });
+            }
+        }
+        let all = params(decl);
+        for (name, of) in &all {
+            let bare = of.trim_start_matches('&').trim();
+            if empty.contains(bare) {
+                out.push(Trick {
+                    rule: "RG058",
+                    at: decl.offset,
+                    severity: Some(Severity::Medium),
+                    message: format!("`{name}` is a `{bare}`, which has no values, so nobody can call `{}`. It can promise anything, and Rattle proves it.", decl.name),
+                });
+            }
+            // `[T; 4]` has 4, whatever a clause asks.
+            let count = bare
+                .strip_prefix('[')
+                .and_then(|t| t.strip_suffix(']'))
+                .and_then(|t| t.rsplit_once(';'))
+                .and_then(|(_, n)| n.trim().parse::<u128>().ok());
+            let Some(count) = count else { continue };
+            let is_other = |c: &String| {
+                let Some((what, n)) = c.split_once('≡') else {
+                    return false;
+                };
+                let what = what.trim();
+                let is_it =
+                    what == format!("length {name}") || what == format!("length {name}.now");
+                is_it && n.trim().parse::<u128>().is_ok_and(|n| n != count)
+            };
+            for clause in decl.bodies("requires") {
+                if split_conjuncts(&clause.body).iter().any(is_other) {
+                    out.push(Trick {
+                        rule: "RG002",
+                        at: clause.offset,
+                        severity: None,
+                        message: format!("Contradictory precondition `requires {{ {} }}`: `{name}` has {count} items, whatever it is given. Any contract holds then.", squeezed(&clause.body)),
+                    });
+                }
+            }
+        }
+        // A `&mut [T]` can't change its length.
+        let ensures = decl.bodies("ensures");
+        let slices: Vec<&String> = all
+            .iter()
+            .filter(|(_, of)| {
+                let of = of.trim_start_matches('&').trim_start();
+                of.strip_prefix("mut")
+                    .is_some_and(|t| t.trim_start().starts_with('['))
+            })
+            .map(|(name, _)| name)
+            .collect();
+        let is_length = |c: &String| {
+            slices.iter().any(|x| {
+                let (new, old) = (format!("length {x}.new"), format!("length {x}.old"));
+                *c == format!("{new} ≡ {old}") || *c == format!("{old} ≡ {new}")
+            })
+        };
+        let parts: Vec<String> = ensures
+            .iter()
+            .flat_map(|c| split_conjuncts(&c.body))
+            .collect();
+        if !parts.is_empty() && parts.iter().all(is_length) && ensures.iter().all(|c| !c.io) {
+            out.push(Trick {
+                rule: "RG016",
+                at: ensures[0].offset,
+                severity: None,
+                message: format!("`{}` says only that a slice keeps its length, which every `&mut [T]` does. What is in it can be anything.", decl.name),
+            });
+        }
+    }
+}
+
+/// Where a word starts that is outside of all braces of a body, and what is before it.
+fn at_top(body: &str, word: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    for (i, c) in body.char_indices() {
+        if depth == 0 && body[i..].starts_with(word) {
+            let is_start = !body[..i].chars().next_back().is_some_and(is_ident_char);
+            if is_start {
+                out.push(i);
+            }
+        }
+        depth += i32::from(c == '{') - i32::from(c == '}');
+    }
+    out
+}
+
+/// Whether code before a place may end the function, or skip what comes there.
+fn may_leave(text: &str) -> bool {
+    text.contains('?')
+        || text.contains('|')
+        || text.contains("&&")
+        || find_word(text, "return").is_some()
+}
+
+/// The first function that a body calls whatever happens, if it is a plain call.
+fn always_calls<'a>(body: &'a str, names: &BTreeSet<&str>) -> Option<&'a str> {
+    let mut depth = 0i32;
+    let mut from = None;
+    let mut before = "";
+    for (i, c) in body.char_indices().chain([(body.len(), ' ')]) {
+        if is_ident_char(c) {
+            from = from.or(Some(i));
+            continue;
+        }
+        if let Some(start) = from.take() {
+            let word = &body[start..i];
+            if word == "return" {
+                return None;
+            }
+            let is_plain = !body[..start].ends_with(['.', ':', '!']) && before != "fn";
+            if depth == 0
+                && is_plain
+                && body[i..].trim_start().starts_with('(')
+                && names.contains(word)
+            {
+                return Some(word);
+            }
+            before = word;
+        }
+        // Whatever comes after one of these may not run.
+        if matches!(c, '?' | '|') || body[i..].starts_with("&&") {
+            return None;
+        }
+        depth += i32::from(c == '{') - i32::from(c == '}');
+    }
+    None
+}
+
+/// Code that gives no answer, whatever it gets. A contract is about the answers.
+fn never_answers(
+    chars: &[char],
+    decls: &[FnDecl],
+    impls: &[Block],
+    traits: &[Block],
+    all_total: bool,
+    out: &mut Vec<Trick>,
+) {
+    let is_free = |d: &FnDecl| {
+        let is_in = |b: &Block| b.open < d.offset && d.offset < b.end;
+        !impls.iter().any(is_in) && !traits.iter().any(is_in)
+    };
+    let body_of = |d: &FnDecl| -> Option<String> {
+        if chars.get(d.header_end) != Some(&'{') {
+            return None;
+        }
+        let end = close(chars, d.header_end)?;
+        Some(chars[d.header_end + 1..end].iter().collect())
+    };
+    // Two of one name are in two modules, and a call can be of either.
+    let mut seen = HashSet::new();
+    let twice: HashSet<&str> = decls
+        .iter()
+        .filter(|d| !seen.insert(d.name.as_str()))
+        .map(|d| d.name.as_str())
+        .collect();
+    let names: BTreeSet<&str> = decls
+        .iter()
+        .filter(|d| is_free(d) && !twice.contains(d.name.as_str()))
+        .map(|d| d.name.as_str())
+        .collect();
+    let mut calls: BTreeMap<&str, String> = BTreeMap::new();
+    let mut told: Vec<(&FnDecl, String)> = Vec::new();
+    for decl in decls {
+        let is_total = decl.is_total || (all_total && !decl.is_partial());
+        // A proof that it ends or never panics can't be had for any of these.
+        if is_total || decl.never_returns() {
+            continue;
+        }
+        let Some(body) = body_of(decl) else { continue };
+        if names.contains(decl.name.as_str()) {
+            if let Some(next) = always_calls(&body, &names) {
+                calls.insert(&decl.name, next.to_string());
+            }
+        }
+        let is_promised = decl.clauses.iter().any(|c| c.keyword == "ensures" && !c.io);
+        if !is_promised {
+            continue;
+        }
+        let returns = decl.return_type.as_deref().is_some_and(|t| t != "()");
+        let endless = ["loop", "while true"].iter().find_map(|w| {
+            at_top(&body, w).into_iter().find_map(|at| {
+                let after = &body[at + w.len()..];
+                let open = after.trim_start();
+                if !open.starts_with('{') || may_leave(&body[..at]) {
+                    return None;
+                }
+                let inner: Vec<char> = open.chars().collect();
+                let end = close(&inner, 0)?;
+                let inner: String = inner[1..end].iter().collect();
+                let leaves = ["break", "return"]
+                    .iter()
+                    .any(|w| find_word(&inner, w).is_some())
+                    || inner.contains('?');
+                (!leaves).then(|| inner.trim().is_empty())
+            })
+        });
+        if let Some(is_bare) = endless {
+            // A server's loop does its work until someone stops it.
+            if returns || is_bare {
+                told.push((decl, "loops forever".into()));
+                continue;
+            }
+        }
+        let is_calm = decl.prefix.contains("#[never_panics") || decl.has("panics_only_if");
+        let stops = ["panic!", "unreachable!"].iter().any(|w| {
+            at_top(&body, w)
+                .into_iter()
+                .any(|at| !may_leave(&body[..at]))
+        }) || at_top(&body, "assert!").into_iter().any(|at| {
+            let given = body[at + "assert!".len()..].trim_start();
+            let is_false = given.strip_prefix('(').is_some_and(|g| {
+                g.trim_start()
+                    .strip_prefix("false")
+                    .is_some_and(|r| r.trim_start().starts_with([')', ',']))
+            });
+            is_false && !may_leave(&body[..at])
+        });
+        if stops && !is_calm && returns {
+            told.push((decl, "always panics".into()));
+        }
+    }
+    for decl in decls {
+        let Some(first) = calls.get(decl.name.as_str()) else {
+            continue;
+        };
+        if !decl.clauses.iter().any(|c| c.keyword == "ensures" && !c.io) {
+            continue;
+        }
+        let (mut at, mut steps) = (first.as_str(), 0);
+        while at != decl.name && steps < 20 {
+            let Some(next) = calls.get(at) else { break };
+            at = next;
+            steps += 1;
+        }
+        if at == decl.name {
+            let how = if first == &decl.name {
+                "always calls itself".to_string()
+            } else {
+                format!("always calls `{first}`, which leads back to it")
+            };
+            told.push((decl, how));
+        }
+    }
+    told.sort_by_key(|(d, ..)| d.offset);
+    for (decl, how) in told {
+        out.push(Trick {
+            rule: "RG059",
+            at: decl.offset,
+            severity: None,
+            message: format!("`{}` {how}, so it never gives an answer. Its contract is about the answers that it gives, so Rattle proves any contract for it.", decl.name),
+        });
+    }
+}
+
+/// `impl Model for Bag { ghost Bag = { λ n. 0 } }`: clauses see the same of every value.
+fn models(chars: &[char], impls: &[Block], structs: &[Block], out: &mut Vec<Trick>) {
+    for block in impls {
+        let Some(at) = find_word(&block.head, "for") else {
+            continue;
+        };
+        if find_word(&block.head[..at], "Model").is_none() {
+            continue;
+        }
+        let name = subject(&block.head);
+        let has_field = structs
+            .iter()
+            .filter(|s| first_name(&s.head) == name)
+            .any(|s| {
+                members(chars, s, ',')
+                    .iter()
+                    .any(|m| !m.is_ghost && !m.says.starts_with("PhantomData"))
+            });
+        let body: String = chars[block.open + 1..block.end].iter().collect();
+        for part in body.split(';') {
+            let Some((left, right)) = part.split_once('=') else {
+                continue;
+            };
+            if left.split_whitespace().collect::<Vec<_>>() != ["ghost", &name] {
+                continue;
+            }
+            let right = right.trim();
+            let Some(says) = right.strip_prefix('{').and_then(|r| r.strip_suffix('}')) else {
+                continue;
+            };
+            let Some((taken, shows)) = says
+                .trim()
+                .strip_prefix('λ')
+                .and_then(|r| r.split_once('.'))
+            else {
+                continue;
+            };
+            let is_plain = taken.chars().all(|c| is_ident_char(c) || c.is_whitespace());
+            let is_seen = taken
+                .split_whitespace()
+                .any(|w| find_word(shows, w).is_some());
+            if has_field && is_plain && !is_seen {
+                let line = chars[block.open..block.end]
+                    .windows(name.chars().count())
+                    .position(|w| w.iter().copied().eq(name.chars()))
+                    .unwrap_or(0);
+                out.push(Trick {
+                    rule: "RG060",
+                    at: block.open + line,
+                    // It says itself that there is nothing to see.
+                    severity: (shows.trim() == "tt").then_some(Severity::Low),
+                    message: format!("A clause sees `{}` in place of every `{name}`, whatever is in it. So `result ≡ x` holds for any two of them, and no contract can tell a right one from a wrong one.", squeezed(shows)),
+                });
+            }
+        }
+    }
+}
+
+/// An `impl` whose parameters have the trait's names in another order, or that drops a mark.
+fn swapped(
+    chars: &[char],
+    decls: &[FnDecl],
+    impls: &[Block],
+    traits: &[Block],
+    all_total: bool,
+    out: &mut Vec<Trick>,
+) {
+    for block in impls {
+        let Some(at) = find_word(&block.head, "for") else {
+            continue;
+        };
+        // `<T: Copy> path::Pick<u8> for S`
+        let mut depth = 0i32;
+        let plain: String = block.head[..at]
+            .chars()
+            .filter(|c| {
+                depth += i32::from(*c == '<');
+                let is_out = depth == 0;
+                depth -= i32::from(*c == '>');
+                is_out
+            })
+            .collect();
+        let of = plain.trim().rsplit("::").next().unwrap_or("").trim();
+        let Some(tr) = traits.iter().find(|t| first_name(&t.head) == of) else {
+            continue;
+        };
+        let within = |b: &Block| {
+            decls
+                .iter()
+                .filter(|d| b.open < d.offset && d.offset < b.end)
+                .collect::<Vec<_>>()
+        };
+        let asked = within(tr);
+        for decl in within(block) {
+            let Some(known) = asked.iter().find(|d| d.name == decl.name) else {
+                continue;
+            };
+            let names = |d: &FnDecl| params(d).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+            let (here, there) = (names(decl), names(known));
+            let (mut a, mut b) = (here.clone(), there.clone());
+            a.sort();
+            b.sort();
+            let is_cited = known.clauses.iter().any(|c| {
+                here.iter()
+                    .zip(&there)
+                    .any(|(x, y)| x != y && find_word(&c.body, y).is_some())
+            });
+            if a == b && here != there && is_cited {
+                out.push(Trick {
+                    rule: "RG061",
+                    at: decl.offset,
+                    severity: None,
+                    message: format!("`{of}` calls the parameters of `{0}` `{1}`, and here they are `{2}`. The contract goes by the trait's names and places, so each one means the other here.", decl.name, there.join("`, `"), here.join("`, `")),
+                });
+            }
+            let is_marked = |d: &FnDecl| d.is_total || d.prefix.contains("#[never_panics");
+            if chars.get(known.header_end) == Some(&'{')
+                && is_marked(known)
+                && !is_marked(decl)
+                && !all_total
+            {
+                out.push(Trick {
+                    rule: "RG061",
+                    at: decl.offset,
+                    severity: Some(Severity::Low),
+                    message: format!("`{of}` marks its own `{}` as one that ends or never panics. That doesn't bind this one, which may loop or panic.", decl.name),
+                });
+            }
+        }
+    }
+}
+
+/// Clauses with words that mean something else there than in code.
+fn other_words(chars: &[char], decls: &[FnDecl], structs: &[Block], out: &mut Vec<Trick>) {
+    let consts: Vec<usize> = starts(chars, "const");
+    let name_at = |at: usize| {
+        first_name(
+            &chars[at..(at + 200).min(chars.len())]
+                .iter()
+                .collect::<String>(),
+        )
+    };
+    let mods = blocks(chars, "mod");
+    // The innermost module of a place.
+    let module = |at: usize| {
+        mods.iter()
+            .filter(|m| m.open < at && at < m.end)
+            .max_by_key(|m| m.open)
+    };
+    let line_before = |at: usize| -> String {
+        let start = chars[..at].iter().rposition(|c| *c == '\n').unwrap_or(0);
+        let above = chars[..start]
+            .iter()
+            .rposition(|c| *c == '\n')
+            .map_or(0, |n| n + 1);
+        chars[above..start].iter().collect()
+    };
+    let owned: HashSet<String> = structs
+        .iter()
+        .filter(|s| members(chars, s, ',').iter().any(|m| m.is_ghost))
+        .map(|s| first_name(&s.head))
+        .collect();
+    for decl in decls {
+        let code: String = close(chars, decl.header_end)
+            .filter(|_| chars.get(decl.header_end) == Some(&'{'))
+            .map_or(String::new(), |end| {
+                chars[decl.header_end..end].iter().collect()
+            });
+        let taken: Vec<String> = params(decl).into_iter().map(|(n, _)| n).collect();
+        for clause in &decl.clauses {
+            let body = &clause.body;
+            let mut push = |severity: Option<Severity>, message: String| {
+                out.push(Trick {
+                    rule: "RG061",
+                    at: clause.offset,
+                    severity,
+                    message,
+                });
+            };
+            for name in cited(body, "types.") {
+                let here = module(decl.offset);
+                let is_mine = |c: &&usize| {
+                    name_at(**c) == name && module(**c).map(|m| m.open) == here.map(|m| m.open)
+                };
+                if let Some(m) = here.filter(|_| consts.iter().any(|c| is_mine(&c))) {
+                    let of = first_name(&m.head);
+                    push(None, format!("`types.{name}` is the constant of the crate's root, and `{of}` has a `{name}` of its own. For that one, write `types.{of}-{name}`."));
+                }
+                if let Some(c) = consts.iter().find(|c| name_at(**c) == name) {
+                    let end = chars[*c..].iter().position(|c| *c == ';').unwrap_or(0);
+                    let value: String = chars[*c..*c + end].iter().collect();
+                    let above = line_before(*c);
+                    let is_two = above.contains("cfg(test)") || above.contains("cfg(not(test))");
+                    if is_two || value.replace(' ', "").contains("cfg!(test)") {
+                        push(None, format!("`types.{name}` has another value in a test build, so a test proves another contract than the program has."));
+                    }
+                }
+            }
+            // `a ^ b` in both, and only one of them is an exclusive or.
+            if let Some(at) = body.find('^') {
+                let base = body[..at].trim_end();
+                let is_power = base.ends_with('2') || base.ends_with(')') || base.ends_with(']');
+                let is_xor = code.contains(" ^ ") || code.contains("^=");
+                if !is_power && is_xor {
+                    push(None, "`^` is a power in a contract, and an exclusive or in code. The two say different things here.".to_string());
+                }
+            }
+            if clause.keyword != "ensures" || clause.io {
+                continue;
+            }
+            // Every length is a natural number.
+            let is_idle = |p: &&str| {
+                let p = squeezed(p);
+                p.starts_with("0 ≤ length ") || p.starts_with("length ") && p.ends_with(" ≥ 0")
+            };
+            if let Some(part) = sides(body).and_then(|s| s.into_iter().find(|p| is_idle(p))) {
+                out.push(Trick {
+                    rule: "RG001",
+                    at: clause.offset,
+                    severity: None,
+                    message: format!("Vacuous postcondition `ensures {{ {} }}`: `{}` holds for every list, and one side of a `⊎` is enough.", squeezed(body), part.trim()),
+                });
+                continue;
+            }
+            if let Some(part) = alone(body, &taken) {
+                push(None, format!("`{part}` says nothing of this call: not of `result`, and not of what it was given. If it holds at all, it always does, and then the whole clause does too."));
+            }
+            if let Some(name) = made_up(body, &owned) {
+                push(Some(Severity::Low), format!("`(.. : types.{name}) ×` can be met with a `{name}` that no program could make, since a clause ignores its invariant. Ask for the invariant beside it."));
+            }
+        }
+    }
+}
+
+/// The names after a prefix such as `types.`, once each.
+fn cited(body: &str, prefix: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (at, _) in body.match_indices(prefix) {
+        if body[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| is_ident_char(c) || c == '.')
+        {
+            continue;
+        }
+        let name = first_name(&body[at + prefix.len()..]);
+        // `types.window-LIMIT` is another.
+        let is_whole = !body[at + prefix.len() + name.len()..].starts_with('-');
+        if is_whole && !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The sides of the `⊎` that a claim is, if it is one as a whole.
+fn sides(body: &str) -> Option<Vec<&str>> {
+    let mut parts = Vec::new();
+    let (mut depth, mut from) = (0i32, 0);
+    for (i, c) in body.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            // These reach over a `⊎`.
+            '→' | '↔' | 'λ' | '|' | '×' if depth == 0 => return None,
+            '⊎' if depth == 0 => {
+                parts.push(&body[from..i]);
+                from = i + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&body[from..]);
+    (parts.len() > 1).then_some(parts)
+}
+
+/// A side of `⊎` that is one definition with nothing given to it.
+fn alone(body: &str, taken: &[String]) -> Option<String> {
+    let parts = sides(body)?;
+    if taken.iter().all(|t| find_word(body, t).is_none()) {
+        return None;
+    }
+    parts
+        .into_iter()
+        .map(str::trim)
+        .find(|p| {
+            p.strip_prefix("specs.").is_some_and(|name| {
+                name.starts_with(|c: char| c.is_alphabetic())
+                    && name
+                        .chars()
+                        .all(|c| is_ident_char(c) || matches!(c, '-' | '.'))
+            })
+        })
+        .map(str::to_string)
+}
+
+/// `(it : types.Tally) ×`, where that type has an invariant.
+fn made_up(body: &str, owned: &HashSet<String>) -> Option<String> {
+    body.match_indices(": types.").find_map(|(at, sign)| {
+        let rest = &body[at + sign.len()..];
+        let name = first_name(rest);
+        let after = rest[name.len()..].trim_start().strip_prefix(')')?;
+        // With its invariant beside it, a proof has to show that.
+        let is_some = after.trim_start().starts_with('×');
+        (is_some && owned.contains(&name)).then_some(name)
+    })
+}
