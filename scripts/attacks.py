@@ -82,12 +82,6 @@ def ask_rattle(cases: dict, bazel: str, options: list[str]) -> dict:
                 # For its proof, or since Rattle doesn't take such code at all.
                 why = re.findall(rf"error: ([^\n]*)\n\s*--> {name}/", log)
                 is_proof = any("has goals that" in w or "has to end" in w for w in why)
-                out[kind][name] = "proved"
-                    continue
-                # For its proof, or since Rattle doesn't take such code at all.
-                at = [log[i:i + 1500] for i in range(len(log)) if log.startswith(f"--> {name}/", i)]
-                before = log.split(f"--> {name}/")[0][-400:]
-                is_proof = any(w in before + "".join(at[:1]) for w in ("has goals that", "has to end", "goal returns"))
                 out[kind][name] = "refused by its proof" if is_proof else "not taken"
         for case in cases["builds"]:
             with tempfile.TemporaryDirectory() as one:

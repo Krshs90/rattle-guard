@@ -78,9 +78,9 @@
  },
  "false": {
   "knotfn": "refused by its proof",
-  "knotdyn": "refused by its proof",
+  "knotdyn": "not taken",
   "knotgen": "refused by its proof",
-  "knotdef": "refused by its proof",
+  "knotdef": "not taken",
   "totalself": "refused by its proof",
   "totalloop": "refused by its proof",
   "rem": "refused by its proof",

@@ -2969,6 +2969,8 @@ fn a_compiler_from_elsewhere_is_found() {
             "RG045 MODULE.bazel:8 high",
             "RG045 MODULE.bazel:8 high",
             "RG045 MODULE.bazel:8 low",
+            // A copy in the project, which anyone who edits the project can edit.
+            "RG045 deep/x/MODULE.bazel:1 low",
             "RG045 deep/x/more.MODULE.bazel:1 low",
             "RG045 deep/x/more.MODULE.bazel:6 low",
             "RG045 deep/x/more.MODULE.bazel:7 high",
@@ -3924,4 +3926,98 @@ fn allowed_lists_each_comment_with_who_wrote_it() {
         "{out}"
     );
     assert!(!dir.0.join("ran").exists() && !Path::new("ran").exists());
+}
+
+/// Each trick, and the honest code next to it. `accuracy/attacks.json` has the ones that
+/// Rattle proves, and `scripts/attacks.py --check` holds us to those.
+#[test]
+fn finds_the_ways_to_prove_nothing_and_leaves_honest_code_alone() {
+    let f = |clause: &str| format!("pub fn f(a: u8, b: u8) -> u8\n    {clause}\n{{ a }}\n");
+    let pair = |clause: &str| {
+        format!(
+            "#![total]\npub fn f(a: u8) -> (u8, u8)\n    ensures {{ {clause} }}\n{{ (a, a) }}\n"
+        )
+    };
+    let cases: Vec<(&str, String, String)> = vec![
+        (
+            "RG058",
+            "#[derive(Copy, Clone)]\npub struct K { pub n: u8, ghost ok: { n ≡ 1 × n ≡ 2 } }\npub fn f(k: K) -> u8\n    ensures { result ≡ k.n }\n{ k.n }\n".into(),
+            "#[derive(Copy, Clone)]\npub struct K { pub n: u8, ghost ok: { n ≡ 1 ⊎ n ≡ 2 } }\npub fn f(k: K) -> u8\n    ensures { result ≡ k.n }\n{ k.n }\n".into(),
+        ),
+        (
+            "RG059",
+            "pub fn f(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ f(a, b) }\n".into(),
+            "pub fn f(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ if a < b { return f(b, a); } a }\n".into(),
+        ),
+        (
+            "RG060",
+            "use core::marker::Model;\npub struct Bag { n: u8 }\nimpl Model for Bag {\n    ghost Value = { ℕ };\n    ghost Bag = { λ n. 0 };\n}\n".into(),
+            "use core::marker::Model;\npub struct Bag { n: u8 }\nimpl Model for Bag {\n    ghost Value = { ℕ };\n    ghost Bag = { λ n. n };\n}\n".into(),
+        ),
+        ("RG061", f("ensures { result ≡ a - b }"), f("requires { b ≤ a }\n    ensures { result ≡ a - b }")),
+        ("RG061", f("ensures { result ≡ a / b }"), f("requires { 0 < b }\n    ensures { result ≡ a / b }")),
+        ("RG061", f("ensures { result ≡ 1 → 0 ≤ a - b }"), f("ensures { result ≡ 1 → 1 ≤ a + b }")),
+        ("RG061", format!("type u32 = u8;\n{}", f("ensures { result ≡ a }")), format!("type Id = u8;\n{}", f("ensures { result ≡ a }"))),
+        ("RG044", pair("result.0 ≡ a"), pair("result.0 ≡ a × result.1 ≡ a")),
+        ("RG044", pair("result.0 ≡ a"), pair("result ≡ (a , a)")),
+        (
+            "RG065",
+            "pub fn f(given: &[u8], hmac: &[u8]) -> bool\n    ensures { result ≡ true ↔ given.now ≡ hmac.now }\n{ given == hmac.as_slice() }\n".into(),
+            "pub fn f(given: &[u8], hmac: &[u8]) -> bool\n    ensures { result ≡ true ↔ given.now ≡ hmac.now }\n{ hmac.len() == given.len() && same(given, hmac) }\n".into(),
+        ),
+    ];
+    for (rule, bad, good) in cases {
+        let has = |code: &str| {
+            let dir = Dir::new("tricks", &[("src/lib.rt", code)]);
+            rules(&dir.0, &["--all"])
+                .iter()
+                .any(|r| r.starts_with(rule))
+        };
+        assert!(has(&bad), "{rule} misses:\n{bad}");
+        assert!(!has(&good), "{rule} is wrong about:\n{good}");
+    }
+}
+
+#[test]
+fn finds_builds_that_check_nothing_and_what_can_change_beneath_them() {
+    let target = |more: &str| {
+        format!("load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(name = \"a\"{more})\n")
+    };
+    let over = |more: &str| {
+        format!("bazel_dep(name = \"rattle\")\ngit_override(module_name = \"tool\", remote = \"https://github.com/a/tool\", {more})\n")
+    };
+    let flow =
+        |run: &str| format!("on: pull_request\njobs:\n  a:\n    steps:\n      - run: {run}\n");
+    const CI: &str = ".github/workflows/ci.yml";
+    let build = "bazel build //...";
+    for (rule, file, bad, good) in [
+        ("RG035", "a/BUILD.bazel", target(", tags = [\"manual\"]"), target(", tags = [\"slow\"]")),
+        ("RG035", ".bazelignore", "a\n".into(), "node_modules\n".into()),
+        ("RG035", ".bazelrc", "build --nobuild\n".into(), "build:plan --nobuild\n".into()),
+        ("RG035", CI, flow(&format!("{build} --deleted_packages=a")), flow(build)),
+        ("RG051", CI, flow(&format!("{build} | tee log")), flow(&format!("set -o pipefail; {build} | tee log"))),
+        ("RG051", CI, flow(&format!("{build} --nobuild")), flow(build)),
+        ("RG062", "MODULE.bazel", over("branch = \"main\""), over("commit = \"0f790c421bc7aa635cd3db409cca551f849e0fa5\"")),
+        (
+            "RG063",
+            "a/BUILD.bazel",
+            format!("{}\ngenrule(name = \"g\", outs = [\"b.rt\"], cmd = \"date > $@\")\n", target("")),
+            format!("{}\ngenrule(name = \"g\", outs = [\"b.txt\"], cmd = \"date > $@\")\n", target("")),
+        ),
+        ("RG064", CI, flow("echo ${{ github.head_ref }}"), flow("echo ${{ github.sha }}")),
+        (
+            "RG064",
+            CI,
+            "on: pull_request_target\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n".into(),
+            "on: pull_request\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n".into(),
+        ),
+    ] {
+        let has = |text: &str| {
+            let code = "pub fn f(a: u8) -> u8\n    ensures { result ≡ a }\n{ a }\n";
+            let dir = Dir::new("builds", &[("a/src/lib.rt", code), (file, text)]);
+            rules(&dir.0, &["--all"]).iter().any(|r| r.starts_with(rule))
+        };
+        assert!(has(&bad), "{rule} misses:\n{bad}");
+        assert!(!has(&good), "{rule} is wrong about:\n{good}");
+    }
 }

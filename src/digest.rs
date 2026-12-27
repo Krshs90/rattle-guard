@@ -101,7 +101,7 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 43] = [
+const ORDER: [(&str, &str); 52] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
     ("RG015", "this change lets the function do more than before"),
@@ -116,6 +116,7 @@ const ORDER: [(&str, &str); 43] = [
     ("RG051", "a broken proof here would go unnoticed"),
     ("RG050", "no build asks for this proof any more"),
     ("RG045", "a verdict is worth what its compiler is worth"),
+    ("RG064", "someone else can change what checks these proofs"),
     (
         "RG019",
         "these modules aren't proved, so their contracts are only claims",
@@ -123,9 +124,13 @@ const ORDER: [(&str, &str); 43] = [
     ("RG006", "a proof or a body isn't finished"),
     ("RG032", "it never returns, so any contract holds"),
     ("RG001", "this contract is met by any code"),
+    ("RG059", "it gives no answer, so any contract holds"),
     ("RG002", "no call can meet this, so the proof says nothing"),
+    ("RG058", "nobody can call this, so the proof says nothing"),
     ("RG040", "no right answer meets this contract"),
     ("RG021", "this contract doesn't test what it seems to test"),
+    ("RG061", "this clause says something else than it seems to"),
+    ("RG060", "contracts can't tell one value from another here"),
     (
         "RG030",
         "this asks callers for something that they can't promise",
@@ -142,7 +147,9 @@ const ORDER: [(&str, &str); 43] = [
     ("RG047", "this change lets the function reach further"),
     ("RG037", "nothing checks this code"),
     ("RG035", "these proofs may never run"),
+    ("RG063", "nobody has read what is proved here"),
     ("RG046", "a proof here may never have been checked"),
+    ("RG062", "this can be something else tomorrow"),
     (
         "RG028",
         "contracts mean something else now, with no edit to them",
@@ -151,10 +158,12 @@ const ORDER: [(&str, &str); 43] = [
     ("RG039", "this limit on `main` limits nothing"),
     ("RG016", "this contract only repeats the type"),
     ("RG057", "code that does nothing keeps this promise too"),
+    ("RG044", "code that meets this can put anything there"),
     (
         "RG025",
         "the function can change this and nobody would know",
     ),
+    ("RG065", "the time that this takes tells what it shouldn't"),
     (
         "RG004",
         "one false contract on foreign code would undo every proof",

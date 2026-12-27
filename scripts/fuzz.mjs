@@ -48,6 +48,13 @@ for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/suggest"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/supply"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/allow"));
+const known = JSON.parse(readFileSync(join(root, "accuracy/attacks.json"), "utf8"));
+for (const { files } of [...known.attacks, ...known.builds]) {
+  for (const [path, text] of Object.entries(files)) {
+    const name = path.split("/").pop();
+    if (text !== null && isScannablePath(name)) seeds.push([name, Array.from(text)]);
+  }
+}
 seeds.push(["tools/bazel", Array.from("exec bazel\n")]);
 
 const crate = readdirSync(join(root, "tests/passes"), { recursive: true })

@@ -45,6 +45,7 @@
         <pre class="rule-code" tabindex="0"><code>pub fn is_even(n: u32) -&gt; bool
     ensures { result ≡ true ↔ n % 2 ≡ 0 }</code></pre>
         <p>Some one-sided contracts are meant that way: a check that may refuse too much, or a size that only has a limit. That's why it is Low. We read 60 findings from 60 projects that use Rattle. All 60 contracts do accept the constant answer, and about 9 looked one-sided on purpose. If yours is, <a href="../../guide/#allow-a-finding-with-a-reason">allow the finding with a reason</a>.</p>
+        <p>A function that gives back a <code>Result</code> is held to the same: a contract that <code>Err</code> always meets never asks it to succeed.</p>
         <p>It stays quiet if a contract is also about IO, a <code>&amp;mut</code> or a <code>spec</code>, if the function has no input, and if the contract asks for exactly that answer.</p>
       </div>
       <aside class="rule-try">
@@ -54,7 +55,7 @@ rattle-guard scan .
 rattle-guard explain RG057</code></pre>
         <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
       </aside>
-      <nav class="rule-near" aria-label="Other rules"><a href="../rg056/"><span>Before</span>RG056 C Declares It Another Way</a></nav>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg056/"><span>Before</span>RG056 C Declares It Another Way</a><a href="../rg058/"><span>Next</span>RG058 Type That No Value Has</a></nav>
     </article>
   </main>
   <footer class="footer">

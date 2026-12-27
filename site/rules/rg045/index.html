@@ -45,6 +45,8 @@
 | Bazel from a fork or a mirror | high |
 | Rattle at a branch, or an archive with no checksum | low |
 | Rattle in a folder outside the project, so nothing says which version it is | low |
+| A copy of Rattle inside the project, where an edit can change what counts as proved | low |
+| <code>rattle_library</code> from another file than Rattle's, which decides if a proof is checked | low |
 | A script at <code>tools/bazel</code>, which Bazelisk runs in place of Bazel | low |
 | With <code>--diff</code>: a change that moves Rattle to another commit | low |</p>
         <p><strong>Bad:</strong></p>

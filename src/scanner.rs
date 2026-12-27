@@ -301,6 +301,25 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .collect();
         left_out::check_gone(&builds, &read, &mut findings);
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
+        // One target that no build sees any more needs one finding.
+        let hidden: Vec<(String, usize, String)> = findings
+            .iter()
+            .filter(|f| f.rule_id == "RG050")
+            .filter_map(|f| {
+                Some((
+                    f.file.clone(),
+                    f.line,
+                    f.message.split('`').nth(1)?.to_string(),
+                ))
+            })
+            .collect();
+        findings.retain(|f| {
+            f.rule_id != "RG035"
+                || !hidden.iter().any(|(file, line, name)| {
+                    *file == f.file
+                        && (*line == f.line || f.message.starts_with(&format!("`{name}` ")))
+                })
+        });
     }
     let changed: Vec<(String, usize)> = findings
         .iter()

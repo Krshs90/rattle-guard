@@ -1534,7 +1534,7 @@ function isClosureClause(chars, offset) {
 // nothing in hand that it could change. `main` still does IO.
 const CHANGES = ["&mut", "&pin", "*mut", "*const", "Cell", "Lock", "Mutex", "Atomic", "dyn", "Fn", "File"];
 const hasNoEffect = (decl) =>
-  (!decl.returnType || decl.returnType === "()") && decl.name !== "main" && !decl.prefix.includes("unconfined") &&
+  (decl.returnType === null || decl.returnType === "()") && decl.name !== "main" && !decl.prefix.includes("unconfined") &&
   findWord(decl.prefix, "unsafe") === -1 && !decl.clauses.some((c) => c.io) && !CHANGES.some((word) => decl.params.includes(word));
 
 export function evalTruth(body, unsignedSet = new Set()) {

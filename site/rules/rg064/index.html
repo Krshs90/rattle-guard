@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG064: Workflow Open to Strangers in Rattle</title>
+  <meta name="description" content="Flags a GitHub workflow that lets somebody else run code with your project&#x27;s rights: one on pull_request_target or workflow_run that checks out the pull…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg064/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG064: Workflow Open to Strangers in Rattle" />
+  <meta property="og:description" content="Flags a GitHub workflow that lets somebody else run code with your project&#x27;s rights: one on pull_request_target or workflow_run that checks out the pull…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg064/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG064 <span class="rule-sev is-high">high</span></p>
+      <h1>Workflow Open to Strangers</h1>
+      <div class="rule-body">
+        <p>Flags a GitHub workflow that lets somebody else run code with your project's rights: one on <code>pull_request_target</code> or <code>workflow_run</code> that checks out the pull request's code, and a command with the title of an issue, the name of a branch or another text that anyone can write. They could change what checks the proofs, or publish something in your name. <code>curl .. | sh</code> is LOW.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>      - run: echo &quot;${{ github.event.pull_request.title }}&quot;</code></pre>
+        <p><strong>Good:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>      - run: echo &quot;$TITLE&quot;
+        env:
+          TITLE: ${{ github.event.pull_request.title }}</code></pre>
+        <p>It knows the ways that matter for the proofs. For everything else about GitHub Actions, there are tools that do only that.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG064</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg063/"><span>Before</span>RG063 Source That the Build Writes</a><a href="../rg065/"><span>Next</span>RG065 Secret Compared the Quick Way</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

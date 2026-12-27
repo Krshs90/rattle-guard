@@ -20,7 +20,7 @@ python3 scripts/attacks.py --rattle            # have Rattle go through all of t
 
 ## What we couldn't get Rattle to prove
 
-We also tried 28 claims that are false: a total function that never ends, by way of itself, a function pointer, a trait or two types that call each other. Wrong division of negative numbers, a `match` in the wrong order, a value that is read before it is written, a `NaN` that is equal to itself, a `usize` of 4 bytes. **Rattle proved none of them.** It refused 27 for their proofs, and 1 because it doesn't take such code at all. That shows no more than that these 28 don't work, but it is why we trust its verdict about the code, and look at the rest.
+We also tried 28 claims that are false: a total function that never ends, by way of itself, a function pointer, a trait or two types that call each other. Wrong division of negative numbers, a `match` in the wrong order, a value that is read before it is written, a `NaN` that is equal to itself, a `usize` of 4 bytes. **Rattle proved none of them.** It refused 25 for their proofs, and 3 because it doesn't take such code at all. That shows no more than that these 28 don't work, but it is why we trust its verdict about the code, and look at the rest.
 
 ## Wrong code with a proof
 

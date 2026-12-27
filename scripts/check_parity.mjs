@@ -5,7 +5,8 @@
 //   node scripts/check_parity.mjs [EXTRA_DIR...]        compare
 //   node scripts/check_parity.mjs --write-examples      refresh site/examples.js
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPARED } from "./compare_passes.mjs";
@@ -73,7 +74,21 @@ if (cliRules.join("\n") !== webRules.join("\n")) {
   fail(`rule lists differ:\n${cliRules.join("\n")}\n---\n${webRules.join("\n")}`);
 }
 
-const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", "tests/supply", "tests/allow", ...process.argv.slice(2)];
+// Each way to fool a proof that we tried on Rattle, as a project of its own.
+const attacks = mkdtempSync(join(tmpdir(), "attacks-"));
+process.on("exit", () => rmSync(attacks, { recursive: true, force: true }));
+const known = JSON.parse(readFileSync(join(root, "accuracy/attacks.json"), "utf8"));
+const tricks = [...known.attacks, ...known.false, ...known.builds].map((c) => {
+  const ci = c.command ? { ".github/workflows/ci.yml": `jobs:\n  prove:\n    steps:\n      - run: ${c.command}\n` } : {};
+  for (const [name, text] of Object.entries({ ...c.files, ...ci })) {
+    const path = join(attacks, c.id, name);
+    mkdirSync(dirname(path), { recursive: true });
+    if (text !== null) writeFileSync(path, text);
+  }
+  return join(attacks, c.id);
+});
+
+const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", "tests/supply", "tests/allow", ...tricks, ...process.argv.slice(2)];
 for (const dir of dirs) {
   const path = resolve(root, dir);
   const cli = JSON.parse(run("scan", path, "--format", "json", "--all"));

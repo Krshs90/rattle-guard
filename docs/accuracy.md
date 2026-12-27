@@ -26,11 +26,11 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 
 | Case | Caught by |
 | :--- | :--- |
-| A constant in a pattern (item 1) | RG021 |
-| A parameter in a pattern (item 1) | RG021, `passes` |
+| A constant in a pattern (item 1) | RG021, RG044 |
+| A parameter in a pattern (item 1) | RG021, RG044, `passes` |
 | A misspelled constructor (item 1) | RG021 |
-| A variant behind a reference (item 2) | RG021 |
-| A literal with a suffix (item 3) | RG021 |
+| A variant behind a reference (item 2) | RG021, RG044 |
+| A literal with a suffix (item 3) | RG021, RG044 |
 | A literal with a sign (item 3) | RG021 |
 | A variant in a `let` (item 4) | RG021 |
 | An operator with no spaces around it (item 4) | RG021 |
