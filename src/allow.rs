@@ -173,10 +173,7 @@ pub fn apply(
     let mut out = Vec::new();
     for allow in allows {
         if let Some(fault) = &allow.fault {
-            out.push((
-                allow.line,
-                format!("This comment allows nothing: {fault}."),
-            ));
+            out.push((allow.line, format!("This comment allows nothing: {fault}.")));
             continue;
         }
         for rule in &allow.rules {
@@ -200,7 +197,9 @@ pub fn apply(
             if is_critical {
                 out.push((
                     allow.line,
-                    format!("This comment can't allow {rule} here, since that finding is Critical."),
+                    format!(
+                        "This comment can't allow {rule} here, since that finding is Critical."
+                    ),
                 ));
             } else if !is_used && is_whole && !is_off(rule) {
                 out.push((

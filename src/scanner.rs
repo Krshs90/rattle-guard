@@ -63,6 +63,8 @@ pub struct ScanOptions {
     pub own_rules: Vec<OwnRule>,
     /// The contracts that someone approved, if the project keeps a list.
     pub reviewed: Option<Reviewed>,
+    /// Code that somebody else sent. What it says of itself has no say, and no folder is left out.
+    pub is_from_stranger: bool,
 }
 
 impl ScanOptions {
@@ -85,7 +87,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     let mut found = Found::default();
     let base_dir = if target.is_dir() {
-        collect_files(target, 0, &mut found)?;
+        collect_files(target, 0, opts.is_from_stranger, &mut found)?;
         target.to_path_buf()
     } else {
         let meta = fs::symlink_metadata(target)?;
@@ -149,7 +151,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         };
         let mut metrics = CrateMetrics::default();
         let mut findings = Vec::new();
-        let allows = allow::read(rel, content);
+        let allows = if opts.is_from_stranger {
+            Vec::new()
+        } else {
+            allow::read(rel, content)
+        };
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
         findings.extend(own::check(
@@ -357,9 +363,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     let scanned = fs::canonicalize(&base_dir)?;
     for (path, why) in &found.skipped {
         // A folder of tools or settings isn't read when it's no link either.
-        if path
-            .file_name()
-            .is_some_and(|n| SKIP_DIRS.iter().any(|d| n == *d))
+        let is_all = opts.is_from_stranger;
+        if !is_all
+            && path
+                .file_name()
+                .is_some_and(|n| SKIP_DIRS.iter().any(|d| n == *d))
         {
             continue;
         }
@@ -521,7 +529,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         metrics,
         findings,
         notes,
-        repo_prefix: git::prefix(&base_dir),
+        repo_prefix: if opts.is_from_stranger {
+            String::new()
+        } else {
+            git::prefix(&base_dir)
+        },
     })
 }
 
@@ -722,7 +734,7 @@ pub fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync)
 pub fn source_files(target: &Path, opts: &ScanOptions) -> io::Result<Vec<(PathBuf, String)>> {
     let mut found = Found::default();
     if target.is_dir() {
-        collect_files(target, 0, &mut found)?;
+        collect_files(target, 0, opts.is_from_stranger, &mut found)?;
     } else {
         found.files.push(target.to_path_buf());
     }
@@ -1039,7 +1051,7 @@ fn is_output_dir(path: &Path, name: &str) -> bool {
     SKIP_DIRS.contains(&name) || (name == "target" && path.join("CACHEDIR.TAG").is_file())
 }
 
-fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
+fn collect_files(dir: &Path, depth: usize, is_all: bool, out: &mut Found) -> io::Result<()> {
     if depth > MAX_DEPTH {
         out.skip(dir, "it's nested too deeply");
         return Ok(());
@@ -1054,7 +1066,7 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
         if file_type.is_symlink() {
             // Bazel's own `bazel-bin` and the like are links too.
             let is_source = match fs::metadata(&path) {
-                Ok(meta) if meta.is_dir() => !name.starts_with("bazel-"),
+                Ok(meta) if meta.is_dir() => is_all || !name.starts_with("bazel-"),
                 Ok(_) => SourceKind::of(&path).is_some(),
                 Err(_) => false,
             };
@@ -1062,8 +1074,8 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
                 out.skip(&path, "it's a symbolic link");
             }
         } else if file_type.is_dir() {
-            if !is_output_dir(&path, &name) {
-                collect_files(&path, depth + 1, out)?;
+            if is_all || !is_output_dir(&path, &name) {
+                collect_files(&path, depth + 1, is_all, out)?;
             }
         } else if file_type.is_file() && SourceKind::of(&path).is_some() {
             if entry.metadata()?.len() > MAX_FILE_BYTES {

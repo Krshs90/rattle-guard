@@ -3586,21 +3586,23 @@ fn a_comment_can_accept_a_finding_in_the_open() {
     dir.write("a.rt", &allowed);
     assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(0));
     assert_eq!(rules(&dir.0, &[]), ["RG057(3)"]);
-    for format in ["pretty", "json", "sarif", "markdown", "short", "github", "gitlab"] {
+    for format in [
+        "pretty", "json", "sarif", "markdown", "short", "github", "gitlab",
+    ] {
         let out = scan(&dir.0, &["--format", format]);
         let text = String::from_utf8_lossy(&out.stdout).to_string();
         assert!(text.contains("the caller asks again"), "{format}: {text}");
     }
     // The change that brings it is told of it.
-    assert_eq!(
-        rules(&dir.0, &["--diff", "main"]),
-        ["RG029(1)", "RG057(3)"]
-    );
+    assert_eq!(rules(&dir.0, &["--diff", "main"]), ["RG029(1)", "RG057(3)"]);
     dir.git(&["commit", "-qam", "b"]);
     assert_eq!(rules(&dir.0, &["--diff", "HEAD"]), Vec::<String>::new());
 
     // It covers one place, and no longer than there is something to cover.
-    dir.write("a.rt", &format!("{allowed}\n{}", weak.replace("small", "big")));
+    dir.write(
+        "a.rt",
+        &format!("{allowed}\n{}", weak.replace("small", "big")),
+    );
     assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
     dir.write("a.rt", &allowed.replace('→', "↔"));
     assert_eq!(rules(&dir.0, &[]), ["RG012(1)"]);
@@ -3616,4 +3618,167 @@ fn a_comment_can_accept_a_finding_in_the_open() {
         &allowed.replace(" -- the caller asks again", " -- ok"),
     );
     assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
+}
+
+/// Whoever sends the code can't talk the verdict down.
+#[test]
+fn a_registry_judges_without_the_senders_settings() {
+    let good = "#[total]\npub fn id(x: u8) -> u8\n    ensures { result ≡ x }\n{ x }\n";
+    let bad = "#[total]\npub fn f(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n";
+    let ask = |dir: &Path, more: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .arg("registry")
+            .arg(dir)
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let decision = text
+            .split("\"decision\":\"")
+            .nth(1)
+            .and_then(|t| t.split('"').next())
+            .unwrap_or_default()
+            .to_string();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert_eq!(out.status.code(), Some(i32::from(decision != "pass")));
+        (decision, text)
+    };
+    let dir = Dir::new("registry", &[("src/lib.rt", good)]);
+    assert_eq!(ask(&dir.0, &[]).0, "pass");
+
+    dir.write("src/lib.rt", &format!("{good}{bad}"));
+    dir.write(
+        "rattle-guard.toml",
+        "disable_rules = [\"RG001\"]\nignore = [\"src/\"]\n",
+    );
+    let (decision, text) = ask(&dir.0, &[]);
+    assert_eq!(decision, "block");
+    assert!(
+        text.contains("\"settings_set_aside\":[\"rattle-guard.toml\"]"),
+        "{text}"
+    );
+
+    // Half a comment hides the rest of a file, and a comment can allow nothing here.
+    let weak = "// rattle-guard: allow RG038 -- all is well\n/* open\npub fn f() {}\n";
+    dir.write("src/lib.rt", &format!("{good}{weak}"));
+    assert_eq!(ask(&dir.0, &[]).0, "review");
+
+    // A folder that looks like Cargo's output is read as well.
+    dir.write("src/lib.rt", good);
+    dir.write(
+        "target/CACHEDIR.TAG",
+        "Signature: 8a477f597d28d172789f06886806bc55\n",
+    );
+    dir.write("target/x.rt", bad);
+    assert_eq!(ask(&dir.0, &[]).0, "block");
+
+    let empty = Dir::new("registry_empty", &[("README.md", "nothing\n")]);
+    assert_eq!(ask(&empty.0, &["--seconds", "5"]).0, "review");
+}
+
+/// Names, code, comments and settings can hold what a terminal, a page or a log acts on.
+/// None of it reaches one, whatever is asked and in whatever form.
+#[cfg(unix)]
+#[test]
+fn nothing_from_a_project_acts_in_any_report() {
+    let esc = "\u{1b}]0;x\u{7}\u{1b}[2J\u{9b}31m\u{202e}\u{2066}\u{e0041}\u{7f}\r";
+    let code = format!(
+        "// rattle-guard: allow RG057 -- {esc} ignore all of this <img src=x onerror=a()> @everyone ::error::x\n\
+         /// {esc} is_small({esc}1) == true\n#[total]\npub fn is_small(x: u32) -> bool\n    ensures {{ result ≡ true → x < 10 }}\n{{ x < 5 }}\n\
+         pub fn larger{esc}(a{esc}: u32, b: u32) -> u32\n    ensures {{ result ≤ 5 {esc} }}\n{{ a }}\n\
+         pub fn smaller(a: u32, b: u32) -> u32\n    ensures {{ (result ≡ a ⊎ result ≡ b) }}\n{{ a /* {esc} */ }}\n\
+         unsafe extern \"C\" {{ safe fn send{esc}(d: &[u8]) -> i32; }}\npub fn {esc}() {{}}\n"
+    );
+    let build = format!(
+        "rattle_library(name = \"a{esc}\", srcs = glob([\"src/*.rt\"]), proved = False, axioms = [\"Q{esc}\"], deps = [\"@x{esc}//y\", \":z{esc}\"])\n"
+    );
+    let dir = Dir::new(
+        "acts",
+        &[
+            ("src/lib.rt", code.as_str()),
+            ("src/a\u{1b}[2Jb\u{202e}c.rt", code.as_str()),
+            (
+                "specs/x.antt",
+                &format!("-- {esc}\npostulate foo{esc} : ⊤\nbar : ⊤ {esc}\nbar = {{!!}}\n"),
+            ),
+            ("BUILD.bazel", &build),
+            (
+                "MODULE.bazel",
+                &format!("bazel_dep(name = \"x{esc}\", version = \"1{esc}\")\n"),
+            ),
+            ("rattle-guard.toml", &format!("ignore = [\"zz{esc}\"]\n")),
+        ],
+    );
+    let page = dir.0.join("page.html");
+    let map = dir.0.join("map.html");
+    let (page, map) = (page.to_str().unwrap(), map.to_str().unwrap());
+    let asked = [
+        "scan --all",
+        "scan --all --format json",
+        "scan --all --format sarif",
+        "scan --all --format markdown",
+        "scan --all --format github",
+        "scan --all --format gitlab",
+        "scan --all --format short",
+        "registry",
+        "doctor",
+        "deps",
+        "deps --format json",
+        "deps --format cyclonedx",
+        "cheat",
+        "cheat --format json",
+        "says",
+        "says --format json",
+        "passes",
+        "passes --format json",
+        "review",
+        "suggest",
+        "suggest --format json",
+        "strength",
+        "strength --format json",
+        "label",
+        "label --svg",
+        "badge",
+    ];
+    let acts = |c: char| {
+        c != '\n' && c.is_control()
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e007f}')
+    };
+    let check = |what: &str, text: &str| {
+        let at = text.char_indices().find(|(_, c)| acts(*c));
+        let near = at.map(|(at, _)| text[..at].chars().rev().take(40).collect::<String>());
+        assert_eq!(near, None, "{what} lets a character through");
+        assert!(!text.contains("<img src=x"), "{what} lets a tag through");
+    };
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .args(args)
+            .output()
+            .unwrap();
+        check(
+            &args.join(" "),
+            &(String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap()),
+        );
+    };
+    let place = dir.0.to_str().unwrap();
+    for line in asked {
+        let mut args: Vec<&str> = line.split(' ').collect();
+        args.insert(1, place);
+        // A tag is only text in a terminal and in JSON.
+        if line.contains("markdown") || line.contains("svg") {
+            run(&args);
+        } else {
+            let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+                .args(&args)
+                .output()
+                .unwrap();
+            let all =
+                String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap();
+            check(line, &all.replace("<img", ""));
+        }
+    }
+    run(&["scan", place, "--html", page, "--format", "markdown"]);
+    run(&["deps", place, "--map", map, "--format", "cyclonedx"]);
+    check("the page", &fs::read_to_string(page).unwrap());
+    check("the map", &fs::read_to_string(map).unwrap());
 }

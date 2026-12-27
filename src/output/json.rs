@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use crate::digest;
 use crate::model::AuditReport;
+use crate::output::text::acts;
 
 pub fn escape_json(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
@@ -12,8 +13,11 @@ pub fn escape_json(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
+            // JSON lets most of these through, and a terminal that shows the report acts on them.
+            c if acts(c) => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
             }
             c => out.push(c),
         }

@@ -2,9 +2,11 @@ use std::fmt::Write;
 
 use crate::digest;
 use crate::model::AuditReport;
+use crate::output::text::visible;
 
 fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
+    visible(s)
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")

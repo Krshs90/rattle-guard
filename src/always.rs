@@ -20,7 +20,11 @@ pub fn answer(decl: &FnDecl) -> Option<&'static str> {
     };
     // What it leaves in a `&mut`, does to the world or says in a `spec` counts too.
     let is_plain = decl.clauses.iter().all(|c| {
-        !c.io && matches!(c.keyword, "ensures" | "requires" | "total_if" | "panics_only_if")
+        !c.io
+            && matches!(
+                c.keyword,
+                "ensures" | "requires" | "total_if" | "panics_only_if"
+            )
     });
     if decl.has_mut_param() || !is_plain || !has_input(decl) {
         return None;
@@ -63,7 +67,8 @@ fn fits(claim: &str, value: &str, depth: usize) -> bool {
         return fits(branch, value, depth + 1);
     }
     // These reach to the end, so nothing after one stands alone.
-    if has_top(claim, "↔") || starts_a_word(claim, &["λ", "let", "elim", "if", "case", "¬", "Σ"]) {
+    if has_top(claim, "↔") || starts_a_word(claim, &["λ", "let", "elim", "if", "case", "¬", "Σ"])
+    {
         return false;
     }
     if let Some((left, right)) = split_first(claim, "→") {
@@ -144,7 +149,9 @@ fn is_another(other: &str, value: &str) -> bool {
     match value {
         "false" => other == "true",
         "true" => other == "false",
-        "None" => other.strip_prefix("Some").is_some_and(|r| r.starts_with([' ', '('])),
+        "None" => other
+            .strip_prefix("Some")
+            .is_some_and(|r| r.starts_with([' ', '('])),
         _ => other.bytes().all(|b| b.is_ascii_digit()) && other.bytes().any(|b| b != b'0'),
     }
 }

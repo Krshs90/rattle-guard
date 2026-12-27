@@ -1042,6 +1042,76 @@ impl Deps {
             missing.join(",")
         )
     }
+
+    /// The same as a bill of materials in the CycloneDX format, for the tools that collect those.
+    /// It has no date and no random number, so the same code gives the same file.
+    pub fn bom(&self) -> String {
+        let text = |s: &str| format!("\"{}\"", escape_json(s));
+        let property = |name: &str, value: &str| {
+            format!(
+                "        {{ \"name\": \"rattle-guard:{name}\", \"value\": {} }}",
+                text(value)
+            )
+        };
+        // A label can't start like this, so a module is never taken for a crate.
+        let module = |m: &Outside| format!("module:{}", m.name);
+        let mut parts: Vec<String> = Vec::new();
+        let mut links: Vec<String> = Vec::new();
+        for (id, t) in self.targets.iter().filter(|(_, t)| t.is_crate()) {
+            let mut has = vec![property("declared-at", &format!("{}:{}", t.file, t.line))];
+            let is_unproved = t.own.iter().any(|own| own.rule == "RG003");
+            has.push(property(
+                "skips-proofs",
+                if is_unproved { "yes" } else { "no" },
+            ));
+            let (below, _) = self.below(id);
+            for b in &below {
+                let what = phrase(&self.targets[b.target], b.trust);
+                let place = format!("{}:{}", b.trust.file, b.trust.line);
+                has.push(property(
+                    "trusts-without-proof",
+                    &format!("{} {what} ({}, {place})", label(b.target), b.trust.rule),
+                ));
+            }
+            parts.push(format!(
+                "    {{\n      \"type\": \"{}\",\n      \"bom-ref\": {},\n      \"name\": {},\n      \"properties\": [\n{}\n      ]\n    }}",
+                if t.kind == "rattle_binary" { "application" } else { "library" },
+                text(&label(id)),
+                text(&label(id)),
+                has.join(",\n")
+            ));
+            let mut uses: Vec<String> = t
+                .deps
+                .iter()
+                .filter(|d| self.targets.get(*d).is_some_and(Target::is_crate))
+                .map(|d| text(&label(d)))
+                .collect();
+            uses.sort();
+            uses.dedup();
+            links.push(format!(
+                "    {{ \"ref\": {}, \"dependsOn\": [{}] }}",
+                text(&label(id)),
+                uses.join(", ")
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for m in self.outside.iter().filter(|m| seen.insert(m.name.as_str())) {
+            parts.push(format!(
+                "    {{\n      \"type\": \"library\",\n      \"bom-ref\": {},\n      \"name\": {},\n      \"version\": {},\n      \"properties\": [\n{},\n{}\n      ]\n    }}",
+                text(&module(m)),
+                text(&m.module),
+                text(&m.source),
+                property("declared-at", &format!("{}:{}", m.file, m.line)),
+                property("content-is-fixed", if m.is_fixed { "yes" } else { "no" })
+            ));
+        }
+        format!(
+            "{{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"version\": 1,\n  \"metadata\": {{\n    \"tools\": {{ \"components\": [{{ \"type\": \"application\", \"name\": \"rattle-guard\", \"version\": \"{}\" }}] }}\n  }},\n  \"components\": [\n{}\n  ],\n  \"dependencies\": [\n{}\n  ]\n}}\n",
+            env!("CARGO_PKG_VERSION"),
+            parts.join(",\n"),
+            links.join(",\n")
+        )
+    }
 }
 
 fn visible_all(names: &[String]) -> Vec<String> {

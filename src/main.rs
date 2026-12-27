@@ -11,6 +11,7 @@ mod ci;
 mod config;
 mod deps;
 mod digest;
+mod doctor;
 mod eval;
 mod expr;
 mod fields;
@@ -37,6 +38,7 @@ mod own;
 mod own_file;
 mod passes;
 mod prove;
+mod registry;
 mod review;
 mod rules;
 mod says;
@@ -123,6 +125,11 @@ fn run() -> ExitCode {
         "label" => cmd_label(&args[1..]),
         "verify" => cmd_verify(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
+        "doctor" => cmd_doctor(&args[1..]),
+        "registry" => registry::run(&args[1..]).unwrap_or_else(|e| {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }),
         other => {
             eprintln!("error: unknown command '{other}'\n");
             print_help();
@@ -276,7 +283,8 @@ impl ScanArgs {
                 "--" => only_paths = true,
                 "--format" | "-f" => {
                     let format = value(&format!("a value ({FORMATS})"))?.to_ascii_lowercase();
-                    if format != "md" && !FORMATS.split('|').any(|f| f == format) {
+                    let is_other = matches!(format.as_str(), "md" | "cyclonedx");
+                    if !is_other && !FORMATS.split('|').any(|f| f == format) {
                         return Err(format!(
                             "unknown format '{}'; expected {FORMATS}",
                             visible(&format)
@@ -444,6 +452,7 @@ impl ScanArgs {
             facts: None,
             own_rules: cfg.rules,
             reviewed: signoff::Reviewed::load(target)?,
+            is_from_stranger: false,
         })
     }
 }
@@ -545,6 +554,9 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
     }
     if args.min_strength.is_some() {
         return Err("--min-strength is for `rattle-guard strength`".into());
+    }
+    if args.format == "cyclonedx" {
+        return Err("--format cyclonedx is for `rattle-guard deps`".into());
     }
     let mut opts = args.options()?;
     if args.prove || args.antt.is_some() {
@@ -1127,10 +1139,31 @@ fn cmd_deps(args: &[String]) -> ExitCode {
         }
         emit(&match args.format.as_str() {
             "json" => found.json(),
+            "cyclonedx" => found.bom(),
             "pretty" => found.text(&args.target, args.all),
-            _ => return Err("`deps` prints pretty or json".into()),
+            _ => return Err("`deps` prints pretty, json or cyclonedx".into()),
         });
         Ok(ExitCode::from(u8::from(args.strict && found.has_trust())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_doctor(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let target = args.target.clone();
+        // Settings that can't be read are one of the things to tell.
+        let opts = args.options();
+        let found = doctor::run(Path::new(&target), opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&found.text());
+        Ok(ExitCode::from(u8::from(found.is_broken())))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -1419,6 +1452,8 @@ COMMANDS:
     hook             Stop a coding agent whose edit makes a contract promise less.
                      Claude Code runs it, with a message on stdin
     lsp              Show findings and answers in your editor (language server)
+    doctor [PATH]    See what is set up here and what is missing: the tools, the
+                     settings, CI and the guard for agents. It runs nothing
     init [PATH]      Set up a project in one go: a workflow, today's findings as
                      known, and with --badge a badge. --dry-run only shows it
     prove [PATH]     Have AnTT prove what contracts say of every input. With
@@ -1439,10 +1474,14 @@ COMMANDS:
                      crates below it. --strict exits 1 if there is any.
                      --outside also follows modules outside the folder, from
                      local paths and what Bazel fetched (--external DIR).
-                     --map FILE draws it all as one page
+                     --map FILE draws it all as one page, and --format cyclonedx
+                     writes it as a bill of materials
     comment [PATH]   Print what a change does, as Markdown for its pull request.
                      Needs --diff REF. --links URL makes the places links,
                      and --receipt FILE adds what `verify` proved
+    registry [PATH]  One verdict in JSON on code that a stranger sent: pass, review or
+                     block. Its own settings and comments have no say, and an
+                     answer comes within --seconds N (default 30)
     badge [PATH]     Print a Markdown badge that links to a check of the
                      repository in the browser (or --svg)
     label [PATH]     The proof facts of a project on one card: contracts, axioms,

@@ -20,7 +20,9 @@ use crate::output::text::visible;
 use crate::passes::{self, Entry};
 use crate::rules::{rule_by_id, url};
 use crate::says::{self, Says};
-use crate::scanner::{check_text, push_finding, read_text_lossy, source_files, ScanOptions, TOOL_VERSION};
+use crate::scanner::{
+    check_text, push_finding, read_text_lossy, source_files, ScanOptions, TOOL_VERSION,
+};
 use crate::specs::{crate_of, read_all, Specs};
 use crate::suggest::{self, Fix};
 
