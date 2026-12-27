@@ -57,6 +57,7 @@ jobs:
         run: |
           python3 scripts/accuracy.py --check
           python3 scripts/audit_ranges.py --check
+          python3 scripts/sureness.py --check
 
       - name: Check that the rule pages are up to date
         run: python3 scripts/rule_pages.py --check

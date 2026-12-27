@@ -1,5 +1,7 @@
 import {
   RULES,
+  SURE_MEANS,
+  sureOf,
   isLeftOut,
   readSettings,
   TOOL_VERSION,
@@ -383,6 +385,7 @@ function renderReport(mount, fullReport, state) {
               el("span", { className: `badge ${sevBadgeClass(f.severity)}`, textContent: f.severity }),
               el("span", { className: "finding-rule", textContent: f.ruleId }),
               el("span", { className: "finding-loc", textContent: `${f.file}:${f.line}` }),
+              el("span", { className: "finding-sure", title: SURE_MEANS[sureOf(f.ruleId)], textContent: sureOf(f.ruleId) }),
             ]),
             el("p", { className: "finding-msg", textContent: f.message }),
             f.snippet ? el("code", { className: "finding-snippet", textContent: f.snippet }) : null,

@@ -793,10 +793,11 @@ unsafe extern "Rattle" {
         .filter(|f| f.as_str() >= "RG032" || f.starts_with("RG021"))
         .collect();
     let expected = [
+        // The surest come first among those of one severity.
         "RG021(2)",
+        "RG036(18)",
         "RG032(3)",
         "RG032(4)",
-        "RG036(18)",
         "RG035(3)",
         "RG035(7)",
         "RG037(9)",

@@ -36,6 +36,46 @@ For the sixth, the range by owner (n = 7) comes out too narrow, since only one o
 
 Go by the wider one. Where the two are far apart, a few projects decide the result.
 
+## What is left of them now
+
+<!-- sureness -->
+**We scanned all 231 again with 0.13.0.** Of the 106 findings that we had called right, it still reports 97. Of the 110 false ones, 23 are left. So of what is still there, 97 of 120 are right, or 81%. That isn't a held-out number, since the false ones are what we fixed the rules by. A finding that is now of low severity counts as gone.
+
+`python3 scripts/audit_again.py` does it again, from each project at the commit that we read, and [the result](../accuracy/audit-again.json) has every one.
+
+| Rule | How sure | Right, of those still reported |
+| :--- | :--- | ---: |
+| [RG003](rules.md#rg003) | sure | 22 of 26 |
+| [RG004](rules.md#rg004) | sure | 23 of 23 |
+| [RG005](rules.md#rg005) | sure | 11 of 15 |
+| [RG026](rules.md#rg026) | sure | 11 of 11 |
+| [RG035](rules.md#rg035) | sure | 4 of 4 |
+| [RG007](rules.md#rg007) | sure | 2 of 3 |
+| [RG019](rules.md#rg019) | sure | 1 of 1 |
+| [RG024](rules.md#rg024) | sure | 0 of 1 |
+| [RG038](rules.md#rg038) | sure | 1 of 1 |
+| [RG013](rules.md#rg013) | likely | 7 of 8 |
+| [RG055](rules.md#rg055) | likely | 6 of 6 |
+| [RG001](rules.md#rg001) | likely | 2 of 3 |
+| [RG036](rules.md#rg036) | likely | 3 of 3 |
+| [RG016](rules.md#rg016) | likely | 2 of 2 |
+| [RG020](rules.md#rg020) | likely | 1 of 2 |
+| [RG002](rules.md#rg002) | likely | 0 of 1 |
+| [RG021](rules.md#rg021) | likely | 0 of 1 |
+| [RG006](rules.md#rg006) | check | 0 of 4 |
+| [RG014](rules.md#rg014) | check | 1 of 3 |
+| [RG032](rules.md#rg032) | check | 0 of 1 |
+| [RG054](rules.md#rg054) | check | 0 of 1 |
+<!-- /sureness -->
+
+`sure`, `likely` and `check` stand beside each finding. They say how far to trust it, and not how bad it is.
+
+- **sure:** the text decides it, as for a build without proofs, or AnTT proved it. Whether it matters is for you to judge.
+- **likely:** it goes by what a contract means, which a scan can read wrong.
+- **check:** it depends on something that a scan can't read, or most of those in our hand checks were false.
+
+What kind a rule is, we decided. A rule goes down a step if it was right too seldom in the hand checks: below two thirds it isn't `sure`, and below half it is `check`. It takes at least three findings for that, so many rules go by their kind alone.
+
 ## What changed
 
 - **In 0.13.0.** These are no finding of medium or more now: a hole in a tutorial, a puzzle or research, what a folder named `weak` holds, a callback that takes a raw pointer, giving up on memory in a function that promises nothing, a macro named `panic` that still stops the program, a pointer to a large array, a file for your own Bazel settings, `not in` a list, and a function `sorted` that only asks.

@@ -59,7 +59,7 @@ inputs:
     required: false
     default: "true"
   comment:
-    description: "On a pull request, keep one comment that says what the change does. Needs `pull-requests: write` and fetch-depth: 0"
+    description: "On a pull request, keep one comment that says what the change does, and with verify also what Rattle proved. Needs `pull-requests: write` and fetch-depth: 0"
     required: false
     default: "false"
   badge:
@@ -164,18 +164,20 @@ runs:
         if [ -n "$INPUT_HTML_REPORT" ]; then
           GATE+=("--html" "$INPUT_HTML_REPORT")
         fi
+        PROVED=0
+        if [ "$INPUT_VERIFY" = "true" ]; then
+          # One that is in the repository says nothing about this run.
+          rm -f -- "$INPUT_RECEIPT"
+          read -ra OPTIONS <<< "$INPUT_VERIFY_OPTIONS"
+          "$BIN" verify "$INPUT_PATH" --run --receipt "$INPUT_RECEIPT" -- "${OPTIONS[@]}" > "$RUNNER_TEMP/verify.txt" || PROVED="$?"
+          cat "$RUNNER_TEMP/verify.txt"
+          { echo '```text'; sed 's/```/` ` `/g' "$RUNNER_TEMP/verify.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        fi
         if [ "$INPUT_COMMENT" = "true" ] && [ -n "$PR_NUMBER" ]; then
           BIN="$BIN" bash "$ACTION_PATH/scripts/pr_comment.sh"
         fi
         if [ "$INPUT_BADGE" = "true" ] && [ "$IS_DEFAULT_PUSH" = "true" ]; then
           BIN="$BIN" bash "$ACTION_PATH/scripts/publish_badge.sh"
-        fi
-        PROVED=0
-        if [ "$INPUT_VERIFY" = "true" ]; then
-          read -ra OPTIONS <<< "$INPUT_VERIFY_OPTIONS"
-          "$BIN" verify "$INPUT_PATH" --run --receipt "$INPUT_RECEIPT" -- "${OPTIONS[@]}" > "$RUNNER_TEMP/verify.txt" || PROVED="$?"
-          cat "$RUNNER_TEMP/verify.txt"
-          { echo '```text'; sed 's/```/` ` `/g' "$RUNNER_TEMP/verify.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         fi
         "$BIN" scan "${COMMON[@]}" "${GATE[@]}" -- "$INPUT_PATH"
         exit "$PROVED"

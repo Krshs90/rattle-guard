@@ -2,6 +2,7 @@ import { checkC } from "./cdecl.js";
 import { checkIntent } from "./intent.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
+import { LEVELS } from "./sure.js";
 
 export const TOOL_VERSION = "0.13.0";
 
@@ -446,6 +447,14 @@ const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
 const UNREAD = "RG038";
 
 const RULE_MAP = new Map(RULES.map((r) => [r.id, r]));
+// How far to trust a finding of this rule, which isn't how bad it is.
+export const sureOf = (rule) => LEVELS[rule]?.[0] ?? "sure";
+export const SURE_MEANS = {
+  sure: "What this says is there in the text. Whether it matters is for you to judge.",
+  likely: "This goes by what the contract means, which a scan can read wrong.",
+  check: "This depends on something that a scan can't read, so look before you act on it.",
+};
+const SURE_ORDER = { sure: 2, likely: 1, check: 0 };
 const SEV_ORDER = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 const SEV_PENALTY = { critical: 25, high: 12, medium: 5, low: 2, info: 0 };
 const MAX_MEDIUM_PENALTY = 30;
@@ -3113,6 +3122,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     (a, b) =>
       isUnread(b) - isUnread(a) ||
       SEV_ORDER[b.severity] - SEV_ORDER[a.severity] ||
+      SURE_ORDER[sureOf(b.ruleId)] - SURE_ORDER[sureOf(a.ruleId)] ||
       inOrder(a.file, b.file) ||
       a.line - b.line ||
       inOrder(a.ruleId, b.ruleId)
@@ -3233,6 +3243,7 @@ export function toSarif(report) {
                 shortDescription: { text: r.title },
                 fullDescription: { text: r.summary },
                 defaultConfiguration: { level: levelFor(r.severity) },
+                properties: { precision: { sure: "high", likely: "medium", check: "low" }[sureOf(r.id)] },
                 help: { text: r.remediation },
               })),
             },

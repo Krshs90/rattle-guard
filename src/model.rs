@@ -2,6 +2,7 @@ use std::fmt;
 
 use crate::rules::rule_by_id;
 use crate::scanner::is_test_path;
+use crate::sure::Sure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
@@ -339,6 +340,14 @@ impl Finding {
             "RG040" => "AnTT proved that no answer meets it.",
             _ => "AnTT proved that every answer meets it.",
         })
+    }
+
+    /// How far to trust it, which isn't how bad it is.
+    pub fn sure(&self) -> Sure {
+        if self.proved == Some(true) {
+            return Sure::Sure;
+        }
+        crate::sure::of(self.rule_id)
     }
 
     /// The message, and what AnTT proved.

@@ -1193,6 +1193,33 @@ pub struct Checked {
     commit: Option<String>,
     compiler: Option<String>,
     is_proved: bool,
+    /// Each target and function that has no proof, with why if it says so.
+    pub unproved: Vec<Place>,
+    /// Each function whose proof is worth less, as its contract has room.
+    pub weak: Vec<Place>,
+}
+
+/// A line of a receipt, for the comment on a pull request.
+pub struct Place {
+    pub name: String,
+    /// The file and line of a function.
+    pub at: Option<(String, usize)>,
+    pub why: String,
+}
+
+impl Place {
+    fn read(json: &Json) -> Place {
+        let text = |key: &str| json.get(key).and_then(Json::as_str).map(str::to_string);
+        let line = match json.get("line") {
+            Some(Json::Number(n)) => n.parse().ok(),
+            _ => None,
+        };
+        Place {
+            name: text("label").or(text("name")).unwrap_or_default(),
+            at: text("file").zip(line),
+            why: text("why").unwrap_or_default(),
+        }
+    }
 }
 
 /// Compares a receipt with the files that are here, and builds nothing.
@@ -1230,6 +1257,9 @@ pub fn check(receipt: &str, path: &Path, opts: &ScanOptions) -> Result<Checked, 
     let proved = functions.iter().filter(|f| is(f, "result", "proved"));
     let strong = proved.clone().filter(|f| is(f, "contract", "one answer"));
     let targets = all("targets");
+    let failed = targets.iter().chain(functions);
+    let failed = failed.filter(|x| !is(x, "result", "proved"));
+    let weak = proved.clone().filter(|f| is(f, "contract", "weak"));
     Ok(Checked {
         changed,
         proved: (proved.clone().count(), functions.len()),
@@ -1247,11 +1277,22 @@ pub fn check(receipt: &str, path: &Path, opts: &ScanOptions) -> Result<Checked, 
             .get("compiler_sha256")
             .and_then(Json::as_str)
             .map(str::to_string),
+        unproved: failed.map(Place::read).collect(),
+        weak: weak.map(Place::read).collect(),
         is_proved: !targets.is_empty() && targets.iter().all(|t| is(t, "result", "proved")),
     })
 }
 
 impl Checked {
+    pub fn summary(&self) -> &str {
+        &self.summary
+    }
+
+    /// Whether the files are the ones that it is about.
+    pub fn is_for_these(&self) -> bool {
+        self.changed.is_empty()
+    }
+
     pub fn is_same(&self) -> bool {
         self.changed.is_empty() && self.is_proved
     }

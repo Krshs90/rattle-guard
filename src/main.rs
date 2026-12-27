@@ -46,6 +46,7 @@ mod stack;
 mod strength;
 mod suggest;
 mod supply;
+mod sure;
 mod tested;
 mod traps;
 mod verify;
@@ -194,6 +195,7 @@ struct ScanArgs {
     outside: Option<deps::Follow>,
     /// The project that an agent works in.
     project: Option<PathBuf>,
+    receipt: Option<String>,
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
@@ -232,6 +234,7 @@ impl ScanArgs {
             examples: Vec::new(),
             outside: None,
             project: None,
+            receipt: None,
             baseline: None,
             write_baseline: None,
             min_score: None,
@@ -318,6 +321,7 @@ impl ScanArgs {
                     });
                 }
                 "--links" => out.links = Some(value("the URL of a commit's files")?),
+                "--receipt" => out.receipt = Some(value("a file from verify --receipt")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
                 "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
                 "--min-score" => {
@@ -1141,9 +1145,25 @@ fn cmd_comment(args: &[String]) -> ExitCode {
         let mut report = scan_path_with_options(target, &opts).map_err(failed)?;
         digest::group(&mut report);
         let opened = passes::run(target, &opts).map_err(failed)?.opened;
+        let proofs = match &args.receipt {
+            None => output::comment::Proofs::NotAsked,
+            Some(file) => match fs::read_to_string(file) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    output::comment::Proofs::Failed
+                }
+                Err(e) => return Err(format!("can't read '{}': {e}", visible(file))),
+                // For the whole workspace, as `verify` does.
+                Ok(text) => {
+                    let all =
+                        ScanArgs::parse(&["--".to_string(), args.target.clone()])?.options()?;
+                    output::comment::Proofs::Checked(verify::check(&text, target, &all)?)
+                }
+            },
+        };
         emit(&output::comment::render(
             &report,
             &opened.unwrap_or_default(),
+            &proofs,
             args.links.as_deref(),
         ));
         Ok(())
@@ -1177,12 +1197,13 @@ fn cmd_explain(args: &[String]) -> ExitCode {
 fn explain(id: &str) -> Option<String> {
     let r = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id))?;
     Some(format!(
-        "{} {} ({}, {})\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: {RULES_URL}{}/\n",
+        "{} {} ({}, {})\n\n{}\n\n{}\n\nFix: {}\n\nFrom Rattle's {}\nMore: {RULES_URL}{}/\n",
         r.id,
         r.title,
         r.severity.as_str(),
         r.category.as_str(),
         r.summary,
+        sure::explain(r.id),
         r.remediation,
         r.threat_model_ref,
         r.id.to_lowercase()
@@ -1410,7 +1431,8 @@ COMMANDS:
                      local paths and what Bazel fetched (--external DIR).
                      --map FILE draws it all as one page
     comment [PATH]   Print what a change does, as Markdown for its pull request.
-                     Needs --diff REF. --links URL makes the places links
+                     Needs --diff REF. --links URL makes the places links,
+                     and --receipt FILE adds what `verify` proved
     badge [PATH]     Print a Markdown badge that links to a check of the
                      repository in the browser (or --svg)
     label [PATH]     The proof facts of a project on one card: contracts, axioms,

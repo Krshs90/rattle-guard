@@ -58,6 +58,11 @@ pub fn render(report: &AuditReport) -> String {
         );
         let _ = writeln!(
             out,
+            "              \"properties\": {{ \"precision\": \"{}\" }},",
+            crate::sure::of(r.id).precision()
+        );
+        let _ = writeln!(
+            out,
             "              \"help\": {{ \"text\": \"{} ({})\" }}",
             escape_json(r.remediation),
             escape_json(r.threat_model_ref)

@@ -907,6 +907,13 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   font-size: 12px;
   font-weight: 700;
 }
+.finding-sure {
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-bottom: 1px dotted currentcolor;
+  cursor: help;
+}
+
 .finding-loc {
   font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11.5px;

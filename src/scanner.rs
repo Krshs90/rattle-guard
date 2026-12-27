@@ -452,6 +452,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         b.is_unread()
             .cmp(&a.is_unread())
             .then_with(|| b.severity.cmp(&a.severity))
+            .then_with(|| b.sure().cmp(&a.sure()))
             .then_with(|| a.file.cmp(&b.file))
             .then_with(|| a.line.cmp(&b.line))
             .then_with(|| a.rule_id.cmp(b.rule_id))

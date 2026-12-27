@@ -274,3 +274,62 @@ fn an_answer_needs_a_control_that_is_refused() {
         assert!(!out.contains("\"rattle\": \"proved\""), "{out}");
     }
 }
+
+#[test]
+fn a_comment_says_what_was_proved() {
+    let lab = Lab::new("comment");
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args([
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@b.c",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(lab.0.join("p"))
+            .output();
+        assert!(done.unwrap().status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "one"]);
+    let receipt = lab.0.join("home/receipt.json");
+    let receipt = receipt.to_str().unwrap();
+    let comment = || {
+        lab.ask("comment", &["--diff", "HEAD", "--receipt", receipt])
+            .1
+    };
+    // No receipt is no proof, and worth a comment.
+    let out = comment();
+    assert!(
+        out.contains("The proofs weren't checked") && !out.contains("rattle-guard: clear"),
+        "{out}"
+    );
+
+    lab.run(&["--run", "--receipt", receipt]);
+    let out = comment();
+    assert!(
+        out.contains("2 of 2 public functions proved, 1 of them with one answer"),
+        "{out}"
+    );
+    assert!(
+        out.contains("1 proved, with a contract that lets other answers through"),
+        "{out}"
+    );
+
+    lab.write("home/events", &done(false));
+    lab.write("home/code", "1");
+    lab.run(&["--run", "--receipt", receipt]);
+    let out = comment();
+    assert!(
+        out.contains("Without a proof") && out.contains("<code>//&#58;lib</code>"),
+        "{out}"
+    );
+
+    // One that is about other files says nothing here.
+    lab.write("p/src/lib.rt", &CODE.replace("max a b", "min a b"));
+    assert!(comment().contains("about other files than these"));
+}
