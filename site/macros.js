@@ -365,6 +365,8 @@ function expanded(raw) {
       const name = all[i + 2].text;
       const read = readMacro(all.slice(i + 4, end - 1));
       if (read) {
+        // Or it uses one that does.
+        for (let k = i + 4; k < end - 1 && !read.isWanted; k += 1) read.isWanted = usedAt(all, k, macros) !== null;
         if (read.isWanted) homes.set(name, { from: i + 4, to: end - 1, isUsed: false, isWhole: true });
         macros.set(name, read);
       } else macros.delete(name);

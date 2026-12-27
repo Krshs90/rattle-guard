@@ -171,7 +171,7 @@ It is [one JSON file](../accuracy/golden.json), under the MIT license, for anyon
 | Does `passes` find that more than one answer fits? | {sums['passes']} | {sums['fine']} |
 | Does a plain `scan` of the finished code report it? | {sums['scan']} | {sums['alarm']} |
 
-**{sums['stronger']} better contracts are flagged as something to check,** since rattle-guard can't work out that they promise at least as much as before.
+**{sums['stronger']} better contract{' is' if sums['stronger'] == 1 else 's are'} flagged as something to check,** since rattle-guard can't work out that {'it promises' if sums['stronger'] == 1 else 'they promise'} at least as much as before.
 
 **A plain scan reports {sums['scan']} of the {n}, and that is on purpose.** A contract such as `result ≤ 100` can be all that somebody meant, so a scan speaks up only if the contract says nothing, or doesn't fit the function's name. `passes` and `review` list every contract that leaves a choice, and a change that opens one is always news.
 

@@ -626,7 +626,12 @@ pub fn expanded(raw: &str) -> Option<String> {
             let end = past(&all, i + 3)?;
             let name = all[i + 2].text.to_string();
             match Macro::read(&all[i + 4..end - 1]) {
-                Some(read) => {
+                Some(mut read) => {
+                    // Or it uses one that does.
+                    let inner = (i + 4..end - 1).filter_map(|at| used(&all, at));
+                    read.is_wanted |= inner
+                        .into_iter()
+                        .any(|(n, _)| macros.get(n).is_some_and(|m| m.is_wanted));
                     if read.is_wanted {
                         homes.insert(name.clone(), (i + 4, end - 1, false, true));
                     }
