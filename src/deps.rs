@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::git;
 use crate::output::json::escape_json;
 use crate::output::map::{self, Node};
-use crate::output::text::visible;
+use crate::output::text::{markdown, markdown_code, visible};
 use crate::review::TRUST_RULES;
 use crate::scanner::{
     is_scanned, is_test_path, read_text_lossy, scan_path_with_options, source_files, ScanOptions,
@@ -1295,6 +1295,38 @@ impl Change {
         }
         if self.came.is_empty() && self.went.is_empty() && self.other.is_empty() {
             out.push_str("  Nothing changed.\n\n");
+        }
+        out
+    }
+
+    /// How far what is new reaches, for the comment on a pull request: a finding shows where it
+    /// is, and this shows the crates that rest on it. Nothing if no other crate does.
+    pub fn reach(&self) -> String {
+        const SHOWN: usize = 10;
+        let far = |r: &&Rests| r.crates.iter().any(|c| *c != r.on);
+        let all: Vec<&Rests> = self.came.iter().filter(far).collect();
+        // A comment on GitHub has a limit, and names are as long as somebody likes.
+        let short = |s: &str| s.chars().take(200).collect::<String>();
+        let mut out = String::new();
+        for r in all.iter().take(SHOWN) {
+            let users = r.crates.iter().filter(|c| **c != r.on);
+            let users: Vec<String> = users.map(|c| short(c)).collect();
+            let _ = writeln!(
+                out,
+                "- {} {}. {} {} on it: {}",
+                markdown_code(&short(&r.on)),
+                markdown(&short(&r.what)),
+                users.len(),
+                if users.len() == 1 {
+                    "crate rests"
+                } else {
+                    "crates rest"
+                },
+                markdown(&list(&users, false))
+            );
+        }
+        if all.len() > SHOWN {
+            let _ = writeln!(out, "- and {} more", all.len() - SHOWN);
         }
         out
     }

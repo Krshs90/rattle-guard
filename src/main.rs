@@ -1229,6 +1229,18 @@ fn cmd_comment(args: &[String]) -> ExitCode {
         let mut report = scan_path_with_options(target, &opts).map_err(failed)?;
         digest::group(&mut report);
         let opened = passes::run(target, &opts).map_err(failed)?.opened;
+        // For all crates, and not only those that changed. A commit that can't be read is no reason
+        // to say nothing at all.
+        let all = ScanOptions {
+            ignore_prefixes: opts.ignore_prefixes.clone(),
+            disable_rules: opts.disable_rules.clone(),
+            ..ScanOptions::default()
+        };
+        let base = opts.diff_base.as_deref().unwrap_or_default();
+        let reach = match (deps::run(target, &all, None), deps::at(target, base, &all)) {
+            (Ok(now), Ok(old)) => now.since(&old).reach(),
+            _ => String::new(),
+        };
         let proofs = match &args.receipt {
             None => output::comment::Proofs::NotAsked,
             Some(file) => match fs::read_to_string(file) {
@@ -1248,6 +1260,7 @@ fn cmd_comment(args: &[String]) -> ExitCode {
             &report,
             &opened.unwrap_or_default(),
             &proofs,
+            &reach,
             args.links.as_deref(),
         ));
         Ok(())

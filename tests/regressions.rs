@@ -3867,6 +3867,11 @@ fn deps_says_what_a_change_makes_a_crate_trust() {
         !out.contains("Old") && out.contains("@y is new") && !out.contains("@x"),
         "{out}"
     );
+    let (_, out, _) = run(&["comment", path, "--diff", "main"]);
+    assert!(
+        out.contains("1 crate rests on it") && !out.contains("clear"),
+        "{out}"
+    );
     let (_, out, _) = ask(&["--format", "json"]);
     assert!(out.contains("\"crates\":[\"//a\",\"//b\"]"), "{out}");
     assert_eq!(run(&["deps", path, "--diff", "-x"]).0, 2);

@@ -502,7 +502,7 @@ jobs:
 
 On a pull request, it reports only what the change adds or weakens, so old problems don't bury new ones. That needs `fetch-depth: 0`. Without it, or with `changes-only: "false"`, it reports the whole project.
 
-Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. With `verify: "true"` as well, it says what Rattle proved, and names each function without a proof. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`. For GitLab and other services, see [their settings](ci.md).
+Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. With `verify: "true"` as well, it says what Rattle proved, and names each function without a proof. If a change makes a crate trust something new, it names the other crates that now rest on it. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`. For GitLab and other services, see [their settings](ci.md).
 
 ## A badge with your score
 
