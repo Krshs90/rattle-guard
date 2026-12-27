@@ -12,6 +12,8 @@ pub struct Config {
     pub min_score: Option<u32>,
     pub min_covered: Option<u32>,
     pub fail_on: Option<Severity>,
+    /// Files and folders whose contracts only a person may change.
+    pub locked: Vec<String>,
     /// Rules that the project made for itself.
     pub rules: Vec<OwnRule>,
 }
@@ -83,6 +85,7 @@ impl Config {
             }
             match key {
                 "ignore" => cfg.ignore = parse_string_array(val, line_no)?,
+                "locked" => cfg.locked = parse_string_array(val, line_no)?,
                 "disable_rules" => {
                     cfg.disable_rules = parse_string_array(val, line_no)?
                         .into_iter()

@@ -61,16 +61,20 @@ pub struct OwnRule {
     pub min_strength: Option<u32>,
 }
 
+/// Whether one of these files and folders is or holds `file`.
+pub fn is_in(places: &[String], file: &str) -> bool {
+    places.iter().any(|f| {
+        let f = f.trim_start_matches("./").trim_end_matches('/');
+        let rest = file.strip_prefix(f);
+        rest.is_some_and(|rest| {
+            f.is_empty() || f == "." || rest.is_empty() || rest.starts_with('/')
+        })
+    })
+}
+
 impl OwnRule {
     pub fn is_about(&self, file: &str) -> bool {
-        self.files.is_empty()
-            || self.files.iter().any(|f| {
-                let f = f.trim_start_matches("./").trim_end_matches('/');
-                file == f
-                    || file
-                        .strip_prefix(f)
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
+        self.files.is_empty() || is_in(&self.files, file)
     }
 
     pub fn finding(

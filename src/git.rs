@@ -207,6 +207,38 @@ pub fn file_at(dir: &Path, commit: &str, rel_path: &str) -> Option<String> {
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The lines of a file at `commit` that weren't there at its merge base with `base_ref`, as a
+/// pull request shows them. `None` if git can't say.
+pub fn added_lines(
+    dir: &Path,
+    base_ref: &str,
+    commit: &str,
+    rel_path: &str,
+) -> Option<Vec<(usize, usize)>> {
+    let base = line(git(dir).args(["merge-base", base_ref, commit]))?;
+    // Both are commits, so this reads no file that a filter could be for.
+    let options = [
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+    ];
+    let path = format!("./{rel_path}");
+    let out = output(git(dir).args(options).args([&base, commit, "--", &path]))?;
+    let out = String::from_utf8_lossy(&out);
+    let ranges = out.lines().filter_map(|l| {
+        // `@@ -3,0 +4,2 @@`, where a number of 1 is left out.
+        let new = l.strip_prefix("@@ -")?.split_once(" +")?.1;
+        let new = new.split_once(" @@")?.0;
+        let (from, count) = new.split_once(',').unwrap_or((new, "1"));
+        let (from, count): (usize, usize) = (from.parse().ok()?, count.parse().ok()?);
+        (count > 0).then(|| (from, from + count - 1))
+    });
+    Some(ranges.collect())
+}
+
 /// The files that were there at `commit` and aren't any more, with their text.
 /// Only those that `wants` picks, and not too many, since a change can delete a
 /// whole tree.

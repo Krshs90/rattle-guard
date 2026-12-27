@@ -532,6 +532,14 @@ export const RULES = [
     summary: "The project keeps wrong answers that its contracts have to refuse, in `rattle-guard.refused`. A contract lets one of them through, or nothing can check it any more. A proof can't tell: it stays green when a contract gets looser.",
     remediation: "Make the contract refuse it again. If the answer is right after all, take its line out of `rattle-guard.refused`, and say why.",
   },
+  {
+    id: "RG068",
+    title: "Locked Contract Changed",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "`rattle-guard.toml` says that only a person may change the contracts, definitions or build rules in this place, and this change edits one. It may be right, and even say more than before. But whoever writes the proofs shouldn't also decide what they have to prove.",
+    remediation: "Put it back, and change the code or the proof instead. If the change is meant, have a person who knows what it's for read it and make it.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];

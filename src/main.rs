@@ -29,6 +29,7 @@ mod json;
 mod label;
 mod left_out;
 mod lexer;
+mod lock;
 mod lsp;
 mod macros;
 mod mcp;
@@ -200,6 +201,9 @@ struct ScanArgs {
     diff: Option<String>,
     new_only: bool,
     links: Option<String>,
+    /// The commit that a review is for, and a file with the comments that are there.
+    at: Option<String>,
+    known: Option<String>,
     antt: Option<String>,
     prove: bool,
     max: Option<usize>,
@@ -240,6 +244,8 @@ impl ScanArgs {
             diff: None,
             new_only: false,
             links: None,
+            at: None,
+            known: None,
             antt: None,
             prove: false,
             max: None,
@@ -289,7 +295,7 @@ impl ScanArgs {
                 "--" => only_paths = true,
                 "--format" | "-f" => {
                     let format = value(&format!("a value ({FORMATS})"))?.to_ascii_lowercase();
-                    let is_other = matches!(format.as_str(), "md" | "cyclonedx");
+                    let is_other = matches!(format.as_str(), "md" | "cyclonedx" | "review");
                     if !is_other && !FORMATS.split('|').any(|f| f == format) {
                         return Err(format!(
                             "unknown format '{}'; expected {FORMATS}",
@@ -338,6 +344,8 @@ impl ScanArgs {
                     });
                 }
                 "--links" => out.links = Some(value("the URL of a commit's files")?),
+                "--at" => out.at = Some(value("a commit")?),
+                "--known" => out.known = Some(value("a file with comments")?),
                 "--receipt" => out.receipt = Some(value("a file from verify --receipt")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
                 "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
@@ -457,6 +465,7 @@ impl ScanArgs {
             baseline,
             facts: None,
             own_rules: cfg.rules,
+            locked: cfg.locked,
             reviewed: signoff::Reviewed::load(target)?,
             refused: refused::Refused::load(target)?.map(std::sync::Arc::new),
             is_from_stranger: false,
@@ -724,6 +733,21 @@ fn cmd_fix(args: &[String]) -> ExitCode {
         }
         match args.format.as_str() {
             "json" => emit(&found.json(args.write)),
+            "review" => {
+                let (Some(base), Some(at)) = (&args.diff, &args.at) else {
+                    return Err("a review needs --diff REF and --at COMMIT".into());
+                };
+                git::check_ref(at)?;
+                if args.write || !target.is_dir() {
+                    return Err("a review is of a folder, and writes nothing in it".into());
+                }
+                let known = match &args.known {
+                    Some(file) => fs::read_to_string(file)
+                        .map_err(|e| format!("can't read '{}': {e}", visible(file)))?,
+                    None => String::new(),
+                };
+                emit(&found.review(target, base, at, &known));
+            }
             "pretty" => {
                 if !args.write {
                     let dir = if target.is_dir() {
@@ -736,7 +760,7 @@ fn cmd_fix(args: &[String]) -> ExitCode {
                 }
                 eprint!("{}", found.summary(args.write));
             }
-            _ => return Err("`fix` prints pretty or json".into()),
+            _ => return Err("`fix` prints pretty, json or review".into()),
         }
         Ok(ExitCode::from(u8::from(
             args.strict && !args.write && !found.is_empty(),
@@ -792,7 +816,13 @@ fn cmd_refuse(args: &[String]) -> ExitCode {
         }
         let opts = args.options()?;
         let target = Path::new(&args.target);
-        refused::write(target, &opts, args.function.as_deref(), &args.answers, is_dry)
+        refused::write(
+            target,
+            &opts,
+            args.function.as_deref(),
+            &args.answers,
+            is_dry,
+        )
     };
     match run() {
         Ok(text) => {
@@ -1548,7 +1578,9 @@ COMMANDS:
     fix [PATH]       Show the changes that need no judgement, as a patch: slips in
                      names, and characters that nobody can see. --write makes them.
                      With --contracts, also full contracts taken from the code.
-                     --strict exits 1 if there is anything to fix
+                     --strict exits 1 if there is anything to fix. --format
+                     review, with --diff REF and --at COMMIT, writes them as
+                     suggestions for a pull request
     history [PATH]   Find the commits that made a contract promise less, and say if
                      that promise is back today. --function NAME, --since REF,
                      --max N commits (default 2000), --all for unclear rewrites

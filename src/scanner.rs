@@ -24,13 +24,14 @@ use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
+use crate::lock;
 use crate::macros;
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::own::{self, OwnRule};
 use crate::passes::{self, specs_of};
 use crate::prove::{Fact, Said};
-use crate::review::TRUST_RULES;
 use crate::refused;
+use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
@@ -66,6 +67,8 @@ pub struct ScanOptions {
     pub facts: Option<Vec<Fact>>,
     /// Rules that the project made for itself.
     pub own_rules: Vec<OwnRule>,
+    /// Files and folders whose contracts only a person may change.
+    pub locked: Vec<String>,
     /// The contracts that someone approved, if the project keeps a list.
     pub reviewed: Option<Reviewed>,
     /// Wrong answers that the project's contracts have to refuse.
@@ -285,6 +288,27 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         check_moved(&strays, &context.files, &context.opened, &mut findings);
     }
 
+    if let Some(base) = &merge_base {
+        let locked = lock::of_project(&opts.locked, &base_dir, base);
+        let mut edits: Vec<(&str, String, String)> = Vec::new();
+        for (path, rel, _) in wanted.iter().filter(|w| own::is_in(&locked, &w.1)) {
+            if let Some(old) = git::file_at(&base_dir, base, rel) {
+                edits.push((rel, old, read_text_lossy(path)?));
+            }
+        }
+        let is_gone = |g: &&(String, String)| own::is_in(&locked, &g.0);
+        edits.extend(
+            gone.iter()
+                .filter(is_gone)
+                .map(|(rel, old)| (rel.as_str(), old.clone(), String::new())),
+        );
+        for (rel, old, new) in &edits {
+            for (line, says) in lock::compare(rel, old, new) {
+                let shown = new.lines().nth(line - 1).unwrap_or("");
+                push_finding(&mut findings, "RG068", rel, line, 1, shown, says);
+            }
+        }
+    }
     if opts.own_rules.iter().any(|r| r.min_strength.is_some()) {
         check_strengths(target, opts, &mut findings)?;
     }
@@ -510,9 +534,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 // More of them is what everyone wants. One that is gone may have been in the way.
                 let now = read_text_lossy(&base_dir.join(settings)).unwrap_or_default();
                 let now: HashSet<&str> = now.lines().map(str::trim).collect();
-                let gone = old.iter().flat_map(|o| o.lines()).map(str::trim).filter(|l| {
-                    !l.is_empty() && !l.starts_with('#') && !now.contains(l)
-                });
+                let gone = old
+                    .iter()
+                    .flat_map(|o| o.lines())
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty() && !l.starts_with('#') && !now.contains(l));
                 let gone: Vec<&str> = gone.collect();
                 if let Some(first) = gone.first() {
                     push_finding(

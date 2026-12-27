@@ -7,9 +7,10 @@ use std::io;
 use std::path::Path;
 
 use crate::git;
+use crate::hash::sha256;
 use crate::lexer::{clean_antt, clean_rt, find_word, parse_fns, FnDecl, LineIndex};
 use crate::output::json::escape_json;
-use crate::output::text::visible;
+use crate::output::text::{markdown, visible};
 use crate::passes::{self, specs_of};
 use crate::review::write_file;
 use crate::scanner::{check_text, hidden_char, is_test_path, source_files, ScanOptions};
@@ -18,6 +19,8 @@ use crate::suggest::{self, Edit, Found, Source};
 
 /// How many lines a patch shows around a change.
 const AROUND: usize = 3;
+/// The most to say in one review. More would bury what people wrote.
+const MOST_COMMENTS: usize = 10;
 
 /// One change, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -418,6 +421,87 @@ impl Fixes {
             "{{\"written\":{is_written},\"files\":[{}],\"contracts_offered\":{}}}\n",
             files.join(","),
             self.offered
+        )
+    }
+
+    /// The changes as a review of a pull request, for GitHub's `POST /pulls/N/reviews`, with a
+    /// button on each that takes it over. `known` is the text of the comments that are there.
+    /// Empty if there is nothing new to say.
+    pub fn review(&self, target: &Path, base: &str, commit: &str, known: &str) -> String {
+        let prefix = git::prefix(target);
+        let text = |s: &str| format!("\"{}\"", escape_json(s));
+        let mut comments = Vec::new();
+        for file in &self.files {
+            // GitHub counts the lines of the commit, and a checkout can be a merge.
+            if git::file_at(target, commit, &file.name).as_deref() != Some(file.old.as_str()) {
+                continue;
+            }
+            let Some(added) = git::added_lines(target, base, commit, &file.name) else {
+                continue;
+            };
+            let old: Vec<&str> = file.old.split_inclusive('\n').collect();
+            let index = LineIndex::new(&file.old.chars().collect::<Vec<_>>());
+            for change in &file.changes {
+                let Some(new) = apply(&file.old, std::slice::from_ref(change)) else {
+                    continue;
+                };
+                let (from, to) = (
+                    index.locate(change.edit.start).0,
+                    index.locate(change.edit.end).0,
+                );
+                // It takes a comment only on lines that the pull request shows.
+                if !added.iter().any(|(a, b)| *a <= from && to <= *b) {
+                    continue;
+                }
+                let new: Vec<&str> = new.split_inclusive('\n').collect();
+                let Some(end) = (new.len() + to).checked_sub(old.len()) else {
+                    continue;
+                };
+                let lines: String = new[from - 1..end].concat();
+                let lines = lines.trim_end_matches(['\r', '\n']);
+                let path = format!("{prefix}{}", file.name);
+                let mark =
+                    sha256(format!("{path}\n{}\n{lines}", old[from - 1..to].concat()).as_bytes());
+                let mark = format!("<!-- rattle-guard fix {} -->", &mark[..16]);
+                if known.contains(&mark) {
+                    continue;
+                }
+                // Longer than any in the code, so that nothing there can end the block.
+                let ticks = lines.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+                let fence = "`".repeat(ticks.max(2) + 1);
+                let mut why = markdown(&change.why);
+                if let Some(first) = why.get(..1).map(str::to_uppercase) {
+                    why.replace_range(..1, &first);
+                }
+                let note = if change.is_guess {
+                    " Take it only if it says what you want: it comes from the code, right or wrong. Rattle then has to prove it."
+                } else {
+                    ""
+                };
+                let body = format!("{mark}\n{why}.{note}\n\n{fence}suggestion\n{lines}\n{fence}\n");
+                let start = if from < to {
+                    format!("\"start_line\":{from},\"start_side\":\"RIGHT\",")
+                } else {
+                    String::new()
+                };
+                comments.push(format!(
+                    "{{\"path\":{},{start}\"line\":{to},\"side\":\"RIGHT\",\"body\":{}}}",
+                    text(&path),
+                    text(&body)
+                ));
+                if comments.len() == MOST_COMMENTS {
+                    break;
+                }
+            }
+        }
+        comments.truncate(MOST_COMMENTS);
+        if comments.is_empty() {
+            return String::new();
+        }
+        format!(
+            "{{\"commit_id\":{},\"event\":\"COMMENT\",\"comments\":[{}]}}\n",
+            text(commit),
+            comments.join(",")
         )
     }
 

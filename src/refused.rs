@@ -264,7 +264,11 @@ pub fn write(
                 unread += 1;
                 continue;
             };
-            rows.extend(wrong(pair, contract).into_iter().map(|w| (pair.file.clone(), w)));
+            rows.extend(
+                wrong(pair, contract)
+                    .into_iter()
+                    .map(|w| (pair.file.clone(), w)),
+            );
         }
     }
     // What a person says is wrong has to be refused now, or the list would start out red.
@@ -307,7 +311,10 @@ pub fn write(
         let _ = writeln!(out, "  {}: {}", visible(file), visible(row));
     }
     if is_dry {
-        let _ = writeln!(out, "\nThis only shows them. Without --dry-run, they go into {FILE}.");
+        let _ = writeln!(
+            out,
+            "\nThis only shows them. Without --dry-run, they go into {FILE}."
+        );
         return Ok(out);
     }
     crate::review::write_file(&target.join(FILE), &text)
