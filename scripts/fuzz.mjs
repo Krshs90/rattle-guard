@@ -123,6 +123,8 @@ const HOSTILE = {
   "let-chain.rt": `pub fn f(x: u8) -> u8 { let a = x + x; ${"let a = a + a; ".repeat(100)}a }`,
   "diff-chain.rt": `pub fn f(x: u8) -> u8 { x${".abs_diff(x)".repeat(150)} }`,
   "ifs.rt": `pub fn f(x: u8) -> u8 { ${"if x < 1 { ".repeat(N / 10)}`,
+  "for-all.rt": "pub fn f() -> u8 ensures { (i j k m n : ℕ) → i < n → j < 2 → i + j ≤ result } { 0 }",
+  "for-some.rt": "pub fn f() -> u8 ensures { (i j k m n : ℕ) × (n < i) × (result ≡ 300 + j) } { 0 }",
   "binders.rt": `pub fn f() ensures { ${"(n : ℕ) × ".repeat(390)}⊤ } {}`,
   "parts.rt": `pub fn f() ensures { ${"[x] → (y) × ".repeat(330)}⊤ } {}`,
   "arms.rt": `pub fn f() ensures { elim x [ ${"a ↦ b | ".repeat(N / 4)}] } {}`,

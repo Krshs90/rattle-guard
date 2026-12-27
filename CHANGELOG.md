@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A speedrun:** all thirteen rooms on one clock, with the time of each room and a ghost of your best one.
 - **The page beside the game says what to do:** the contract in plain words, the question, and three steps. Making a room has three steps too, with ideas to start from, a word on each answer as you type, and undo.
 
+### Fixed
+- **A contract with four or more "for all" numbers no longer takes minutes.** `cheat`, `passes` and `strength` tried every combination, and one short line could keep them busy for over two minutes. There is a limit now, as there was for definitions that call themselves. On 1,187 public folders, no result changed.
+
 ## [0.13.0] - 2026-12-26
 
 It runs the proofs, and asks whether they are about what you meant.
