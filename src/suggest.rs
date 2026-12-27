@@ -14,6 +14,7 @@ use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::passes::{self, judge, parameters, specs_of, Contract, Type, Verdict};
 use crate::says::tidy;
+use crate::scanner::split_top_level_commas;
 use crate::scanner::{in_parallel, wrong_constructor, ScanOptions};
 use crate::specs::Specs;
 
@@ -328,7 +329,11 @@ impl Example {
         let (name, inputs) = call.trim().strip_suffix(')')?.split_once('(')?;
         let inputs: Option<Vec<Value>> = match inputs.trim() {
             "" => Some(Vec::new()),
-            inputs => inputs.split(',').map(value).collect(),
+            // `_` is an argument that the contract doesn't speak of.
+            inputs => {
+                let given = inputs.split(',').filter(|t| t.trim() != "_");
+                given.map(value).collect()
+            }
         };
         Some(Example {
             name: name.trim().to_string(),
@@ -598,6 +603,11 @@ fn place(chars: &[char], decl: &FnDecl, clause: &str) -> Edit {
 
 fn suggest(chars: &[char], f: &passes::Function, examples: &[Example]) -> Option<(String, Found)> {
     let params = parameters(&f.decl)?;
+    // What it does may hang on something that this can't try.
+    let all = split_top_level_commas(&f.decl.params);
+    if all.iter().filter(|p| !p.trim().is_empty()).count() != params.len() {
+        return None;
+    }
     let result = Type::read(f.decl.return_type.as_deref()?)?;
     // It suggests numbers and booleans only.
     let is_plain = |(name, ty): &(String, Type)| ty.is_plain() && !name.contains('.');

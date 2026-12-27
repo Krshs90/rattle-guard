@@ -17,6 +17,7 @@ mod foreign;
 mod git;
 mod hash;
 mod history;
+mod holes;
 mod hook;
 mod implies;
 mod intent;
@@ -859,8 +860,66 @@ fn cmd_suggest(args: &[String]) -> ExitCode {
     })
 }
 
+/// `cheat --rattle`, whose options after `--` belong to Bazel.
+fn ask_rattle(args: &[String]) -> Result<ExitCode, String> {
+    let cut = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let mut settings = verify::Settings {
+        bazel: None,
+        targets: Vec::new(),
+        options: args.get(cut + 1..).unwrap_or_default().to_vec(),
+        limit: Duration::from_secs(4 * 3600),
+        fresh: false,
+    };
+    let mut is_run = false;
+    let mut own = Vec::new();
+    let mut rest = args[..cut].iter();
+    while let Some(arg) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .cloned()
+                .ok_or_else(|| format!("'{}' needs a value", visible(arg)))
+        };
+        match arg.as_str() {
+            "--rattle" => {}
+            "--run" => is_run = true,
+            "--bazel" => settings.bazel = Some(value()?.into()),
+            "--minutes" => settings.limit = minutes(&value()?)?,
+            _ => own.push(arg.clone()),
+        }
+    }
+    let mut args = ScanArgs::parse(&own)?;
+    let opts = args.options()?;
+    let path = Path::new(&args.target);
+    if !is_run {
+        emit(&holes::plan(path, &opts)?);
+        return Ok(ExitCode::from(3));
+    }
+    let say = |line: &str| eprint!("{line}");
+    let (found, tried) = holes::run(path, &opts, &settings, args.max.unwrap_or(50), say)?;
+    let color = !args.no_color && std::io::stdout().is_terminal();
+    emit(&match args.format.as_str() {
+        "json" => cheat::json(&found),
+        "pretty" => cheat::text(&found, tried, &args.target, color),
+        _ => return Err("`cheat` prints pretty or json".into()),
+    });
+    Ok(ExitCode::from(u8::from(args.strict && !found.is_empty())))
+}
+
+fn minutes(text: &str) -> Result<Duration, String> {
+    let given = text.parse().ok().filter(|n: &u64| (1..=10_000).contains(n));
+    let minutes = given.ok_or("'--minutes' needs a number from 1 to 10000")?;
+    Ok(Duration::from_secs(minutes * 60))
+}
+
 fn cmd_cheat(args: &[String]) -> ExitCode {
     let run = || -> Result<ExitCode, String> {
+        if args
+            .iter()
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--rattle")
+        {
+            return ask_rattle(args);
+        }
         let mut args = ScanArgs::parse(args)?;
         if args.help {
             print_help();
@@ -986,15 +1045,7 @@ fn cmd_verify(args: &[String]) -> ExitCode {
                 "--target" => settings.targets.push(value()?),
                 "--receipt" => receipt = Some(value()?),
                 "--check" => checked = Some(value()?),
-                "--minutes" => {
-                    let given = value()?;
-                    let minutes: u64 = given
-                        .parse()
-                        .ok()
-                        .filter(|n| (1..=10_000).contains(n))
-                        .ok_or("'--minutes' needs a number from 1 to 10000")?;
-                    settings.limit = Duration::from_secs(minutes * 60);
-                }
+                "--minutes" => settings.limit = minutes(&value()?)?,
                 "--format" => match value()?.as_str() {
                     "json" => is_json = true,
                     "pretty" => is_json = false,
@@ -1326,7 +1377,11 @@ COMMANDS:
                      --max N commits (default 2000), --all for unclear rewrites
     cheat [PATH]     Write wrong code that a contract would still accept. With
                      --prove, AnTT proves that it does. --strict exits 1 if
-                     there is any
+                     there is any. With --rattle, Rattle itself builds the wrong
+                     code with its proofs, in a copy of the project. Without --run
+                     too, it only shows what it would build. --max N functions
+                     (default 50), --bazel PATH, --minutes N, and options for
+                     Bazel after --
     explain <RULE>   Explain a rule and its fix
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)

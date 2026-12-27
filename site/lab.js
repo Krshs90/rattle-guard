@@ -128,7 +128,7 @@ export function startLab(el) {
       }
       return;
     }
-    const first = /\((.*)\)$/.exec(found.verdict.call ?? "")?.[1].split(", ") ?? [];
+    const first = /\((.*)\)$/.exec(found.verdict.call ?? "")?.[1].split(", ").filter((a) => a !== "_") ?? [];
     values = found.params.map((p, i) => {
       if (p.isBool) return first[i] === "true";
       return Number(first[i] ?? i + 1);

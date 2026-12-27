@@ -38,7 +38,7 @@ const KNOWN_COMPILERS: [(&str, &str); 1] = [(
 
 /// Flags that take back what a `.bazelrc` could turn off or leave out. The
 /// command line comes after it, so these win.
-const FLAGS: [&str; 9] = [
+pub(crate) const FLAGS: [&str; 9] = [
     "--keep_going",
     "--run_validations",
     "--output_groups=default",
@@ -79,6 +79,13 @@ const KEPT: [&str; 22] = [
     "NO_PROXY",
     "BAZEL_SH",
 ];
+
+/// What a person should know before a build.
+pub(crate) const RUNS: &str =
+    "\nA build runs programs that the project picks, as you, with your files and network.\n\
+         So only do this for a project that you trust, or in a container. Tokens and other\n\
+         variables aren't passed on. Proofs can take an hour the first time, and 16 GB of memory.\n\n\
+         To go on, add --run.\n";
 
 /// The longest message of Bazel to keep, in bytes.
 const MAX_EVENT: u64 = 64 << 20;
@@ -209,13 +216,13 @@ pub fn find_workspace(path: &Path, opts: &ScanOptions) -> Result<PathBuf, String
 }
 
 /// Bazel, with only the variables that it needs.
-struct Bazel {
-    program: PathBuf,
-    dir: PathBuf,
+pub(crate) struct Bazel {
+    pub program: PathBuf,
+    pub dir: PathBuf,
 }
 
 impl Bazel {
-    fn find(given: Option<&PathBuf>, dir: &Path) -> Result<Bazel, String> {
+    pub fn find(given: Option<&PathBuf>, dir: &Path) -> Result<Bazel, String> {
         let program = match given {
             Some(path) => {
                 let full = fs::canonicalize(path).map(plain);
@@ -240,7 +247,7 @@ impl Bazel {
         })
     }
 
-    fn command(&self) -> Command {
+    pub fn command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.current_dir(&self.dir).env_clear();
         for (name, value) in env::vars_os() {
@@ -273,7 +280,7 @@ impl Bazel {
 }
 
 /// Whether it succeeded, or nothing if the time ran out.
-fn wait(child: &mut std::process::Child, limit: Duration) -> io::Result<Option<bool>> {
+pub(crate) fn wait(child: &mut std::process::Child, limit: Duration) -> io::Result<Option<bool>> {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -290,11 +297,13 @@ fn wait(child: &mut std::process::Child, limit: Duration) -> io::Result<Option<b
 
 /// What Bazel's list of events says of each target.
 #[derive(Debug, Default)]
-struct Events {
+pub(crate) struct Events {
     /// Each target that finished, with whether it was built and its files.
-    done: BTreeMap<String, (bool, Vec<String>)>,
+    pub done: BTreeMap<String, (bool, Vec<String>)>,
     /// The first error of each target.
     errors: BTreeMap<String, String>,
+    /// All that failed steps said.
+    pub said: Vec<String>,
     /// How many steps took their result from a cache.
     cached: usize,
 }
@@ -336,7 +345,7 @@ fn local(uri: &str) -> Option<PathBuf> {
 }
 
 /// The lines of a message that say what went wrong.
-fn first_error(text: &str) -> Option<String> {
+pub(crate) fn first_error(text: &str) -> Option<String> {
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
@@ -351,7 +360,7 @@ fn first_error(text: &str) -> Option<String> {
     })
 }
 
-fn read_events(lines: impl BufRead) -> Events {
+pub(crate) fn read_events(lines: impl BufRead) -> Events {
     let mut out = Events::default();
     // Each set of files, with the sets that are part of it.
     let mut sets: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
@@ -424,6 +433,7 @@ fn read_events(lines: impl BufRead) -> Events {
             if let (Some(label), Some(said)) = (label, text.as_deref().and_then(first_error)) {
                 out.errors.entry(own_label(label)).or_insert(said);
             }
+            out.said.extend(text);
         }
     }
     for (label, is_ok, from) in wants {
@@ -499,10 +509,10 @@ fn is_left_out(file: &str, unproved: &[String], folder: &str) -> bool {
 }
 
 /// A folder of our own for Bazel's events, removed at the end.
-struct Temp(PathBuf);
+pub(crate) struct Temp(pub PathBuf);
 
 impl Temp {
-    fn new() -> io::Result<Temp> {
+    pub fn new() -> io::Result<Temp> {
         let name = format!("rattle-guard-verify-{}", std::process::id());
         let path = env::temp_dir().join(name);
         fs::create_dir(&path)?;
@@ -517,7 +527,7 @@ impl Drop for Temp {
 }
 
 /// The crates to build, by the build files below `prefix`.
-fn planned(
+pub(crate) fn planned(
     root: &Path,
     prefix: &str,
     opts: &ScanOptions,
@@ -543,7 +553,7 @@ fn planned(
     Ok(out)
 }
 
-fn label_of(folder: &str, name: &str) -> String {
+pub(crate) fn label_of(folder: &str, name: &str) -> String {
     format!("//{folder}:{name}")
 }
 
@@ -573,16 +583,11 @@ pub fn plan(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Stri
         "\nIts compiler: {}\n",
         visible(&label::compiler(&root, opts).map_err(shown)?)
     ));
-    out.push_str(
-        "\nA build runs programs that the project picks, as you, with your files and network.\n\
-         So only do this for a project that you trust, or in a container. Tokens and other\n\
-         variables aren't passed on. Proofs can take an hour the first time, and 16 GB of memory.\n\n\
-         To go on, add --run.\n",
-    );
+    out.push_str(RUNS);
     Ok(out)
 }
 
-fn prefix_of(path: &Path, root: &Path) -> Result<String, String> {
+pub(crate) fn prefix_of(path: &Path, root: &Path) -> Result<String, String> {
     let full = fs::canonicalize(path)
         .map(plain)
         .map_err(|e| visible(&e.to_string()))?;

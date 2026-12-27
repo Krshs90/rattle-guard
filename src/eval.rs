@@ -850,7 +850,13 @@ fn eval_in(
                     None => (0, most.unwrap_or(MOST_EACH).min(MOST_EACH)),
                 };
                 let mut is_sure = is_whole;
-                for n in from..to {
+                // With no end to them, the numbers at hand are the likely ones.
+                let near = scope.iter().filter_map(|(_, value)| match value {
+                    Num(n) | SomeNum(n) if !is_whole => Some(*n),
+                    _ => None,
+                });
+                let near: Vec<u128> = near.flat_map(|n| [n, n.saturating_add(1)]).collect();
+                for n in (from..to).chain(near) {
                     match at(n, &mut eval) {
                         // One that breaks it settles `for all`, and one that fits `for some`.
                         Some(Prop(b)) if b != is_all => return Some(Prop(b)),

@@ -425,7 +425,16 @@ function evaluateIn(expr, scope, rules, depth) {
     if (only !== null && only + 1n >= U128) return null;
     let isSure = only !== null || (most !== null && most <= MOST_EACH);
     const end = only !== null ? only + 1n : most !== null && most < MOST_EACH ? most : MOST_EACH;
-    for (let n = only ?? 0n; n < end; n += 1n) {
+    const all = [];
+    for (let n = only ?? 0n; n < end; n += 1n) all.push(n);
+    // With no end to them, the numbers at hand are the likely ones.
+    if (!isSure) {
+      for (const value of scope.values()) {
+        const n = [value, value.held].find((x) => x?.t === "num")?.v;
+        if (n !== undefined) all.push(n, n + 1n < U128 ? n + 1n : n);
+      }
+    }
+    for (const n of all) {
       const value = at(n);
       // One that breaks it settles `for all`, and one that fits `for some`.
       if (value?.t === "prop" && value.v !== isAll) return value;

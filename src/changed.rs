@@ -173,6 +173,7 @@ pub fn contract(decl: &FnDecl, line: usize, specs: &Specs, outs: &[Out]) -> Opti
     };
     let mut base = Contract::blank(&decl.name, line, params.clone(), types[0]);
     base.ensures.clear();
+    base.hidden = crate::passes::hidden(&plain);
     for clause in &decl.clauses {
         match clause.keyword {
             "ensures" if !clause.io => base.ensures.push(read(&clause.body, true)?),

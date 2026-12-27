@@ -120,44 +120,77 @@ pub struct Contract {
     text: Vec<String>,
     requires_text: Vec<String>,
     params_text: String,
+    /// The places in a call that this can't fill, and that the contract ignores.
+    pub hidden: Vec<usize>,
 }
 
-/// The parameters, if each has a plain name and a type that this can try.
-pub fn parameters(decl: &FnDecl) -> Option<Vec<(String, Type)>> {
-    let mut params = Vec::new();
+/// A parameter, by its name and the type that this tries values of. No type means
+/// that no clause speaks of it, so whatever it holds, the contract says the same.
+type Param = (String, Option<Type>);
+
+fn every_parameter(decl: &FnDecl) -> Option<Vec<Param>> {
+    let mut params: Vec<Param> = Vec::new();
+    let speaks_of = |name: &str| {
+        let mut clauses = decl.clauses.iter();
+        clauses.any(|c| find_word(&c.body, name).is_some())
+    };
     for param in split_top_level_commas(&decl.params) {
         if param.trim().is_empty() {
             continue;
         }
-        let (name, ty) = param.split_once(':')?;
-        let name = name.trim();
+        let (name, ty) = match param.split_once(':') {
+            Some((name, ty)) => (name.trim(), ty.trim()),
+            None => ("self", ""),
+        };
         let name = name.strip_prefix("mut ").map_or(name, str::trim);
-        if !is_plain_name(name) || name == "result" || params.len() == 4 {
+        let known = params.iter().filter(|p| p.1.is_some());
+        if !is_plain_name(name) || name == "result" || known.count() == 4 {
             return None;
         }
         // Two of one name don't compile, and a clause couldn't say which it means.
-        let is_same = |known: &String| {
-            known
-                .strip_suffix(".now")
-                .map_or(known == name, |k| k == name)
-        };
-        if params.iter().any(|(known, _)| is_same(known)) {
+        if params
+            .iter()
+            .any(|(k, _)| k.strip_suffix(".now").unwrap_or(k) == name)
+        {
             return None;
         }
         // Behind a `&`, a clause sees the value as `x.now`.
-        params.push(match ty.trim().strip_prefix('&') {
-            None => (name.to_string(), Type::read(ty)?),
+        let (seen, ty) = match ty.strip_prefix('&') {
+            None => (name.to_string(), ty),
             Some(ty) => {
                 let ty = ty.trim_start();
                 let ty = match ty.strip_prefix('\'') {
                     Some(life) => life.trim_start_matches(crate::lexer::is_ident_char),
                     None => ty,
                 };
-                (format!("{name}.now"), Type::read(ty)?)
+                (format!("{name}.now"), ty)
             }
-        });
+        };
+        match Type::read(ty) {
+            // One with a `&mut` inside can change what the contract leaves out.
+            None if speaks_of(name) || ty.contains("&mut") => return None,
+            ty => params.push((seen, ty)),
+        }
     }
     Some(params)
+}
+
+/// The parameters that this can try, or nothing if a clause needs another.
+pub fn parameters(decl: &FnDecl) -> Option<Vec<(String, Type)>> {
+    let all = every_parameter(decl)?.into_iter();
+    Some(all.filter_map(|(name, ty)| Some((name, ty?))).collect())
+}
+
+/// Where a call has an argument that the contract doesn't speak of, without `self`.
+pub fn hidden(decl: &FnDecl) -> Vec<usize> {
+    let all = every_parameter(decl).unwrap_or_default();
+    let all = all
+        .iter()
+        .filter(|(name, _)| !matches!(name.as_str(), "self" | "self.now"));
+    all.enumerate()
+        .filter(|(_, (_, ty))| ty.is_none())
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// `x.now` as the name that it is, for a parameter `x: &T`.
@@ -226,6 +259,7 @@ pub fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
             .map(|c| c.body.clone())
             .collect(),
         params_text: decl.params.clone(),
+        hidden: hidden(decl),
     };
     // An unknown name or a type error shows on any input, but for an `Option`,
     // only on one that has a value.
@@ -439,6 +473,7 @@ impl Contract {
             text: Vec::new(),
             requires_text: Vec::new(),
             params_text: String::new(),
+            hidden: Vec::new(),
         }
     }
 
@@ -666,7 +701,10 @@ impl Contract {
     }
 
     pub fn call(&self, inputs: &[Value]) -> String {
-        let args: Vec<String> = inputs.iter().map(|v| show(*v)).collect();
+        let mut args: Vec<String> = inputs.iter().map(|v| show(*v)).collect();
+        for at in &self.hidden {
+            args.insert(*at, "_".to_string());
+        }
         format!("{}({})", self.name, args.join(", "))
     }
 
@@ -1736,6 +1774,18 @@ mod tests {
     }
 
     #[test]
+    fn skips_what_a_contract_does_not_speak_of() {
+        let raw =
+            "impl M { pub fn f(&self, x: u8, m: &Map<K, V>) -> u8 ensures { x ≤ result } { x } }";
+        let found = check_file("a.rt", raw, &Specs::default());
+        let said = found[0].sentence().unwrap();
+        assert!(said.starts_with("f(1, _) may return 1, 2, 3"), "{said}");
+        let raw = "impl M { pub fn f(&self, x: u8) -> u8 ensures { result ≤ self.now.n } { x } }";
+        let found = check_file("a.rt", raw, &Specs::default());
+        assert_eq!(found[0].sentence(), None);
+    }
+
+    #[test]
     fn leaves_the_rest_undecided() {
         for header in [
             "(x: u8) -> u8 ensures { result ≤ specs.g x }",
@@ -1748,7 +1798,7 @@ mod tests {
             "(x: u8) -> u8 ensures { result }",
             "(x: u8) -> u8 ensures { result == x }",
             "(x: &u8) -> u8 ensures { result ≤ x }",
-            "(x: i8) -> u8 ensures { result ≤ 9 }",
+            "(x: i8) -> u8 ensures { result ≤ x }",
             "(x: u8) -> Option<String> ensures { ⊤ }",
             "(x: &u8) -> u8 ensures { result ≤ x.old }",
             "(x: u8) -> Vec<bool> ensures { ⊤ }",

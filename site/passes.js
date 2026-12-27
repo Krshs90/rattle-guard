@@ -43,30 +43,38 @@ export function full(ty) {
 export const ensuresText = (decl) => decl.clauses.filter((c) => c.keyword === "ensures" && !c.io).map((c) => normalizeWs(c.body));
 const requiresText = (decl) => decl.clauses.filter((c) => c.keyword === "requires").map((c) => c.body);
 
-// The parameters, if each has a plain name and a type that this can try, or null.
-export function readParams(decl) {
+// Every parameter, or null if a clause speaks of one whose type this can't try. One
+// without a type is one that no clause speaks of, so the contract says the same
+// whatever it holds.
+function everyParam(decl) {
   const params = [];
   for (const param of splitTopLevelCommas(decl.params)) {
     if (!trim(param)) continue;
     const idx = param.indexOf(":");
-    if (idx === -1) return null;
-    const name = trim(trim(param.slice(0, idx)).replace(/^mut /, ""));
+    const name = idx === -1 ? "self" : trim(trim(param.slice(0, idx)).replace(/^mut /, ""));
     // Behind a `&`, a clause sees the value as `x.now`.
-    const whole = trim(param.slice(idx + 1));
+    const whole = idx === -1 ? "" : trim(param.slice(idx + 1));
     const isRef = whole.startsWith("&");
     const typeName = isRef ? trim(whole.slice(1)).replace(/^'[\p{Alphabetic}\p{N}_]*/u, "") : whole;
     const type = readType(typeName);
-    if (!isPlainName(name) || name === "result" || params.length === 4 || type === null) return null;
+    if (!isPlainName(name) || name === "result" || params.filter((p) => p.type !== null).length === 4) return null;
     // Two of one name don't compile, and a clause couldn't say which it means.
     if (params.some((p) => p.name.replace(/\.now$/, "") === name)) return null;
+    // One with a `&mut` inside can change what the contract leaves out.
+    if (type === null && (typeName.includes("&mut") || (decl.clauses ?? []).some((c) => findWord(c.body, name) !== -1))) return null;
     params.push({ name: isRef ? `${name}.now` : name, type, typeName });
   }
   return params;
 }
+export const readParams = (decl) => everyParam(decl)?.filter((p) => p.type !== null) ?? null;
+// Where a call has an argument that the contract doesn't speak of, without `self`.
+export const hiddenOf = (decl) => (everyParam(decl) ?? [])
+  .filter((p) => p.name !== "self" && p.name !== "self.now")
+  .flatMap((p, i) => (p.type === null ? [i] : []));
 
 // A contract of these parameters that says nothing.
 export const blankContract = (name, line, params, result) => ({
-  name, line, params, result, requires: [], ensures: [{ is: { t: "prop", v: true } }], text: [], requiresText: [], paramsText: "",
+  name, line, params, result, requires: [], ensures: [{ is: { t: "prop", v: true } }], text: [], requiresText: [], paramsText: "", hidden: [],
 });
 
 // `x.now` as the name that it is, for a parameter `x: &T`.
@@ -98,7 +106,7 @@ export function readContract(decl, line, specs) {
   if (!ensures.length) return null;
   const contract = {
     name: decl.name, line, params, result, requires, ensures,
-    text: ensuresText(decl), requiresText: requiresText(decl), paramsText: decl.params,
+    text: ensuresText(decl), requiresText: requiresText(decl), paramsText: decl.params, hidden: hiddenOf(decl),
   };
   // An unknown name or a type error shows on any input, but for an `Option` or a
   // list, only on one that holds a value.
@@ -253,7 +261,11 @@ export function areAll(claims, scope) {
 }
 
 export const show = (value) => String(value.v);
-export const callOf = (contract, inputs) => `${contract.name}(${inputs.map(show).join(", ")})`;
+export function callOf(contract, inputs) {
+  const args = inputs.map(show);
+  for (const at of contract.hidden) args.splice(at, 0, "_");
+  return `${contract.name}(${args.join(", ")})`;
+}
 
 // The order of `Value` in Rust: `None`, numbers, booleans, `Some` and lists.
 export function compareValues(a, b) {

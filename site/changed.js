@@ -6,7 +6,7 @@ import { splitTopLevelCommas, trim } from "./engine.js";
 import { NOTHING, bool, evaluate, isPlainName, list, num, parse, some } from "./eval.js";
 import {
   areAll, blankContract, callOf, compareValues, constantsOf, ensuresText, full, inputsOf, isPlainType, least, listOf, pinnedTo,
-  readParams, readType, resultsOf, scopeOf, show, withParams,
+  hiddenOf, readParams, readType, resultsOf, scopeOf, show, withParams,
 } from "./passes.js";
 import { citesOwn, expand } from "./specs.js";
 
@@ -131,9 +131,9 @@ export function readChanged(decl, line, specs, outs) {
     const inner = idx === -1 ? null : behindMut(p.slice(idx + 1));
     return inner === null ? p : `${p.slice(0, idx)}: &${inner}`;
   }).join(", ");
-  const params = readParams({ params: plain });
+  const params = readParams({ ...decl, params: plain });
   if (!params) return null;
-  const base = { ...blankContract(decl.name, line, params, typed[0].type), ensures: [] };
+  const base = { ...blankContract(decl.name, line, params, typed[0].type), ensures: [], hidden: hiddenOf({ ...decl, params: plain }) };
   for (const { keyword, io, body } of decl.clauses) {
     if (!io && (keyword === "ensures" || keyword === "requires")) {
       let expr = parse(body);

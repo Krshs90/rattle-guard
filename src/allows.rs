@@ -52,7 +52,8 @@ impl Asked {
             let (name, inputs) = call.trim().strip_suffix(')')?.split_once('(')?;
             let inputs: Option<Vec<Value>> = split_top_level_commas(inputs)
                 .into_iter()
-                .filter(|t| !t.trim().is_empty())
+                // `_` is an argument that the contract doesn't speak of.
+                .filter(|t| !matches!(t.trim(), "" | "_"))
                 .map(value)
                 .collect();
             Some(Asked {
