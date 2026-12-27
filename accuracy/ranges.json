@@ -2,6 +2,10 @@
  "seed": "audit-ranges-1",
  "draws": 20000,
  "interval": "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners",
+ "quantiles": "no interpolation: of the 20,000 sorted shares, number 501 and number 19,500, counted from 1",
+ "draw": "for each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided",
+ "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]",
+ "rounding": "percent, to one decimal place. --check compares that and not the floats",
  "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text",
  "python": "CPython 3.13.18",
  "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8",
@@ -22,6 +26,21 @@
    "by_owner": [
     14.8,
     66.7
+   ],
+   "owners_in_order": [
+    ["adamm285-dev", 2, 2],
+    ["brianegge", 2, 2],
+    ["by77er", 2, 6],
+    ["chigwell", 1, 2],
+    ["devmodee", 0, 1],
+    ["jtrefry", 0, 8],
+    ["machatter1", 0, 1],
+    ["martinshane", 1, 5],
+    ["muncleuscles", 0, 1],
+    ["ozayyyy", 0, 3],
+    ["praxisgrove", 5, 5],
+    ["ronncc", 1, 1],
+    ["spenservalerga", 0, 1]
    ],
    "by_owner_with_100_other_seeds": {
     "low_end": [
@@ -51,6 +70,15 @@
     84.2,
     100.0
    ],
+   "owners_in_order": [
+    ["anondymous", 1, 1],
+    ["backendcat", 4, 5],
+    ["dhkswo", 1, 1],
+    ["nhdurrant", 1, 1],
+    ["sideofmydesk", 1, 1],
+    ["yoouc1", 1, 1],
+    ["youngescapist", 1, 1]
+   ],
    "by_owner_with_100_other_seeds": {
     "low_end": [
      84.2,
@@ -78,6 +106,24 @@
    "by_owner": [
     23.5,
     70.4
+   ],
+   "owners_in_order": [
+    ["alt-research", 1, 2],
+    ["brianbland", 1, 1],
+    ["gersh", 1, 1],
+    ["hoxxveny", 2, 3],
+    ["jedipunkz", 1, 1],
+    ["mahamsultana", 0, 3],
+    ["maokami", 0, 3],
+    ["nianjiuzst", 1, 1],
+    ["pingdotgg", 1, 3],
+    ["rattle-foundation", 0, 1],
+    ["rattle-stack", 0, 1],
+    ["shogochiai", 2, 2],
+    ["skyboardsoftware", 0, 1],
+    ["suarezpm", 0, 1],
+    ["weklund", 0, 2],
+    ["zdgsd", 4, 4]
    ],
    "by_owner_with_100_other_seeds": {
     "low_end": [
@@ -107,6 +153,19 @@
     18.2,
     78.6
    ],
+   "owners_in_order": [
+    ["05yuki", 2, 2],
+    ["danmcleran", 0, 1],
+    ["davidlbowman", 0, 1],
+    ["jsl", 0, 1],
+    ["mereithhh", 1, 1],
+    ["mohamedshembesh0-star", 0, 1],
+    ["mpyw-yattemita", 1, 1],
+    ["offlineartisan", 0, 1],
+    ["qcaine13", 1, 1],
+    ["tmrtmrtmrtmr", 0, 1],
+    ["vaibhavmule", 1, 1]
+   ],
    "by_owner_with_100_other_seeds": {
     "low_end": [
      18.2,
@@ -134,6 +193,25 @@
    "by_owner": [
     54.2,
     95.8
+   ],
+   "owners_in_order": [
+    ["05yuki", 2, 2],
+    ["alt-research", 1, 2],
+    ["brianbland", 1, 1],
+    ["gersh", 1, 1],
+    ["hoxxveny", 2, 2],
+    ["jedipunkz", 1, 1],
+    ["mahamsultana", 0, 2],
+    ["mereithhh", 1, 1],
+    ["mpyw-yattemita", 1, 1],
+    ["nianjiuzst", 1, 1],
+    ["pingdotgg", 1, 1],
+    ["qcaine13", 1, 1],
+    ["shogochiai", 2, 2],
+    ["suarezpm", 0, 1],
+    ["vaibhavmule", 1, 1],
+    ["weklund", 0, 2],
+    ["zdgsd", 4, 4]
    ],
    "by_owner_with_100_other_seeds": {
     "low_end": [

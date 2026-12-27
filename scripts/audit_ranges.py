@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SEED, DRAWS, OTHERS = "audit-ranges-1", 20_000, 100
 INTERVAL = "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners"
+QUANTILES = f"no interpolation: of the {DRAWS:,} sorted shares, number {int(DRAWS * 0.025) + 1:,} and number {int(DRAWS * 0.975):,}, counted from 1"
+DRAW = "for each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided"
 RECORD = ROOT / "accuracy/ranges.json"
 ROW = r"^\| *\d+ \|(?: (First|Second) \|)?(?: (Yes|No) \|)? RG\d+ \| ([\w.-]+)/[^|]*\| (True|False|Undecidable)"
 
@@ -74,10 +76,13 @@ def tables() -> dict[str, tuple[str, list[tuple[str, bool]]]]:
 
 def work_out(rows: str, calls: list[tuple[str, bool]]) -> tuple[dict, list[tuple[int, int]]]:
     k, n = sum(c for _, c in calls), len(calls)
-    parts = [(sum(c for o, c in calls if o == owner), sum(o == owner for o, _ in calls)) for owner in sorted({o for o, _ in calls})]
+    names = sorted({o for o, _ in calls})
+    parts = [(sum(c for o, c in calls if o == owner), sum(o == owner for o, _ in calls)) for owner in names]
     in_percent = lambda r: [round(x * 100, 1) for x in r]  # noqa: E731
     return {"right": k, "decided_findings": n, "owners": len(parts), "rows_sha256": hashlib.sha256(rows.encode()).hexdigest(),
-            "by_finding_wilson": in_percent(wilson(k, n)), "by_finding_exact": in_percent(exact(k, n)), "by_owner": in_percent(bootstrap(parts, SEED))}, parts
+            "by_finding_wilson": in_percent(wilson(k, n)), "by_finding_exact": in_percent(exact(k, n)), "by_owner": in_percent(bootstrap(parts, SEED)),
+            # Another order gives other draws.
+            "owners_in_order": [[owner, *part] for owner, part in zip(names, parts)]}, parts
 
 
 def main() -> None:
@@ -87,10 +92,10 @@ def main() -> None:
         for row, parts in found.values():
             ends = [bootstrap(parts, f"other-{i}") for i in range(OTHERS)]
             row["by_owner_with_100_other_seeds"] = {what: [round(min(e[i] for e in ends) * 100, 1), round(max(e[i] for e in ends) * 100, 1)] for i, what in enumerate(("low_end", "high_end"))}
-        known = {"seed": SEED, "draws": DRAWS, "interval": INTERVAL, "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
+        known = {"seed": SEED, "draws": DRAWS, "interval": INTERVAL, "quantiles": QUANTILES, "draw": DRAW, "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]", "rounding": "percent, to one decimal place. --check compares that and not the floats", "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
                  "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8", "audits": {name: row for name, (row, _) in found.items()}}
         RECORD.write_text(json.dumps(known, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or (known.get("seed"), known.get("draws"), known.get("interval")) != (SEED, DRAWS, INTERVAL)
+    bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or [known.get(key) for key in ("seed", "draws", "interval", "quantiles", "draw")] != [SEED, DRAWS, INTERVAL, QUANTILES, DRAW]
     if "--check" in sys.argv and bad:
         sys.exit(f"these aren't as recorded in accuracy/ranges.json, on {platform.python_implementation()} {platform.python_version()}: {bad}")
     print(f"seed {SEED!r}, {DRAWS:,} draws, {platform.python_implementation()} {platform.python_version()}")
