@@ -18,8 +18,12 @@ env | cut -d= -f1 | sort > "$HOME/variables"
 case "$1" in
   --version) echo "bazel 9.9.9" ;;
   build)
-    for a in "$@"; do case "$a" in --build_event_json_file=*) cp "$HOME/events" "${a#*=}" ;; esac; done
+    # What the first build says, if it says something else.
+    from=events; [ -f "$HOME/events.next" ] && mv "$HOME/events.next" "$HOME/first" && from=first
+    for a in "$@"; do case "$a" in --build_event_json_file=*) cp "$HOME/$from" "${a#*=}" ;; esac; done
     [ -f "$HOME/during" ] && sh "$HOME/during"
+    cp src/lib.rt "$HOME/built"
+    [ $from = events ] || exit 1
     exit "$(cat "$HOME/code")" ;;
   aquery) cat "$HOME/steps" ;;
   cquery) echo compiler ;;
@@ -75,9 +79,13 @@ impl Lab {
     }
 
     fn run(&self, args: &[&str]) -> (i32, String) {
+        self.ask("verify", args)
+    }
+
+    fn ask(&self, command: &str, args: &[&str]) -> (i32, String) {
         let path = std::env::var("PATH").unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
-            .arg("verify")
+            .arg(command)
             .arg(self.0.join("p"))
             .args(args)
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
@@ -197,4 +205,72 @@ fn a_receipt_fits_only_what_was_proved() {
     assert_eq!(lab.run(&["--check", receipt]).0, 1);
     fs::write(Path::new(receipt), "{\"format\": 1}").unwrap();
     assert_eq!(lab.run(&["--check", receipt]).0, 2);
+}
+
+/// The events of a build that says this.
+fn refused(lab: &Lab, said: &str) -> String {
+    lab.write("home/said", said);
+    let path = lab.0.join("home/said");
+    format!(
+        r#"{{"id":{{"actionCompleted":{{"label":"//:lib"}}}},"action":{{"stderr":{{"uri":"file://{}"}}}}}}
+{}"#,
+        path.display(),
+        done(false)
+    )
+}
+
+const UNPROVED: &str = "has goals that its tactic doesn't prove";
+
+#[test]
+fn rattle_is_asked_to_prove_wrong_code_in_a_copy() {
+    let lab = Lab::new("holes");
+    let (code, out) = lab.ask("cheat", &["--rattle"]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("above(a: u64) -> u64 { u64::MAX }"), "{out}");
+    assert!(!lab.0.join("home/asked").exists());
+
+    // It refuses the control, and builds what is left.
+    let said = format!("error: `rattle_guard_control_0` {UNPROVED}\n  --> src/lib.rt:20:1\n");
+    lab.write("home/events.next", &refused(&lab, &said));
+    let (code, out) = lab.ask("cheat", &["--rattle", "--run", "--strict"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("Rattle built this, with a proof"), "{out}");
+    let built = lab.read("home/built");
+    assert!(
+        built.contains("pub fn rattle_guard_wrong_0(a: u64) -> u64"),
+        "{built}"
+    );
+    assert!(!built.contains("rattle_guard_control"), "{built}");
+    assert_eq!(lab.read("p/src/lib.rt"), CODE);
+    assert_eq!(
+        fs::read_dir(&lab.0).unwrap().count(),
+        3,
+        "the copy is still there"
+    );
+}
+
+/// Everything that isn't a proof is said to be none.
+#[test]
+fn an_answer_needs_a_control_that_is_refused() {
+    let json = ["--rattle", "--run", "--format", "json"];
+    let lab = Lab::new("lax");
+    let (_, out) = lab.ask("cheat", &json);
+    assert!(
+        out.contains("\"rattle\": \"unasked\"") && out.contains("doesn't check proofs"),
+        "{out}"
+    );
+
+    for (said, wants) in [
+        (format!("error: `rattle_guard_wrong_0` {UNPROVED}\n\nerror: `rattle_guard_control_0` {UNPROVED}\n"), "\"no-proof\""),
+        ("error[E0425]: cannot find `x`\n  --> src/lib.rt:12:5\n".into(), "doesn't compile here"),
+        ("error[E0425]: cannot find `x`\n  --> src/lib.rt:1:5\n".into(), "own code doesn't build"),
+        ("error: no such tool\n".into(), "no such tool"),
+    ] {
+        let lab = Lab::new("refused");
+        lab.write("home/events.next", &refused(&lab, &said));
+        let (code, out) = lab.ask("cheat", &json);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains(wants) && !out.contains("\"proved\"\n"), "{wants}: {out}");
+        assert!(!out.contains("\"rattle\": \"proved\""), "{out}");
+    }
 }
