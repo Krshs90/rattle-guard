@@ -3,7 +3,7 @@
 
     python3 scripts/attacks.py                         # what rattle-guard says about each
     python3 scripts/attacks.py --write FOLDER          # a project for each, to run your own tool on
-    python3 scripts/attacks.py --rattle [-- OPTIONS]   # have Rattle try to prove all of them (needs Bazel)
+    python3 scripts/attacks.py --rattle --commit WHICH [-- OPTIONS]   # have Rattle try to prove all of them (needs Bazel)
     python3 scripts/attacks.py --check                 # fail if docs/attacks.md is out of date
 
 `accuracy/attacks.json` has three lists. `attacks` are wrong code with a contract that lets it through. `builds` are projects
@@ -181,8 +181,8 @@ We made the rules with these in hand, so this doesn't show how well they do on t
 Rattle ran at commit `{said['rattle'][:9]}` on {said['date']}{said['how']}. [One file](../accuracy/attacks.json) has the code of each, and [another](../accuracy/attacks-rattle.json) what Rattle said. To try it yourself:
 
 ```sh
-python3 scripts/attacks.py --write attacks     # a project for each
-python3 scripts/attacks.py --rattle            # have Rattle go through all of them again
+python3 scripts/attacks.py --write attacks             # a project for each
+python3 scripts/attacks.py --rattle --commit WHICH   # have Rattle try all of them again
 ```
 
 ## What we couldn't get Rattle to prove

@@ -14,8 +14,8 @@ We made the rules with these in hand, so this doesn't show how well they do on t
 Rattle ran at commit `3237c1496` on 2026-12-27, with AnTT built from the same commit by cargo. [One file](../accuracy/attacks.json) has the code of each, and [another](../accuracy/attacks-rattle.json) what Rattle said. To try it yourself:
 
 ```sh
-python3 scripts/attacks.py --write attacks     # a project for each
-python3 scripts/attacks.py --rattle            # have Rattle go through all of them again
+python3 scripts/attacks.py --write attacks             # a project for each
+python3 scripts/attacks.py --rattle --commit WHICH   # have Rattle try all of them again
 ```
 
 ## What we couldn't get Rattle to prove
