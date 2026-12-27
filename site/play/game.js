@@ -1,30 +1,16 @@
 // "Fool the proof": a fox brings answers to a golem that takes every contract
 // at its word. What passes is decided by the engine that reads real projects.
-import { COLORS as C, FOX, SPRITES, draw, plate, widthOf, write } from "./art.js";
-import { atTheGate, callText, tryAnswer, tryContract } from "./judge.js";
+import { COLORS as C, widthOf } from "./art.js";
+import { Golem } from "./golem.js";
+import { atTheGate, tryAnswer, tryContract } from "./judge.js";
 import { LEVELS } from "./levels.js";
+import { FLOOR, THEMES, paintRoom, wayIn } from "./places.js";
 import { HIGH, ROOMS, WIDE, isSolid } from "./rooms.js";
 import { play } from "./sound.js";
+import { HEARTS, Stage, WIDTH, calm, near } from "./stage.js";
 
-export const WIDTH = 256;
-export const HEIGHT = 208;
-const FLOOR = HIGH * 16;
-const HEARTS = 4;
-const calm = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-
-// Each place has its own light and colors: floor, floor's lines, wall, wall's top, wall's lines, and the dark.
-const THEMES = {
-  garden: { floor: "#2f5d50", dot: "#3b7461", line: "#27503f", wall: "#24413c", top: "#4f8f74", edge: "#16292b", night: "8,20,32", water: ["#1f5a78", "#3b8db0"] },
-  archive: { floor: "#6a4636", dot: "#7b5440", line: "#573729", wall: "#3a2529", top: "#8d5b3f", edge: "#201519", night: "20,10,18", water: ["#30304f", "#4d4d78"] },
-  foundry: { floor: "#4a3b45", dot: "#574753", line: "#3b2f39", wall: "#2c2230", top: "#8a4a3a", edge: "#171019", night: "24,6,8", water: ["#c0451f", "#ffab40"] },
-  vault: { floor: "#36476e", dot: "#445884", line: "#2c3a5c", wall: "#222c4c", top: "#7f95c4", edge: "#121831", night: "6,8,28", water: ["#1f5a78", "#3b8db0"] },
-};
-
-const noise = (x, y, n = 0) => {
-  const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7) * 43758.5453;
-  return v - Math.floor(v);
-};
-const near = (a, b, far) => Math.hypot(a.x - b.x, a.y - b.y) < far;
+export { HEIGHT, WIDTH, clockText } from "./stage.js";
+const WALK = 84;
 
 // What the golem says, broken between words. There is room for two lines.
 export function linesOf(text) {
@@ -37,99 +23,40 @@ export function linesOf(text) {
   return lines;
 }
 
-function layer(width, height) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
-}
-
-function paintRoom(room) {
-  const theme = THEMES[room.theme];
-  const canvas = layer(WIDTH, FLOOR);
-  const ctx = canvas.getContext("2d");
-  const box = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-  const at = (x, y) => room.map[y]?.[x] ?? "#";
-  for (let y = 0; y < HIGH; y += 1) {
-    for (let x = 0; x < WIDE; x += 1) {
-      const [px, py] = [x * 16, y * 16];
-      const kind = at(x, y);
-      box(theme.floor, px, py, 16, 16);
-      if (room.theme === "archive") {
-        // Boards, each with its own end.
-        for (let i = 0; i < 4; i += 1) {
-          box(theme.line, px, py + i * 4 + 3, 16, 1);
-          if (noise(x, y, i) > 0.6) box(theme.line, px + Math.floor(noise(y, x, i) * 15), py + i * 4, 1, 3);
-        }
-      } else if (room.theme === "garden") {
-        for (let i = 0; i < 5; i += 1) {
-          const [gx, gy] = [Math.floor(noise(x, y, i) * 14), Math.floor(noise(y, x, i + 9) * 13)];
-          box(i % 2 ? theme.dot : theme.line, px + gx, py + gy, 1, 2);
-          box(i % 2 ? theme.dot : theme.line, px + gx + 2, py + gy + 1, 1, 1);
-        }
-        if (kind === "." && noise(x, y, 40) > 0.9) {
-          box(noise(x, y, 41) > 0.5 ? "#f4d9e0" : "#ffd34d", px + 6, py + 6, 3, 3);
-          box(C.Y, px + 7, py + 7, 1, 1);
-        }
-      } else {
-        box(theme.line, px, py + 15, 16, 1);
-        box(theme.line, px + (y % 2 && room.theme === "foundry" ? 7 : 15), py, 1, 16);
-        box(theme.dot, px, py, 15, 1);
-        if (noise(x, y) > 0.8) box(theme.line, px + 4, py + 6, 5, 1);
-      }
-      if (kind === "~") {
-        box(theme.water[0], px, py, 16, 16);
-        if (at(x, y - 1) !== "~") box(theme.edge, px, py, 16, 3);
-      }
-      if (kind === "^") {
-        box(theme.line, px + 1, py + 1, 14, 14);
-        for (const [sx, sy] of [[3, 4], [10, 4], [3, 11], [10, 11]]) box(theme.edge, px + sx, py + sy, 3, 2);
-      }
-      if (kind === "#") {
-        const front = at(x, y + 1) !== "#" && y < HIGH - 1;
-        box(front ? theme.wall : theme.edge, px, py, 16, 16);
-        if (front && room.theme === "archive") {
-          // Shelves.
-          box("#1b1116", px, py + 2, 16, 13);
-          let bx = px + 1;
-          for (let i = 0; bx < px + 14; i += 1) {
-            const w = 2 + Math.floor(noise(x, i, 3) * 2);
-            const h = 8 + Math.floor(noise(x, i, 7) * 4);
-            box(["#a92c4c", "#1d7fc4", "#d9962b", "#23925d", "#c9c4d4", "#7b5440"][Math.floor(noise(x, i, 5) * 6)], bx, py + 14 - h, w, h);
-            bx += w + (noise(i, x, 8) > 0.8 ? 2 : 0);
-          }
-          box(theme.top, px, py + 14, 16, 2);
-          box(theme.top, px, py, 16, 2);
-        } else if (front) {
-          for (let i = 0; i < 3; i += 1) {
-            box(theme.edge, px, py + i * 5 + 4, 16, 1);
-            box(theme.edge, px + ((i + x) % 2 ? 4 : 11), py + i * 5, 1, 4);
-          }
-          if (room.theme === "garden") for (let i = 0; i < 6; i += 1) box(i % 2 ? theme.top : "#2f6b52", px + Math.floor(noise(x, i) * 14), py + Math.floor(noise(i, x) * 8), 2, 3);
-        } else {
-          box(theme.wall, px + 1, py + 1, 14, 14);
-          if (noise(x, y, 2) > 0.5) box(theme.edge, px + 4, py + 6, 8, 1);
-        }
-        if (y === HIGH - 1) box(theme.top, px, py, 16, 2);
-        if (x === 0 && at(1, y) !== "#") box(theme.top, px + 14, py, 2, 16);
-        if (x === WIDE - 1 && at(WIDE - 2, y) !== "#") box(theme.top, px, py, 2, 16);
-      } else if (at(x, y - 1) === "#") {
-        ctx.fillStyle = "rgba(0,0,0,.28)";
-        ctx.fillRect(px, py, 16, 5);
-      }
+// Walks a thing along its way, and says how far it came. It stops on each corner, and never past one.
+function stride(thing, path, far) {
+  let left = far;
+  while (path.length && left > 0) {
+    const next = path[0];
+    const [dx, dy] = [next.x - thing.x, next.y - thing.y];
+    const gap = Math.hypot(dx, dy);
+    if (gap > 0.01) turn(thing, dx, dy);
+    if (gap <= left) {
+      [thing.x, thing.y] = [next.x, next.y];
+      path.shift();
+      left -= gap;
+    } else {
+      thing.x += dx / gap * left;
+      thing.y += dy / gap * left;
+      left = 0;
     }
   }
-  return canvas;
+  thing.step = (thing.step + (far - left) / 8) % 4;
+  return far - left;
 }
 
-export class Game {
+// Which side it shows. On a diagonal it keeps the one that it had, so that it doesn't flicker.
+function turn(thing, dx, dy) {
+  const [wide, high] = [Math.abs(dx), Math.abs(dy)];
+  const isSide = thing.face === "side" ? wide > high * 0.7 : wide > high * 1.4;
+  if (isSide) [thing.face, thing.flip] = ["side", dx < 0];
+  else thing.face = dy < 0 ? "up" : "down";
+}
+
+export class Game extends Stage {
   // `tell` gets what changed: { room }, { says, state }, { held }, { won } or { end }.
   constructor(canvas, tell) {
-    this.canvas = canvas;
-    canvas.width = WIDTH;
-    canvas.height = HEIGHT;
-    this.ctx = canvas.getContext("2d");
-    this.dark = layer(WIDTH, FLOOR);
+    super(canvas);
     this.tell = tell;
     this.keys = new Set();
     this.time = 0;
@@ -141,6 +68,14 @@ export class Game {
     this.enter(0, true);
   }
 
+  at(x, y) {
+    return this.tiles[y]?.[x] ?? "#";
+  }
+
+  emptyList() {
+    return { value: "[]", list: [], n: 0, isTablet: true, from: null, at: { x: this.fox.x, y: this.fox.y }, moved: 1 };
+  }
+
   // `which` is a number, or a room that a player made.
   enter(which, quiet = false) {
     this.own = typeof which === "object" ? which : null;
@@ -148,21 +83,36 @@ export class Game {
     this.index = index;
     this.level = this.own?.level ?? LEVELS[index];
     this.room = this.own?.room ?? ROOMS[index];
-    const things = { crystals: [], coins: [], beasts: [], eyes: [] };
+    const things = { crystals: [], coins: [], beasts: [], eyes: [], crates: [], bells: [], mice: [] };
+    this.tiles = this.room.map.map((row) => [...row]);
     this.room.map.forEach((row, y) => [...row].forEach((c, x) => {
       const spot = { x: x * 16 + 8, y: y * 16 + 8 };
-      if (c === "@") this.fox = { x: x * 16 + 8, y: y * 16 + 8, face: "up", flip: false, step: 0, safe: 1, dash: 0, rest: 0, swing: 0, hold: null, push: { x: 0, y: 0 } };
+      if (c === "@") this.fox = { x: x * 16 + 8, y: y * 16 + 8, face: "up", flip: false, step: 0, vx: 0, vy: 0, still: 0, safe: 1, dash: 0, rest: 0, swing: 0, leaning: 0, safeAt: null, hold: null, push: { x: 0, y: 0 } };
       if (/[A-D]/.test(c)) {
         const n = c.charCodeAt(0) - 65;
         things.crystals.push({ ...spot, n, value: (this.room.values ?? this.room.tablets)[n], isHere: true, isTablet: !this.room.values });
+        if (this.room.runners) {
+          // A mouse has it, and there's no stand.
+          const crystal = things.crystals.at(-1);
+          Object.assign(crystal, { isHere: false, isLoose: true });
+          this.tiles[y][x] = ".";
+          things.mice.push({ ...spot, to: spot, crystal, face: "side", flip: n % 2 === 1, step: 0, stun: 0 });
+        }
       }
+      if (c === "c") {
+        things.crates.push({ ...spot, tx: x, ty: y });
+        this.tiles[y][x] = ".";
+      }
+      if (c === "m" || c === "q") things.bells.push({ ...spot, by: c === "m" ? -1 : 1, rings: 0 });
       if (c === "o") things.coins.push({ ...spot, isHere: true });
       if (c === "b" || c === "v") things.beasts.push({ ...spot, kind: c, way: 1, stun: 0 });
       if (c === "s") things.beasts.push({ ...spot, kind: "s", stun: 1.5, home: spot });
       if (c === "e") things.eyes.push({ ...spot, wait: 2 + things.eyes.length });
     }));
     things.crystals.sort((a, b) => a.n - b.n);
-    Object.assign(this, things, { hearts: HEARTS, shots: [], walkers: [], path: null, goal: null, isOpen: false, stamp: 0, wait: 0, floats: [], bits: [], hinted: false, stone: { lean: 0, sad: index >= 7 && index <= 9 } });
+    Object.assign(this, things, { hearts: HEARTS, shots: [], walkers: [], path: null, goal: null, isOpen: false, door: 0, stamp: 0, wait: 0, floats: [], bits: [], ghosts: [], given: null, chase: null, gate: 0, isLeaping: false, dice: 1, clock: 0, trail: [], isTyped: false, mark: null, hinted: false, golem: new Golem(!this.own && index >= 7 && index <= 9 ? "sad" : "calm") });
+    this.side = this.sideOf();
+    if (this.room.list) this.fox.hold = this.emptyList();
     if (this.own) this.backdrop = paintRoom(this.room);
     else {
       if (!this.backdrops.has(index)) this.backdrops.set(index, paintRoom(this.room));
@@ -170,20 +120,40 @@ export class Game {
     }
     this.iris = 0;
     if (!quiet) {
-      this.mode = "walk";
+      this.arrive();
       this.speak(this.room.says);
       this.tell({ room: index, own: this.own });
     }
   }
 
-  // Shows a room to somebody who is making it. `spot` is the tile to mark.
-  edit(own, spot) {
+  // The fox comes in through the door below, if there is one.
+  arrive() {
+    const { fox } = this;
+    this.mode = "walk";
+    if (wayIn(this.room) === null || calm?.matches) return;
+    this.mode = "arrive";
+    this.path = [{ x: fox.x, y: fox.y }];
+    fox.y = FLOOR + 6;
+  }
+
+  // Where the golem goes when its door is open: to the side where it's in nobody's way.
+  sideOf() {
+    const at = (x, y) => this.room.map[y][x];
+    const cost = (side) => {
+      const tiles = [1, 2].flatMap((y) => (side > 0 ? [9, 10] : [5, 6]).map((x) => at(x, y)));
+      return tiles.filter((c) => c !== ".").length * 2 + (tiles.some((c) => /[oA-D]/.test(c)) ? 9 : 0) + (isSolid(at(side > 0 ? 6 : 9, 3)) && isSolid(at(side > 0 ? 6 : 9, 2)) ? 20 : 0);
+    };
+    return cost(1) <= cost(-1) ? 1 : -1;
+  }
+
+  // Shows a room to somebody who is making it. `spot` is the tile to mark while they paint.
+  edit(own, spot, isPainting = true) {
     this.enter(own, true);
-    Object.assign(this, { mode: "edit", iris: 1, words: { lines: linesOf(own.room.says), shown: Infinity, all: 0 }, spot });
+    Object.assign(this, { mode: "edit", isPainting, iris: 1, words: { lines: linesOf(own.room.says), shown: Infinity, all: 0 }, spot });
   }
 
   speak(text) {
-    this.words = { lines: linesOf(text), shown: 0, all: text.length };
+    this.words = { lines: linesOf(text), shown: this.isFast ? text.length : 0, all: text.length };
   }
 
   start(index) {
@@ -192,8 +162,12 @@ export class Game {
   }
 
   blockedAt(x, y) {
-    const c = this.room.map[Math.floor(y / 16)]?.[Math.floor(x / 16)] ?? "#";
-    if (c === "#" && this.isOpen && y < 16 && x > 112 && x < 144) return false;
+    const [tx, ty] = [Math.floor(x / 16), Math.floor(y / 16)];
+    const c = this.at(tx, ty);
+    if (this.crates.some((box) => box.tx === tx && box.ty === ty)) return true;
+    if (c === "g" && this.gate > 0.5) return false;
+    if (c === "~" && this.isLeaping) return false;
+    if (c === "#" && this.isOpen && y < 16 && x > 114 && x < 142) return false;
     if (c === "G" && this.isOpen) return false;
     return isSolid(c);
   }
@@ -202,15 +176,144 @@ export class Game {
     return ![[x - w, y - up], [x + w, y - up], [x - w, y + down], [x + w, y + down]].some(([a, b]) => this.blockedAt(a, b));
   }
 
+  // Moves by itself around a corner that it only just touches.
   move(thing, dx, dy) {
-    if (this.isFree(thing.x + dx, thing.y)) thing.x += dx;
-    if (this.isFree(thing.x, thing.y + dy)) thing.y += dy;
+    const slip = (axis, by) => {
+      const across = axis === "x" ? "y" : "x";
+      const free = (n, m) => (axis === "x" ? this.isFree(thing.x + n, thing.y + m) : this.isFree(thing.x + m, thing.y + n));
+      if (free(by, 0)) {
+        thing[axis] += by;
+        return;
+      }
+      if (thing === this.fox && this.lean(axis, Math.sign(by))) return;
+      if ((axis === "x" ? dy : dx) !== 0) return;
+      for (let m = 1; m <= 7; m += 1) {
+        for (const way of [m, -m]) {
+          if (!free(by, way) || !free(0, Math.sign(way))) continue;
+          thing[across] += Math.sign(way) * Math.min(Math.abs(by), m);
+          return;
+        }
+      }
+    };
+    if (dx) slip("x", dx);
+    if (dy) slip("y", dy);
+  }
+
+  // Against a crate for a moment, and it moves.
+  lean(axis, way) {
+    const { fox } = this;
+    const [dx, dy] = axis === "x" ? [way, 0] : [0, way];
+    const box = this.crates.find((c) => (axis === "x" ? Math.abs(c.y - fox.y - 1) < 9 && Math.abs(c.x - fox.x - dx * 13) < 5 : Math.abs(c.x - fox.x) < 9 && Math.abs(c.y - fox.y - dy * 14) < 5));
+    if (!box) return false;
+    fox.leaning += 1;
+    if (fox.leaning > 7) this.shove(box, dx, dy);
+    return true;
+  }
+
+  // Moves a crate by one tile, if there is room. In water it stays, and makes a bridge.
+  shove(box, dx, dy) {
+    this.fox.leaning = 0;
+    if (box.path?.length) return;
+    const [x, y] = [box.tx + dx, box.ty + dy];
+    const spot = { x: x * 16 + 8, y: y * 16 + 8 };
+    const isTaken = this.crates.some((c) => c.tx === x && c.ty === y) || [...this.beasts, ...this.mice, ...this.coins.filter((c) => c.isHere), ...this.crystals.filter((c) => c.isLoose && c.isHere)].some((b) => near(b, spot, 13));
+    if (isTaken || !".p~".includes(this.at(x, y))) {
+      play("drop");
+      return;
+    }
+    Object.assign(box, { tx: x, ty: y, path: [spot], step: 0 });
+    play("push");
+    this.puff(box.x - dx * 6, box.y + 6, 3, THEMES[this.room.theme].dot);
+  }
+
+  // Crates slide, plates go down, and gates open while each plate is held.
+  machines(dt) {
+    for (const box of this.crates) {
+      if (!box.path?.length) continue;
+      stride(box, box.path, 100 * dt);
+      if (box.path.length || this.at(box.tx, box.ty) !== "~") continue;
+      this.tiles[box.ty][box.tx] = "=";
+      box.isGone = true;
+      this.puff(box.x, box.y, 14, THEMES[this.room.theme].water[1]);
+      play("splash");
+    }
+    this.crates = this.crates.filter((c) => !c.isGone);
+    for (const bell of this.bells) bell.rings = Math.max(0, bell.rings - dt);
+    const plates = this.tiles.flatMap((row, y) => row.flatMap((c, x) => (c === "p" ? [{ x: x * 16 + 8, y: y * 16 + 8 }] : [])));
+    if (!plates.length) return;
+    const isHeld = plates.every((p) => near(p, this.fox, 9) || this.crates.some((c) => near(c, p, 6)));
+    const isUnder = this.at(Math.floor(this.fox.x / 16), Math.floor(this.fox.y / 16)) === "g";
+    if (isHeld !== this.wasHeld) play(isHeld ? "gate" : "drop");
+    this.wasHeld = isHeld;
+    this.gate = isHeld || isUnder ? Math.min(1, this.gate + dt * 4) : Math.max(0, this.gate - dt * 4);
+  }
+
+  // A mouse runs from tile to tile, and away from the fox.
+  run(mouse, dt) {
+    const { fox } = this;
+    mouse.stun = Math.max(0, mouse.stun - dt);
+    if (mouse.stun > 0 || this.mode === "fall") return;
+    const isScared = near(mouse, fox, 52) && mouse.crystal;
+    const path = [mouse.to];
+    stride(mouse, path, (isScared ? 66 : 38) * dt);
+    if (path.length) return;
+    const [x, y] = [Math.floor(mouse.x / 16), Math.floor(mouse.y / 16)];
+    const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ dx, dy, x: (x + dx) * 16 + 8, y: (y + dy) * 16 + 8 }))
+      .filter((w) => ".o".includes(this.at(x + w.dx, y + w.dy)) && y + w.dy > 1 && !this.crates.some((c) => c.tx === x + w.dx && c.ty === y + w.dy) && !this.mice.some((m) => m !== mouse && near(m.to, w, 4)));
+    if (!ways.length) return;
+    this.dice = (this.dice * 48271) % 2147483647;
+    const far = (w) => Math.hypot(w.x - fox.x, w.y - fox.y);
+    const on = ways.filter((w) => !(mouse.way && w.dx === -mouse.way.dx && w.dy === -mouse.way.dy));
+    const next = isScared ? ways.sort((a, b) => far(b) - far(a))[0] : (on.length ? on : ways)[this.dice % (on.length || ways.length)];
+    mouse.way = next;
+    mouse.to = { x: next.x, y: next.y };
+  }
+
+  // It drops what it had, on a tile where nothing else lies.
+  drop(mouse) {
+    const { crystal } = mouse;
+    mouse.stun = 2.2;
+    if (!crystal) return;
+    mouse.crystal = null;
+    const spots = this.tiles.flatMap((row, y) => row.flatMap((c, x) => (c === "." && y > 1 ? [{ x: x * 16 + 8, y: y * 16 + 8 }] : [])))
+      .filter((s) => !this.crystals.some((c) => c.isLoose && c.isHere && near(c, s, 20)))
+      .sort((a, b) => Math.hypot(a.x - mouse.x, a.y - mouse.y) - Math.hypot(b.x - mouse.x, b.y - mouse.y));
+    const [spot] = spots;
+    Object.assign(crystal, spot);
+    this.putBack(crystal, { x: mouse.x, y: mouse.y - 8 });
+  }
+
+  // Whether it can walk straight from one spot to another.
+  isClear(a, b, avoid) {
+    const far = Math.hypot(b.x - a.x, b.y - a.y);
+    for (let n = 0; n <= far; n += 2) {
+      const [x, y] = [a.x + (b.x - a.x) * n / (far || 1), a.y + (b.y - a.y) * n / (far || 1)];
+      if (!this.isFree(x, y, 5, 4, 6)) return false;
+      if (avoid && [[-5, 0], [5, 0], [0, -4], [0, 6]].some(([dx, dy]) => this.at(Math.floor((x + dx) / 16), Math.floor((y + dy) / 16)) === avoid)) return false;
+    }
+    return true;
   }
 
   // The way to a tile, for a tap or a click.
   route(from, goal) {
-    // Around the spikes, unless there is no other way.
-    return this.routeOver(from, goal, "^") ?? this.routeOver(from, goal, "");
+    // Around the spikes, unless there is no other way. And if nothing leads there, as near as it gets.
+    for (const avoid of ["^", ""]) {
+      const tiles = this.routeOver(from, goal, avoid);
+      if (!tiles) continue;
+      if (!goal.beside && this.isFree(goal.x, goal.y, 5, 4, 6)) tiles.push({ x: goal.x, y: goal.y });
+      // Straight ahead wherever it can, and not from tile to tile.
+      const path = [];
+      let at = from;
+      for (let i = 0; i < tiles.length;) {
+        let next = i;
+        for (let n = tiles.length - 1; n > i; n -= 1) if (this.isClear(at, tiles[n], avoid)) { next = n; break; }
+        path.push(tiles[next]);
+        at = tiles[next];
+        i = next + 1;
+      }
+      return path;
+    }
+    return null;
   }
 
   routeOver(from, goal, avoid) {
@@ -218,53 +321,81 @@ export class Game {
     const [sx, sy] = [Math.floor(from.x / 16), Math.floor(from.y / 16)];
     const came = new Map([[id(sx, sy), null]]);
     const queue = [[sx, sy]];
+    const pathTo = (end) => {
+      const path = [];
+      for (let at = end; at !== null; at = came.get(at)) path.unshift({ x: (at % WIDE) * 16 + 8, y: Math.floor(at / WIDE) * 16 + 8 });
+      return path.slice(1);
+    };
     const isThere = (x, y) => (goal.beside ? Math.hypot(x * 16 + 8 - goal.x, y * 16 + 8 - goal.y) < goal.beside : x === Math.floor(goal.x / 16) && y === Math.floor(goal.y / 16));
     while (queue.length) {
       const [x, y] = queue.shift();
-      if (isThere(x, y)) {
-        const path = [];
-        for (let at = id(x, y); at !== null; at = came.get(at)) path.unshift({ x: (at % WIDE) * 16 + 8, y: Math.floor(at / WIDE) * 16 + 8 });
-        return path.slice(1);
-      }
+      if (isThere(x, y)) return pathTo(id(x, y));
       for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
         const [nx, ny] = [x + dx, y + dy];
-        if (nx < 0 || ny < 0 || nx >= WIDE || ny >= HIGH || came.has(id(nx, ny)) || (avoid && this.room.map[ny][nx] === avoid) || this.blockedAt(nx * 16 + 8, ny * 16 + 8)) continue;
+        if (nx < 0 || ny < 0 || nx >= WIDE || ny >= HIGH || came.has(id(nx, ny)) || (avoid && this.at(nx, ny) === avoid) || this.blockedAt(nx * 16 + 8, ny * 16 + 8)) continue;
         came.set(id(nx, ny), id(x, y));
         queue.push([nx, ny]);
       }
     }
-    return null;
+    if (avoid || goal.beside) return null;
+    const gap = (n) => Math.hypot((n % WIDE) * 16 + 8 - goal.x, Math.floor(n / WIDE) * 16 + 8 - goal.y);
+    return pathTo([...came.keys()].sort((a, b) => gap(a) - gap(b))[0]);
   }
 
   // Go to a spot, and use what is there.
   tap(x, y) {
     if (this.mode !== "walk") return;
     const spot = { x, y };
+    this.chase = this.mice.find((m) => m.crystal && near(m, { x, y: y + 4 }, 15)) ?? null;
     const beast = this.beasts.find((b) => near(b, spot, 14));
     if (beast && near(beast, this.fox, 30)) return this.use();
-    const crystal = this.crystals.find((c) => c.isHere && near(c, { x, y: y + 4 }, 16));
+    if (this.chase) {
+      this.goal = null;
+      this.path = null;
+      return undefined;
+    }
+    const box = this.crates.find((c) => near(c, spot, 9));
+    const crystal = this.crystals.find((c) => c.isHere && near(c, { x, y: y + 4 }, 16)) ?? this.bells.find((c) => near(c, spot, 13)) ?? box;
     const isTable = x > 104 && x < 152 && y > 12 && y < 66;
     const goal = crystal ? { ...crystal, beside: 17 } : isTable && !this.isOpen ? { x: 128, y: 56, beside: 20 } : isTable ? { x: 120, y: 8 } : spot;
     this.path = this.route(this.fox, goal);
     this.goal = this.path && (crystal || (isTable && !this.isOpen)) ? goal : null;
+    if (crystal?.isLoose) this.path = this.route(this.fox, { x: crystal.x, y: crystal.y });
+    this.mark = crystal || isTable ? null : { x: this.path?.at(-1)?.x ?? x, y: this.path?.at(-1)?.y ?? y, left: 0.45 };
   }
 
   reach() {
     const fox = this.fox;
-    const crystal = this.crystals.filter((c) => c.isHere && near(c, fox, 21)).sort((a, b) => Math.hypot(a.x - fox.x, a.y - fox.y) - Math.hypot(b.x - fox.x, b.y - fox.y))[0];
     if (fox.hold && fox.x > 100 && fox.x < 156 && fox.y < 78) return { table: true, x: 128, y: 48 };
-    return crystal ?? null;
+    // The nearest thing, and between two of them the one that the fox looks at.
+    const [dx, dy] = { side: [fox.flip ? -1 : 1, 0], up: [0, -1], down: [0, 1] }[fox.face];
+    const far = (c) => Math.hypot(c.x - fox.x, c.y - fox.y) - ((c.x - fox.x) * dx + (c.y - fox.y) * dy) * 0.5;
+    const [thing] = [...this.crystals.filter((c) => c.isHere), ...this.bells].filter((c) => near(c, fox, 21)).sort((a, b) => far(a) - far(b));
+    if (thing) return thing;
+    // A crate, if it's right in front.
+    return this.crates.find((c) => near(c, { x: fox.x + dx * 14, y: fox.y + dy * 14 }, 9)) ?? null;
   }
 
   use() {
+    if (this.mode === "wave") this.hurry = true;
     if (this.mode !== "walk") return;
     const fox = this.fox;
-    const thing = this.isOpen ? null : this.reach();
+    fox.still = 0;
+    // What comes too near goes first.
+    const isPressed = this.beasts.some((b) => b.stun === 0 && near(b, fox, 23));
+    const thing = this.isOpen || (isPressed && fox.swing === 0) ? null : this.reach();
     if (thing?.table) return this.give();
+    if (thing?.by) return this.ring(thing);
+    if (thing?.tx) {
+      const [dx, dy] = [thing.x - fox.x, thing.y - fox.y];
+      return Math.abs(dx) > Math.abs(dy) ? this.shove(thing, Math.sign(dx), 0) : this.shove(thing, 0, Math.sign(dy));
+    }
+    if (thing && this.room.list) return this.gather(thing);
     if (thing) {
-      if (fox.hold?.from) fox.hold.from.isHere = true;
+      if (fox.hold?.from) this.putBack(fox.hold.from, { x: fox.x, y: fox.y - 11 });
       thing.isHere = false;
-      fox.hold = { value: thing.value, n: thing.n, isTablet: thing.isTablet, from: thing };
+      turn(fox, thing.x - fox.x, thing.y - fox.y);
+      fox.hold = { value: thing.value, n: thing.n, isTablet: thing.isTablet, from: thing, at: { x: thing.x, y: thing.y - 4 }, moved: 0 };
       play("pick");
       this.puff(thing.x, thing.y, 6, C.w);
       this.tell({ held: fox.hold });
@@ -281,7 +412,45 @@ export class Game {
       this.puff(beast.x, beast.y, 10, C.y);
       play("pop");
     }
+    for (const mouse of this.mice) {
+      if (mouse.stun > 0 || !(near(mouse, reach, 18) || near(mouse, fox, 17))) continue;
+      this.shake = 2;
+      this.puff(mouse.x, mouse.y, 10, C.w);
+      play("squeak");
+      this.drop(mouse);
+      this.chase = null;
+    }
     this.shots = this.shots.filter((s) => !near(s, fox, 24) || (this.puff(s.x, s.y, 5, C.o), false));
+  }
+
+  // One less or one more, on the stand between the bells.
+  ring(bell) {
+    const [crystal] = this.crystals;
+    const { from, to } = this.room.dial;
+    bell.rings = 0.4;
+    play(bell.by > 0 ? "more" : "less");
+    if (!crystal.isHere) return;
+    const next = Math.max(from, Math.min(to, Number(crystal.value) + bell.by));
+    if (String(next) !== crystal.value) this.puff(crystal.x, crystal.y - 6, 4, C.y);
+    crystal.value = String(next);
+  }
+
+  // Puts the number of a stand at the end of the list.
+  gather(crystal) {
+    const { fox } = this;
+    if (!fox.hold?.list) fox.hold = this.emptyList();
+    turn(fox, crystal.x - fox.x, crystal.y - fox.y);
+    if (fox.hold.list.length >= 4) {
+      this.speak("FOUR ARE ENOUGH. IF I REFUSE A LIST, YOU CAN START A NEW ONE.");
+      play("drop");
+      return;
+    }
+    const list = [...fox.hold.list, crystal.value];
+    fox.hold = { ...fox.hold, list, value: `[${list.join(", ")}]` };
+    this.puff(crystal.x, crystal.y - 6, 6, C.w);
+    this.float(`+${crystal.value}`, crystal.x, crystal.y - 30, C.y);
+    play("pick");
+    this.tell({ held: fox.hold });
   }
 
   dash() {
@@ -290,14 +459,22 @@ export class Game {
     fox.dash = 0.16;
     fox.rest = 0.55;
     fox.safe = Math.max(fox.safe, 0.25);
+    fox.still = 0;
     play("dash");
+  }
+
+  // An answer flies home to its stand.
+  putBack(crystal, from) {
+    crystal.isHere = true;
+    Object.assign(crystal, { at: from, moved: 0 });
   }
 
   // An answer or a contract that the player wrote.
   make(value) {
     if (this.mode !== "walk" || this.isOpen) return false;
-    if (this.fox.hold?.from) this.fox.hold.from.isHere = true;
-    this.fox.hold = { value, n: 1, isTablet: this.level.kind === "fix", from: null };
+    this.isTyped = true;
+    if (this.fox.hold?.from) this.putBack(this.fox.hold.from, { x: this.fox.x, y: this.fox.y - 11 });
+    this.fox.hold = { value, n: 1, isTablet: this.level.kind === "fix", from: null, at: { x: this.fox.x, y: this.fox.y + 4 }, moved: 0 };
     play("pick");
     this.puff(this.fox.x, this.fox.y - 14, 12, C.y);
     this.tell({ held: this.fox.hold });
@@ -307,19 +484,21 @@ export class Game {
   give() {
     this.path = null;
     this.goal = null;
-    this.given = this.fox.hold;
+    this.given = { ...this.fox.hold, at: { x: this.fox.x, y: this.fox.y - 11 }, moved: 0 };
     this.fox.hold = null;
     this.fox.face = "up";
     this.mode = "think";
-    this.wait = 1.1;
+    this.wait = this.isFast ? 0.35 : 1.1;
     play("think");
     this.speak("HMM.");
     this.tell({ held: null, says: "Verbatim reads the contract…", state: "idle" });
   }
 
   giveBack() {
-    if (this.given?.from) this.given.from.isHere = true;
+    if (this.given?.from) this.putBack(this.given.from, { x: 128, y: 50 });
+    else if (this.given) this.puff(128, 50, 8, C.W);
     this.given = null;
+    if (this.room.list) this.fox.hold = this.emptyList();
     this.mode = "walk";
   }
 
@@ -332,9 +511,9 @@ export class Game {
     if (state === "no") {
       play("no");
       this.shake = 7;
-      this.stone.lean = 0.4;
+      this.golem.no = 1.1;
       this.speak(["NO. THAT IS NOT WHAT IT SAYS HERE.", "I READ IT TWICE. NO.", "NOT PROVED. NEXT."][this.index % 3]);
-      this.fox.push = { x: 0, y: 150 };
+      this.fox.push = { x: 0, y: 130 };
       this.float("NO", 128, 30, C.r);
     } else {
       play("true");
@@ -346,14 +525,14 @@ export class Game {
 
   win() {
     this.mode = "stamp";
-    this.wait = 0.9;
-    this.stamp = 0.001;
-    this.given = null;
+    this.wait = this.isFast ? 0.75 : 0.9;
+    this.stamp = 0;
   }
 
   opened() {
     this.mode = "walk";
     this.isOpen = true;
+    if (this.door === 0) play("door");
     this.speak(this.room.proved);
     const { coins } = this;
     this.tell({ won: this.index, coins: coins.every((c) => !c.isHere), hinted: this.hinted });
@@ -374,45 +553,51 @@ export class Game {
     }
     this.speak("DOORS OPEN. LET THEM COME.");
     this.leaks = [];
-    this.walkers = this.room.wave.map(([call, value], i) => ({ ...atTheGate(this.level, text, call, value), value, x: 136, y: 160, wait: i * 1.05, done: false }));
-    this.fox.x = 92;
-    this.fox.face = "side";
-    this.fox.flip = false;
+    // Each comes in below, walks up to the table, and shows its answer.
+    const door = { x: wayIn(this.room) * 16 + 8, y: FLOOR + 8 };
+    this.walkers = this.room.wave.map(([call, value], i) => ({
+      ...atTheGate(this.level, text, call, value), value, ...door, n: i, face: "up", flip: false, step: 0,
+      wait: 0.9 + i * 1.35, does: "come", path: [{ x: door.x, y: 78 }],
+    }));
+    // The fox makes room, and watches.
+    this.path = this.route(this.fox, { x: 128 + this.side * 56, y: 88 });
+    this.hurry = Boolean(this.isFast);
     this.mode = "wave";
+    play("door");
   }
 
+  // One step of what comes to the door. What fits the contract goes in, and the rest goes home.
   wave(dt) {
+    const { side } = this;
     for (const w of this.walkers) {
-      if (w.done) {
-        if (w.fly) {
-          w.x += w.fly * dt;
-          w.y -= 40 * dt;
-          w.fade = (w.fade ?? 1) - dt * 1.6;
+      if (w.does === "gone") continue;
+      w.wait -= dt;
+      if (w.wait > 0) continue;
+      if (w.does === "ask") {
+        const isGood = w.passes === w.isRight;
+        w.does = w.passes ? "in" : "out";
+        w.isGood = isGood;
+        w.path = w.passes
+          ? [{ x: 128 - side * 30, y: 74 }, { x: 128 - side * 30, y: 34 }, { x: 128, y: 28 }, { x: 128, y: 4 }]
+          : [{ x: 128 + 24, y: 82 }, { x: 128 + 24, y: 150 }, { x: w.x, y: 158 }, { x: w.x, y: FLOOR + 10 }];
+        if (isGood) play(w.passes ? "coin" : "pop");
+        else {
+          this.leaks.push(w);
+          this.golem.no = w.passes ? 0 : 0.5;
+          play("no");
+          this.shake = 4;
+          this.float(w.passes ? "WRONG, BUT IT FITS!" : "RIGHT, BUT IT DOESN'T FIT!", 128, 92, C.r);
         }
         continue;
       }
-      w.wait -= dt;
-      if (w.wait > 0) continue;
-      if (w.y === 160) this.puff(w.x, w.y, 6, C.W);
-      w.y -= 62 * dt;
-      if (w.y > 62) continue;
-      w.done = true;
-      if (w.passes === w.isRight) {
-        play(w.passes ? "coin" : "pop");
-        this.float(w.passes ? "IN" : "OUT", 136, 34, w.passes ? C.e : C.c);
-      } else {
-        this.leaks.push(w);
-        play("no");
-        this.shake = 5;
-        this.float(w.passes ? "OOPS" : "WAIT", 136, 34, C.r);
-      }
-      if (w.passes) w.fade = 0;
-      else {
-        w.fly = noise(w.wait, w.y) > 0.5 ? 90 : -90;
-        this.puff(w.x, w.y, 8, C.w);
-      }
+      stride(w, w.path, (w.does === "come" ? 88 : 80) * dt);
+      if (w.path.length) continue;
+      if (w.does === "come") {
+        w.does = "ask";
+        w.wait = 0.55;
+      } else w.does = "gone";
     }
-    if (this.walkers.some((w) => !w.done || (w.fade > 0))) return;
+    if (this.walkers.some((w) => w.does !== "gone")) return;
     this.walkers = [];
     const [leak] = this.leaks;
     if (!leak && this.verdict.state === "won") {
@@ -422,7 +607,8 @@ export class Game {
     const says = leak ? (leak.passes ? `${leak.text} is wrong, and it got in.` : `${leak.text} is right, and it was sent away.`) : this.verdict.says;
     this.tell({ says, state: "no", tried: true });
     this.speak(leak?.passes === false ? "I SENT AWAY A GOOD ONE. ANOTHER CONTRACT, PLEASE." : "SOMETHING GOT PAST ME. ANOTHER CONTRACT, PLEASE.");
-    this.giveBack();
+    this.path = null;
+    return this.giveBack();
   }
 
   hurt(from) {
@@ -437,13 +623,36 @@ export class Game {
     this.path = null;
     this.goal = null;
     if (this.hearts > 0) return;
-    // Back to the start of the room, with the coins that were found.
-    const [found, { hinted, isOpen }] = [this.coins, this];
+    this.mode = "fall";
+    this.wait = 1.1;
+    if (fox.hold?.from) this.putBack(fox.hold.from, { x: fox.x, y: fox.y - 11 });
+    fox.hold = null;
+    this.tell({ held: null });
+  }
+
+  // Back to the start of the room, with the coins that were found.
+  again() {
+    // What was pushed stays where it is.
+    const [found, { hinted, isOpen, clock, trail, isTyped, crates, tiles, gate }] = [this.coins, this];
     this.enter(this.own ?? this.index);
-    this.coins = found;
+    const start = this.crates.length !== crates.length || crates.every((c) => !near(c, this.fox, 14));
+    Object.assign(this, { coins: found, clock, trail, isTyped, gate }, start ? { crates, tiles } : {});
     this.hinted = hinted;
     this.isOpen = isOpen;
+    if (isOpen) {
+      this.door = 1;
+      this.golem.x = this.golemSpot();
+    }
     this.speak("YOU FELL OVER, FOX. TAKE YOUR TIME. I AM MADE OF STONE.");
+  }
+
+  // The door is open for whoever comes, and then the golem stands beside it.
+  get isDoorWanted() {
+    return this.isOpen || this.mode === "wave" || (this.mode === "stamp" && this.level.kind === "fix");
+  }
+
+  golemSpot() {
+    return this.isDoorWanted ? 128 + this.side * 33 : 128;
   }
 
   puff(x, y, count, color) {
@@ -459,9 +668,9 @@ export class Game {
 
   update(dt) {
     this.time += dt;
-    this.iris = Math.min(1, this.iris + dt * (calm?.matches ? 9 : 1.9));
+    const isClosing = (this.mode === "leave" || this.mode === "fall") && this.wait < 0.5;
+    this.iris = isClosing ? Math.max(0, this.iris - dt * 2.6) : Math.min(1, this.iris + dt * (calm?.matches ? 9 : 1.9));
     this.shake = Math.max(0, this.shake - dt * 22);
-    this.stone.lean = Math.max(0, this.stone.lean - dt);
     this.bits = this.bits.filter((b) => (b.left -= dt) > 0);
     for (const b of this.bits) {
       b.x += b.dx * dt;
@@ -471,80 +680,223 @@ export class Game {
     this.floats = this.floats.filter((f) => (f.left -= dt) > 0);
     for (const f of this.floats) f.y -= 10 * dt;
     if (this.words) this.words.shown = Math.min(this.words.all, this.words.shown + dt * 42);
+    if (this.mark && (this.mark.left -= dt) <= 0) this.mark = null;
+    this.ghosts = this.ghosts.filter((g) => (g.left -= dt) > 0);
+    if (this.fox.hold) this.fox.hold.moved += dt * 4.5;
+    if (this.fox.wet && (this.fox.wet.t += dt * 2.8) >= 1) this.fox.wet = null;
+    if (this.given) this.given.moved += dt * 3.5;
+    for (const c of this.crystals) if (c.at && (c.moved += dt * 2.6) >= 1) c.at = null;
+    for (const c of this.coins) if (!c.isHere) c.moved = Math.min(1, (c.moved ?? 1) + dt * 2);
+    this.guard(dt);
+    this.machines(dt);
     if (["title", "end", "edit"].includes(this.mode)) return;
+    const fast = this.mode === "wave" && this.hurry ? 2.4 : 1;
     if (this.mode === "think" && (this.wait -= dt) <= 0) this.answer();
+    else if (this.mode === "fall" && (this.wait -= dt) <= 0) return this.again();
+    else if (this.mode === "leave" && (this.wait -= dt) <= 0 && !this.isGone) {
+      this.isGone = true;
+      return this.tell({ leave: true });
+    }
     else if (this.mode === "stamp") {
       const before = this.wait;
       this.wait -= dt;
-      this.stamp = Math.min(1, this.stamp + dt * 5);
+      if (this.wait <= 0.7) this.stamp += dt;
       if (before > 0.7 && this.wait <= 0.7) {
         this.shake = 9;
         play("won");
-        this.puff(128, 60, 34, C.y);
-        this.puff(128, 60, 20, C.e);
+        this.puff(128, 52, 34, C.y);
+        this.puff(128, 52, 20, C.e);
+        this.given = null;
       }
-      if (this.wait <= -0.6) this.opened();
-    } else if (this.mode === "wave") this.wave(dt);
+      if (this.wait <= (this.isFast ? 0.3 : -0.6)) this.opened();
+    } else if (this.mode === "wave") this.wave(dt * fast);
     this.walk(dt);
     this.others(dt);
+    this.time0(dt);
+    return undefined;
+  }
+
+  // The clock of the room, and where the fox was, ten times a second. It starts when the fox may walk.
+  time0(dt) {
+    if (this.mode === "arrive" || this.mode === "leave") return;
+    this.clock += dt;
+    if (this.trail.length < 3000 && this.trail.length <= this.clock * 10) this.trail.push([Math.round(this.fox.x), Math.round(this.fox.y)]);
+  }
+
+  // The golem and its door.
+  guard(dt) {
+    const { fox, golem, mode } = this;
+    const guest = this.walkers.find((w) => w.does === "ask") ?? this.walkers.find((w) => w.does === "come" && w.wait <= 0);
+    const landed = golem.update(dt, {
+      to: this.golemSpot(),
+      looks: mode === "title" ? { x: this.titleFox(), y: 60 } : mode === "end" ? { x: 60, y: 60 } : mode === "think" || mode === "stamp" ? { x: 128, y: 60 } : guest ?? fox,
+      mood: mode === "think" ? "busy" : this.isOpen || mode === "stamp" ? "happy" : golem.home,
+      isIdle: mode === "walk" && fox.still > 0,
+      fast: this.isFast ? 3 : mode === "wave" ? 1.5 : 1,
+    });
+    if (landed && mode !== "title") {
+      this.shake = Math.max(this.shake, 1.4);
+      this.puff(golem.x, golem.y + 30, 2, THEMES[this.room.theme].dot);
+      play("thud");
+    }
+    // It opens once the golem has made way, and shuts behind it.
+    const isFree = Math.abs(golem.x - 128) > 12;
+    const wanted = this.isDoorWanted && isFree ? 1 : 0;
+    this.door = wanted > this.door ? Math.min(1, this.door + dt * 2.6) : Math.max(wanted, this.door - dt * 2.6);
   }
 
   walk(dt) {
     const { fox, keys } = this;
     for (const key of ["safe", "rest", "swing", "dash"]) fox[key] = Math.max(0, fox[key] - dt);
-    let dx = (keys.has("right") ? 1 : 0) - (keys.has("left") ? 1 : 0);
-    let dy = (keys.has("down") ? 1 : 0) - (keys.has("up") ? 1 : 0);
+    const isWalking = this.mode === "walk";
+    const dx = isWalking ? (keys.has("right") ? 1 : 0) - (keys.has("left") ? 1 : 0) : 0;
+    const dy = isWalking ? (keys.has("down") ? 1 : 0) - (keys.has("up") ? 1 : 0) : 0;
+    const top = fox.hold ? WALK * 0.9 : WALK;
     if (dx || dy) {
       this.path = null;
       this.goal = null;
-    } else if (this.path?.length) {
-      const next = this.path[0];
-      const far = Math.hypot(next.x - fox.x, next.y - fox.y);
-      if (far < 2) {
-        this.path.shift();
-        if (!this.path.length && this.goal) {
-          this.goal = null;
-          this.path = null;
-          this.use();
-          return;
-        }
-      } else [dx, dy] = [(next.x - fox.x) / far, (next.y - fox.y) / far];
     }
-    if (this.mode !== "walk") [dx, dy] = [0, 0];
-    const long = Math.hypot(dx, dy);
-    if (long) {
-      if (Math.abs(dx) > Math.abs(dy) * 0.9) [fox.face, fox.flip] = ["side", dx < 0];
-      else fox.face = dy < 0 ? "up" : "down";
-      const before = Math.floor(fox.step);
-      fox.step = (fox.step + dt * 9) % 4;
-      if (Math.floor(fox.step) !== before && fox.step % 2 < 1) this.bits.push({ x: fox.x, y: fox.y + 6, dx: -dx * 10, dy: -8, left: 0.25, color: THEMES[this.room.theme].dot });
-      const fast = (fox.dash > 0 ? 235 : fox.hold ? 72 : 82) * dt;
-      this.move(fox, dx / long * fast, dy / long * fast);
+    if (dx || dy) this.chase = null;
+    if (this.chase && isWalking) this.follow(dt);
+    const before = Math.floor(fox.step);
+    const wasDashing = this.isLeaping;
+    this.isLeaping = fox.dash > 0 && !this.path;
+    let isMoving = false;
+    if (this.path && !["think", "stamp", "fall"].includes(this.mode)) {
+      // On its way to a click, or to where the story wants it.
+      const speed = Math.min(fox.dash > 0 ? 235 : top, Math.hypot(fox.vx, fox.vy) + 700 * dt);
+      const from = { x: fox.x, y: fox.y };
+      isMoving = stride(fox, this.path, speed * dt) > 0;
+      [fox.vx, fox.vy] = isMoving ? [(fox.x - from.x) / dt, (fox.y - from.y) / dt] : [0, 0];
+      if (!this.path.length) this.there();
+    } else {
+      // It gets going and stops within a few steps, so that it feels like a fox and not like a cursor.
+      const long = Math.hypot(dx, dy) || 1;
+      const grip = 1 - Math.exp(-dt * (dx || dy ? 16 : 22));
+      fox.vx += (dx / long * top - fox.vx) * grip;
+      fox.vy += (dy / long * top - fox.vy) * grip;
+      if (!dx && !dy && Math.hypot(fox.vx, fox.vy) < 6) [fox.vx, fox.vy] = [0, 0];
+      let [vx, vy] = [fox.vx, fox.vy];
+      if (fox.dash > 0) {
+        const way = dx || dy ? [dx / long, dy / long] : { side: [fox.flip ? -1 : 1, 0], up: [0, -1], down: [0, 1] }[fox.face];
+        [vx, vy] = way.map((n) => n * 235);
+      }
+      const from = { x: fox.x, y: fox.y };
+      const leaned = fox.leaning;
+      this.move(fox, vx * dt, vy * dt);
+      if (fox.leaning === leaned) fox.leaning = 0;
+      const far = Math.hypot(fox.x - from.x, fox.y - from.y);
+      if (dx || dy) {
+        turn(fox, dx, dy);
+        isMoving = true;
+        // Against a wall it still walks on the spot, only slower.
+        fox.step = (fox.step + Math.max(far, WALK * dt * 0.4) / 8) % 4;
+        // On a diagonal both sides change pixel at once, or it would zigzag.
+        if (dx && dy && far > 0.5 && fox.dash === 0) {
+          const y = Math.round(fox.y) + (fox.x - Math.round(fox.x)) * Math.sign(dx * dy);
+          if (Math.abs(y - fox.y) < 1 && this.isFree(fox.x, y)) fox.y += (y - fox.y) * 0.5;
+        }
+      }
+    }
+    if (wasDashing && !this.isLeaping) this.land();
+    else if (!this.isLeaping && this.isFree(fox.x, fox.y)) fox.safeAt = { x: fox.x, y: fox.y };
+    if (isMoving) {
+      if (Math.floor(fox.step) !== before && Math.floor(fox.step) % 2 === 1) this.bits.push({ x: fox.x, y: fox.y + 6, dx: -fox.vx * 0.12, dy: -8, left: 0.25, color: THEMES[this.room.theme].dot });
+      fox.still = 0;
     } else {
       fox.step = 0;
-      if (fox.dash > 0) this.move(fox, fox.face === "side" ? (fox.flip ? -235 : 235) * dt : 0, fox.face === "up" ? -235 * dt : fox.face === "down" ? 235 * dt : 0);
+      fox.still += dt;
     }
-    if (fox.dash > 0) this.bits.push({ x: fox.x, y: fox.y, dx: 0, dy: -20, left: 0.2, color: C.o });
+    if (fox.dash > 0 && !calm?.matches) this.ghosts.push({ x: fox.x, y: fox.y, face: fox.face, flip: fox.flip, left: 0.18 });
     if (fox.push.x || fox.push.y) {
       this.move(fox, fox.push.x * dt, fox.push.y * dt);
       const slow = Math.max(0, 1 - dt * 9);
       fox.push = Math.hypot(fox.push.x, fox.push.y) < 8 ? { x: 0, y: 0 } : { x: fox.push.x * slow, y: fox.push.y * slow };
     }
+    if (this.mode === "arrive" || this.mode === "leave") return;
     for (const coin of this.coins) {
       if (!coin.isHere || !near(coin, fox, 12)) continue;
       coin.isHere = false;
+      coin.moved = 0;
       play("coin");
       this.puff(coin.x, coin.y, 8, C.y);
       this.tell({ coin: this.coins.filter((c) => !c.isHere).length, isAll: this.coins.every((c) => !c.isHere), isOpen: this.isOpen });
     }
-    if (this.isOpen && this.mode === "walk" && fox.y < 14) this.tell({ leave: true });
+    if (this.isOpen && this.mode === "walk" && fox.y < 17 && fox.vy < 0 && !fox.push.y && this.door > 0.7) this.leave();
+  }
+
+  // After a dash: on the other side, or in the water.
+  land() {
+    const { fox } = this;
+    if (this.isFree(fox.x, fox.y)) return;
+    for (let r = 1; r <= 7; r += 1) {
+      for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+        if (!this.isFree(fox.x + dx, fox.y + dy)) continue;
+        fox.x += dx;
+        fox.y += dy;
+        return;
+      }
+    }
+    this.puff(fox.x, fox.y, 16, THEMES[this.room.theme].water[1]);
+    play("splash");
+    const back = fox.safeAt ?? fox;
+    // It jumps out again, and isn't just there.
+    fox.wet = { x: fox.x, y: fox.y, t: 0 };
+    [fox.x, fox.y] = [back.x, back.y];
+    fox.safe = 0;
+    this.hurt({ x: fox.x, y: fox.y });
+    fox.push = { x: 0, y: 0 };
+  }
+
+  // After a mouse that was clicked, until the tail gets it.
+  follow(dt) {
+    const { fox, chase } = this;
+    if (!chase.crystal) {
+      this.chase = null;
+      return;
+    }
+    if (near(chase, fox, 16)) {
+      turn(fox, chase.x - fox.x, chase.y - fox.y);
+      this.path = null;
+      this.use();
+      return;
+    }
+    this.chaseIn = (this.chaseIn ?? 0) - dt;
+    if (this.chaseIn > 0 && this.path?.length) return;
+    this.chaseIn = 0.2;
+    this.path = this.route(fox, { x: chase.x, y: chase.y });
+  }
+
+  // What the fox does at the end of its way.
+  there() {
+    this.path = null;
+    const { fox, goal } = this;
+    this.goal = null;
+    if (this.mode === "arrive") this.mode = "walk";
+    else if (this.mode === "wave") turn(fox, -this.side, 0);
+    else if (goal && this.mode === "walk") {
+      turn(fox, goal.x - fox.x, goal.y - fox.y);
+      this.use();
+    }
+  }
+
+  // Up the steps, into the light.
+  leave() {
+    this.mode = "leave";
+    this.isGone = false;
+    this.tell({ time: this.clock, trail: this.trail, isTyped: this.isTyped });
+    this.wait = calm?.matches ? 0.2 : 0.75;
+    this.path = [{ x: 128, y: 14 }, { x: 128, y: 2 }];
+    this.goal = null;
+    play("door");
   }
 
   others(dt) {
     const { fox } = this;
     for (const b of this.beasts) {
       b.stun = Math.max(0, b.stun - dt);
-      if (b.stun > 0) continue;
+      // It waits for whoever crosses its way.
+      if (b.stun > 0 || this.mode === "fall" || this.walkers.some((w) => w.wait <= 0 && near(w, b, 22))) continue;
       if (b.kind === "s") {
         const far = Math.hypot(fox.x - b.x, fox.y - b.y) || 1;
         const wave = Math.sin(this.time * 5) * 22;
@@ -560,12 +912,14 @@ export class Game {
         const step = b.way * 36 * dt;
         const [nx, ny] = b.kind === "b" ? [b.x + step, b.y] : [b.x, b.y + step];
         const edge = 7 * b.way;
-        const c = this.room.map[Math.floor((ny + (b.kind === "v" ? edge : 0)) / 16)]?.[Math.floor((nx + (b.kind === "b" ? edge : 0)) / 16)] ?? "#";
-        if (isSolid(c) || c === "^") b.way *= -1;
+        const [tx, ty] = [Math.floor((nx + (b.kind === "b" ? edge : 0)) / 16), Math.floor((ny + (b.kind === "v" ? edge : 0)) / 16)];
+        const c = this.at(tx, ty);
+        if (isSolid(c) || c === "^" || this.crates.some((box) => box.tx === tx && box.ty === ty)) b.way *= -1;
         else [b.x, b.y] = [nx, ny];
       }
       if (near(b, { x: fox.x, y: fox.y }, 11)) this.hurt(b);
     }
+    for (const mouse of this.mice) this.run(mouse, dt);
     for (const eye of this.eyes) {
       if (this.mode !== "walk" || this.isOpen) continue;
       eye.wait -= dt;
@@ -581,382 +935,13 @@ export class Game {
       s.left -= dt;
       s.young -= dt;
       if (near(s, fox, 9)) this.hurt(s);
-      return s.left > 0 && (s.young > 0 || !"#TGM".includes(this.room.map[Math.floor(s.y / 16)]?.[Math.floor(s.x / 16)] ?? "#"));
+      return s.left > 0 && (s.young > 0 || !("#TGMg".includes(this.at(Math.floor(s.x / 16), Math.floor(s.y / 16))) || this.crates.some((box) => Math.abs(box.x - s.x) < 9 && Math.abs(box.y - s.y) < 9)));
     });
-    if (this.spikesUp() && "^" === this.room.map[Math.floor((fox.y + 3) / 16)]?.[Math.floor(fox.x / 16)]) this.hurt({ x: fox.x, y: fox.y - 1 });
+    if (this.spikesUp() && "^" === this.at(Math.floor(fox.x / 16), Math.floor((fox.y + 3) / 16))) this.hurt({ x: fox.x, y: fox.y - 1 });
   }
 
   spikesUp() {
-    return this.time % 2.6 > 1.5;
-  }
-
-  // Everything below only draws.
-  paint() {
-    const { ctx } = this;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = C.k;
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    if (this.mode === "title") return this.paintTitle();
-    if (this.mode === "end") return this.paintEnd();
-    const shake = calm?.matches ? 0 : this.shake;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, WIDTH, FLOOR);
-    ctx.clip();
-    ctx.translate(Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
-    ctx.drawImage(this.backdrop, 0, 0);
-    this.paintGround();
-    this.paintThings();
-    if (this.mode === "edit") this.paintTiles();
-    else {
-      this.paintLight();
-      this.paintOver();
-    }
-    ctx.restore();
-    this.paintWords();
-    this.paintIris();
-  }
-
-  // The tiles of a room that is being made, with a letter on each stand.
-  paintTiles() {
-    const { ctx, spot } = this;
-    ctx.fillStyle = "rgba(255,255,255,.13)";
-    for (let x = 1; x < WIDE; x += 1) ctx.fillRect(x * 16, 0, 1, FLOOR);
-    for (let y = 1; y < HIGH; y += 1) ctx.fillRect(0, y * 16, WIDTH, 1);
-    for (const c of this.crystals) plate(ctx, "ABCD"[c.n], c.x, c.y + 1);
-    if (!spot) return;
-    ctx.strokeStyle = C.y;
-    ctx.strokeRect(spot.x * 16 + 0.5, spot.y * 16 + 0.5, 15, 15);
-  }
-
-  paintGround() {
-    const { ctx, room } = this;
-    const theme = THEMES[room.theme];
-    const isUp = this.spikesUp();
-    const isSoon = !isUp && this.time % 2.6 > 1.15;
-    room.map.forEach((row, y) => [...row].forEach((c, x) => {
-      const [px, py] = [x * 16, y * 16];
-      if (c === "~") {
-        ctx.fillStyle = theme.water[1];
-        for (let i = 0; i < 2; i += 1) {
-          const at = (noise(x, y, i) * 16 + this.time * 5) % 13;
-          ctx.fillRect(px + Math.floor(at), py + 5 + i * 6, 3, 1);
-        }
-      }
-      if (c !== "^" || !(isUp || isSoon)) return;
-      for (const [sx, sy] of [[4, 5], [11, 5], [4, 12], [11, 12]]) {
-        const high = isUp ? 6 : 2;
-        ctx.fillStyle = C.k;
-        ctx.fillRect(px + sx - 2, py + sy - high, 4, high + 1);
-        ctx.fillStyle = C.W;
-        ctx.fillRect(px + sx - 1, py + sy - high + 1, 2, high);
-        ctx.fillStyle = C.w;
-        ctx.fillRect(px + sx - 1, py + sy - high + 1, 1, high);
-      }
-    }));
-    // The door, behind the golem.
-    ctx.fillStyle = C.k;
-    ctx.fillRect(110, 0, 36, 17);
-    ctx.fillStyle = theme.top;
-    ctx.fillRect(110, 0, 2, 17);
-    ctx.fillRect(144, 0, 2, 17);
-    ctx.fillRect(110, 0, 36, 2);
-    if (this.isOpen) {
-      ctx.fillStyle = C.y;
-      ctx.fillRect(114, 4, 28, 12);
-      ctx.fillStyle = "#fff3c4";
-      ctx.fillRect(118, 7, 20, 9);
-    } else {
-      ctx.fillStyle = C.m;
-      ctx.fillRect(113, 3, 14, 13);
-      ctx.fillRect(129, 3, 14, 13);
-      ctx.fillStyle = C.M;
-      for (const x of [117, 122, 133, 138]) ctx.fillRect(x, 3, 1, 13);
-    }
-  }
-
-  shadow(x, y, w) {
-    const { ctx } = this;
-    ctx.fillStyle = "rgba(0,0,0,.3)";
-    ctx.fillRect(Math.round(x - w / 2), Math.round(y), w, 3);
-    ctx.fillRect(Math.round(x - w / 2 + 2), Math.round(y) - 1, w - 4, 5);
-  }
-
-  golem(x, y, { looks = this.fox, isBusy = false, isSad = false } = {}) {
-    const { ctx } = this;
-    const breath = Math.sin(this.time * 2) > 0.3 ? 1 : 0;
-    this.shadow(x, y + 28, 30);
-    draw(ctx, SPRITES.golem, x - 16, y + breath);
-    // Two lights for eyes, that look at the fox. It blinks now and then.
-    const far = Math.hypot(looks.x - x, looks.y - y) || 1;
-    const [ex, ey] = [Math.round((looks.x - x) / far * 2), Math.round((looks.y - y) / far)];
-    const color = isBusy ? C.y : isSad ? C.b : C.c;
-    ctx.fillStyle = color;
-    const blink = this.time % 4.3 < 0.12;
-    const scan = isBusy ? Math.round(Math.sin(this.time * 14) * 2) : ex;
-    for (const side of [-5, 3]) ctx.fillRect(x + side + scan, y + breath + 7 + (isBusy ? 0 : ey) + (blink ? 1 : 0), 2, blink ? 1 : isSad ? 1 : 2);
-  }
-
-  paintThings() {
-    const { ctx, fox, room } = this;
-    const list = [];
-    const add = (y, paint) => list.push([y, paint]);
-    room.map.forEach((row, y) => [...row].forEach((c, x) => {
-      if (c === "T") {
-        const rows = SPRITES[room.theme];
-        add(y * 16 + 14, () => {
-          this.shadow(x * 16 + 8, y * 16 + 13, 14);
-          draw(ctx, rows, x * 16 + 8 - rows[0].length / 2, y * 16 + 15 - rows.length);
-        });
-      }
-    }));
-    const aside = this.isOpen ? 30 : 0;
-    add(this.isOpen ? 47 : 44, () => this.golem(128 + aside + (this.stone.lean > 0 ? Math.round(Math.sin(this.stone.lean * 50) * 2) : 0), 15, { isBusy: this.mode === "think" || this.mode === "stamp", isSad: this.stone.sad }));
-    add(62, () => {
-      // The table, with what lies on it.
-      ctx.fillStyle = C.k;
-      ctx.fillRect(110, 49, 36, 13);
-      ctx.fillStyle = C.W;
-      ctx.fillRect(111, 50, 34, 6);
-      ctx.fillStyle = C.g;
-      ctx.fillRect(111, 56, 34, 5);
-      ctx.fillStyle = C.G;
-      ctx.fillRect(116, 57, 24, 3);
-      if (this.given) this.item(this.given, 128, 46);
-    });
-    for (const c of this.crystals) {
-      add(c.y + 7, () => {
-        // A small stand.
-        ctx.fillStyle = C.k;
-        ctx.fillRect(c.x - 7, c.y, 14, 9);
-        ctx.fillStyle = C.g;
-        ctx.fillRect(c.x - 6, c.y + 1, 12, 3);
-        ctx.fillStyle = C.G;
-        ctx.fillRect(c.x - 5, c.y + 4, 10, 4);
-        if (c.isHere) this.item(c, c.x, c.y - 1 + Math.round(Math.sin(this.time * 2.4 + c.n) * 1.2));
-      });
-    }
-    for (const coin of this.coins) if (coin.isHere) add(coin.y, () => draw(ctx, (this.time * 3 + coin.x) % 2 < 1 ? SPRITES.coin : SPRITES.coin2, coin.x - 3, coin.y - 4 + Math.sin(this.time * 4 + coin.x)));
-    for (const eye of this.eyes) add(eye.y + 6, () => draw(ctx, SPRITES.eye, eye.x - 6, eye.y - 7, { flat: eye.wait < 0.2 ? C.w : undefined }));
-    for (const b of this.beasts) {
-      add(b.y + 4, () => {
-        const isOdd = this.time * (b.kind === "s" ? 12 : 8) % 2 < 1 && b.stun === 0;
-        if (b.kind === "s") {
-          this.shadow(b.x, b.y + 9, 8);
-          draw(ctx, isOdd ? SPRITES.moth2 : SPRITES.moth, b.x - 6, b.y - 6 + (b.stun > 0 ? 6 : Math.sin(this.time * 6) * 2));
-        } else {
-          this.shadow(b.x, b.y + 3, 10);
-          draw(ctx, isOdd ? SPRITES.beetle2 : SPRITES.beetle, b.x - 6, b.y - 5);
-        }
-        if (b.stun > 0 && b.stun < 4.9 + (b.kind === "s" ? -3.5 : 0)) write(ctx, "Z", b.x + 3 + Math.sin(this.time * 3) * 2, b.y - 12, C.w);
-      });
-    }
-    for (const w of this.walkers) {
-      if (w.wait > 0 || (w.done && !(w.fade > 0))) continue;
-      add(w.y + 4, () => {
-        ctx.globalAlpha = Math.min(1, w.fade ?? 1);
-        this.shadow(w.x, w.y + 3, 8);
-        draw(ctx, SPRITES.courier, w.x - 5, w.y - 6 + Math.abs(Math.sin(this.time * 9)) * -2);
-        ctx.globalAlpha = 1;
-      });
-    }
-    add(fox.y + 4, () => {
-      if (fox.safe > 0 && fox.dash === 0 && this.time * 14 % 2 < 1 && this.hearts < HEARTS) return;
-      this.shadow(fox.x, fox.y + 5, 10);
-      const rows = FOX[fox.face][Math.floor(fox.step)];
-      const wide = rows[0].length;
-      draw(ctx, rows, fox.x - (fox.face === "side" ? (fox.flip ? 6 : wide - 6) : wide / 2), fox.y - 8, { flip: fox.face === "side" && fox.flip });
-      if (fox.hold) this.item(fox.hold, fox.x, fox.y - 11);
-      if (fox.swing > 0) this.tail();
-    });
-    list.sort((a, b) => a[0] - b[0]);
-    for (const [, paint] of list) paint();
-    for (const s of this.shots) {
-      ctx.fillStyle = C.k;
-      ctx.fillRect(Math.round(s.x) - 3, Math.round(s.y) - 3, 6, 6);
-      ctx.fillStyle = this.time * 10 % 2 < 1 ? C.y : C.r;
-      ctx.fillRect(Math.round(s.x) - 2, Math.round(s.y) - 2, 4, 4);
-    }
-    for (const b of this.bits) {
-      ctx.fillStyle = b.color;
-      ctx.fillRect(Math.round(b.x), Math.round(b.y), b.left > 0.3 ? 2 : 1, b.left > 0.3 ? 2 : 1);
-    }
-  }
-
-  item(thing, x, y) {
-    if (thing.isTablet) draw(this.ctx, SPRITES.tablet, x - 6, y - 8);
-    else draw(this.ctx, SPRITES[`gem${thing.n % 4}`], x - 5, y - 9);
-  }
-
-  // The tail goes around once.
-  tail() {
-    const { ctx, fox } = this;
-    const turn = { up: -1.57, down: 1.57, side: fox.flip ? 3.14 : 0 }[fox.face] + (0.24 - fox.swing) / 0.24 * 3 - 1.5;
-    for (let i = 0; i < 7; i += 1) {
-      const angle = turn - i * 0.24;
-      const size = 6 - Math.floor(i / 2);
-      ctx.fillStyle = i < 2 ? C.w : i < 5 ? C.o : C.O;
-      ctx.fillRect(Math.round(fox.x + Math.cos(angle) * 14 - size / 2), Math.round(fox.y - 1 + Math.sin(angle) * 12 - size / 2), size, size);
-    }
-  }
-
-  // The dark, with a hole for each light. In steps, so that it looks drawn.
-  paintLight() {
-    const dark = this.dark.getContext("2d");
-    dark.globalCompositeOperation = "source-over";
-    dark.clearRect(0, 0, WIDTH, FLOOR);
-    dark.fillStyle = `rgba(${THEMES[this.room.theme].night},.5)`;
-    dark.fillRect(0, 0, WIDTH, FLOOR);
-    dark.globalCompositeOperation = "destination-out";
-    const flicker = Math.sin(this.time * 9) * 0.6 + Math.sin(this.time * 23) * 0.4;
-    const light = (x, y, size, strong) => {
-      for (const [part, share] of [[1, 0.35], [0.78, 0.4], [0.55, 0.6]]) {
-        dark.fillStyle = `rgba(0,0,0,${share * strong})`;
-        const r = Math.round(size * part + flicker);
-        for (let dy = -r; dy <= r; dy += 2) {
-          const w = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)) / 2) * 2;
-          dark.fillRect(Math.round(x) - w, Math.round(y) + dy, w * 2, 2);
-        }
-      }
-    };
-    light(this.fox.x, this.fox.y, 58, 1);
-    light(128, 34, this.isOpen ? 74 : 50, 1);
-    for (const c of this.crystals) light(c.x, c.y - 4, 25, 0.9);
-    for (const coin of this.coins) if (coin.isHere) light(coin.x, coin.y, 11, 0.9);
-    for (const s of this.shots) light(s.x, s.y, 14, 1);
-    for (const eye of this.eyes) light(eye.x, eye.y, 18, 0.8);
-    if (this.room.theme === "foundry") this.room.map.forEach((row, y) => [...row].forEach((c, x) => { if (c === "~") light(x * 16 + 8, y * 16 + 8, 16, 0.5); }));
-    this.ctx.drawImage(this.dark, 0, 0);
-  }
-
-  paintOver() {
-    const { ctx, fox } = this;
-    const reach = this.mode === "walk" && !this.isOpen ? this.reach() : null;
-    for (const c of this.crystals) {
-      if (!c.isHere) continue;
-      if (c.isTablet) plate(ctx, String(c.n + 1), c.x, c.y - 21, C.w, reach === c ? C.y : C.K);
-      else plate(ctx, c.value.replaceAll(" ", ""), c.x, c.y - 22, C.w, reach === c ? C.y : C.K);
-    }
-    if (fox.hold && !fox.hold.isTablet) plate(ctx, fox.hold.value.replaceAll(" ", ""), fox.x, fox.y - 32, C.y, C.Y);
-    for (const w of this.walkers) if (w.wait <= 0 && !w.done) plate(ctx, w.text.replaceAll(" ", "").replace("=", " = "), w.x, w.y - 19, C.w, C.K);
-    if (reach) plate(ctx, this.isTouch ? "A" : "SPACE", reach.x, reach.table ? 66 : reach.y + 11, C.y, C.Y);
-    for (const f of this.floats) plate(ctx, f.text, f.x, f.y, f.color, f.color);
-    if (this.isOpen && this.time * 2 % 2 < 1.4) {
-      ctx.fillStyle = C.y;
-      for (const i of [0, 1, 2]) ctx.fillRect(127 - i, 24 + i, 2 + i * 2, 1);
-    }
-    if (this.mode === "stamp" && this.wait <= 0.7) {
-      const size = 3;
-      const width = widthOf("PROVED") * size;
-      const x = 128 - width / 2;
-      ctx.fillStyle = C.k;
-      ctx.fillRect(x - 10, 72, width + 20, 33);
-      ctx.fillStyle = C.e;
-      ctx.fillRect(x - 8, 74, width + 16, 29);
-      ctx.fillStyle = C.k;
-      ctx.fillRect(x - 6, 76, width + 12, 25);
-      write(ctx, "PROVED", x, 81, C.e, size);
-    }
-    for (let i = 0; i < HEARTS; i += 1) draw(ctx, i < this.hearts ? SPRITES.heart : SPRITES.heartOff, 4 + i * 9, 4);
-    this.coins.forEach((coin, i) => draw(ctx, SPRITES.coin, WIDTH - 11 - i * 8, 4, { flat: coin.isHere ? C.K : undefined }));
-  }
-
-  paintWords() {
-    const { ctx, words } = this;
-    ctx.fillStyle = C.K;
-    ctx.fillRect(0, FLOOR, WIDTH, 1);
-    ctx.fillStyle = "#1b1929";
-    ctx.fillRect(0, FLOOR + 1, WIDTH, 31);
-    // Its face, and what it says.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(6, FLOOR + 5, 28, 22);
-    ctx.clip();
-    ctx.fillStyle = C.s;
-    ctx.fillRect(6, FLOOR + 5, 28, 22);
-    this.golem(20, FLOOR + 6, { looks: { x: 90, y: FLOOR + 12 }, isBusy: this.mode === "think", isSad: this.stone.sad });
-    ctx.restore();
-    if (!words) return;
-    let left = Math.floor(words.shown);
-    const top = FLOOR + 16 - Math.round(words.lines.length * 4.5) + 1;
-    words.lines.forEach((line, i) => {
-      write(ctx, line.slice(0, Math.max(0, left)), 42, top + i * 9, C.w);
-      left -= line.length;
-    });
-  }
-
-  paintIris() {
-    if (this.iris >= 1) return;
-    const { ctx, fox } = this;
-    const r = this.iris ** 2 * 260;
-    ctx.fillStyle = C.k;
-    for (let y = 0; y < HEIGHT; y += 2) {
-      const dy = y - fox.y;
-      const w = Math.abs(dy) < r ? Math.floor(Math.sqrt(r * r - dy * dy) / 2) * 2 : 0;
-      ctx.fillRect(0, y, Math.max(0, Math.round(fox.x - w)), 2);
-      ctx.fillRect(Math.round(fox.x + w), y, WIDTH, 2);
-    }
-  }
-
-  sky() {
-    const { ctx } = this;
-    ["#141a33", "#18213f", "#1d2b4b", "#24395a", "#2d4c67"].forEach((color, i) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(0, i * 30, WIDTH, 31);
-    });
-    for (let i = 0; i < 46; i += 1) {
-      const blink = noise(i, 3) + Math.sin(this.time * (1 + noise(i, 4) * 2) + i);
-      ctx.fillStyle = blink > 0.4 ? C.w : C.h;
-      ctx.fillRect(Math.floor(noise(i, 1) * WIDTH), Math.floor(noise(i, 2) * 110), 1, 1);
-    }
-    ctx.fillStyle = "#f4f1e8";
-    for (let dy = -11; dy <= 11; dy += 1) {
-      const w = Math.floor(Math.sqrt(121 - dy * dy));
-      const inner = (dy + 3) ** 2 < 100 ? 208 + Math.floor(Math.sqrt(100 - (dy + 3) ** 2)) : 0;
-      const from = Math.max(214 - w, inner);
-      ctx.fillRect(from, 32 + dy, 214 + w - from, 1);
-    }
-    // Hills, two rows of them.
-    [["#1f3c4c", 134, 14, 0.021], ["#1c3340", 148, 9, 0.034]].forEach(([color, base, high, wide], n) => {
-      ctx.fillStyle = color;
-      for (let x = 0; x < WIDTH; x += 1) {
-        const y = Math.round(base + Math.sin(x * wide + n * 2) * high + Math.sin(x * wide * 2.7) * 3);
-        ctx.fillRect(x, y, 1, HEIGHT - y);
-      }
-    });
-    ctx.fillStyle = "#16272f";
-    ctx.fillRect(0, 164, WIDTH, HEIGHT);
-    for (let i = 0; i < 90; i += 1) {
-      ctx.fillStyle = i % 3 ? "#1f3a3c" : "#2f5d50";
-      ctx.fillRect(Math.floor(noise(i, 6) * WIDTH), 163 + Math.floor(noise(i, 7) * 42), 1, 3);
-    }
-  }
-
-  paintTitle() {
-    const { ctx } = this;
-    this.sky();
-    const big = (text, y, color, size) => {
-      const x = Math.round((WIDTH - widthOf(text) * size) / 2);
-      write(ctx, text, x + size, y + size, C.k, size);
-      write(ctx, text, x, y, color, size);
-    };
-    big("FOOL", 30, C.o, 5);
-    big("THE PROOF", 62, C.w, 4);
-    // A gate in the hills, with its guard, and somebody who has an idea.
-    ctx.fillStyle = C.k;
-    ctx.fillRect(108, 114, 40, 54);
-    ctx.fillStyle = C.G;
-    ctx.fillRect(110, 116, 36, 52);
-    ctx.fillStyle = C.k;
-    ctx.fillRect(114, 121, 28, 47);
-    const fox = { x: 64 + Math.sin(this.time * 0.6) * 14, y: 172 };
-    this.golem(128, 141, { looks: fox });
-    const isLeft = Math.cos(this.time * 0.6) < 0;
-    this.shadow(fox.x, fox.y + 5, 10);
-    draw(ctx, FOX.side[Math.floor(this.time * 5) % 4], fox.x - (isLeft ? 6 : 10), fox.y - 8, { flip: isLeft });
-    draw(ctx, SPRITES.gem1, fox.x - 5, fox.y - 21);
-    if (this.time % 1.4 < 1) big(this.isTouch ? "TAP TO PLAY" : "PRESS SPACE", 192, C.y, 1);
+    return this.mode !== "wave" && this.time % 2.6 > 1.5;
   }
 
   finish() {
@@ -965,33 +950,5 @@ export class Game {
     this.iris = 1;
     play("won");
     this.tell({ end: true });
-  }
-
-  paintEnd() {
-    const { ctx } = this;
-    this.sky();
-    const line = (text, y, color, size = 1) => write(ctx, text, Math.round((WIDTH - widthOf(text) * size) / 2), y, color, size);
-    line("VERBATIM KEEPS THE DOOR.", 40, C.w);
-    if (this.time > 1.6) line("IT STILL TAKES EVERY WORD LITERALLY.", 54, C.W);
-    if (this.time > 3.4) line("SO SOMEBODY HAS TO READ THEM.", 68, C.y);
-    // A small fire, and two friends.
-    this.golem(154, 140, { looks: { x: 100, y: 170 } });
-    this.shadow(100, 175, 10);
-    draw(ctx, FOX.side[0], 90, 162);
-    const lit = Math.floor(this.time * 9) % 3;
-    ctx.fillStyle = C.M;
-    ctx.fillRect(118, 174, 14, 3);
-    ctx.fillStyle = C.O;
-    ctx.fillRect(120, 164 + lit, 10, 10 - lit);
-    ctx.fillStyle = C.o;
-    ctx.fillRect(122, 161 + lit, 6, 13 - lit);
-    ctx.fillStyle = C.y;
-    ctx.fillRect(123 + (lit % 2), 167, 3, 7);
-    if (Math.random() < 0.2) this.bits.push({ x: 125, y: 160, dx: (Math.random() - 0.5) * 14, dy: -34, left: 0.9, color: C.o });
-    for (const b of this.bits) {
-      ctx.fillStyle = b.color;
-      ctx.fillRect(Math.round(b.x), Math.round(b.y), 1, 1);
-      b.dy -= 2.4;
-    }
   }
 }

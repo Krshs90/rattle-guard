@@ -3,7 +3,7 @@ export const COLORS = {
   k: "#14121f", K: "#2a2740", w: "#f4f1e8", W: "#c9c4d4", g: "#8e8aa6", G: "#5d5a78", h: "#6f6b8c",
   b: "#38bdf8", B: "#1d7fc4", n: "#155a93", f: "#ffd9b0", F: "#e0a679", y: "#ffd34d", Y: "#d9962b",
   r: "#f0566a", R: "#a92c4c", e: "#53d68a", E: "#23925d", d: "#166347", p: "#b884f5", P: "#7a48c2", o: "#ff9d4d", O: "#c85d25",
-  c: "#8ff0ff", s: "#3b3856", S: "#4a4668", m: "#6b4a3a", M: "#4b3230",
+  c: "#8ff0ff", s: "#3b3856", S: "#4a4668", m: "#7a5441", M: "#4b3230", l: "#a87350",
 };
 
 const FOX_DOWN = [
@@ -61,8 +61,8 @@ const GOLEM = [
   "....kgGkkkkkkkggggkkkkkkkGgk....",
   "....kgkKKKKKKKkggkKKKKKKKkgk....",
   "....kgkKKKKKKKkggkKKKKKKKkgk....",
-  "....kgGkkkkkkkgGGgkkkkkkkGgk....",
-  "....kGggggggggGGGGggggggggGk....",
+  "....kgkKKKKKKKkggkKKKKKKKkgk....",
+  "....kGGkkkkkkkGGGGkkkkkkkGGk....",
   "....kkGGGgggggkkkkgggggGGGkk....",
   "..kkkkkGGGGGGGGGGGGGGGGGGkkkkk..",
   ".kWWWWkkkkkkkkkkkkkkkkkkkkWWWWk.",
@@ -161,18 +161,50 @@ const HEART = [".kk.kk.", "krrkrrk", "krwrrrk", "krrrrrk", ".krrrk.", "..krk..",
 const HEART_OFF = HEART.map((row) => row.replace(/[rw]/g, "K"));
 const STAR = ["...k...", "..kyk..", "kkkykkk", "kyyyyyk", ".kyyyk.", "kyykyyk", "kkk.kkk"];
 const STAR_OFF = STAR.map((row) => row.replace(/y/g, "K"));
-const COURIER = [
-  "...kkkk...",
-  "..kwwwwk..",
-  ".kwkwwkwk.",
-  ".kwkwwkwk.",
-  "..kwwwwk..",
-  ".kkbbbbkk.",
-  "kwkbbbbkwk",
-  ".kkbbbbkk.",
-  "..kBkkBk..",
-  "..kk..kk..",
+// Whoever comes to the door wears a hood. Each has its own color.
+const HOOD_DOWN = [
+  "....kkkk....",
+  "..kkbbbbkk..",
+  ".kbbbbbbbbk.",
+  ".kbBkkkkBbk.",
+  ".kbkwwwwkbk.",
+  ".kbkkwwkkbk.",
+  ".kBkwwwwkBk.",
+  "..kBkkkkBk..",
+  ".kbbbyybbbk.",
+  ".kbbbbbbbbk.",
+  "..kBBBBBBk..",
 ];
+const HOOD_UP = [
+  "....kkkk....",
+  "..kkbbbbkk..",
+  ".kbbbbbbbbk.",
+  ".kbbbbbbbbk.",
+  ".kbbbbbbBbk.",
+  ".kbbbbbBBbk.",
+  ".kBbbbBBBBk.",
+  "..kBBBBBBk..",
+  ".kbbbbbbbbk.",
+  ".kbbmmmmbbk.",
+  "..kBmMMmBk..",
+];
+const HOOD_SIDE = [
+  ".....kkkk...",
+  "...kkbbbbk..",
+  "..kbbbbbbbk.",
+  "..kbbbkkkkk.",
+  "..kbbkwwwwk.",
+  "..kbbkwwkwk.",
+  "..kBbkwwwwk.",
+  "...kBBkkkk..",
+  "..kbbbyybk..",
+  "..kbbbbbbk..",
+  "...kBBBBk...",
+];
+const HOOD_FEET = [["...kMkkMk...", "...kkkkkk..."], ["...kkkkMk...", "......kkk..."], ["...kMkkkk...", "...kkk......"]];
+// What the contract said to whoever came: a tick or a cross, on a small sign.
+const YES = [".kkkkkkkkk.", "kddddddddek", "kdddddddeek", "kedddddeedk", "keeddeeeddk", "kdeeeeddddk", "kddeeeddddk", "kdddddddddk", ".kkkkkkkkk."];
+const NO = [".kkkkkkkkk.", "kRRRRRRRRRk", "kRwwRRRwwRk", "kRRwwRwwRRk", "kRRRwwwRRRk", "kRRwwRwwRRk", "kRwwRRRwwRk", "kRRRRRRRRRk", ".kkkkkkkkk."];
 const TABLET = [
   ".kkkkkkkkkk.",
   "kwwwwwwwwwWk",
@@ -184,6 +216,128 @@ const TABLET = [
   "kWWWWWWWWWWk",
   ".kkkkkkkkkk.",
 ];
+// A stand for an answer. Each place makes it out of something else.
+const STAND = [
+  "...kkkkkkkkkk...",
+  ".kkWWWWWWWWWWkk.",
+  "kWwwwwwwwwwwwWWk",
+  "kWwwwGGGGGGwwWWk",
+  "kgWWWWWWWWWWWWgk",
+  "kGggggggggggggGk",
+  ".kkkkkkkkkkkkkk.",
+  "..kGGGGGGGGGGk..",
+  "...kkkkkkkkkk...",
+  "...kWggggGGGk...",
+  "...kWgg11GGsk...",
+  "...kWggggGGsk...",
+  "..kkkkkkkkkkkk..",
+  ".kWggggggGGGGGk.",
+  ".kGGGGGGGGGGssk.",
+  ".kkkkkkkkkkkkkk.",
+];
+// The golem's table, the left half of it.
+const TABLE = [
+  ".kkkkkkkkkkkkkkkkk",
+  "kWWWWWWWWWWWWWWWWW",
+  "kWwwwwwwwwwwwwwwww",
+  "kWwwwwwwkkkkkkkkkk",
+  "kWwwwwwkssssssssss",
+  "kWwwwwwwGGGGGGGGGG",
+  "kWWWWWWWWWWWWWWWWW",
+  "kggggggggggggggggg",
+  "kkkkkkkkkkkkkkkkkk",
+  ".kWgGkGGGGGGGGGGGG",
+  ".kWgGkGGsGGsGGk111",
+  ".kWgGkGGGGGGGk1111",
+  ".kWgGkGGsGGsGGk111",
+  ".kWgGkssssssssssss",
+  ".kWgGkkkkkkkkkkkkk",
+  "kWggGGk...........",
+  "kkkkkkk...........",
+].map((row) => row + [...row].reverse().join(""));
+const STONES = {
+  garden: { 1: "e" },
+  archive: { w: "F", W: "F", g: "l", G: "m", s: "M", 1: "y" },
+  foundry: { w: "g", W: "g", g: "G", G: "s", s: "K", 1: "o" },
+  vault: { 1: "y" },
+};
+const swap = (rows, letters) => rows.map((row) => [...row].map((c) => letters[c] ?? c).join(""));
+// Puts other letters over a sprite: [x, y, letters].
+const over = (rows, patches) => patches.reduce((all, [x, y, text]) => all.map((row, i) => (i === y ? row.slice(0, x) + text + row.slice(x + text.length) : row)), rows);
+const MOSS = {
+  garden: [[1, 4, "eE"], [1, 5, "Ee"], [2, 3, "e"], [12, 1, "ee"], [12, 2, "eEe"], [13, 3, "Ee"], [2, 13, "eE"], [11, 14, "EdE"]],
+  vault: [[1, 5, "YyyyyyyyyyyyyY"]],
+  foundry: [[2, 4, "W"], [13, 4, "W"], [2, 13, "g"], [13, 13, "G"]],
+};
+const MOSS_TABLE = {
+  garden: [[1, 5, "eE"], [1, 6, "Eee"], [1, 7, "eEEe"], [30, 1, "eeE"], [31, 2, "eEe"], [32, 3, "Ee"], [1, 15, "eE"], [31, 15, "Ed"]],
+  vault: [[1, 7, "YyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyY"]],
+  foundry: [[3, 2, "W"], [32, 2, "W"], [3, 6, "W"], [32, 6, "W"]],
+};
+const CRATE = [
+  ".kkkkkkkkkkkkkk.",
+  "kFFFFFFFFFFFFFlk",
+  "kFllllllllllllmk",
+  "kFlkkkkkkkkkklmk",
+  "kFlkFllllllmklmk",
+  "kFlklFllllmlklmk",
+  "kFlkllFllmllklmk",
+  "kllklllmFlllklmk",
+  "kllkllmllFllklmk",
+  "kllklmllllFlklmk",
+  "kllkmllllllFklmk",
+  "kllkkkkkkkkkklmk",
+  "klmmmmmmmmmmmmmk",
+  "kkkkkkkkkkkkkkkk",
+  "kMmMmMmMmMmMmMMk",
+  ".kkkkkkkkkkkkkk.",
+];
+const PLATE = [
+  "..kkkkkkkkkkkk..",
+  ".kgggggggggggGk.",
+  "kgKKKKKKKKKKKKGk",
+  "kgKYyyyyyyyyYKGk",
+  "kgKyyyYYYYyyyKGk",
+  "kgKyyYyyyyYyyKGk",
+  "kgKyyyYYYYyyyKGk",
+  "kgKYyyyyyyyyYKGk",
+  "kgKKKKKKKKKKKKGk",
+  ".kGGGGGGGGGGGGk.",
+  "..kkkkkkkkkkkk..",
+];
+const BAR = [".kk.", "kWgk", "kWgk", "kWgk", "kWGk", "kWgk", "kWgk", "kWGk", "kWgk", "kWgk", "kWgk", "kWGk", "kWgk", "kWgk", ".kk."];
+const GATE = Array.from({ length: BAR.length }, (_, y) => (y === 4 || y === 10 ? "kWWWWWWWWWWWWWWk" : BAR[y].repeat(4)));
+const PLANKS = ["................", "kkkkkkkkkkkkkkkk", "FFFlkFFFlkFFFlkF", "lllmklllmklllmkl", "lllmklllmklllmkl", "lWlmklWlmklWlmkl", "lllmklllmklllmkl", "lllmklllmklllmkl", "lllmklllmklllmkl", "lllmklllmklllmkl", "lWlmklWlmklWlmkl", "lllmklllmklllmkl", "mmmMkmmmMkmmmMkm", "kkkkkkkkkkkkkkkk", "................"];
+// A bell to hit, for one less or one more.
+const BELL = [
+  ".....kk.....",
+  "....kyyk....",
+  "...kwyyYk...",
+  "..kwyyyyYk..",
+  "..kwyyyyYk..",
+  "..kyyyyyYk..",
+  ".kyyyyyyyYk.",
+  "kYYYYYYYYYYk",
+  ".kkkkkkkkkk.",
+  "....kWgk....",
+  "....kWgk....",
+  "...kkWgkk...",
+  "..kWggggGk..",
+  "..kkkkkkkk..",
+];
+// A mouse, that runs off with an answer.
+const MOUSE = [
+  "...........kk...",
+  "..........kppk..",
+  "...kkkkkkkkppkk.",
+  ".kkgWWWWWWWWWWWk",
+  "k.kgWWWWWWWWkWWk",
+  "k.kggWWWWWWWWWpk",
+  ".kkgggggWWWWWWk.",
+  "...kkkkkkkkkkk..",
+  "....kpk..kpk....",
+];
+const MOUSE_2 = [...MOUSE.slice(0, 8), "...kpk....kpk..."];
 const TREE = [
   "....kkkkkk....",
   "..kkeeeeeekk..",
@@ -248,6 +402,30 @@ const ANVIL = [
 ];
 const PAPER = [".kkkkkk.", "kwwwwwwk", "kwkkkwwk", "kwwwwwwk", "kwkkkkwk", "kwwwwwwk", ".kkkkkk."];
 
+// It breathes: the same fox, a pixel shorter.
+const sunk = (rows) => [".".repeat(rows[0].length), ...rows.slice(0, 9), ...rows.slice(10)];
+const shut = (rows, eyes) => over(rows, eyes);
+export const FOX_IDLE = {
+  down: [[...FOX_DOWN, ...FRONT[0]], sunk([...FOX_DOWN, ...FRONT[0]]), shut([...FOX_DOWN, ...FRONT[0]], [[3, 5, "O"], [8, 5, "O"]])],
+  up: [[...FOX_UP, ...FRONT[0]], sunk([...FOX_UP, ...FRONT[0]]), [...FOX_UP, ...FRONT[0]]],
+  side: [[...FOX_SIDE, ...SIDE[0]], sunk([...FOX_SIDE, ...SIDE[0]]), shut([...FOX_SIDE, ...SIDE[0]], [[12, 5, "O"]])],
+};
+// Its tail, seen from behind. From the front, only the tip shows.
+export const TAIL = ["..kk..", ".kook.", "kooook", "kooook", "koOOok", "kOwwOk", "kwwwwk", ".kwwk.", "..kk.."];
+export const TAIL_UP = [...TAIL].reverse();
+
+const cut = (rows, left, top, right, bottom) => rows.slice(top, bottom + 1).map((row) => row.slice(left, right + 1));
+// The golem in parts, so that it can walk and turn its head.
+export const STONE = {
+  head: cut(GOLEM, 4, 0, 27, 12), body: cut(GOLEM, 7, 12, 24, 24),
+  armLeft: cut(GOLEM, 0, 12, 6, 27), armRight: cut(GOLEM, 25, 12, 31, 27),
+  footLeft: cut(GOLEM, 7, 24, 15, 29), footRight: cut(GOLEM, 16, 24, 24, 29),
+};
+const HOODS = [["b", "B"], ["p", "P"], ["e", "E"], ["r", "R"], ["o", "O"]];
+export const COURIERS = HOODS.map(([b, B]) => Object.fromEntries(Object.entries({ down: HOOD_DOWN, up: HOOD_UP, side: HOOD_SIDE }).map(([face, rows]) => [face, [0, 1, 0, 2].map((i) => [...swap(rows, { b, B }), ...HOOD_FEET[i]])])));
+export const STANDS = Object.fromEntries(Object.entries(STONES).map(([place, letters]) => [place, over(swap(STAND, letters), MOSS[place] ?? [])]));
+export const TABLES = Object.fromEntries(Object.entries(STONES).map(([place, letters]) => [place, over(swap(TABLE, letters), MOSS_TABLE[place] ?? [])]));
+
 export const FOX = {
   down: [0, 1, 0, 2].map((i) => [...FOX_DOWN, ...FRONT[i]]),
   up: [0, 1, 0, 2].map((i) => [...FOX_UP, ...FRONT[i]]),
@@ -255,7 +433,7 @@ export const FOX = {
 };
 export const SPRITES = {
   golem: GOLEM, beetle: BEETLE, beetle2: BEETLE_2, moth: MOTH, moth2: MOTH_2, eye: EYE, coin: COIN[0], coin2: COIN[1],
-  heart: HEART, heartOff: HEART_OFF, star: STAR, starOff: STAR_OFF, courier: COURIER, tablet: TABLET, paper: PAPER,
+  heart: HEART, heartOff: HEART_OFF, star: STAR, starOff: STAR_OFF, crate: CRATE, plate: PLATE, gate: GATE, planks: PLANKS, bell: BELL, mouse: MOUSE, mouse2: MOUSE_2, yes: YES, no: NO, tablet: TABLET, paper: PAPER,
   garden: TREE, archive: BOOKS, foundry: ANVIL, vault: PILLAR,
 };
 // The four colors that a value can have. They say nothing about whether it is right.
@@ -308,7 +486,7 @@ const FONT = {
   8: ".##.,#..#,.##.,#..#,.##.", 9: ".##.,#..#,.###,...#,.##.",
   "[": "##,#.,#.,#.,##", "]": "##,.#,.#,.#,##", "(": ".#,#.,#.,#.,.#", ")": "#.,.#,.#,.#,#.", ",": "..,..,..,.#,#.", ".": ".,.,.,.,#",
   "!": "#,#,#,.,#", "?": "##.,..#,.#.,...,.#.", ":": ".,#,.,#,.", "-": "...,...,###,...,...", "=": "...,###,...,###,...", "'": "#,#,.,.,.",
-  "/": "..#,..#,.#.,#..,#..", "+": "...,.#.,###,.#.,...", "≤": "..#,.#.,#..,.#.,###", ">": "#..,.#.,..#,.#.,#..", " ": "..,..,..,..,..",
+  "/": "..#,..#,.#.,#..,#..", "+": "...,.#.,###,.#.,...", "−": "...,...,###,...,...", "≤": "..#,.#.,#..,.#.,###", ">": "#..,.#.,..#,.#.,#..", " ": "..,..,..,..,..",
 };
 const glyphs = Object.fromEntries(Object.entries(FONT).map(([c, rows]) => [c, rows.split(",")]));
 const glyph = (c) => glyphs[c.toUpperCase()] ?? glyphs["?"];
