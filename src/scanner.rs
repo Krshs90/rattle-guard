@@ -615,6 +615,9 @@ fn same_file<'a>(
     content: &str,
 ) -> Option<(&'a str, &'a str)> {
     let kind = |rel: &str| Path::new(rel).extension().map(|e| e.to_os_string());
+    if !gone.iter().any(|(old, _)| kind(old) == kind(rel)) {
+        return None;
+    }
     let lines = |text: &str| -> HashSet<u64> {
         text.lines()
             .map(str::trim)
@@ -708,7 +711,8 @@ pub fn plain(path: PathBuf) -> PathBuf {
 
 pub fn read_text_lossy(path: &Path) -> io::Result<String> {
     let bytes = fs::read(path)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1046,6 +1050,17 @@ pub fn hidden_char(ch: char) -> Option<&'static str> {
     }
 }
 
+/// Whether a byte here can start one of those, or a Cyrillic letter.
+fn may_hide(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut all = bytes.iter().enumerate().filter(|(_, b)| **b >= 0xC2);
+    all.any(|(i, b)| match b {
+        0xC2 => bytes[i + 1] == 0xAD,
+        0xE2 => bytes[i + 1] <= 0x81,
+        b => matches!(b, 0xD0..=0xD4 | 0xD8 | 0xEF | 0xF3),
+    })
+}
+
 fn is_cyrillic(ch: char) -> bool {
     matches!(ch, '\u{0400}'..='\u{052F}')
 }
@@ -1055,9 +1070,10 @@ const DASHES: [&str; 2] = ["\t-- ", "\u{a0}-- "];
 
 fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
-    if !raw
-        .chars()
-        .any(|c| hidden_char(c).is_some() || is_cyrillic(c))
+    if !(may_hide(raw)
+        && raw
+            .chars()
+            .any(|c| hidden_char(c).is_some() || is_cyrillic(c)))
         && !DASHES.iter().any(|d| raw.contains(d))
     {
         return;
@@ -1533,11 +1549,14 @@ fn check_other_definitions(file: &str, old_raw: &str, new_raw: &str, findings: &
 
 /// `const NAME: T = value;` items, as (name, line, raw text).
 pub fn constants(raw: &str) -> Vec<(String, usize, String)> {
+    let mut out = Vec::new();
+    if !raw.contains("const") {
+        return out;
+    }
     let raw_chars: Vec<char> = raw.chars().collect();
     let clean = clean_rt(raw);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
-    let mut out = Vec::new();
     let mut start = 0usize;
     for line in clean.split_inclusive('\n') {
         let at = start;
@@ -2855,6 +2874,10 @@ fn analyze_antt(
 
     let clean = clean_antt(raw);
     let limits = is_spec && file.ends_with("/Allows.antt") || file == "Allows.antt";
+    // Most files have none of these, and a look at the whole is quicker than at each line.
+    let has = |words: &[&str]| words.iter().any(|w| clean.contains(w));
+    let has_axiom = has(&["axiom", "postulate"]);
+    let has_hole = has(&["?", "{!", "sorry", "admit"]);
     for (i, line) in clean.lines().enumerate() {
         let line_no = i + 1;
         let raw_line = raw_lines.get(i).copied().unwrap_or("");
@@ -2874,9 +2897,9 @@ fn analyze_antt(
             }
         }
 
-        let first = line
-            .split_whitespace()
-            .find(|w| *w != "pub")
+        let first = has_axiom
+            .then(|| line.split_whitespace().find(|w| *w != "pub"))
+            .flatten()
             .unwrap_or_default();
         if matches!(first, "axiom" | "postulate") {
             metrics.axiom_count += 1;
@@ -2891,7 +2914,7 @@ fn analyze_antt(
             );
         }
 
-        if let Some((col, hole)) = find_antt_hole(line) {
+        if let Some((col, hole)) = has_hole.then(|| find_antt_hole(line)).flatten() {
             metrics.hole_count += 1;
             push_finding(
                 findings,

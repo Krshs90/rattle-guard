@@ -6,6 +6,7 @@
 //! A macro that this can't follow is left as it is.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -590,7 +591,17 @@ fn expand_use(
 
 /// The code of a file, with what its macros write.
 pub fn text(raw: &str) -> Cow<'_, str> {
-    expanded(raw).map_or(Cow::Borrowed(raw), Cow::Owned)
+    // Each check of a file asks for it.
+    thread_local!(static LAST: RefCell<(String, Option<String>)> = RefCell::default());
+    if !raw.contains("macro_rules!") {
+        return Cow::Borrowed(raw);
+    }
+    LAST.with_borrow_mut(|last| {
+        if last.0 != raw {
+            *last = (raw.to_string(), expanded(raw));
+        }
+        last.1.clone().map_or(Cow::Borrowed(raw), Cow::Owned)
+    })
 }
 
 /// The file with what its macros write in place of each use, on as many lines as

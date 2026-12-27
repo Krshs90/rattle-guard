@@ -4,8 +4,13 @@
 //! Blanking always keeps line breaks and character columns, so an offset in
 //! the cleaned text is the same offset in the original.
 
+use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, LazyLock, Mutex};
+
 pub fn is_ident_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    // Most of any code is plain ASCII, where this needs no table.
+    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && c.is_alphanumeric())
 }
 
 pub fn find_word(haystack: &str, word: &str) -> Option<usize> {
@@ -93,8 +98,10 @@ fn raw_string_end(chars: &[char], i: usize) -> Option<(usize, bool)> {
 /// Whether an AnTT word can start at `i`. A `--` further on is part of a name,
 /// and so is one after a tab. These are the rules of Rattle's own parser, in
 /// `rattle/compiler/syntax/src/antt_text.rt`.
+const STARTS_PIECE: &str = " \n(){}⦃⦄.;,@\"»";
+
 fn starts_piece(chars: &[char], i: usize) -> bool {
-    i == 0 || " \n(){}⦃⦄.;,@\"»".contains(chars[i - 1])
+    i == 0 || STARTS_PIECE.contains(chars[i - 1])
 }
 
 fn line_end(chars: &[char], i: usize) -> usize {
@@ -161,13 +168,7 @@ fn hide(out: &mut [char], from: usize, to: usize, all: bool) {
 fn antt_block(chars: &[char], i: usize) -> Option<usize> {
     let first = chars[i];
     let is_start = first.is_ascii_lowercase() && (i == 0 || !is_ident_char(chars[i - 1]));
-    let starts = |k: &&str| k.starts_with(first);
-    if !is_start
-        || !CLAUSE_KEYWORDS
-            .iter()
-            .chain(&["prove", "ghost"])
-            .any(starts)
-    {
+    if !is_start || !(starts_keyword(first) || matches!(first, 'p' | 'g')) {
         return None;
     }
     let word = word_at(chars, i)?;
@@ -215,25 +216,30 @@ pub fn unread(open: Open, clean: &str) -> Option<(usize, String)> {
             format!("This {what} never ends, so what comes after it wasn't read."),
         ));
     }
-    let mut stack: Vec<(usize, char)> = Vec::new();
-    for (at, c) in clean.chars().enumerate() {
+    // By bytes, as each bracket is one. The place of an answer is in characters.
+    let bytes = clean.as_bytes();
+    let place = |at: usize| clean[..at].chars().count();
+    let mut stack: Vec<(usize, u8)> = Vec::new();
+    for (at, c) in bytes.iter().copied().enumerate() {
         let opener = match c {
-            '(' | '[' | '{' => {
+            b'(' | b'[' | b'{' => {
                 stack.push((at, c));
                 continue;
             }
-            ')' => '(',
-            ']' => '[',
-            '}' => '{',
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
             _ => continue,
         };
         if stack.pop().is_none_or(|(_, last)| last != opener) {
-            return Some((at, format!("This `{c}` closes nothing that is open, so what is around it may have been read wrong.")));
+            let c = c as char;
+            return Some((place(at), format!("This `{c}` closes nothing that is open, so what is around it may have been read wrong.")));
         }
     }
     let (at, c) = *stack.first()?;
+    let c = c as char;
     Some((
-        at,
+        place(at),
         format!("This `{c}` never closes, so what comes after it may have been read wrong."),
     ))
 }
@@ -243,8 +249,57 @@ pub fn clean_rt(src: &str) -> String {
     lex_rt(src).0
 }
 
+/// Texts that were read, since each check of a file reads it again. The key is a
+/// hash with a seed of this run, so nobody can make two texts share one.
+struct Memo {
+    known: HashMap<(usize, u64), Arc<(String, Open)>>,
+    size: usize,
+}
+
+/// How much text to keep, in bytes.
+const MOST_KEPT: usize = 64 << 20;
+
+fn remember(
+    memo: &LazyLock<Mutex<Memo>>,
+    src: &str,
+    read: fn(&str) -> (String, Open),
+) -> (String, Open) {
+    static SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    // A few lines are read faster than they are found.
+    if src.len() < 200 || src.len() > MOST_KEPT / 4 {
+        return read(src);
+    }
+    let key = (src.len(), SEED.hash_one(src));
+    let known = memo.lock().ok().and_then(|m| m.known.get(&key).cloned());
+    if let Some(known) = known {
+        return (*known).clone();
+    }
+    let new = read(src);
+    if let Ok(mut memo) = memo.lock() {
+        if memo.size > MOST_KEPT {
+            memo.known.clear();
+            memo.size = 0;
+        }
+        memo.size += new.0.len();
+        memo.known.insert(key, Arc::new(new.clone()));
+    }
+    new
+}
+
+fn empty() -> Mutex<Memo> {
+    Mutex::new(Memo {
+        known: HashMap::new(),
+        size: 0,
+    })
+}
+
 /// The same, and what never ends.
 pub fn lex_rt(src: &str) -> (String, Open) {
+    static KNOWN: LazyLock<Mutex<Memo>> = LazyLock::new(empty);
+    remember(&KNOWN, src, read_rt)
+}
+
+fn read_rt(src: &str) -> (String, Open) {
     let chars: Vec<char> = src.chars().collect();
     let mut out = chars.clone();
     let mut open = None;
@@ -348,25 +403,112 @@ pub fn clean_antt(src: &str) -> String {
 
 /// The same, and what never ends.
 pub fn lex_antt(src: &str) -> (String, Open) {
-    let chars: Vec<char> = src.chars().collect();
-    let mut out = chars.clone();
+    static KNOWN: LazyLock<Mutex<Memo>> = LazyLock::new(empty);
+    remember(&KNOWN, src, read_antt)
+}
+
+/// Over the bytes, since proofs are by far the most text there is. A test holds it
+/// to what the same steps give for one character after another.
+fn read_antt(src: &str) -> (String, Open) {
+    let bytes = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
     let mut open = None;
-    let mut i = 0;
-    while i < chars.len() {
-        if let Some((end, blanks, never)) = antt_piece(&chars, i) {
-            if let Some(what) = never {
-                open = Some((i, what));
+    let (mut i, mut copied) = (0, 0);
+    let is_start = |c: &u8| matches!(c, b'-' | b'{' | b'"' | b'\'' | 0xC2);
+    let line_end = |from: usize| {
+        let rest = bytes[from..].iter().position(|c| *c == b'\n');
+        rest.map_or(bytes.len(), |n| from + n)
+    };
+    let before = |at: usize| src[..at].chars().next_back();
+    while let Some(n) = bytes[i..].iter().position(is_start) {
+        i += n;
+        let next = bytes.get(i + 1).copied();
+        // Where the piece ends, and whether all of it goes.
+        let (end, all) = match bytes[i] {
+            b'-' if next == Some(b'-') && before(i).is_none_or(|c| STARTS_PIECE.contains(c)) => {
+                (line_end(i), true)
             }
-            hide(&mut out, i, end, blanks);
-            i = end;
-        } else if let ('\'', Some(len)) = (chars[i], char_literal_len(&chars, i)) {
-            blank(&mut out, i, i + len);
-            i += len;
-        } else {
-            i += 1;
+            b'{' if next == Some(b'-') => {
+                let (mut k, mut depth) = (i + 2, 1);
+                while k < bytes.len() && depth > 0 {
+                    match (bytes[k], bytes.get(k + 1)) {
+                        (b'{', Some(b'-')) => (k, depth) = (k + 2, depth + 1),
+                        (b'-', Some(b'}')) => (k, depth) = (k + 2, depth - 1),
+                        _ => k += 1,
+                    }
+                }
+                if depth > 0 {
+                    open = Some((i, "comment"));
+                }
+                (k, true)
+            }
+            b'"' => {
+                let mut k = i + 1;
+                while k < bytes.len() && bytes[k] != b'"' && bytes[k] != b'\n' {
+                    let escapes = bytes[k] == b'\\' && bytes.get(k + 1) != Some(&b'\n');
+                    // Past the character behind it, however long that is.
+                    k += if escapes {
+                        1 + src[k + 1..].chars().next().map_or(0, char::len_utf8)
+                    } else {
+                        1
+                    };
+                }
+                (k + usize::from(bytes.get(k) == Some(&b'"')), true)
+            }
+            0xC2 if next == Some(0xAB) => {
+                let line = line_end(i);
+                (src[i..line].find('»').map_or(line, |n| i + n + 2), false)
+            }
+            b'\'' => match char_literal_end(src, i) {
+                Some(end) => (end, true),
+                None => {
+                    i += 1;
+                    continue;
+                }
+            },
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&src[copied..i]);
+        out.extend(src[i..end].chars().map(|c| match c {
+            '\n' | '\r' if all => c,
+            _ if all => ' ',
+            // Only the brackets in a quoted name such as `«}»`.
+            '(' | ')' | '{' | '}' | '[' | ']' => '_',
+            c => c,
+        }));
+        (i, copied) = (end, end);
+    }
+    out.push_str(&src[copied..]);
+    (
+        out,
+        open.map(|(at, what)| (src[..at].chars().count(), what)),
+    )
+}
+
+/// The same as `char_literal_len`, by bytes.
+fn char_literal_end(src: &str, i: usize) -> Option<usize> {
+    let mut back = src[..i].chars().rev();
+    if let Some(last) = back.next().filter(|c| is_ident_char(*c)) {
+        if last != 'b' || back.next().is_some_and(is_ident_char) {
+            return None;
         }
     }
-    (out.into_iter().collect(), open)
+    let mut rest = src[i + 1..].char_indices();
+    match rest.next()?.1 {
+        '\\' => rest
+            .skip(1)
+            .take(11)
+            .find(|(_, c)| *c == '\'')
+            .map(|(k, _)| i + k + 2),
+        '\'' | '\n' => None,
+        _ => rest
+            .next()
+            .filter(|(_, c)| *c == '\'')
+            .map(|(k, _)| i + k + 2),
+    }
 }
 
 /// Blanks `#` comments and docstrings in Bazel files. With `strings`, it also
@@ -507,11 +649,24 @@ fn is_variable(chars: &[char], i: usize) -> bool {
 }
 
 /// The clause whose keyword starts at `i`, with the offset just past it.
+/// Whether a word for a clause starts with this small letter.
+fn starts_keyword(first: char) -> bool {
+    const FIRST: u32 = {
+        let (mut all, mut i) = (0, 0);
+        while i < CLAUSE_KEYWORDS.len() {
+            all |= 1 << (CLAUSE_KEYWORDS[i].as_bytes()[0] - b'a');
+            i += 1;
+        }
+        all
+    };
+    FIRST >> (first as u32 - 'a' as u32) & 1 == 1
+}
+
 fn clause_at(chars: &[char], i: usize) -> Option<(Clause, usize)> {
     let first = *chars.get(i)?;
     // Most places start no keyword, and this runs at each one.
     let is_start = first.is_ascii_lowercase() && (i == 0 || !is_ident_char(chars[i - 1]));
-    if !is_start || !CLAUSE_KEYWORDS.iter().any(|k| k.starts_with(first)) {
+    if !is_start || !starts_keyword(first) {
         return None;
     }
     let word = word_at(chars, i)?;
@@ -851,5 +1006,60 @@ mod tests {
         assert!(all[3].is_pub && all[3].is_total);
         assert_eq!(all[3].return_type.as_deref(), Some("[u8; 4]"));
         assert_eq!(all[3].bodies("ensures")[0].body, "⊤");
+    }
+
+    /// The same steps for one character after another.
+    fn one_by_one(src: &str) -> (String, Open) {
+        let chars: Vec<char> = src.chars().collect();
+        let mut out = chars.clone();
+        let mut open = None;
+        let mut i = 0;
+        while i < chars.len() {
+            // Most characters start nothing.
+            let may_start = matches!(chars[i], '-' | '{' | '"' | '«');
+            let piece = if may_start {
+                antt_piece(&chars, i)
+            } else {
+                None
+            };
+            if let Some((end, blanks, never)) = piece {
+                if let Some(what) = never {
+                    open = Some((i, what));
+                }
+                hide(&mut out, i, end, blanks);
+                i = end;
+            } else {
+                let len = if chars[i] == '\'' {
+                    char_literal_len(&chars, i)
+                } else {
+                    None
+                };
+                blank(&mut out, i, i + len.unwrap_or(0));
+                i += len.unwrap_or(1);
+            }
+        }
+        (out.into_iter().collect(), open)
+    }
+
+    #[test]
+    fn reads_proofs_the_same_by_bytes() {
+        const PARTS: [&str; 20] = [
+            "-", "--", "{-", "-}", "\"", "\\", "'", "b'", "«", "»", "\n", " ", "a", "λ", "}", "(",
+            "\r", "'x'", "≡", "\t",
+        ];
+        let mut seed = 7u64;
+        for _ in 0..60_000 {
+            let mut text = String::new();
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            for n in 0..seed >> 60 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407 + n);
+                text.push_str(PARTS[(seed >> 40) as usize % PARTS.len()]);
+            }
+            assert_eq!(super::read_antt(&text), one_by_one(&text), "{text:?}");
+        }
     }
 }

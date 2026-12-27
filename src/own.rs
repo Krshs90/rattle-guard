@@ -139,6 +139,9 @@ fn find(line: &str, pattern: &str) -> Option<usize> {
 
 pub fn check(file: &str, raw: &str, rules: &[OwnRule], in_total: bool) -> Vec<Finding> {
     let mut out = Vec::new();
+    if rules.is_empty() {
+        return out;
+    }
     let raw_lines: Vec<&str> = raw.lines().collect();
     let shown = |line: usize| raw_lines.get(line - 1).copied().unwrap_or("");
     let (is_rt, is_antt) = (file.ends_with(".rt"), file.ends_with(".antt"));
