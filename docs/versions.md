@@ -33,8 +33,8 @@ A script made 1,064 small changes to 191 public projects. 602 weaken a promise a
 
 - **On 39 contracts and builds that mislead, it went from 3 caught to 39.** No release raised a false alarm on the fixed versions of these.
 - **When a contract's meaning is in another file, it catches 8 of 8.** v0.1.1 caught 0.
-- **On public code, it can try values in 757 contracts**. v0.5.0 was the first that could.
-- **It takes 19.3 seconds to scan all of the code below**, on 2 processor cores. v0.12.0 took 16.0, and v0.1.1 took 8.7.
+- **On public code, it can try values in 937 contracts**, up from 757. v0.5.0 was the first that could.
+- **It takes 9.1 seconds to scan all of the code below**, on 2 processor cores. v0.12.0 took 14.3, and v0.1.1 took 8.5.
 
 ## The numbers
 
@@ -45,9 +45,9 @@ A script made 1,064 small changes to 191 public projects. 602 weaken a promise a
 | [Cases that span files](../accuracy/across-files.md) caught, of 8 | 0 | 0 | 0 | 1 | 1 | 5 | 5 | 8 | 8 | 8 | 8 | 8 | 8 |
 | False alarms on the fixed versions | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Critical findings in public code | 825 | 825 | 830 | 672 | 672 | 672 | 672 | 672 | 348 | 348 | 285 | 257 | 257 |
-| Critical and high findings | 1,644 | 1,712 | 1,751 | 2,133 | 2,136 | 2,141 | 2,141 | 2,386 | 480 | 480 | 417 | 355 | 355 |
-| Contracts it can try values in | — | — | — | — | 470 | 595 | 595 | 757 | 757 | 757 | 757 | 757 | 757 |
-| Seconds to scan it all | 8.7 | 8.4 | 9.3 | 12.2 | 12.4 | 14.6 | 7.1 | 7.6 | 14.4 | 14.2 | 15.6 | 16.0 | 19.3 |
+| Critical and high findings | 1,644 | 1,712 | 1,751 | 2,133 | 2,136 | 2,141 | 2,141 | 2,386 | 480 | 480 | 417 | 355 | 356 |
+| Contracts it can try values in | — | — | — | — | 470 | 595 | 595 | 757 | 757 | 757 | 757 | 757 | 937 |
+| Seconds to scan it all | 8.5 | 7.8 | 9.1 | 11.2 | 11.6 | 13.3 | 6.7 | 6.9 | 12.8 | 12.7 | 14.0 | 14.3 | 9.1 |
 
 More findings aren't better by themselves. From v0.3.0 to v0.4.0, critical findings fell from 830 to 672, since it stopped taking function types, functions that Rattle code exports, and text about `proved = False` for the real thing. Some of the critical and high findings are in tests that mislead on purpose.
 

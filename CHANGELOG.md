@@ -43,6 +43,7 @@ It runs the proofs, and asks whether they are about what you meant.
 - `passes` tries lists with an item twice, which shows a sort that keeps each item, but not as often.
 
 ### Changed
+- **Scans take a third less time than in 0.12.0:** 9.1 seconds in place of 14.3 for the code on [our test page](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md), which has all of Rattle in it. Each check read every file again, and now they share it.
 - **A better contract is no medium finding.** When a change turns a contract with several answers into one with a single answer, RG022 is low now, and says that it looks stronger.
 - A function with no contract is a low finding for RG032.
 - **No A+ for what wasn't checked.** A project gets one only if rattle-guard can work out at least nine of ten public contracts. The score is the same as before.
