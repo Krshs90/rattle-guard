@@ -122,7 +122,9 @@ export function maker(game, { canvas, brief, side, stage, onPlay, onClose }) {
     });
     // Hardly any keyboard has these.
     const signs = name === "contract" ? [el("div", { className: "maker-signs", role: "group", "aria-label": "Put a sign into the contract" }, ["≡", "≢", "≤", "×", "⊎", "→", "↔", "↦", "⊤"].map((sign) => el("button", { type: "button", className: "btn-secondary", textContent: sign, onClick: () => {
-      input.setRangeText(sign, input.selectionStart, input.selectionEnd, "end");
+      // A sign needs a space on both sides, or it is part of a name.
+      const [before, after] = [input.value.slice(0, input.selectionStart), input.value.slice(input.selectionEnd)];
+      input.setRangeText(`${/(^|\s)$/.test(before) ? "" : " "}${sign}${/^\s/.test(after) ? "" : " "}`, input.selectionStart, input.selectionEnd, "end");
       input.dispatchEvent(new Event("input"));
       input.focus();
     } })))] : [];

@@ -88,7 +88,7 @@ def make_a_room(page, shot, errors: list[str]) -> list[str]:
     page.fill("#maker-title", '<img src=x onerror="alert(1)">')
     page.fill("#maker-contract", "pub fn half(n: u8) -> u8\n    ensures { result")
     page.click('.maker-signs button:has-text("≤")')
-    page.keyboard.type(" n }")
+    page.keyboard.type("n }")
     page.fill("#maker-values", "4\n10\n1")
     page.click('[data-tool="."]')
     tile(12, 8)
