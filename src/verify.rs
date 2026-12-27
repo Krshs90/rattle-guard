@@ -844,19 +844,24 @@ fn functions(
                     format!("{} {{ {} }}", c.keyword, body.join(" "))
                 })
                 .collect();
-            let verdict = f.contract.as_ref().map(passes::judge);
             let strength = if let Some(x) = said.first() {
                 Strength::Weak(format!("{}: {}", x.rule_id, x.message))
             } else if !f.decl.has("ensures") {
                 Strength::Weak("it has no `ensures`, so nothing says what it returns".to_string())
             } else {
-                match verdict {
-                    Some(Verdict::Several { call, answers, .. }) => {
-                        Strength::Weak(format!("`{call}` may return {answers}"))
+                match f.verdict() {
+                    Verdict::Several { call, answers, .. } => {
+                        Strength::Weak(format!("`{call}` {} {answers}", passes::may(&answers)))
                     }
-                    Some(Verdict::One { .. } | Verdict::Pinned { .. }) => Strength::Strong,
-                    _ if f.pinned.is_some() => Strength::Strong,
-                    _ => Strength::Unknown,
+                    Verdict::Always { answer } => {
+                        Strength::Weak(format!("it may return {answer} for any input"))
+                    }
+                    Verdict::Open { places } => Strength::Weak(format!(
+                        "it says nothing about what `{}` holds afterwards",
+                        places.join("` and `")
+                    )),
+                    Verdict::One { .. } | Verdict::Pinned { .. } => Strength::Strong,
+                    Verdict::Nothing { .. } | Verdict::Unknown => Strength::Unknown,
                 }
             };
             let proof = match &best.proof {

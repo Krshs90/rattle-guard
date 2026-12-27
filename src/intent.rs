@@ -579,13 +579,22 @@ pub fn check(
         line,
         contract: known,
         pinned,
+        outs,
+        changed,
     } in all_functions(raw, specs)
     {
         if !decl.has("ensures") && !decl.has("spec") {
             continue;
         }
         decided.of += 1;
-        decided.known += usize::from(known.is_some() || pinned.is_some());
+        decided.known += usize::from(match &outs {
+            Some(outs) => {
+                changed.is_some()
+                    || crate::changed::pinned(&decl, outs).is_some()
+                    || !crate::changed::open(&decl, outs).is_empty()
+            }
+            None => known.is_some() || pinned.is_some(),
+        });
         let doc = doc_of(&lines, line);
         let snippet = lines.get(line - 1).copied().unwrap_or_default();
         let read = known.as_ref();

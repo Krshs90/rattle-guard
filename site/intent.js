@@ -3,7 +3,7 @@
 // `scripts/check_parity.mjs` compares the two.
 import { cleanRt, findWord, isIdentChar, lineIndex, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
 import { NOTHING, U128, bool, list, minus1, num, plus1, some } from "./eval.js";
-import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, isPlainType, readContract, show } from "./passes.js";
+import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, isKnown, isPlainType, readContract, show } from "./passes.js";
 
 // The endings of a name that only say for which type it is.
 const TYPES = ["_u8", "_u16", "_u32", "_u64", "_u128", "_usize", "_nat", "_bytes"];
@@ -327,10 +327,11 @@ export function checkIntent(raw, specs, findings) {
   let promised = 0;
   let decided = 0;
   const isTotal = neverPanics(raw) || Boolean(specs?.neverPanics);
-  for (const { decl, line, contract, pinned } of functionsOf(raw, specs)) {
+  for (const f of functionsOf(raw, specs)) {
+    const { decl, line, contract } = f;
     if (!decl.has("ensures") && !decl.has("spec")) continue;
     promised += 1;
-    if (contract || pinned !== null) decided += 1;
+    if (isKnown(f)) decided += 1;
     const doc = docOf(lines, line);
     const last = Math.max(line, ...decl.clauses.map((c) => locate(c.offset)[0]));
     const isSaid = findings.some((f) => SAID.includes(f.ruleId) && line <= f.line && f.line <= last);

@@ -51,7 +51,7 @@ fn most_name(ty: Type) -> &'static str {
 }
 
 /// An answer as Rattle code. Each one that `answers` makes can be written.
-fn code(expr: &Expr, contract: &Contract) -> String {
+pub fn code(expr: &Expr, contract: &Contract) -> String {
     let ty = contract.result.inner().unwrap_or(contract.result);
     let part = |e: &Expr| code(e, contract);
     match expr {
@@ -210,7 +210,41 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
     let chars: Vec<char> = clean_rt(raw).chars().collect();
     let mut out = Vec::new();
     let mut tried = 0;
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     for f in passes::all_functions(raw, specs) {
+        if let Some(changed) = &f.changed {
+            let verdict = changed.judge();
+            tried += usize::from(f.decl.has("ensures") && verdict != Verdict::Unknown);
+            let lazy = matches!(verdict, Verdict::Several { .. })
+                .then(|| changed.laziest())
+                .flatten();
+            if let Some(lazy) = lazy {
+                let body = format!("{{ {} }}", lazy.code);
+                out.push(Cheat {
+                    name: f.decl.name.clone(),
+                    file: file.to_string(),
+                    line: f.line,
+                    ensures: passes::ensures_text(&f.decl),
+                    code: format!(
+                        "fn {}({}){} {}",
+                        f.decl.name,
+                        words(&f.decl.params).trim_end_matches(','),
+                        f.decl
+                            .return_type
+                            .as_deref()
+                            .map_or(String::new(), |t| format!(" -> {t}")),
+                        if lazy.code.is_empty() { "{}" } else { &body }
+                    ),
+                    call: changed.base.call(&lazy.input),
+                    returns: changed.show(&lazy.given),
+                    yours: None,
+                    inputs: lazy.inputs,
+                    is_proved: false,
+                    claim: None,
+                });
+            }
+            continue;
+        }
         let Some(contract) = &f.contract else {
             continue;
         };
@@ -232,7 +266,6 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
         };
         let scope = contract.scope(&input);
         let value = |e: &Expr| eval(e, &scope).map(show);
-        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
         out.push(Cheat {
             name: f.decl.name.clone(),
             file: file.to_string(),

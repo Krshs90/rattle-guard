@@ -28,7 +28,7 @@ fn rate(e: &Entry) -> Option<(Level, Option<u32>)> {
     Some(match &e.verdict {
         Verdict::Several { strength: 0, .. } => (Level::Nothing, Some(0)),
         Verdict::Several { strength, .. } => (Level::Some, Some(*strength)),
-        Verdict::Always { .. } => (Level::WayOut, None),
+        Verdict::Always { .. } | Verdict::Open { .. } => (Level::WayOut, None),
         Verdict::One { .. } | Verdict::Pinned { .. } => (Level::Exact, Some(100)),
         // Of one that can't be met, no answer is wrong or right.
         Verdict::Nothing { .. } | Verdict::Unknown => return None,

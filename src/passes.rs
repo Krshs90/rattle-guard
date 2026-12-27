@@ -11,6 +11,7 @@ use std::fmt::Write;
 use std::io;
 use std::path::Path;
 
+use crate::changed::{self, Changed, Out};
 use crate::eval::{eval, is_plain_name, parse, Expr, List, Scope, Value};
 use crate::expr::split_conjuncts;
 use crate::git;
@@ -160,7 +161,7 @@ pub fn parameters(decl: &FnDecl) -> Option<Vec<(String, Type)>> {
 }
 
 /// `x.now` as the name that it is, for a parameter `x: &T`.
-fn with_params(expr: Expr, params: &[(String, Type)]) -> Expr {
+pub fn with_params(expr: Expr, params: &[(String, Type)]) -> Expr {
     let all = |list: Vec<Expr>| list.into_iter().map(|e| with_params(e, params)).collect();
     match expr {
         Expr::Own(name, args) if args.is_empty() && params.iter().any(|(p, _)| *p == name) => {
@@ -235,18 +236,18 @@ pub fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
         let mut all = contract.requires.iter().chain(&contract.ensures);
         all.all(|e| matches!(eval(e, &scope), Some(Value::Prop(_))))
     };
-    let full = |ty: Type| match (ty, ty.inner()) {
-        (Type::List(_), _) => list(&[0]),
-        (_, Some(inner)) => some(least(inner)),
-        _ => least(ty),
-    };
     (is_claim(least) && is_claim(full)).then_some(contract)
 }
 
 /// The `t` of a claim `result ≡ t`, if one of the clauses makes it outright.
 /// Whatever `t` is, only one answer equals it, so this needs no value for `t`.
 fn pinned(decl: &FnDecl) -> Option<String> {
-    let ty = decl.return_type.as_deref()?;
+    pinned_to(decl, "result", decl.return_type.as_deref()?)
+}
+
+/// The same for `x.new`, with its type.
+pub fn pinned_to(decl: &FnDecl, name: &str, ty: &str) -> Option<String> {
+    let start = format!("{name} ≡ ");
     // Equality doesn't see all of these.
     if opaque_type(ty).is_some()
         || ["fn", "dyn", "impl"]
@@ -269,12 +270,13 @@ fn pinned(decl: &FnDecl) -> Option<String> {
                 }
                 part = inner.trim();
             }
-            let term = part.strip_prefix("result ≡ ")?.trim();
+            let term = part.strip_prefix(&start)?.trim();
             let words: Vec<&str> = term.split_whitespace().collect();
             let is_term = !words.is_empty()
                 && !term.contains(['→', '↔', '⊎', '∨', '≡', '≢', '⇒'])
                 && !words.iter().any(|w| matches!(*w, "let" | "in" | "λ"))
-                && find_word(term, "result").is_none();
+                && find_word(term, "result").is_none()
+                && !words.contains(&name);
             is_term.then(|| words.join(" "))
         })
 }
@@ -317,7 +319,7 @@ fn always_fits(decl: &FnDecl) -> Option<String> {
     None
 }
 
-fn least(ty: Type) -> Value {
+pub fn least(ty: Type) -> Value {
     match ty {
         Type::Bool => Value::Bool(false),
         Type::Unsigned(_) | Type::Size => Value::Num(0),
@@ -332,12 +334,21 @@ fn triples(of: &[u128]) -> impl Iterator<Item = (&u128, &u128, &u128)> {
         .flat_map(move |(a, b)| of.iter().map(move |c| (a, b, c)))
 }
 
+/// The least that holds something.
+pub fn full(ty: Type) -> Value {
+    match (ty, ty.inner()) {
+        (Type::List(_), _) => list(&[0]),
+        (_, Some(inner)) => some(least(inner)),
+        _ => least(ty),
+    }
+}
+
 fn list(items: &[u128]) -> Value {
     Value::List(List::new(items).unwrap_or_default())
 }
 
 /// `Some` of a value.
-fn some(value: Value) -> Value {
+pub fn some(value: Value) -> Value {
     match value {
         Value::Num(n) => Value::SomeNum(n),
         Value::Bool(b) => Value::SomeBool(b),
@@ -361,6 +372,14 @@ impl Contract {
     pub fn with_only(&self, nth: usize) -> Contract {
         Contract {
             ensures: vec![self.ensures[nth].clone()],
+            ..self.clone()
+        }
+    }
+
+    /// The same claims for something of another type.
+    pub fn with_result(&self, result: Type) -> Contract {
+        Contract {
+            result,
             ..self.clone()
         }
     }
@@ -503,11 +522,25 @@ impl Contract {
 
     /// The results to try: all of a small type, or the likely ones of a large.
     pub fn results(&self, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
+        self.some_results(inputs, constants, true)
+    }
+
+    /// Only the likely ones, also of a small type.
+    pub fn few_results(&self, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
+        self.some_results(inputs, constants, false)
+    }
+
+    fn some_results(
+        &self,
+        inputs: &[Value],
+        constants: &BTreeSet<u128>,
+        is_whole: bool,
+    ) -> Vec<Value> {
         match self.result.inner() {
             None if matches!(self.result, Type::List(_)) => self.lists(inputs),
-            None => self.results_of(self.result, inputs, constants),
+            None => self.results_of(self.result, inputs, constants, is_whole),
             Some(inner) => {
-                let held = self.results_of(inner, inputs, constants);
+                let held = self.results_of(inner, inputs, constants, is_whole);
                 std::iter::once(Value::Nothing)
                     .chain(held.into_iter().map(some))
                     .collect()
@@ -565,10 +598,16 @@ impl Contract {
             .collect()
     }
 
-    fn results_of(&self, ty: Type, inputs: &[Value], constants: &BTreeSet<u128>) -> Vec<Value> {
+    fn results_of(
+        &self,
+        ty: Type,
+        inputs: &[Value],
+        constants: &BTreeSet<u128>,
+        is_whole: bool,
+    ) -> Vec<Value> {
         let most = match ty {
             Type::Bool => return vec![Value::Bool(false), Value::Bool(true)],
-            Type::Unsigned(255) => return (0..=255).map(Value::Num).collect(),
+            Type::Unsigned(255) if is_whole => return (0..=255).map(Value::Num).collect(),
             ty => ty.most_tried(),
         };
         let scope = self.scope(inputs);
@@ -597,10 +636,17 @@ impl Contract {
         for expr in &self.ensures {
             walk(expr, &scope, &mut near);
         }
-        for (_, value) in &scope {
-            if let Value::Num(n) | Value::SomeNum(n) = value {
-                near.insert(*n);
-            }
+        let given: Vec<u128> = scope
+            .iter()
+            .filter_map(|(_, value)| match value {
+                Value::Num(n) | Value::SomeNum(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        near.extend(&given);
+        // What is left of one after another, as `left + amount ≡ balance` asks for.
+        for a in &given {
+            near.extend(given.iter().map(|b| a.saturating_sub(*b)));
         }
         near.into_iter()
             .filter(|n| *n <= most)
@@ -646,7 +692,7 @@ pub fn show(value: Value) -> String {
 }
 
 /// Up to four values, with the last one of a longer list.
-fn listed(values: &[Value]) -> String {
+pub fn listed(values: &[Value]) -> String {
     let names: Vec<String> = values.iter().map(|v| show(*v)).collect();
     match names.as_slice() {
         [one] => one.clone(),
@@ -674,6 +720,8 @@ pub enum Verdict {
     Pinned { to: String },
     /// This answer fits any call, whatever the input.
     Always { answer: String },
+    /// It says nothing about what these `&mut` parameters hold afterwards.
+    Open { places: Vec<String> },
     /// No answer fits this call, so the function can't return.
     Nothing { call: String },
     /// The contract has something that this doesn't evaluate.
@@ -696,6 +744,15 @@ impl Verdict {
     }
 }
 
+/// How a call and its answers go together. `count = 5` is what it leaves behind.
+pub fn may(answers: &str) -> &'static str {
+    if answers.contains(" = ") {
+        "may end with"
+    } else {
+        "may return"
+    }
+}
+
 impl Entry {
     /// What the contract lets the function return, if this could tell.
     pub fn sentence(&self) -> Option<String> {
@@ -705,15 +762,21 @@ impl Entry {
                 answers,
                 tried_all: true,
                 ..
-            } => format!("{call} may return {answers}"),
+            } => format!("{call} {} {answers}", may(answers)),
             Verdict::Several { call, answers, .. } => {
-                format!("{call} may return {answers}, of the answers tried")
+                format!("{call} {} {answers}, of the answers tried", may(answers))
             }
+            Verdict::Open { places } => format!(
+                "{} says nothing about what `{}` holds afterwards",
+                self.name,
+                places.join("` and `")
+            ),
             Verdict::Always { answer } => {
                 format!("{} may return {answer} for any input", self.name)
             }
             Verdict::Nothing { call } => format!("{call} can't return: no answer fits"),
             Verdict::One { inputs } => format!("One answer fits each of the {inputs} inputs tried"),
+            Verdict::Pinned { to } if to.contains(" ≡ ") => format!("It has to end with {to}"),
             Verdict::Pinned { to } => format!("result has to equal {to}"),
             Verdict::Unknown => return None,
         })
@@ -779,6 +842,25 @@ pub struct Function {
     pub line: usize,
     pub contract: Option<Contract>,
     pub pinned: Option<String>,
+    /// What it gives, if it changes something in place.
+    pub outs: Option<Vec<Out>>,
+    pub changed: Option<Changed>,
+}
+
+impl Function {
+    pub fn verdict(&self) -> Verdict {
+        if let Some(answer) = always_fits(&self.decl) {
+            return Verdict::Always { answer };
+        }
+        if let Some(outs) = &self.outs {
+            return changed::verdict(&self.decl, outs, self.changed.as_ref());
+        }
+        match (self.contract.as_ref().map(judge), &self.pinned) {
+            (Some(verdict), _) if verdict != Verdict::Unknown => verdict,
+            (_, Some(to)) => Verdict::Pinned { to: to.clone() },
+            _ => Verdict::Unknown,
+        }
+    }
 }
 
 /// Whether a file may give the prelude's names or operators another meaning.
@@ -815,7 +897,13 @@ pub fn every_function(raw: &str, specs: &Specs) -> Vec<Function> {
         .filter(|d| !d.never_returns())
         .map(|decl| {
             let line = lines.locate(decl.offset).0;
+            let outs = changed::outs(&decl);
             Function {
+                changed: outs
+                    .as_ref()
+                    .filter(|_| !odd)
+                    .and_then(|outs| changed::contract(&decl, line, specs, outs)),
+                outs,
                 line,
                 contract: if odd {
                     None
@@ -842,16 +930,7 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Entry> {
     functions(raw, specs)
         .into_iter()
         .map(|f| Entry {
-            verdict: match (
-                always_fits(&f.decl),
-                f.contract.as_ref().map(judge),
-                f.pinned,
-            ) {
-                (Some(answer), _, _) => Verdict::Always { answer },
-                (_, Some(verdict), _) if verdict != Verdict::Unknown => verdict,
-                (_, _, Some(to)) => Verdict::Pinned { to },
-                _ => Verdict::Unknown,
-            },
+            verdict: f.verdict(),
             ensures: ensures_text(&f.decl),
             name: f.decl.name,
             file: file.to_string(),
@@ -1379,6 +1458,9 @@ impl Passes {
                     Verdict::Always { answer } => {
                         format!("\"verdict\":\"always\",\"answer\":\"{answer}\"")
                     }
+                    Verdict::Open { places } => {
+                        format!("\"verdict\":\"open\",\"places\":{}", strings(places))
+                    }
                     Verdict::Nothing { call } => {
                         format!("\"verdict\":\"nothing\",\"call\":\"{}\"", escape_json(call))
                     }
@@ -1497,6 +1579,15 @@ mod tests {
             "(x: u8) -> bool ensures { result ≡ true ↔ x < 9 }",
             "(x: u64) -> u64 requires { x < 100 } ensures { result ≡ x * 2 + 1 }",
             "(x: u8) -> u8 ensures a { x ≤ result } ensures b { result ≤ x }",
+            "(x: u8) -> u8 ensures { let half = x / 2 in result ≡ half + 1 }",
+            "(x: u8) -> bool ensures { result ≡ true ↔ (n : ℕ) × (n ≤ x) × (x ≡ 2 * n) } requires { x < 48 }",
+            "(x: u8) -> bool ensures { result ≡ true ↔ ((i : ℕ) → i < x → i < 3) }",
+            "(xs: &[u8]) -> bool ensures { result ≡ true ↔ All (λ x. x < 3) xs.now }",
+            "(xs: &[u8]) -> Vec<u8> ensures { result ≡ map (λ x. x / 2) xs.now }",
+            "(balance: u32, amount: u32) -> Option<u32> ensures { elim result [ Some left ↦ left + amount ≡ balance | None ↦ balance < amount ] }",
+            "(n: &mut u8) requires { n.old < 9 } ensures { n.new ≡ n.old + 1 }",
+            "(a: &mut u8, b: &mut u8) ensures { (a.new ≡ b.old) × (b.new ≡ a.old) }",
+            "(xs: &mut Vec<u8>, x: u8) ensures { xs.new ≡ xs.old ++ [ x ] }",
             "(x: u8) -> u8 ensures { result ≡ cond (ltb x 9) x 9 }",
             "() -> u8 ensures { result ≡ 49 }",
         ] {
@@ -1607,12 +1698,51 @@ mod tests {
     }
 
     #[test]
+    fn sees_what_a_function_changes() {
+        let says = |header: &str| {
+            let raw = format!("pub fn f{header} {{ x }}");
+            let found = check_file("a.rt", &raw, &Specs::default());
+            found[0].sentence()
+        };
+        for (header, said) in [
+            ("(n: &mut u8) ensures { n.new ≤ n.old }", "f(1) may end with n = 0 or 1"),
+            (
+                "(a: &mut u8, b: &mut u8) ensures { a.new ≡ 0 }",
+                "f(1, 2) may end with a = 0 and b = 2, or a = 0 and b = 0, or something else, of the answers tried",
+            ),
+            (
+                "(&mut self, x: T) ensures { self.new ≡ self.old ++ [ x ] }",
+                "It has to end with self.new ≡ self.old ++ [ x ]",
+            ),
+            (
+                "(&mut self) -> u8 ensures { result ≡ 3 }",
+                "f says nothing about what `self` holds afterwards",
+            ),
+            (
+                "(xs: &mut [u8]) ensures { length xs.new ≡ length xs.old }",
+                "f([2, 1]) may end with xs = [1, 2] or [2, 1], of the answers tried",
+            ),
+        ] {
+            assert_eq!(says(header).as_deref(), Some(said), "{header}");
+        }
+        // Where a `&mut` is held by something else, this can't tell.
+        for header in [
+            "(n: Option<&mut u8>) -> u8 ensures { result ≤ 1 }",
+            "(n: &mut u8) -> &mut u8 ensures { n.new ≤ 1 }",
+            "(&mut self, n: u8) ensures { self.new.count ≡ n }",
+        ] {
+            assert_eq!(says(header), None, "{header}");
+        }
+    }
+
+    #[test]
     fn leaves_the_rest_undecided() {
         for header in [
             "(x: u8) -> u8 ensures { result ≤ specs.g x }",
             "(x: u8) -> u8 ensures { result ≡ specs.g x ⊎ ⊤ }",
             "(x: u8) -> u8 ensures { result ≡ specs.g result }",
-            "(x: u8) -> u8 ensures { (n : ℕ) × result ≡ n }",
+            "(x: u8) -> u8 ensures { (n : ℤ) × result ≡ n }",
+            "(x: u8) -> u8 ensures { (n : ℕ) → n < result + 99 }",
             "(a: Cell<u8>) -> Cell<u8> ensures { result ≡ a }",
             "(x: u8) -> u8 ensures { result ≡ x ≡ x }",
             "(x: u8) -> u8 ensures { result }",

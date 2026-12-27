@@ -2,6 +2,7 @@ mod allows;
 mod baseline;
 mod bazel;
 mod cdecl;
+mod changed;
 mod changes;
 mod cheat;
 mod ci;
