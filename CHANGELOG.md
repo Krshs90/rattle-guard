@@ -39,6 +39,7 @@ We attacked Rattle with its own compiler, and turned what it let through into ru
 - **`explain RULE --format json`**, and a page on [what stays the same between versions](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#what-stays-the-same-between-versions).
 
 ### Security
+- **One more contract that could keep a scan busy.** A `requires` about several "for some" numbers took five seconds, and a file could have many of them. The fuzzer wrote one. It takes a hundredth of a second now, and on 1,238 public projects no finding is lost. If you scan code that other people send you, update.
 - **JSON, SARIF and HTML reports no longer pass on characters that act.** A file name or a line of code can hold characters that turn text around or that some terminals take as a command. The terminal report always showed them as text. The JSON formats let some through, and the HTML report did in file names. None could run anything. Every report is tested for it now.
 
 ### Tests

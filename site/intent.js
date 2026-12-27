@@ -244,15 +244,19 @@ function settling(contract, claims, most) {
   return [all, isAll];
 }
 
+// The most work for one contract, going by the size of its claims.
+const MOST_WORK = 100_000_000;
+
 // Why no caller can meet what a contract asks for, if so.
 function unmeetable(contract) {
   if (!contract.requires.length || inputsOf(contract, constantsOf(contract)).length) return null;
   const [all, isAll] = settling(contract, contract.requires, 70_000) ?? [];
-  if (!all || all.some((row) => accepts(contract, row))) return null;
+  // A claim about many numbers takes seconds for each input of two bytes.
+  if (!all || all.length * contract.requires.reduce((n, e) => n + sizeOf(e), 0) > MOST_WORK / 10) return null;
+  if (all.some((row) => accepts(contract, row))) return null;
   return isAll ? "No argument meets every `requires` of" : "No value that we tried meets every `requires` of";
 }
 
-const MOST_WORK = 100_000_000;
 // An example of two answers, if a contract lets every answer through.
 function empties(contract) {
   const result = contract.result.maybe ?? contract.result;

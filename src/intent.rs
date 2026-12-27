@@ -355,6 +355,9 @@ fn is_simple(e: &Expr) -> bool {
     }
 }
 
+/// The most work for one contract, going by the size of its claims.
+const MOST_WORK: usize = 100_000_000;
+
 /// The most inputs to try here for one contract.
 const MOST: usize = 70_000;
 
@@ -425,6 +428,11 @@ fn unmeetable(contract: &Contract) -> Option<&'static str> {
         return None;
     }
     let (all, is_all) = settling(contract, &contract.requires, MOST)?;
+    // A claim about many numbers takes seconds for each input of two bytes.
+    let size: usize = contract.requires.iter().map(Expr::size).sum();
+    if all.len().saturating_mul(size) > MOST_WORK / 10 {
+        return None;
+    }
     if all.iter().any(|row| contract.accepts(row)) {
         return None;
     }
@@ -434,8 +442,6 @@ fn unmeetable(contract: &Contract) -> Option<&'static str> {
         "No value that we tried meets every `requires` of"
     })
 }
-
-const MOST_WORK: usize = 100_000_000;
 
 /// An example of two answers, if a contract lets every answer through.
 fn empties(contract: &Contract) -> Option<String> {

@@ -4021,3 +4021,16 @@ fn finds_builds_that_check_nothing_and_what_can_change_beneath_them() {
         assert!(!has(&good), "{rule} is wrong about:\n{good}");
     }
 }
+
+/// It tried 2,300 pairs of numbers for each of 65,536 inputs.
+#[test]
+fn a_demand_about_many_numbers_takes_no_time() {
+    let one = |n: u32| {
+        format!("pub fn f{n}(a: u8, b: u8) -> Vec<u8>\n    requires {{ (q r : ℕ) × (length result) % (1 ^ r) ≤ r ^ 300 }}\n    ensures {{ length result ≡ a }}\n{{ todo() }}\n")
+    };
+    let code: String = (0..20).map(one).collect();
+    let dir = Dir::new("many_numbers", &[("src/lib.rt", &code)]);
+    let start = std::time::Instant::now();
+    scan(&dir.0, &[]);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
