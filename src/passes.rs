@@ -934,13 +934,18 @@ pub fn every_function(raw: &str, specs: &Specs) -> Vec<Function> {
 
 /// The ones that the text has, without what a macro writes.
 pub fn functions_in(raw: &str, specs: &Specs) -> Vec<Function> {
+    functions_if(raw, specs, |_| true)
+}
+
+/// Only those that are wanted, since to work out the rest takes time.
+fn functions_if(raw: &str, specs: &Specs, wants: impl Fn(&FnDecl) -> bool) -> Vec<Function> {
     let clean = clean_rt(raw);
     let odd = renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     parse_fns(&chars)
         .into_iter()
-        .filter(|d| !d.never_returns())
+        .filter(|d| !d.never_returns() && wants(d))
         .map(|decl| {
             let line = lines.locate(decl.offset).0;
             let outs = changed::outs(&decl);
@@ -1300,21 +1305,34 @@ impl Pair {
     }
 }
 
-/// One function before and after a change to its file, if it is the only one of its name.
+/// One function before and after a change to its file, if it is the only one of its name, and
+/// none if the change lets in an answer that was refused.
 pub fn pair_of(file: &str, old: &str, new: &str, specs: &Specs, name: &str) -> Option<Pair> {
     let only = |raw: &str| {
-        let mut same = functions(raw, specs)
-            .into_iter()
-            .filter(|f| f.decl.name == name);
+        let raw = crate::macros::text(raw);
+        let is_it = |d: &FnDecl| d.name == name && d.is_pub && d.has("ensures");
+        let mut same = functions_if(&raw, specs, is_it).into_iter();
         same.next().filter(|_| same.next().is_none())
     };
     let now = only(new)?;
+    let was = only(old);
+    let opened = match (&was, &now.contract) {
+        (Some(was), Some(after)) => match (&was.contract, &was.pinned, &now.pinned) {
+            (Some(before), _, _) => compare(file, before, after),
+            (None, Some(_), None) => unpinned(file, &was.decl, after),
+            _ => None,
+        },
+        _ => None,
+    };
+    if opened.is_some() {
+        return None;
+    }
     let verdict = now.contract.as_ref().map_or(Verdict::Unknown, judge);
     Some(Pair {
         name: now.decl.name,
         file: file.to_string(),
         line: now.line,
-        before: only(old).and_then(|f| f.contract),
+        before: was.and_then(|f| f.contract),
         now: now.contract,
         verdict,
         is_pinned: now.pinned.is_some(),

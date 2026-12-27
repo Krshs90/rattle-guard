@@ -88,10 +88,7 @@ fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Repair> {
                 for (ensures, edit) in clauses {
                     let new = applied(raw, &edit);
                     // Never hand on one that isn't better, whoever came up with it.
-                    let is_weaker =
-                        !passes::compare_files(file, (raw, specs), (&new, specs)).is_empty();
-                    let pair = passes::pair_of(file, raw, &new, specs, &repair.name);
-                    let Some(pair) = pair.filter(|_| !is_weaker) else {
+                    let Some(pair) = passes::pair_of(file, raw, &new, specs, &repair.name) else {
                         continue;
                     };
                     let (Verdict::One { inputs }, Some(contract)) = (&pair.verdict, &pair.now)

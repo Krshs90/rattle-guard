@@ -5,7 +5,7 @@
 //! for a person to judge.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::config::{Config, FILE};
 use crate::git;
@@ -99,18 +99,20 @@ pub fn of_project(now: &[String], dir: &Path, base: &str) -> Vec<String> {
 
 /// What an edit of one file on disk did to what is locked in it, against the last commit.
 pub fn edited(file: &Path, old: &str, new: &str) -> Vec<Change> {
-    // The settings are at the top of the project, which can be some folders up.
-    let Some(top) = file.ancestors().skip(1).find(|d| d.join(FILE).is_file()) else {
-        return Vec::new();
-    };
-    let now = Config::of_project(top).ok().flatten().unwrap_or_default();
-    let locked = of_project(&now.locked, top, "HEAD");
-    let rel: PathBuf = file.strip_prefix(top).unwrap_or(file).to_path_buf();
-    let rel = rel.to_string_lossy().replace('\\', "/");
-    if !is_in(&locked, &rel) {
-        return Vec::new();
+    // The settings can be in any folder above. One that is new or gone further down takes no lock off.
+    for dir in file.ancestors().skip(1) {
+        let now = Config::of_project(dir).ok().flatten().unwrap_or_default();
+        let locked = of_project(&now.locked, dir, "HEAD");
+        let rel = file.strip_prefix(dir).unwrap_or(file).to_string_lossy();
+        let rel = rel.replace('\\', "/");
+        if is_in(&locked, &rel) {
+            return compare(&rel, old, new);
+        }
+        if dir.join(".git").exists() {
+            break;
+        }
     }
-    compare(&rel, old, new)
+    Vec::new()
 }
 
 #[cfg(test)]

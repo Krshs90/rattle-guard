@@ -138,6 +138,10 @@ fn only_a_person_changes_a_locked_contract() {
     assert!(code == 2 && said.contains("`larger` is locked"), "{said}");
     assert_eq!(hook("src/b.rt").0, 0);
     // A change can't take the lock off for itself.
+    dir.write("src/crypto/rattle-guard.toml", "locked = []\n");
+    fs::remove_file(dir.0.join("rattle-guard.toml")).unwrap();
+    assert_eq!(hook("src/crypto/a.rt").0, 2);
+    fs::remove_file(dir.0.join("src/crypto/rattle-guard.toml")).unwrap();
     dir.write("rattle-guard.toml", "locked = []\n");
     dir.write("BUILD", "");
     let (_, said) = dir.run(&["scan", ".", "--diff", "HEAD", "--format", "short"]);
