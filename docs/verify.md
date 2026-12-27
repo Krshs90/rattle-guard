@@ -82,10 +82,32 @@ The receipt has the commit, the compiler's SHA-256, each target with its result 
 
 **It is a claim and not a proof.** Anyone can write such a file. It says what somebody ran, so that you can run the same and compare.
 
+### Sign it
+
+On GitHub, a workflow can sign the receipt. Then it can't have been written by hand: anyone can check that a workflow of your repository made it, and from which commit. For a public repository this is free.
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+# after the step that runs `verify`
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: rattle-guard.receipt.json
+```
+
+```sh
+gh attestation verify rattle-guard.receipt.json --repo you/your-project   # who made it, and from what
+rattle-guard verify . --check rattle-guard.receipt.json                   # is it about these files?
+```
+
+A signature says who ran it and where. What the workflow did is in its file at that commit, so look there too: one that builds something else can sign that as well.
+
 ## In CI
 
 ```yaml
-      - uses: Krshs90/rattle-guard@v0.13.1
+      - uses: Krshs90/rattle-guard@v0.14.0
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle

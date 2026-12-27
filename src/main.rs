@@ -1221,10 +1221,33 @@ fn cmd_comment(args: &[String]) -> ExitCode {
 }
 
 fn cmd_explain(args: &[String]) -> ExitCode {
-    let [id] = args else {
-        eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
-        return ExitCode::from(2);
+    let (id, is_json) = match args {
+        [id] => (id, false),
+        [id, f, json] | [f, json, id] if f == "--format" && json == "json" => (id, true),
+        _ => {
+            eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
+            return ExitCode::from(2);
+        }
     };
+    if is_json {
+        if let Some(r) = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id)) {
+            let field = |name: &str, value: &str| {
+                format!("\"{name}\":\"{}\"", output::json::escape_json(value))
+            };
+            let all = [
+                field("id", r.id),
+                field("title", r.title),
+                field("severity", r.severity.as_str()),
+                field("category", r.category.as_str()),
+                field("confidence", sure::of(r.id).as_str()),
+                field("summary", r.summary),
+                field("fix", r.remediation),
+                field("url", &format!("{RULES_URL}{}/", r.id.to_lowercase())),
+            ];
+            emit(&format!("{{{}}}\n", all.join(",")));
+            return ExitCode::SUCCESS;
+        }
+    }
     let Some(text) = explain(id) else {
         eprintln!(
             "error: no rule '{}'; `rattle-guard rules` lists them",
@@ -1446,11 +1469,11 @@ COMMANDS:
                      too, it only shows what it would build. --max N functions
                      (default 50), --bazel PATH, --minutes N, and options for
                      Bazel after --
-    explain <RULE>   Explain a rule and its fix
+    explain <RULE>   Explain a rule and its fix. With --format json, for scripts
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
     hook             Stop a coding agent whose edit makes a contract promise less.
-                     Claude Code runs it, with a message on stdin
+                     Claude Code, Codex or Gemini runs it, with a message on stdin
     lsp              Show findings and answers in your editor (language server)
     doctor [PATH]    See what is set up here and what is missing: the tools, the
                      settings, CI and the guard for agents. It runs nothing

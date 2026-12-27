@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-27
+
+It finds the most common gap in real contracts, and lets a person accept a finding in the open.
+
+### Added
+- **RG057, a contract that one fixed answer always meets.** `ensures { result ≡ true → specs.Fits a b }` says what holds if the answer is `true`, and never when it has to be. A function that always answers `false` has the same proof. It goes by how the claim is built, so it works where the definitions are too hard to work out. On 1,238 public projects it finds 1,578, in 211 of them. We read 60, from 60 projects: all 60 contracts do accept the constant answer, and about 9 looked one-sided on purpose. That's why it is Low.
+- **Allow a finding, with a reason:** `// rattle-guard: allow RG057 -- it may refuse too much, and the caller asks again`. It can end on a day. The finding stays in every report with the reason, stops no build, and counts in the score as before. One without a reason, past its day or with nothing left to allow does nothing, and the report says so. A change that adds one is told of it. Critical findings, hidden text and weaker contracts can't be allowed. [How it works](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#allow-a-finding-with-a-reason)
+- **`rattle-guard registry`**, for a site or a package registry that takes code from strangers: one line of JSON with `pass`, `review` or `block`. The sender's settings and comments have no say, there is an answer within a time limit, and a hash ties the verdict to the files. [More](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#judge-code-that-strangers-send)
+- **`rattle-guard doctor`** says what is set up in a project and what is missing: the tools, the settings, CI, and the guard for agents. It runs nothing.
+- **A bill of materials:** `deps --format cyclonedx` writes each crate with what it trusts without proof, for the tools that collect such files. We checked 442 of them against the CycloneDX 1.6 schema.
+- **The guard for agents works with Codex and Gemini CLI too.** It is built from their documentation, and not yet tried inside of them.
+- **How to sign a receipt** of `verify` on GitHub, so that it can't have been written by hand.
+- **`explain RULE --format json`**, and a page on [what stays the same between versions](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#what-stays-the-same-between-versions).
+
+### Security
+- **JSON, SARIF and HTML reports no longer pass on characters that act.** A file name or a line of code can hold characters that turn text around or that some terminals take as a command. The terminal report always showed them as text. The JSON formats let some through, and the HTML report did in file names. None could run anything. Every report is tested for it now.
+
+### Tests
+- The [1,064 changes that no release up to 0.11.0 had seen](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) come out as with 0.13.0: 600 of 602 caught, and 2 false alarms of 462.
+- For RG057, 15,080 example calls went through the part that works out contracts, each with the constant answer. It allowed every one.
+
 ## [0.13.1] - 2026-12-27
 
 No contract can keep it busy, and it says less where it said too much.

@@ -37,6 +37,8 @@ rattle-guard deps . --map trust.html                # a picture of what the proo
 rattle-guard scan . --watch                         # scan again whenever you save
 rattle-guard label . --svg > proof-facts.svg        # what the proofs rest on, as one card
 rattle-guard explain RG021                          # one rule and its fix
+rattle-guard doctor .                               # what is set up here, and what is missing
+rattle-guard registry .                             # one verdict on code that a stranger sent
 ```
 
 `prove` needs AnTT, and `verify`, `mutate` and `cheat --rattle` need your build. The rest need nothing.
@@ -272,6 +274,14 @@ It also lists the modules from outside your folder, and says which of them aren'
 
 <img src="../assets/map.png" alt="A map of 15 crates in rows, with the program server picked. Orange dashed lines lead from it to disk and tls, which have a red frame since they take something on trust." width="820" />
 
+### As a bill of materials
+
+```sh
+rattle-guard deps . --format cyclonedx > proofs.cdx.json
+```
+
+This is a [CycloneDX](https://cyclonedx.org) 1.6 file, which tools that collect dependencies can read. Each crate has what it trusts without proof, with the place in the code: skipped proofs, axioms and foreign functions. Each module from outside says whether its content is fixed. It has no date and no random number, so the same code gives the same file. It goes by the text of the files, and doesn't say that anything is proved.
+
 ### Who checks the proofs
 
 A verdict is worth as much as the compiler that gave it. So a scan also reads `MODULE.bazel`, `.bazelrc`, `.bazelversion`, `.bazeliskrc`, `.gitmodules` and `tools/bazel`, and says when Rattle or Bazel comes from a fork, has a patch or has no fixed version ([`RG045`](rules.md#rg045)), and when proofs come from a shared cache ([`RG046`](rules.md#rg046)). With `--diff`, it names each Bazel module and each C or Rust library that a change adds ([`RG048`](rules.md#rg048)), and each function that `specs/Allows.antt` lets do more ([`RG047`](rules.md#rg047)).
@@ -385,11 +395,11 @@ For another MCP client, add this to its settings:
 
 ### Stop an agent that weakens a contract
 
-The plugin for Claude Code also has hooks, which run `rattle-guard hook`:
+The plugin for Claude Code also has hooks (for others, see [Codex and Gemini](#codex-and-gemini)), which run `rattle-guard hook`:
 
 - **After each edit,** it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
 - **Before it says that it's done,** it looks at all that changed. The agent is stopped once for this, and not again and again.
-- **Before it edits** `rattle-guard.toml`, a baseline or the list of approved contracts, or runs `review --approve`, you are asked.
+- **Before it edits** `rattle-guard.toml`, a baseline or the list of approved contracts, runs `review --approve`, or writes a comment that [allows a finding](#allow-a-finding-with-a-reason), you are asked.
 
 <img src="../assets/guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." width="820" />
 
@@ -400,6 +410,61 @@ Without the plugin, copy the `hooks` part of [`hooks/hooks.json`](../hooks/hooks
 How often do agents do this? [The benchmark](../bench) is ready to find out, and needs someone with an account to run it.
 
 Its name in the MCP Registry is `mcp-name: io.github.Krshs90/rattle-guard`
+
+### Codex and Gemini
+
+They run the same hook. For Codex, put this into `.codex/hooks.json`, and look at it once with `/hooks`:
+
+```json
+{ "hooks": {
+  "PreToolUse":  [{ "matcher": "Edit|Write|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 20 }] }],
+  "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }],
+  "Stop":        [{ "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 60 }] }]
+} }
+```
+
+For Gemini CLI, put this into `.gemini/settings.json`. It counts in milliseconds:
+
+```json
+{ "hooks": {
+  "BeforeTool": [{ "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 20000 }] }],
+  "AfterTool":  [{ "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30000 }] }],
+  "AfterAgent": [{ "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 60000 }] }]
+} }
+```
+
+Neither lets a hook ask you, so where Claude Code would ask, these two are told no, and to show you what they wanted to write. We built this from their documentation and test it with the messages that it describes. We haven't tried it inside of either yet, so [tell us](https://github.com/Krshs90/rattle-guard/issues/new/choose) if something is off.
+
+Any other agent can run `rattle-guard scan . --diff HEAD --new-only --fail-on medium` before it says that it's done.
+
+## Judge code that strangers send
+
+For a site or a package registry that takes uploads, and has to decide by itself:
+
+```sh
+rattle-guard registry ./upload --seconds 30
+```
+
+It prints one line of JSON, and nothing else:
+
+```json
+{"tool":"rattle-guard","version":"0.14.0","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
+```
+
+| `decision` | When | Exit code |
+| :--- | :--- | ---: |
+| `pass` | Nothing below | 0 |
+| `review` | A finding of high, foreign code, a file that couldn't be read, nothing to judge, or no answer in time | 1 |
+| `block` | A Critical finding, such as a skipped proof or a contract that any code meets, unless it's only foreign code or its rule is [a guess](#how-sure-a-finding-is) | 1 |
+
+- **The sender has no say.** It sets aside their `rattle-guard.toml`, their list of approved contracts and [comments that allow a finding](#allow-a-finding-with-a-reason), reads folders that look like build output, and runs no `git`. `settings_set_aside` names what was there.
+- **There is always an answer.** Over 20,000 files, over 256 MB or over the time limit is `review`. Treat any other exit code, or no output, the same way.
+- **`files_sha256` ties the verdict to the files.** It is the SHA-256 of a list with one line for each file, `HASH  PATH`, in the order of their paths.
+- **`in_tests` counts what only tests have.** A folder called `tests` or `violations` counts as tests, and whoever sends code picks its names. If the number isn't 0, have a look.
+
+On 1,238 public projects, 626 pass, 306 are for a person to look at, and 306 are blocked, 296 of those for a target that turns its proofs off. The slowest took 3.7 seconds.
+
+**A pass is no proof.** This reads text. To know that the code is proved, build it with [`verify`](verify.md), and do that in a container, since a build runs what the sender wrote. Limit the memory there and here too, which a program can't do for itself.
 
 ## GitHub Action
 
@@ -418,7 +483,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.13.1
+      - uses: Krshs90/rattle-guard@v0.14.0
         with:
           fail-on: "high"
           comment: "true"
@@ -448,7 +513,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.13.1
+      - uses: Krshs90/rattle-guard@v0.14.0
         with:
           badge: "true"
           min-score: "0"
@@ -465,6 +530,17 @@ Yes. It's a picture in a README, so anyone can write one by hand, or keep an old
 - **See what was left out.** A project can leave out files and turn off rules in its `rattle-guard.toml`. The badge that the Action keeps says so, and so does the report.
 - **Check that the link is right.** It should lead to `krshs90.github.io/rattle-guard` with the name of the repository that you're looking at.
 - **Or run it yourself:** `rattle-guard scan .` in a copy of the code.
+
+## What stays the same between versions
+
+Until 1.0, a new version can change things, and [the changelog](https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md) says so. These we keep:
+
+- **The number of a rule** never means something else, and is never used again.
+- **Exit codes:** 0 passed, 1 a gate failed, 2 couldn't run.
+- **JSON:** fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".
+- **What a finding says** can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.
+
+A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.14.0`, and update when you have time to look.
 
 ## Written in Rattle too
 

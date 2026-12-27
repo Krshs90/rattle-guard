@@ -1,6 +1,6 @@
 //! `rattle-guard hook`: stops a coding agent when an edit makes a contract
-//! promise less. Claude Code runs it after each edit and before the agent says
-//! that it's done, with a JSON message on stdin.
+//! promise less. Claude Code, Codex and Gemini run it after each edit and before
+//! the agent says that it's done, with a JSON message on stdin.
 //!
 //! It only reads. Exit code 2 hands what it prints on stderr to the agent.
 
@@ -134,6 +134,25 @@ fn at_the_end(root: &Path) -> Answer {
     ))
 }
 
+/// The files that a patch changes, as Codex writes them: `*** Update File: src/lib.rt`.
+fn files_of(patch: &str) -> Vec<&str> {
+    let name = |l: &'_ str| -> Option<usize> {
+        [
+            "*** Add File: ",
+            "*** Update File: ",
+            "*** Delete File: ",
+            "*** Move to: ",
+        ]
+        .iter()
+        .find(|k| l.starts_with(**k))
+        .map(|k| k.len())
+    };
+    patch
+        .lines()
+        .filter_map(|l| name(l).map(|at| l[at..].trim()))
+        .collect()
+}
+
 fn answer(message: &Json) -> Answer {
     let text = |key: &str| message.get(key).and_then(Json::as_str);
     let input = |key: &str| {
@@ -143,27 +162,65 @@ fn answer(message: &Json) -> Answer {
             .and_then(Json::as_str)
     };
     let root = PathBuf::from(text("cwd").unwrap_or("."));
-    let file = input("file_path").map(|f| root.join(f));
-    match text("hook_event_name") {
-        Some("PreToolUse") => {
-            let command = input("command").unwrap_or_default();
-            if file.as_deref().is_some_and(is_setting) {
-                Answer::Ask("This file decides what rattle-guard checks, so an agent shouldn't change it on its own.".into())
+    let command = input("command").unwrap_or_default();
+    let is_patch = text("tool_name") == Some("apply_patch");
+    let mut files: Vec<PathBuf> = input("file_path")
+        .map(|f| root.join(f))
+        .into_iter()
+        .collect();
+    if is_patch {
+        files.extend(files_of(command).into_iter().map(|f| root.join(f)));
+    }
+    let event = text("hook_event_name").unwrap_or_default();
+    match event {
+        "PreToolUse" | "BeforeTool" => {
+            // One that is there already is no news, as when an agent writes a whole file again.
+            let now: Vec<String> = files
+                .iter()
+                .filter_map(|f| read_text_lossy(f).ok())
+                .collect();
+            let is_added = |t: &str| {
+                t.lines().any(|l| {
+                    let said = l.strip_prefix('+').filter(|_| is_patch);
+                    let is_new = !is_patch || said.is_some();
+                    let l = said.unwrap_or(l).trim();
+                    is_new
+                        && l.contains("rattle-guard: allow ")
+                        && !now.iter().any(|text| text.contains(l))
+                })
+            };
+            let why = if files.iter().any(|f| is_setting(f)) {
+                "This file decides what rattle-guard checks, so an agent shouldn't change it on its own."
             } else if ["new_string", "content", "new_source", "command"]
                 .iter()
-                .any(|k| input(k).is_some_and(|t| t.contains("rattle-guard: allow ")))
+                .any(|k| input(k).is_some_and(is_added))
             {
-                Answer::Ask("This adds a comment that accepts a finding of rattle-guard. Check its reason first.".into())
-            } else if command.contains("rattle-guard") && command.contains("--approve") {
-                Answer::Ask("This says that a person has read these contracts.".into())
+                "This adds a comment that accepts a finding of rattle-guard. Check its reason first."
+            } else if !is_patch && command.contains("rattle-guard") && command.contains("--approve")
+            {
+                "This says that a person has read these contracts."
             } else {
-                Answer::Fine
+                return Answer::Fine;
+            };
+            // Codex and Gemini can only be told no, and then the user has to do it.
+            if event == "BeforeTool" || message.get("turn_id").is_some() {
+                Answer::Stop(format!(
+                    "rattle-guard: {why} Show the user what you wanted to write and why, and let them do it.\n"
+                ))
+            } else {
+                Answer::Ask(why.into())
             }
         }
-        Some("PostToolUse") => file.map_or(Answer::Fine, |f| after_edit(&f)),
+        "PostToolUse" | "AfterTool" => files
+            .iter()
+            .map(|f| after_edit(f))
+            .find(|a| *a != Answer::Fine)
+            .unwrap_or(Answer::Fine),
         // Told once already, so the agent has had its say.
-        Some("Stop") if message.get("stop_hook_active") == Some(&Json::Bool(true)) => Answer::Fine,
-        Some("Stop") => at_the_end(&root),
+        "Stop" | "AfterAgent" if message.get("stop_hook_active") == Some(&Json::Bool(true)) => {
+            Answer::Fine
+        }
+        "Stop" | "AfterAgent" => at_the_end(&root),
         _ => Answer::Fine,
     }
 }

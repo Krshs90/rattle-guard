@@ -6,7 +6,7 @@ import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
 import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 
-export const TOOL_VERSION = "0.13.1";
+export const TOOL_VERSION = "0.14.0";
 
 export const RULES = [
   {

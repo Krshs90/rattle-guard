@@ -2,7 +2,7 @@
 
 ;; Author: Krshs90
 ;; URL: https://github.com/Krshs90/rattle-guard
-;; Version: 0.13.1
+;; Version: 0.14.0
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: languages, tools
 ;; SPDX-License-Identifier: MIT

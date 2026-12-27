@@ -2586,6 +2586,27 @@ fn the_hook_stops_an_agent_once() {
     assert!(out.contains("\"ask\""), "{out}");
     let (code, out, _) = hook("PreToolUse", ",\"tool_input\":{\"command\":\"cargo test\"}");
     assert_eq!((code, &*out), (0, ""));
+
+    // Codex sends a patch, and Gemini has other names. Neither can be asked to ask.
+    let patch = |body: &str| {
+        format!(",\"turn_id\":\"1\",\"tool_name\":\"apply_patch\",\"tool_input\":{{\"command\":\"*** Begin Patch\\n*** Update File: {body}\\n*** End Patch\"}}")
+    };
+    assert_eq!(hook("PostToolUse", &patch("src/lib.rt")).0, 2);
+    assert_eq!(hook("PreToolUse", &patch("src/lib.rt\\n+x")).0, 0);
+    let allow = "// rattle-guard: allow RG057 -- it is meant";
+    let (code, out, err) = hook("PreToolUse", &patch(&format!("src/lib.rt\\n+{allow}")));
+    assert_eq!((code, &*out), (2, ""));
+    assert!(err.contains("let them do it"), "{err}");
+    assert_eq!(hook("PreToolUse", &patch("rattle-guard.toml")).0, 2);
+    assert_eq!(hook("AfterTool", edit).0, 2);
+    assert_eq!(hook("AfterAgent", ",\"stop_hook_active\":false").0, 2);
+    assert_eq!(hook("AfterAgent", ",\"stop_hook_active\":true").0, 0);
+    let write = format!(
+        ",\"tool_name\":\"write_file\",\"tool_input\":{{\"file_path\":\"src/lib.rt\",\"content\":\"{allow}\"}}"
+    );
+    assert_eq!(hook("BeforeTool", &write).0, 2);
+    dir.write("src/lib.rt", &format!("{allow}\n{good}"));
+    assert_eq!(hook("BeforeTool", &write).0, 0);
 }
 
 #[test]

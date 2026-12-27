@@ -47,6 +47,6 @@ rattle-guard scan .
 
 - [ ] **Someone looks at each change to a contract**, a definition in `specs/` or an axiom. An agent can make a build pass by asking for less. `rattle-guard init` checks each pull request for it. ([RG015](rules.md#rg015), [RG028](rules.md#rg028))
 - [ ] **Someone has approved the contracts.** `rattle-guard review . --approve` writes that down, and a scan says when one changes. ([RG041](rules.md#rg041))
-- [ ] **A coding agent can't edit the checks.** `rattle-guard hook` stops Claude Code when it tries.
+- [ ] **A coding agent can't edit the checks.** `rattle-guard hook` stops Claude Code, Codex and Gemini when they try.
 
 This follows Rattle's own [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md), which says more on each point. We aren't Anthropic, and this isn't theirs.

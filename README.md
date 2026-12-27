@@ -79,6 +79,8 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
 | Find the commit that weakened a contract | `rattle-guard history .` |
 | Write down which contracts you have read | `rattle-guard review . --approve` |
+| Judge code that a stranger sent, as a site or registry | `rattle-guard registry ./upload` |
+| See what is set up here, and what is missing | `rattle-guard doctor .` |
 | See what your crates trust through others | `rattle-guard deps . --map trust.html` |
 | Show what your proofs rest on, on one card | `rattle-guard label . --svg > proof-facts.svg` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
@@ -90,7 +92,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
 - **On other CI services:** [settings to copy](docs/ci.md) for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension, and Neovim and Emacs a plugin. JetBrains IDEs, Sublime Text, Helix and Zed use `rattle-guard lsp`. [Set it up](docs/editors.md).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code, Codex or Gemini when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
 ## Proof facts

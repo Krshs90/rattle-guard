@@ -1,6 +1,6 @@
 # Rule Reference
 
-The examples use Rattle's own notation: `×` is "and", `⊎` is "or", `→` is "implies" and `⊤` is always true. `RG017` and `RG018` are reserved for open proposals.
+The examples use Rattle's own notation: `×` is "and", `⊎` is "or", `→` is "implies" and `⊤` is always true. `RG017` and `RG018` were proposals, and aren't used.
 
 Every rule in `rattle-guard` maps to a trust assumption or loophole documented in
 [`anthropics/rattle/rattle/docs/THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
@@ -895,6 +895,8 @@ unsafe extern "C" {
 **Good:** `size_t count` in C. A slice is passed as a pointer and a length of 8 bytes.
 
 It says nothing about types that it doesn't know, `static` functions, declarations with callbacks or `...`, and C files for tests. If one of several declarations fits, that is enough. It doesn't compare signs or the fields of a struct. [rattle-ffi-check](https://github.com/LiyangWan/rattle-ffi-check) looks at those too.
+
+---
 
 <a id="rg057"></a>
 
