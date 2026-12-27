@@ -24,6 +24,11 @@ SEED, DRAWS, OTHERS = "audit-ranges-1", 20_000, 100
 INTERVAL = "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners"
 QUANTILES = f"no interpolation: of the {DRAWS:,} sorted shares, number {int(DRAWS * 0.025) + 1:,} and number {int(DRAWS * 0.975):,}, counted from 1"
 DRAW = "the generator starts from the seed again for each audit. For each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided"
+# So that another language can give the same draws. This is what CPython does, and we checked it with a Mersenne Twister written from scratch.
+SAMPLING = "randrange(n) takes the top b bits of the generator's next 32-bit output, where b is n.bit_length(), and takes the next output instead while the number is n or more"
+SEEDING = "the UTF-8 bytes of the text, followed by their SHA-512, are read as one big-endian number. Its 32-bit words, lowest first, are the array that seeds the Mersenne Twister (init_by_array)"
+# With 13 owners, as in the fifth audit. The fourth and the fifth pick each draw again once.
+VECTOR = {"seed": SEED, "n": 13, "first_32_bit_outputs": [3235580825, 542320655, 314269104, 3890231015, 2339551081, 4261057920, 1084109131], "their_top_4_bits": [12, 2, 1, 14, 8, 15, 4], "first_five_randrange_13": [12, 2, 1, 8, 4]}
 RECORD = ROOT / "accuracy/ranges.json"
 ROW = r"^\| *\d+ \|(?: (First|Second) \|)?(?: (Yes|No) \|)? RG\d+ \| ([\w.-]+)/[^|]*\| (True|False|Undecidable)"
 
@@ -59,6 +64,12 @@ def bootstrap(parts: list[tuple[int, int]], seed: str) -> tuple[float, float]:
     return shares[int(DRAWS * 0.025)], shares[int(DRAWS * 0.975) - 1]
 
 
+def is_vector_right() -> bool:
+    outputs, picks = random.Random(SEED), random.Random(SEED)
+    raw = [outputs.getrandbits(32) for _ in VECTOR["first_32_bit_outputs"]]
+    return [raw, [x >> 28 for x in raw], [picks.randrange(13) for _ in range(5)]] == [VECTOR["first_32_bit_outputs"], VECTOR["their_top_4_bits"], VECTOR["first_five_randrange_13"]]
+
+
 def tables() -> dict[str, tuple[str, list[tuple[str, bool]]]]:
     """The rows of each audit as they stand on the page, and the owner and the call of each decided finding."""
     page, out = (ROOT / "docs/audit.md").read_text(encoding="utf-8"), {}
@@ -92,11 +103,11 @@ def main() -> None:
         for row, parts in found.values():
             ends = [bootstrap(parts, f"other-{i}") for i in range(OTHERS)]
             row["by_owner_with_100_other_seeds"] = {what: [round(min(e[i] for e in ends) * 100, 1), round(max(e[i] for e in ends) * 100, 1)] for i, what in enumerate(("low_end", "high_end"))}
-        known = {"seed": SEED, "draws": DRAWS, "interval": INTERVAL, "quantiles": QUANTILES, "draw": DRAW, "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]", "rounding": "percent, to one decimal place. --check compares that and not the floats", "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
+        known = {"seed": SEED, "draws": DRAWS, "interval": INTERVAL, "quantiles": QUANTILES, "draw": DRAW, "sampling": SAMPLING, "seeding": SEEDING, "seed_version": "2, the default of random.Random(text)", "golden_vector": VECTOR, "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]", "rounding": "percent, to one decimal place. --check compares that and not the floats", "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
                  "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8", "audits": {name: row for name, (row, _) in found.items()}}
         text = re.sub(r'\[\s+("[^"]*"),\s+(\d+),\s+(\d+)\s+\]', r"[\1, \2, \3]", json.dumps(known, indent=1, ensure_ascii=False))
         RECORD.write_text(text + "\n", encoding="utf-8")
-    bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or [known.get(key) for key in ("seed", "draws", "interval", "quantiles", "draw")] != [SEED, DRAWS, INTERVAL, QUANTILES, DRAW]
+    bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or [known.get(key) for key in ("seed", "draws", "interval", "quantiles", "draw", "sampling", "seeding", "golden_vector")] != [SEED, DRAWS, INTERVAL, QUANTILES, DRAW, SAMPLING, SEEDING, VECTOR] or not is_vector_right()
     if "--check" in sys.argv and bad:
         sys.exit(f"these aren't as recorded in accuracy/ranges.json, on {platform.python_implementation()} {platform.python_version()}: {bad}")
     print(f"seed {SEED!r}, {DRAWS:,} draws, {platform.python_implementation()} {platform.python_version()}")

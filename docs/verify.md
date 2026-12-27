@@ -58,7 +58,8 @@ A project's own settings can make a build pass without a proof. So `verify`
 - sets the options that decide whether proofs run, after those in `.bazelrc`,
 - asks Bazel which steps the rules really made, and doesn't go by what a build file seems to say,
 - skips a `tools/bazel` script, which would run in place of Bazel,
-- turns remote caches off, and says when a result came from a cache on this machine (`--fresh` runs all of it again),
+- turns remote caches off, and says when a result came from a cache on this machine (`--fresh` runs all of it again, so no old result can pass for a new one),
+- says which steps took longest, by crate,
 - hashes the compiler, and says if it is one that several people have built from Rattle's sources,
 - says when a rule comes from somewhere else than Rattle,
 - lists each axiom behind a program's verdict, and
@@ -107,7 +108,7 @@ A signature says who ran it and where. What the workflow did is in its file at t
 ## In CI
 
 ```yaml
-      - uses: Krshs90/rattle-guard@v0.14.0
+      - uses: Krshs90/rattle-guard@v0.15.0
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle

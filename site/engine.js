@@ -9,7 +9,7 @@ import { tricks } from "./tricks.js";
 import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 
-export const TOOL_VERSION = "0.14.0";
+export const TOOL_VERSION = "0.15.0";
 
 export const RULES = [
   {

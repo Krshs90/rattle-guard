@@ -87,6 +87,9 @@ pub(crate) const RUNS: &str =
          variables aren't passed on. Proofs can take an hour the first time, and 16 GB of memory.\n\n\
          To go on, add --run.\n";
 
+/// How long a step takes at least to be worth a word, in milliseconds.
+const SLOW: u64 = 1_000;
+
 /// The longest message of Bazel to keep, in bytes.
 const MAX_EVENT: u64 = 64 << 20;
 
@@ -169,6 +172,8 @@ pub struct Verified {
     functions: Vec<Function>,
     /// Findings about the build itself that a proof can't outweigh.
     doubts: Vec<String>,
+    /// The steps of this project that took longest: target, kind and milliseconds.
+    slowest: Vec<(String, String, u64)>,
 }
 
 /// The nearest folder at or above this one that Bazel takes for a workspace.
@@ -306,6 +311,9 @@ pub(crate) struct Events {
     pub said: Vec<String>,
     /// How many steps took their result from a cache.
     cached: usize,
+    /// How long each step ran, in milliseconds: its target and what kind it is. For one from a
+    /// cache, that is how long it ran when it did.
+    pub steps: Vec<(String, String, u64)>,
 }
 
 /// A label as we write it: `@@//a:b` and `//a:b` are the same.
@@ -319,6 +327,29 @@ fn own_label(label: &str) -> String {
         }
         _ => label.to_string(),
     }
+}
+
+/// The milliseconds since 1970 of a time such as `2026-12-26T19:55:24.960911948Z`.
+fn millis(text: &str) -> Option<u64> {
+    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
+    let mut date = date.split('-').map(|n| n.parse::<u64>().ok());
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let (time, part) = time.split_once('.').unwrap_or((time, "0"));
+    let mut time = time.split(':').map(|n| n.parse::<u64>().ok());
+    let (hour, minute, second) = (time.next()??, time.next()??, time.next()??);
+    let part: String = part.chars().chain("000".chars()).take(3).collect();
+    // Days as if each year began in March, so that the leap day comes last.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1;
+    let seconds = (days - 719_468) * 86_400 + hour * 3_600 + minute * 60 + second;
+    Some(seconds * 1_000 + part.parse::<u64>().ok()?)
 }
 
 /// The path of a `file://` address.
@@ -419,6 +450,21 @@ pub(crate) fn read_events(lines: impl BufRead) -> Events {
             }
         } else if let Some(action) = id.get("actionCompleted") {
             let label = action.get("label").and_then(Json::as_str);
+            let about = |key: &str| {
+                let of = event.get("action").and_then(|a| a.get(key));
+                of.and_then(Json::as_str)
+            };
+            let time = |key: &str| about(key).and_then(millis);
+            let took = time("startTime").zip(time("endTime"));
+            if let (Some(label), Some(kind), Some((from, to))) = (label, about("type"), took) {
+                out.steps
+                    .push((own_label(label), kind.to_string(), to.saturating_sub(from)));
+            }
+            // A step that worked can still warn, and that is no error.
+            let is_fine = event.get("action").and_then(|a| a.get("success"));
+            if is_fine == Some(&Json::Bool(true)) {
+                continue;
+            }
             let said = event.get("action").and_then(|a| a.get("stderr"));
             let text = said
                 .and_then(|s| s.get("uri"))
@@ -650,6 +696,8 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
     let mut cmd = bazel.command();
     cmd.arg("build");
     cmd.args(&flags).args(FLAGS);
+    // So that it says how long each step took.
+    cmd.arg("--build_event_publish_all_actions");
     let mut events_flag = OsString::from("--build_event_json_file=");
     events_flag.push(&events_file);
     // The compiler too, so that it is here to be hashed.
@@ -770,6 +818,12 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
             ));
         }
     }
+    let mut slowest = events.steps;
+    slowest.retain(|(label, kind, took)| {
+        label.starts_with("//") && kind.starts_with("Rattle") && *took >= SLOW
+    });
+    slowest.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.cmp(b)));
+    slowest.truncate(5);
     if events.cached > 0 {
         doubts.push(format!(
             "{} step(s) took their result from a cache on this machine. With --fresh, they run again",
@@ -792,6 +846,7 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
         crates,
         functions,
         doubts,
+        slowest,
     })
 }
 
@@ -1026,6 +1081,26 @@ impl Verified {
             }
             if found.len() > most {
                 out.push_str(&format!("  and {} more, with --all\n", found.len() - most));
+            }
+        }
+        if !self.slowest.is_empty() {
+            out.push_str("\nWhat took longest\n");
+            for (label, kind, took) in &self.slowest {
+                let what = match kind.as_str() {
+                    "RattleTheorem" => "the proofs",
+                    "RattleContracts" => "the contracts",
+                    "RattleTyping" => "the types",
+                    "RattleVerdict" => "the verdict",
+                    "RattleObject" => "the machine code",
+                    other => other,
+                };
+                out.push_str(&format!(
+                    "  {}.{} s  {}, {}\n",
+                    took / 1_000,
+                    took % 1_000 / 100,
+                    visible(label),
+                    visible(what)
+                ));
             }
         }
         if !self.doubts.is_empty() {

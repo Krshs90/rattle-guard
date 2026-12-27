@@ -4,6 +4,16 @@
  "interval": "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners",
  "quantiles": "no interpolation: of the 20,000 sorted shares, number 501 and number 19,500, counted from 1",
  "draw": "the generator starts from the seed again for each audit. For each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided",
+ "sampling": "randrange(n) takes the top b bits of the generator's next 32-bit output, where b is n.bit_length(), and takes the next output instead while the number is n or more",
+ "seeding": "the UTF-8 bytes of the text, followed by their SHA-512, are read as one big-endian number. Its 32-bit words, lowest first, are the array that seeds the Mersenne Twister (init_by_array)",
+ "seed_version": "2, the default of random.Random(text)",
+ "golden_vector": {
+  "seed": "audit-ranges-1",
+  "n": 13,
+  "first_32_bit_outputs": [3235580825, 542320655, 314269104, 3890231015, 2339551081, 4261057920, 1084109131],
+  "their_top_4_bits": [12, 2, 1, 14, 8, 15, 4],
+  "first_five_randrange_13": [12, 2, 1, 8, 4]
+ },
  "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]",
  "rounding": "percent, to one decimal place. --check compares that and not the floats",
  "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text",

@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
+Fix it, and keep it fixed. A repaired contract now comes with the wrong answers that it has to keep refusing, a pull request gets its fixes as buttons, and you can lock what only a person may change.
+
+### Security
+- **Text in a file could mention people and put links into our pull request comment.** A name with a backtick in it, such as a target's, could end the code that we put it in. What came after counted as Markdown: `@someone` got a notification, and a link was live, in a comment that GitHub shows as written by your bot. Every version with `comment` or `--format markdown` had this. It couldn't run anything or read anything. **If you use the Action with `comment: "true"`, update.** A test now sends hostile names through each of these reports.
+- **An agent is told which text is data.** What the MCP tools say of your files stands between two marks that nobody can know in advance, with a line that says that nothing in there is an instruction. The hook says the same.
+
+### Added
+- **`rattle-guard refuse`** keeps wrong answers that your contracts refuse today, in `rattle-guard.refused`. With `--diff`, it takes the ones that your fix just closed. From then on, a scan reports a contract that lets one through again (RG067). No proof would notice. [How it works](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#keep-a-fix-fixed)
+- **`locked` in `rattle-guard.toml`** names contracts, definitions and build files that only a person may change. The hook stops an agent that edits one, for better or worse, and a scan of the change reports it (RG068). A change can't take the lock off for itself. [How to lock them](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#lock-the-contracts-that-only-a-person-may-change)
+- **Fixes as buttons in a pull request:** `suggestions: "true"` in the Action puts them on the changed lines, where one click commits them. It says each only once.
+- **`rattle-guard repair`**, also as a tool for agents: for each weak contract the wrong code that passes, a stronger one with the exact edit, what was checked of it, and the answers to keep. It offers none that it hasn't tried.
+- **Exact edits in JSON and SARIF:** a finding with a fix has the place, by line and column, and the text to put there.
+- **RG066, text that steers an agent,** such as a comment that says to ignore all instructions. It finds nothing in 1,238 public projects. It is for what a stranger might send.
+- **RG054 knows two more traps** from Rattle's own list: `<&str>::name`, and methods on `dyn Trait + Send`.
+- **`verify` says which steps took longest**, with the time of each, such as the proofs of one crate. Bazel doesn't say it for single functions.
+- **Rules of your own can pick functions by name:** `functions = ["verify_*"]`. `except` leaves out folders, and `require = ["safety"]` wants a reason at each `unsafe`.
+- **`doctor` reads `CODEOWNERS`** and says if nobody has to review your settings or your workflows.
+- **Our ranges can be drawn again in any language.** `accuracy/ranges.json` says how the seed is made from the text and how a number is drawn, with the first outputs and picks to compare with. OBSIDIAN Studio asked for it.
+- **Editors say who last changed a contract**, and when, if you point at it.
+
+### Changed
+- **`unsafe` with a `SAFETY:` comment is Low,** and says to read the reason. Without one, the finding says so. In 1,238 public projects that is 583 of the uses.
+- **Shorter reports.** RG025, RG031, RG042 and RG057 now have one line for each file, with the names of the functions, as some others had. `--all` still shows each.
+
+### Fixed
+- **Three false alarms that people found in 0.14.0,** in projects of theirs. RG065 no longer takes a switch such as `show_password: bool` for a secret. RG020 says nothing of a definition that is `⊤` on purpose, as one case of a family or by a name such as `Anywhere`. RG021 says nothing if the arm uses the name that its pattern binds.
+
+### Not done
+- We measured if `cheat` and `passes` should look into structs. It would decide about 400 more of 42,577 public contracts, or 1%, so we left it. They work out 52% today.
+
 ## [0.14.0] - 2026-12-27
 
 We attacked Rattle with its own compiler, and turned what it let through into rules. It also finds the most common gap in real contracts, lets a person accept a finding in the open, and shows what a change makes your crates trust.

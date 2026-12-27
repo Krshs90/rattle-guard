@@ -66,7 +66,7 @@ Compiler: sha256 f33002fbf311…, the same as others built from Rattle 3237c14</
       <p>It exits with 0 if everything here is proved, 1 if not, 2 if it couldn't run, and 3 if you left out <code>--run</code>. With <code>--strict</code>, a weak contract is a 1 too.</p>
       <h2 id="what-it-checks-about-the-build">What it checks about the build</h2>
       <p>A project's own settings can make a build pass without a proof. So <code>verify</code></p>
-      <ul><li>sets the options that decide whether proofs run, after those in <code>.bazelrc</code>,</li><li>asks Bazel which steps the rules really made, and doesn't go by what a build file seems to say,</li><li>skips a <code>tools/bazel</code> script, which would run in place of Bazel,</li><li>turns remote caches off, and says when a result came from a cache on this machine (<code>--fresh</code> runs all of it again),</li><li>hashes the compiler, and says if it is one that several people have built from Rattle's sources,</li><li>says when a rule comes from somewhere else than Rattle,</li><li>lists each axiom behind a program's verdict, and</li><li>hashes every file before and after, so that nothing changes while it runs.</li></ul>
+      <ul><li>sets the options that decide whether proofs run, after those in <code>.bazelrc</code>,</li><li>asks Bazel which steps the rules really made, and doesn't go by what a build file seems to say,</li><li>skips a <code>tools/bazel</code> script, which would run in place of Bazel,</li><li>turns remote caches off, and says when a result came from a cache on this machine (<code>--fresh</code> runs all of it again, so no old result can pass for a new one),</li><li>says which steps took longest, by crate,</li><li>hashes the compiler, and says if it is one that several people have built from Rattle's sources,</li><li>says when a rule comes from somewhere else than Rattle,</li><li>lists each axiom behind a program's verdict, and</li><li>hashes every file before and after, so that nothing changes while it runs.</li></ul>
       <h2 id="is-it-safe-to-run">Is it safe to run?</h2>
       <p><strong>Only for a project that you trust, or in a container.</strong> A Bazel build runs programs that the project picks, as you. That goes for every Rattle build, and is why <code>verify</code> shows what it would do first. Bazel gets only the environment variables that it needs, so a token in your shell stays there. <code>--minutes 30</code> stops a build that takes longer.</p>
       <p>Everything else in rattle-guard, apart from <code>mutate</code>, only reads files.</p>
@@ -90,7 +90,7 @@ rattle-guard label . --receipt proof.json --svg     # put it on the card of proo
 rattle-guard verify . --check rattle-guard.receipt.json                   # is it about these files?</code></pre>
       <p>A signature says who ran it and where. What the workflow did is in its file at that commit, so look there too: one that builds something else can sign that as well.</p>
       <h2 id="in-ci">In CI</h2>
-      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.14.0
+      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.15.0
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle</code></pre>

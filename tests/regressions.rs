@@ -103,7 +103,11 @@ fn fixtures_are_caught() {
         ("disguised", "RG021(3) RG021(6) RG021(9) RG031(6)"),
         ("partial", "RG010(3)"),
     ] {
-        assert_eq!(rules(&fixture(name), &[]).join(" "), expected, "{name}");
+        assert_eq!(
+            rules(&fixture(name), &["--all"]).join(" "),
+            expected,
+            "{name}"
+        );
     }
 }
 

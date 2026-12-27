@@ -49,7 +49,7 @@
       "image": "https://krshs90.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows, Web",
-      "softwareVersion": "0.14.0",
+      "softwareVersion": "0.15.0",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "downloadUrl": "https://github.com/Krshs90/rattle-guard/releases/latest",
@@ -182,7 +182,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Rattle security checker &middot; v0.14.0 &middot; MIT</p>
+      <p class="eyebrow">Rattle security checker &middot; v0.15.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
@@ -244,7 +244,7 @@
   safe fn aes(k: *const u8);
 }</code></pre><p>Rattle assumes that this is true. One false claim undoes every proof.</p></article>
         </div>
-        <p class="home-more"><a href="rules/">See all 63 rules</a>, each with an example and its fix.</p>
+        <p class="home-more"><a href="rules/">See all 66 rules</a>, each with an example and its fix.</p>
 
         <div class="section-head" id="badge">
           <h2 class="section-title">add a badge to your project.</h2>
@@ -264,6 +264,10 @@
         </div>
 
         <ol class="news">
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.15.0">v0.15.0</a> <time datetime="2026-12-28">28 December 2026</time></p>
+            <div><h3>Fix it, and keep it fixed.</h3><p><code>refuse</code> keeps the wrong answers that a fix closed, and a scan says when a contract lets one through again. You can lock contracts that only a person may change, and an agent that edits one is stopped. A pull request gets its fixes as buttons. <code>repair</code> gives an agent wrong code, a stronger contract and the exact edit at once. It also closes a hole: a name in a file could mention people in our pull request comment, so update if you use it. <a href="guide/#keep-a-fix-fixed">How to</a> &middot; <a href="https://www.producthunt.com/products/rattle-guard">On Product Hunt</a></p></div>
+          </li>
           <li>
             <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.14.0">v0.14.0</a> <time datetime="2026-12-27">27 December 2026</time></p>
             <div><h3>We attacked Rattle.</h3><p>We wrote wrong code, and looked for ways to have Rattle's own compiler prove it. 87 worked, and <a href="attacks/">here they are</a>, with the rule that finds each and the few that nothing finds. Another new rule finds the most common gap in real contracts: one that always answering <code>false</code> or <code>None</code> would meet. A finding that is fine can be allowed with a written reason, which stays in the report. <code>deps --diff</code> shows what a change makes your crates trust, and <code>registry</code> gives sites that take code from strangers one clear verdict. <a href="guide/#allow-a-finding-with-a-reason">How to</a></p></div>
@@ -592,7 +596,7 @@ rattle-guard scan .</code></pre>
         </div>
 
         <p class="section-lead">
-          All 63 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
+          All 66 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
         <div id="rules-mount" class="rules-grid"></div>
       </div>
@@ -614,7 +618,7 @@ rattle-guard scan .</code></pre>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.14.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.15.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="attacks/">Attacks</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>

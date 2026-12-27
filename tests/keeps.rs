@@ -467,3 +467,21 @@ fn the_action_suggests_and_never_fails_a_build() {
         "{asked}{said}"
     );
 }
+
+/// One line for each file, with the names, and each of them with `--all`.
+#[test]
+fn the_same_thing_of_many_functions_is_one_finding() {
+    let one = |n: usize| {
+        format!("pub fn f{n}(a: u8, b: u8) -> bool\n    ensures {{ result ≡ true → specs.Fits a b }}\n{{ a == b }}\n")
+    };
+    let code: String = (0..7).map(one).collect();
+    let dir = Dir::new("group", &[("src/lib.rt", &format!("#![total]\n{code}"))]);
+    let lines = |args: &[&str]| dir.run(args).1.matches("RG057").count();
+    assert_eq!(lines(&["scan", ".", "--format", "short"]), 1);
+    let (_, out) = dir.run(&["scan", ".", "--format", "short"]);
+    assert!(
+        out.contains("7 contracts here") && out.contains("`f0`") && out.contains("and 2 more"),
+        "{out}"
+    );
+    assert_eq!(lines(&["scan", ".", "--format", "short", "--all"]), 7);
+}
