@@ -102,7 +102,7 @@ export function tricks(chars, decls, allTotal) {
   laws(chars, traits, say);
   headers(chars, decls, empty, say);
   neverAnswers(chars, decls, impls, traits, allTotal, say);
-  models(chars, impls, structs, say);
+  models(chars, impls, structs, traits, say);
   swapped(chars, decls, impls, traits, allTotal, say);
   otherWords(chars, decls, structs, say);
   otherTypes(chars, say);
@@ -607,7 +607,7 @@ function subject(header) {
 }
 
 // `impl Model for Bag { ghost Bag = { λ n. 0 } }`: clauses see the same of every value.
-function models(chars, impls, structs, say) {
+function models(chars, impls, structs, traits, say) {
   for (const block of impls) {
     const at = findWord(block.head, "for");
     if (at === -1) continue;
@@ -627,7 +627,10 @@ function models(chars, impls, structs, say) {
       if (!says.startsWith("λ") || dot === -1) continue;
       const [taken, shows] = [says.slice(1, dot), says.slice(dot + 1)];
       const isPlain = Array.from(taken).every((c) => isIdentChar(c) || isSpace(c));
-      if (!hasField || !isPlain || wordsOf(taken).some((w) => has(shows, w))) continue;
+      // What is about something else than the type itself can be hidden by an empty one too.
+      const isOfOther = !isModel && traits.filter((t) => has(block.head.slice(0, at), firstName(t.head)))
+        .some((t) => members(chars, t, ";").some((m) => m.isGhost && m.name === member && !has(m.says, "Self")));
+      if ((!hasField && !isOfOther) || !isPlain || wordsOf(taken).some((w) => has(shows, w))) continue;
       const size = Array.from(member).length;
       let line = 0;
       for (let i = block.open; i + size <= block.end; i += 1) {
@@ -734,6 +737,10 @@ function otherWords(chars, decls, structs, say) {
       if (decl.clauses.filter((c) => c.keyword === "ensures").length === 1 && alwaysHolds(body, decl)) {
         say("RG001", clause.offset, `Vacuous postcondition \`ensures { ${normalizeWs(body)} }\` holds whatever the numbers in it are, so it says nothing of the answer.`);
         continue;
+      }
+      const settled = normalizeWs(body);
+      if (settled.startsWith("result ≡ true ↔ ") && alwaysHolds(settled.slice(16), decl)) {
+        say("RG061", clause.offset, "What stands after the `↔` always holds, so this only says that the answer is `true`.");
       }
       // Only a `λ` that is applied on the spot: one that is handed on is a relation.
       const lambda = normalizeWs(body).startsWith("(λ ") ? normalizeWs(body).slice(3).split(".")[0] : "";

@@ -53,6 +53,9 @@ export function options(raw, tools) {
       if (!words[0].includes(":") && ["--nobuild", "--output_groups=code", "--output_groups=none"].includes(word)) {
         out.push(["RG035", i + 1, undefined, `With \`${word}\`, a build doesn't check the proofs, and it passes all the same.`]);
       }
+      if (word === "--build_tests_only") {
+        out.push(["RG035", i + 1, LOW, "With `--build_tests_only`, a library without a test isn't built, so nothing checks its proofs."]);
+      }
       const [, flag, value] = /^(--build_tag_filters|--deleted_packages)=([^]+)$/.exec(word) ?? [];
       if (flag) out.push(["RG035", i + 1, LOW, `With \`${flag}=${value}\`, \`bazel build //...\` leaves targets out without a word. Something else has to check their proofs.`]);
       if (!word.startsWith("--registry=")) return;

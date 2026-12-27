@@ -170,7 +170,7 @@ pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
     laws(chars, &traits, &mut out);
     headers(chars, decls, &empty, &mut out);
     never_answers(chars, decls, &impls, &traits, all_total, &mut out);
-    models(chars, &impls, &structs, &mut out);
+    models(chars, &impls, &structs, &traits, &mut out);
     swapped(chars, decls, &impls, &traits, all_total, &mut out);
     other_words(chars, decls, &structs, &mut out);
     other_types(chars, &mut out);
@@ -1027,7 +1027,13 @@ fn never_answers(
 }
 
 /// `impl Model for Bag { ghost Bag = { λ n. 0 } }`: clauses see the same of every value.
-fn models(chars: &[char], impls: &[Block], structs: &[Block], out: &mut Vec<Trick>) {
+fn models(
+    chars: &[char],
+    impls: &[Block],
+    structs: &[Block],
+    traits: &[Block],
+    out: &mut Vec<Trick>,
+) {
     for block in impls {
         let Some(at) = find_word(&block.head, "for") else {
             continue;
@@ -1068,7 +1074,16 @@ fn models(chars: &[char], impls: &[Block], structs: &[Block], out: &mut Vec<Tric
             let is_seen = taken
                 .split_whitespace()
                 .any(|w| find_word(shows, w).is_some());
-            if has_field && is_plain && !is_seen {
+            // What is about something else than the type itself can be hidden by an empty one too.
+            let is_of_other = !is_model
+                && traits
+                    .iter()
+                    .filter(|t| find_word(&block.head[..at], &first_name(&t.head)).is_some())
+                    .flat_map(|t| members(chars, t, ';'))
+                    .any(|m| {
+                        m.is_ghost && m.name == member && find_word(&m.says, "Self").is_none()
+                    });
+            if (has_field || is_of_other) && is_plain && !is_seen {
                 let line = chars[block.open..block.end]
                     .windows(member.chars().count())
                     .position(|w| w.iter().copied().eq(member.chars()))
@@ -1288,6 +1303,16 @@ fn other_words(chars: &[char], decls: &[FnDecl], structs: &[Block], out: &mut Ve
             }
             if let Some(name) = made_up(body, &owned) {
                 push(Some(Severity::Low), format!("`(.. : types.{name}) ×` can be met with a `{name}` that no program could make, since a clause ignores its invariant. Ask for the invariant beside it."));
+            }
+            let settled = squeezed(body);
+            let settled = settled.strip_prefix("result ≡ true ↔ ");
+            if settled.is_some_and(|rest| always_holds(rest, decl)) {
+                out.push(Trick {
+                    rule: "RG061",
+                    at: clause.offset,
+                    severity: None,
+                    message: "What stands after the `↔` always holds, so this only says that the answer is `true`.".to_string(),
+                });
             }
             // Only a `λ` that is applied on the spot: one that is handed on is a relation.
             if squeezed(body).strip_prefix("(λ ").is_some_and(|p| {

@@ -86,6 +86,14 @@ pub fn options(raw: &str) -> Vec<Said> {
                     format!("With `{word}`, a build doesn't check the proofs, and it passes all the same."),
                 ));
             }
+            if *word == "--build_tests_only" {
+                out.push((
+                    "RG035",
+                    i + 1,
+                    Some(Severity::Low),
+                    "With `--build_tests_only`, a library without a test isn't built, so nothing checks its proofs.".to_string(),
+                ));
+            }
             let hidden = match word.split_once('=') {
                 Some((flag @ ("--build_tag_filters" | "--deleted_packages"), value)) if !value.is_empty() => {
                     Some(format!("With `{flag}={value}`, `bazel build //...` leaves targets out without a word. Something else has to check their proofs."))

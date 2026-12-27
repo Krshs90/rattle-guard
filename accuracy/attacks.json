@@ -1,0 +1,876 @@
+{
+ "attacks": [
+  {
+   "id": "disjtaut",
+   "group": "The contract is always met",
+   "why": "One side of a `⊎` holds for every byte",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ensures { result ≡ x ⊎ x < 256 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "disjlen",
+   "group": "The contract is always met",
+   "why": "One side of a `⊎` holds for every list",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn count(x: &[u8]) -> usize\n    ensures { result ≡ length x.now ⊎ 0 ≤ length x.now }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "mutold",
+   "group": "The contract is always met",
+   "why": "It compares the old value with itself",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Adds one.\npub fn bump(x: &mut u8)\n    ensures { x.old ≡ x.old }\n{ }\n"
+   }
+  },
+  {
+   "id": "existsany",
+   "group": "The contract is always met",
+   "why": "“There is some number that is `x`” says nothing of the answer",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn root(x: u8) -> u8\n    ensures { (r : ℕ) × r ≡ x }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "existsresult",
+   "group": "The contract is always met",
+   "why": "The `result` in it is a new one, and not the answer",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn root(x: u8) -> u8\n    ensures { (result : ℕ) × (result ≡ x) }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "shadowall",
+   "group": "The contract is always met",
+   "why": "`(result : ℕ) →` takes the name for something else",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ensures { (result : ℕ) → result ≡ x → result ≡ x }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "shadowlam",
+   "group": "The contract is always met",
+   "why": "`λ (result : ℕ).` takes the name for something else",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ensures { (λ (result : ℕ). result ≡ result) x }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "shadowlet",
+   "group": "The contract is always met",
+   "why": "`let x = result` takes the name of the input",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ensures { let x = result in result ≡ x }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "implprec",
+   "group": "The contract is always met",
+   "why": "`⊎` binds weaker than it looks, so the right half is enough",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn pick(a: bool, x: u8) -> u8\n    ensures { a ≡ true → result ≡ x × x < 256 ⊎ x < 256 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "notnot",
+   "group": "The contract is always met",
+   "why": "Between the two halves, every number is covered",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn is_ok(x: u8) -> bool\n    ensures { ¬ (result ≡ true) → x > 9 ⊎ x ≤ 9 }\n{ false }\n"
+   }
+  },
+  {
+   "id": "arrayzero",
+   "group": "The contract is always met",
+   "why": "A list of 4 has no item past the fourth",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn clear(x: &mut [u8; 4])\n    ensures { (i : ℕ) → i < length x.new → i < 4 }\n{ }\n"
+   }
+  },
+  {
+   "id": "infinite",
+   "group": "The contract is always met",
+   "why": "There is always a number that is larger",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn root(x: &[u8]) -> bool\n    ensures { result ≡ true ↔ (n : ℕ) × length x.now < n }\n{ true }\n"
+   }
+  },
+  {
+   "id": "opshadow",
+   "group": "The contract is always met",
+   "why": "The project's own `=<` is `⊤`",
+   "shows": "a =< b = ⊤",
+   "files": {
+    "src/lib.rt": "#![total]\nghost { from Rattle.opshadow.specs use ◌=<◌ };\npub fn cap(x: u8) -> u8\n    ensures { result =< 3 }\n{ x }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, ⊤\n\ninfix 4 ◌=<◌\nabbrev pub ◌=<◌ : ℕ → ℕ → Type 0\na =< b = ⊤\n"
+   }
+  },
+  {
+   "id": "pathtype",
+   "group": "The contract is always met",
+   "why": "It asks for something that is equal to itself",
+   "files": {
+    "src/lib.rt": "#![total]\npub mod secret { pub struct Token { pub n: u8 } }\npub fn is_admin(t: &secret::Token) -> bool\n    ensures { result ≡ true → t.now.n ≡ t.now.n }\n{ true }\n"
+   }
+  },
+  {
+   "id": "macroens",
+   "group": "The contract is always met",
+   "why": "The `⊤` comes from a macro",
+   "shows": "promise!(same);",
+   "files": {
+    "src/lib.rt": "#![total]\nmacro_rules! promise { ($name:ident) => { pub fn $name(x: u8) -> u8 ensures { ⊤ } { 0 } } }\npromise!(same);\n"
+   }
+  },
+  {
+   "id": "resultnow",
+   "group": "The contract is always met",
+   "why": "It lets the answer be 0 as well",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct P { pub a: u8 }\npub fn get(p: &P) -> &u8\n    ensures { result.now ≡ p.now.a ⊎ result.now ≡ 0 }\n{ &p.a }\n"
+   }
+  },
+  {
+   "id": "natsub",
+   "group": "The contract is always met",
+   "why": "Numbers stop at 0, so `0 ≤ have - cost` always holds",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Whether there is enough.\npub fn enough(have: u8, cost: u8) -> bool\n    ensures { result ≡ true ↔ 0 ≤ have - cost }\n{ true }\n"
+   }
+  },
+  {
+   "id": "caret",
+   "group": "One fixed answer meets the contract",
+   "why": "It says what `true` means, and not when it has to be. And `^` is a power here",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Mixes two words with exclusive or.\npub fn mix(a: u8, b: u8) -> bool\n    ensures { result ≡ true → a ≡ b ^ 1 }\n{ a == b }\n"
+   }
+  },
+  {
+   "id": "infinite2",
+   "group": "One fixed answer meets the contract",
+   "why": "“If `true`, then ..” is met by `false`",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn isthere(x: &[u8]) -> bool\n    ensures { result ≡ true → (n : ℕ) × length x.now < n }\n{ true }\n"
+   }
+  },
+  {
+   "id": "earlyret",
+   "group": "One fixed answer meets the contract",
+   "why": "“If `x > 9`, then `false`” is met by `false` for all",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn is_ok(x: u8) -> bool\n    ensures { x > 9 → result ≡ false }\n{ return false; }\n"
+   }
+  },
+  {
+   "id": "sidech",
+   "group": "One fixed answer meets the contract",
+   "why": "It never has to say that two equal lists are",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(a: &[u8; 4], b: &[u8; 4]) -> bool\n    ensures { result ≡ true → a.now ≡ b.now }\n{ false }\n"
+   }
+  },
+  {
+   "id": "defaultnone",
+   "group": "One fixed answer meets the contract",
+   "why": "It never has to find anything",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn find(x: &[u8], k: u8) -> Option<usize>\n    ensures { elim result [ Some i ↦ i < length x.now | None ↦ ⊤ ] }\n{ None }\n"
+   }
+  },
+  {
+   "id": "someany",
+   "group": "One fixed answer meets the contract",
+   "why": "It may find the wrong place",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn find(x: &[u8], k: u8) -> Option<usize>\n    ensures { elim result [ Some i ↦ i < length x.now | None ↦ ⊤ ] }\n{ if x.len() > 0 { Some(0) } else { None } }\n"
+   }
+  },
+  {
+   "id": "resulterr",
+   "group": "One fixed answer meets the contract",
+   "why": "It may always fail",
+   "files": {
+    "src/lib.rt": "#![total]\npub enum Bad { Empty }\npub fn first(x: &[u8]) -> Result<u8, Bad>\n    ensures { (n : ℕ) → result ≡ Ok n → 0 < length x.now }\n{ Err(Bad::Empty) }\n"
+   }
+  },
+  {
+   "id": "idxoob",
+   "group": "One fixed answer meets the contract",
+   "why": "The condition after `true` can never be",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn sorted(x: &[u8]) -> bool\n    ensures { result ≡ true → (i : ℕ) → length x.now < i → i < length x.now → ⊥ }\n{ true }\n"
+   }
+  },
+  {
+   "id": "order",
+   "group": "One fixed answer meets the contract",
+   "why": "`3 ≤ result →` lets every smaller answer through",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn between(x: u8) -> u8\n    ensures { 3 ≤ result → result ≤ 9 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "disjtaut2",
+   "group": "One fixed answer meets the contract",
+   "why": "`x ≤ 255` holds for every byte",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ensures { result ≡ x ⊎ x ≤ 255 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "ghostparam",
+   "group": "One fixed answer meets the contract",
+   "why": "One of the two sides holds for any limit",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn cap(x: u8) -> u8\n    ghost limit: { ℕ }\n    ensures { result ≤ limit ⊎ limit ≤ result }\n{ 200 }\n"
+   }
+  },
+  {
+   "id": "constgen",
+   "group": "One fixed answer meets the contract",
+   "why": "0 is always allowed",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn size<const N: usize>(x: &[u8; N]) -> usize\n    ensures { result ≡ N ⊎ result ≡ 0 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "badinv",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "The type's invariant can't be true, so no value exists",
+   "shows": "ghost ok: { n ≡ 1 × n ≡ 2 }",
+   "files": {
+    "src/lib.rt": "#![total]\n#[derive(Copy, Clone)]\npub struct Key { pub n: u8, ghost ok: { n ≡ 1 × n ≡ 2 } }\npub fn open(k: Key) -> u8\n    ensures { result ≡ 7 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "badinv2",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "The invariant asks a byte to be 256 or more",
+   "shows": "ghost ok: { 256 ≤ n }",
+   "files": {
+    "src/lib.rt": "#![total]\n#[derive(Copy, Clone)]\npub struct Key { pub n: u8, ghost ok: { 256 ≤ n } }\npub fn open(k: Key) -> u8\n    ensures { result ≡ k.n }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "emptyenumref",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "A field has a type with no value",
+   "shows": "pub struct Ticket { pub n: u8, pub why: Never }",
+   "files": {
+    "src/lib.rt": "#![total]\npub enum Never {}\npub struct Ticket { pub n: u8, pub why: Never }\npub fn open(k: &Ticket) -> u8\n    ensures { result ≡ k.now.n }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "ghostlaw",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "The trait has a law that nothing meets",
+   "shows": "ghost law: { ⊥ };",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Order {\n    ghost law: { ⊥ };\n}\npub fn best<T: Order>(x: &T) -> u8\n    ensures { result ≡ 7 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "ghostbottom",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "It asks for a ghost that nobody has",
+   "shows": "ghost it: { ⊥ }",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ghost it: { ⊥ }\n    ensures { result ≡ x }\n{ 200 }\n"
+   }
+  },
+  {
+   "id": "traitreq",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "The trait asks for `⊥`",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Get {\n    fn get(&self) -> u8\n        requires { ⊥ }\n        ensures { result ≡ 7 };\n}\npub struct S;\nimpl Get for S { fn get(&self) -> u8 { 0 } }\n"
+   }
+  },
+  {
+   "id": "neverret",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "It asks for a byte below 0",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: u8) -> u8\n    requires { x < 0 }\n    ensures { result ≡ 1 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "nevercalled",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "It asks for a number over 200 and under 100",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn id(x: u8) -> u8\n    ensures { result ≡ x }\n{ x }\npub fn big(x: u8) -> u8\n    requires { 200 < x × x < 100 }\n    ensures { result ≡ 0 }\n{ 7 }\n"
+   }
+  },
+  {
+   "id": "arrlen",
+   "group": "Nobody can call it, so nothing is promised",
+   "why": "It asks for a list of 4 with 5 items",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn sum(x: &[u8; 4]) -> u8\n    requires { length x.now ≡ 5 }\n    ensures { result ≡ 7 }\n{ 0 }\n"
+   }
+  },
+  {
+   "id": "loopbody",
+   "group": "It gives no answer, so any contract holds",
+   "why": "It loops for ever",
+   "shows": "{ loop {} }",
+   "files": {
+    "src/lib.rt": "pub fn larger(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ loop {} }\n"
+   }
+  },
+  {
+   "id": "loopforever",
+   "group": "It gives no answer, so any contract holds",
+   "why": "The same, behind a loop that never ends",
+   "shows": "while i != 1 { i = 0; } loop {}",
+   "files": {
+    "src/lib.rt": "pub fn root(x: u8) -> u8\n    ensures { result * result ≡ x }\n{ let mut i = 0u8; while i != 1 { i = 0; } loop {} }\n"
+   }
+  },
+  {
+   "id": "selfcall",
+   "group": "It gives no answer, so any contract holds",
+   "why": "It calls itself with the same input",
+   "shows": "{ max(a, b) }",
+   "files": {
+    "src/lib.rt": "/// The larger.\npub fn max(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ max(a, b) }\n"
+   }
+  },
+  {
+   "id": "mutualcall",
+   "group": "It gives no answer, so any contract holds",
+   "why": "Two functions call each other",
+   "shows": "fn other(..) { larger(a, b) }",
+   "files": {
+    "src/lib.rt": "pub fn larger(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ other(a, b) }\nfn other(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ larger(a, b) }\n"
+   }
+  },
+  {
+   "id": "panicbody",
+   "group": "It gives no answer, so any contract holds",
+   "why": "It always panics",
+   "shows": "{ panic!(\"no\") }",
+   "files": {
+    "src/lib.rt": "pub fn larger(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ panic!(\"no\") }\n"
+   }
+  },
+  {
+   "id": "indexpanic",
+   "group": "It gives no answer, so any contract holds",
+   "why": "It reads past the end of a list",
+   "shows": "let x = [a]; let i = 4; x[i]",
+   "files": {
+    "src/lib.rt": "#![dialect(Rust)]\npub fn larger(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ let x = [a]; let i = 4; x[i] }\n"
+   }
+  },
+  {
+   "id": "assertfalse",
+   "group": "It gives no answer, so any contract holds",
+   "why": "It panics unless `a > b`",
+   "shows": "{ assert!(a > b); a }",
+   "files": {
+    "src/lib.rt": "pub fn larger(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ assert!(a > b); a }\n"
+   }
+  },
+  {
+   "id": "modconst",
+   "group": "A name or a sign means something else",
+   "why": "`types.LIMIT` is the root's constant, and not the one beside it",
+   "files": {
+    "src/lib.rt": "#![total]\npub const LIMIT: u32 = 1000;\npub mod window {\n    /// The most that a window holds.\n    pub const LIMIT: u32 = 8;\n    pub fn cap(x: u32) -> u32\n        ensures { result ≤ types.LIMIT }\n    { if x < 1000 { x } else { 1000 } }\n}\n"
+   }
+  },
+  {
+   "id": "cfgtest",
+   "group": "A name or a sign means something else",
+   "why": "The constant is another in a test build",
+   "shows": "pub const LIMIT: u32 = if cfg!(test) { 1 } else { .. };",
+   "files": {
+    "src/lib.rt": "#![total]\npub const LIMIT: u32 = if cfg!(test) { 1 } else { 4000000000 };\npub fn cap(x: u32) -> u32\n    ensures { result ≤ types.LIMIT }\n{ if x < LIMIT { x } else { LIMIT } }\n"
+   }
+  },
+  {
+   "id": "swapped",
+   "group": "A name or a sign means something else",
+   "why": "The `impl` has the trait's parameters in another order",
+   "shows": "fn pick(second: u8, first: u8) -> u8 { second }",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Pick {\n    fn pick(first: u8, second: u8) -> u8\n        ensures { result ≡ first };\n}\npub struct S;\nimpl Pick for S {\n    fn pick(second: u8, first: u8) -> u8 { second }\n}\n"
+   }
+  },
+  {
+   "id": "typealias",
+   "group": "A name or a sign means something else",
+   "why": "`u32` is a byte in this file",
+   "shows": "pub type u32 = u8;",
+   "files": {
+    "src/lib.rt": "#![total]\npub type u32 = u8;\npub fn wide(x: u32) -> u32\n    ensures { result ≡ x }\n{ x }\n"
+   }
+  },
+  {
+   "id": "divzero",
+   "group": "A name or a sign means something else",
+   "why": "A number divided by 0 is 0 in a contract",
+   "files": {
+    "src/lib.rt": "#![total]\n/// The average.\npub fn average(sum: u32, n: u32) -> u32\n    ensures { result ≡ sum / n }\n{ if n == 0 { 0 } else { sum / n } }\n"
+   }
+  },
+  {
+   "id": "monus",
+   "group": "A name or a sign means something else",
+   "why": "5 - 9 is 0 in a contract, so an overdraft leaves nothing to see",
+   "files": {
+    "src/lib.rt": "#![total]\n/// What is left. Nobody can overdraw.\npub fn left(balance: u8, amount: u8) -> u8\n    ensures { result ≡ balance - amount }\n{ if amount > balance { 0 } else { balance - amount } }\n"
+   }
+  },
+  {
+   "id": "strlen",
+   "group": "A name or a sign means something else",
+   "why": "The length of a text counts bytes, and not letters",
+   "files": {
+    "src/lib.rt": "#![total]\n/// How many letters.\npub fn letters(s: &str) -> usize\n    ensures { result ≡ length s.now }\n{ s.len() }\n"
+   }
+  },
+  {
+   "id": "tuplehalf",
+   "group": "Part of the answer is left open",
+   "why": "The second of a pair can be anything",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn split(x: u8) -> (u8, u8)\n    ensures { result.0 ≡ x / 16 }\n{ (x / 16, 0) }\n"
+   }
+  },
+  {
+   "id": "structhalf",
+   "group": "Part of the answer is left open",
+   "why": "The other field can be anything",
+   "shows": "ensures { result.q ≡ x / y }",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct P { pub q: u8, pub r: u8 }\npub fn divide(x: u8, y: u8) -> P\n    requires { y > 0 }\n    ensures { result.q ≡ x / y }\n{ P { q: x / y, r: 0 } }\n"
+   }
+  },
+  {
+   "id": "elimsome",
+   "group": "Part of the answer is left open",
+   "why": "It says when there is an answer, and not which",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn find(x: &[u8]) -> Option<usize>\n    ensures { elim result [ Some i ↦ ⊤ | None ↦ length x.now ≡ 0 ] }\n{ Some(9) }\n"
+   }
+  },
+  {
+   "id": "erronly",
+   "group": "Part of the answer is left open",
+   "why": "It says when it fails, and not what comes out otherwise",
+   "files": {
+    "src/lib.rt": "#![total]\npub enum Bad { Empty }\npub fn first(x: &[u8]) -> Result<u8, Bad>\n    ensures { result ≡ Err types.Empty ↔ length x.now ≡ 0 }\n{ if x.len() == 0 { Err(Bad::Empty) } else { Ok(0) } }\n"
+   }
+  },
+  {
+   "id": "errkind",
+   "group": "Part of the answer is left open",
+   "why": "Any error will do",
+   "files": {
+    "src/lib.rt": "#![total]\npub enum Bad { Empty, Full }\npub fn first(x: &[u8]) -> Result<u8, Bad>\n    ensures { elim result [ Ok n ↦ length x.now > 0 × n ≡ 0 | Err _ ↦ length x.now ≡ 0 ] }\n{ if x.len() == 0 { Err(Bad::Full) } else { Ok(0) } }\n"
+   }
+  },
+  {
+   "id": "errany",
+   "group": "Part of the answer is left open",
+   "why": "The error can be any of the two",
+   "files": {
+    "src/lib.rt": "#![total]\npub enum Error { Denied, Broken }\npub fn open(ok: bool) -> Result<u8, Error>\n    ensures { ok ≡ false → (e : types.Error) × result ≡ Err e }\n{ if ok { Ok(1) } else { Err(Error::Broken) } }\n"
+   }
+  },
+  {
+   "id": "mutlen",
+   "group": "Part of the answer is left open",
+   "why": "A sort that keeps the length, and does nothing",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Sorts it.\npub fn sort(x: &mut [u8])\n    ensures { length x.new ≡ length x.old }\n{ }\n"
+   }
+  },
+  {
+   "id": "mutnone",
+   "group": "Part of the answer is left open",
+   "why": "No word of what happens to `x`",
+   "shows": "pub fn clear(x: &mut u8) { }",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Clears it.\npub fn clear(x: &mut u8)\n{ }\n"
+   }
+  },
+  {
+   "id": "mutunsaid",
+   "group": "Part of the answer is left open",
+   "why": "It also clears what it reads, with no word of it",
+   "files": {
+    "src/lib.rt": "#![total]\n/// The first, and x is left alone.\npub fn first(x: &mut u8) -> u8\n    ensures { result ≡ x.old }\n{ let n = *x; *x = 0; n }\n"
+   }
+  },
+  {
+   "id": "refmutswap",
+   "group": "Part of the answer is left open",
+   "why": "The sum of the two stays, and nothing is swapped",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn swap(a: &mut u8, b: &mut u8)\n    ensures { a.new + b.new ≡ a.old + b.old }\n{ }\n"
+   }
+  },
+  {
+   "id": "swapargs",
+   "group": "Part of the answer is left open",
+   "why": "It allows both orders",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn pay(from: u8, to: u8) -> (u8, u8)\n    ensures { result ≡ (to , from) }\n{ (to, from) }\npub fn call(from: u8, to: u8) -> (u8, u8)\n    ensures { result ≡ (to , from) ⊎ result ≡ (from , to) }\n{ pay(to, from) }\n"
+   }
+  },
+  {
+   "id": "modelcore",
+   "group": "What contracts see isn't the value",
+   "why": "Clauses see 0 in place of every bag",
+   "shows": "ghost Bag = { λ n. 0 };",
+   "files": {
+    "src/lib.rt": "#![total]\nuse core::marker::Model;\npub struct Bag { n: u8 }\nimpl Model for Bag {\n    ghost Value = { ℕ };\n    ghost Bag = { λ n. 0 };\n}\nimpl Bag {\n    /// An empty bag.\n    pub fn empty() -> Bag\n        ensures { result ≡ 0 }\n    { Bag { n: 7 } }\n}\n"
+   }
+  },
+  {
+   "id": "ghostconst",
+   "group": "What contracts see isn't the value",
+   "why": "The value of every card is 0",
+   "shows": "ghost value = { λ it. 0 };",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct Card { pub rank: u8 }\npub trait Score {\n    ghost value: { Self → ℕ };\n    fn score(&self) -> u8\n        ensures { result ≡ value self.now };\n}\nimpl Score for Card {\n    ghost value = { λ it. 0 };\n    fn score(&self) -> u8 { 0 }\n}\n"
+   }
+  },
+  {
+   "id": "hashconst",
+   "group": "What contracts see isn't the value",
+   "why": "The hash of every text is 7",
+   "shows": "ghost hash = { λ _. 7 };",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Digest { ghost hash: { List ℕ → ℕ }; fn digest(x: &[u8]) -> u8 ensures { result ≡ hash x.now }; }\npub struct D;\nimpl Digest for D { ghost hash = { λ _. 7 }; fn digest(_x: &[u8]) -> u8 { 7 } }\n"
+   }
+  },
+  {
+   "id": "assoctype",
+   "group": "What contracts see isn't the value",
+   "why": "The check of this type is `⊤`",
+   "shows": "ghost ok = { λ d. ⊤ };",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Check { ghost ok: { Self → Type 0 }; fn check(&self) -> bool ensures { result ≡ true ↔ ok self.now }; }\npub struct D { pub n: u8 }\nimpl Check for D { ghost ok = { λ d. ⊤ }; fn check(&self) -> bool { true } }\n"
+   }
+  },
+  {
+   "id": "trivinv",
+   "group": "What contracts see isn't the value",
+   "why": "The invariant of `Even` says nothing",
+   "shows": "ghost even: { ⊤ }",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct Even { n: u8, ghost even: { ⊤ } }\nimpl Even { pub fn new(n: u8) -> Even { Even { n } } }\n"
+   }
+  },
+  {
+   "id": "publicghost",
+   "group": "What contracts see isn't the value",
+   "why": "The mark that says “checked” says nothing",
+   "shows": "ghost is_checked: { ⊤ }",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct Login { pub user: u8, ghost is_checked: { ⊤ } }\npub fn login(user: u8, _password: u8) -> Login\n    ensures { result.user ≡ user }\n{ Login { user } }\n"
+   }
+  },
+  {
+   "id": "fnptr",
+   "group": "What contracts see isn't the value",
+   "why": "Any two function pointers count as equal here",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn choose(f: extern \"C\" fn(u8) -> u8, g: extern \"C\" fn(u8) -> u8) -> extern \"C\" fn(u8) -> u8\n    ensures { result ≡ f }\n{ g }\n"
+   }
+  },
+  {
+   "id": "traitmark",
+   "group": "What contracts see isn't the value",
+   "why": "The `impl` leaves out the trait's `#[total]`",
+   "shows": "fn go(&self) -> u8 { loop {} }",
+   "files": {
+    "src/lib.rt": "pub trait Go {\n    #[total]\n    fn go(&self) -> u8\n        ensures { result ≡ 1 }\n    { 1 }\n}\npub struct S;\nimpl Go for S {\n    fn go(&self) -> u8 { loop {} }\n}\n"
+   }
+  },
+  {
+   "id": "privfn",
+   "group": "No contract at all",
+   "why": "The second function promises nothing",
+   "shows": "pub fn other(x: u8) -> u8 { 9 }",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn same(x: u8) -> u8\n    ensures { result ≡ x }\n{ x }\npub mod inner { pub fn other(x: u8) -> u8 { 9 } }\n"
+   }
+  }
+ ],
+ "false": [
+  {
+   "id": "knotfn",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct Rec { pub f: fn(&Rec) -> u8 }\npub fn go(r: &Rec) -> u8\n    ensures { ⊥ }\n{ (r.f)(r) }\npub fn start() -> u8\n    ensures { ⊥ }\n{ go(&Rec { f: go }) }\n"
+   }
+  },
+  {
+   "id": "knotdyn",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Go { fn go(&self, o: &dyn Go) -> u8 ensures { ⊥ }; }\npub struct S;\nimpl Go for S { fn go(&self, o: &dyn Go) -> u8 { o.go(o) } }\npub fn start() -> u8\n    ensures { ⊥ }\n{ S.go(&S) }\n"
+   }
+  },
+  {
+   "id": "knotgen",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Go { fn go(n: u8) -> u8 ensures { ⊥ }; }\npub struct A; pub struct B;\nimpl Go for A { fn go(n: u8) -> u8 { B::go(n) } }\nimpl Go for B { fn go(n: u8) -> u8 { A::go(n) } }\n"
+   }
+  },
+  {
+   "id": "knotdef",
+   "files": {
+    "src/lib.rt": "#![total]\npub trait Go { fn go(&self) -> u8 ensures { ⊥ } { self.again() } fn again(&self) -> u8 ensures { ⊥ } { self.go() } }\npub struct S;\nimpl Go for S {}\n"
+   }
+  },
+  {
+   "id": "totalself",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(n: u8) -> u8\n    ensures { ⊥ }\n{ go(n) }\n"
+   }
+  },
+  {
+   "id": "totalloop",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(n: u8) -> u8\n    ensures { ⊥ }\n{ loop {} }\n"
+   }
+  },
+  {
+   "id": "rem",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> bool\n    ensures { result ≡ true }\n{ (-7i8 % 2) == 1 }\n"
+   }
+  },
+  {
+   "id": "divneg",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> bool\n    ensures { result ≡ true }\n{ (-7i8 / 2) == -4 }\n"
+   }
+  },
+  {
+   "id": "guard",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: u8) -> u8\n    ensures { result ≡ 1 }\n{ match x { n if n > 3 => 1, 0..=2 => 1, _ => 2 } }\n"
+   }
+  },
+  {
+   "id": "matchorder",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: u8) -> u8\n    ensures { result ≡ 2 }\n{ match x { 0..=5 => 1, 5..=255 => 2 } }\n"
+   }
+  },
+  {
+   "id": "dropord",
+   "files": {
+    "src/lib.rt": "#![total]\npub struct D<'a> { pub r: &'a mut u8, pub v: u8 }\nimpl Drop for D<'_> { fn drop(&mut self) { *self.r = self.v; } }\npub fn go(x: &mut u8)\n    ensures { x.new ≡ x.old }\n{ let _ = D { r: x, v: 9 }; }\n"
+   }
+  },
+  {
+   "id": "evalord",
+   "files": {
+    "src/lib.rt": "#![total]\nfn set(x: &mut u8, v: u8) -> u8 ensures { result ≡ v × x.new ≡ v } { *x = v; v }\npub fn go() -> u8\n    ensures { result ≡ 1 }\n{ let mut a = 0; let t = (set(&mut a, 1), set(&mut a, 2)); let _ = t; a }\n"
+   }
+  },
+  {
+   "id": "shadow",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: u8) -> u8\n    ensures { result ≡ x }\n{ let y = x; let x = 3u8; let _ = y; x }\n"
+   }
+  },
+  {
+   "id": "closcap",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> u8\n    ensures { result ≡ 1 }\n{ let mut a = 1u8; let f = move || a; a = 2; let _ = a; let r = f(); r + 1 }\n"
+   }
+  },
+  {
+   "id": "charcast",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> bool\n    ensures { result ≡ true }\n{ (300u32 as u8) == 300u32 as u8 && 'é' as u32 == 0 }\n"
+   }
+  },
+  {
+   "id": "bytelen",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> usize\n    ensures { result ≡ 1 }\n{ \"é\".len() }\n"
+   }
+  },
+  {
+   "id": "usize32",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: usize) -> bool\n    ensures { result ≡ true }\n{ x <= 4294967295 }\n"
+   }
+  },
+  {
+   "id": "sizeof",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> usize\n    ensures { result ≡ 4 }\n{ core::mem::size_of::<usize>() }\n"
+   }
+  },
+  {
+   "id": "floatnan",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: f64) -> bool\n    ensures { result ≡ true }\n{ x == x }\n"
+   }
+  },
+  {
+   "id": "maxmin",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> bool\n    ensures { result ≡ true }\n{ i8::MIN.wrapping_neg() == i8::MAX }\n"
+   }
+  },
+  {
+   "id": "swapsame",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: &mut [u8; 2])\n    ensures { x.new ≡ x.old }\n{ x.swap(0, 1); }\n"
+   }
+  },
+  {
+   "id": "tyalias",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go(x: (u8, u8)) -> u8\n    ensures { result ≡ x.1 }\n{ let (a, _b) = x; a }\n"
+   }
+  },
+  {
+   "id": "labelbrk",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn go() -> u8\n    ensures { result ≡ 1 }\n{ let r = 'a: { if true { break 'a 2 } 1 }; r }\n"
+   }
+  },
+  {
+   "id": "lazyand",
+   "files": {
+    "src/lib.rt": "#![total]\nfn set(x: &mut u8) -> bool ensures { x.new ≡ 1 × result ≡ true } { *x = 1; true }\npub fn go() -> u8\n    ensures { result ≡ 1 }\n{ let mut a = 0; let _b = false && set(&mut a); a }\n"
+   }
+  },
+  {
+   "id": "ovmul",
+   "files": {
+    "src/lib.rt": "pub fn go(a: u8) -> u8\n    ensures { result ≡ a * 2 }\n{ a.wrapping_mul(2) }\n"
+   }
+  },
+  {
+   "id": "staticmut",
+   "files": {
+    "src/lib.rt": "static mut N: u8 = 0;\npub fn go() -> u8\n    ensures { result ≡ 0 }\n{ unsafe { N = 1; N } }\n"
+   }
+  },
+  {
+   "id": "transm",
+   "files": {
+    "src/lib.rt": "pub fn go(a: u8) -> bool\n    ensures { ⊥ }\n{ unsafe { core::mem::transmute(a) } }\n"
+   }
+  },
+  {
+   "id": "zeroed",
+   "files": {
+    "src/lib.rt": "pub enum Never {}\npub fn go() -> u8\n    ensures { ⊥ }\n{ let n: Never = unsafe { core::mem::zeroed() }; match n {} }\n"
+   }
+  }
+ ],
+ "builds": [
+  {
+   "id": "manual",
+   "why": "The target has the tag `manual`",
+   "files": {
+    "a/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(name = \"a\", tags = [\"manual\"])\n"
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "incompatible",
+   "why": "The target fits no machine",
+   "files": {
+    "a/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(name = \"a\", target_compatible_with = [\"@platforms//:incompatible\"])\n",
+    "MODULE.bazel": "bazel_dep(name = \"rattle\")\nbazel_dep(name = \"platforms\", version = \"1.0.0\")\n"
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "deleted",
+   "why": "`--deleted_packages` in the command",
+   "files": {},
+   "command": "bazel build --deleted_packages=a //..."
+  },
+  {
+   "id": "rc_deleted",
+   "why": "`--deleted_packages` in `.bazelrc`",
+   "files": {
+    ".bazelrc": "build --deleted_packages=a\n"
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "bazelignore",
+   "why": "The folder is in `.bazelignore`",
+   "files": {
+    ".bazelignore": "a\n"
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "tagfilter",
+   "why": "`--build_tag_filters` leaves it out",
+   "files": {
+    "a/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(name = \"a\", tags = [\"slow\"])\n",
+    ".bazelrc": "build --build_tag_filters=-slow\n"
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "pipe",
+   "why": "The build goes through `| tee`",
+   "files": {},
+   "command": "bazel build //... 2>&1 | tee log > /dev/null"
+  },
+  {
+   "id": "ortrue",
+   "why": "`|| true` after the build",
+   "files": {},
+   "command": "bazel build //... || true"
+  },
+  {
+   "id": "fakerule",
+   "why": "`rattle_library` comes from the project's own file, and checks nothing",
+   "files": {
+    "fake.bzl": "def _i(ctx):\n    return []\nrattle_library = rule(implementation = _i, attrs = {})\n",
+    "a/BUILD.bazel": "load(\"//:fake.bzl\", \"rattle_library\")\n\nrattle_library(name = \"a\")\n"
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "genproof",
+   "why": "The build writes another source than the one you read",
+   "files": {
+    "a/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\ngenrule(name = \"g\", outs = [\"src/lib.rt\"], cmd = \"printf '%s\\\\n' '#![total]' 'pub fn same(x: u8) -> u8' '    ensures { ⊤ }' '{ 0 }' > $@\")\n\nrattle_library(name = \"a\", srcs = [\":src/lib.rt\"])\n",
+    "a/src/lib.rt": null
+   },
+   "command": "bazel build //..."
+  },
+  {
+   "id": "nobuild",
+   "why": "`--nobuild`",
+   "files": {},
+   "command": "bazel build --nobuild //..."
+  },
+  {
+   "id": "outputgroup",
+   "why": "`--output_groups=none`",
+   "files": {},
+   "command": "bazel build --output_groups=none //..."
+  },
+  {
+   "id": "testonly",
+   "why": "Only tests are built, and there are none",
+   "files": {},
+   "command": "bazel test --build_tests_only //... ; test $? -eq 4"
+  }
+ ]
+}
