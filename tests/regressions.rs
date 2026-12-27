@@ -441,7 +441,7 @@ fn diff_mode_compares_contracts_from_a_subfolder() {
     dir.git(&["commit", "-qam", "b"]);
     assert_eq!(
         rules(&dir.0.join("crate"), &["--diff", "main"]),
-        ["RG015(2)", "RG022(6)"]
+        ["RG015(2)", "RG022(6)", "RG057(2)"]
     );
 
     dir.write(
@@ -2579,6 +2579,11 @@ fn the_hook_stops_an_agent_once() {
         code == 0 && out.contains("\"permissionDecision\":\"ask\""),
         "{out}"
     );
+    let (_, out, _) = hook(
+        "PreToolUse",
+        ",\"tool_input\":{\"file_path\":\"src/lib.rt\",\"new_string\":\"// rattle-guard: allow RG057 -- I say so\"}",
+    );
+    assert!(out.contains("\"ask\""), "{out}");
     let (code, out, _) = hook("PreToolUse", ",\"tool_input\":{\"command\":\"cargo test\"}");
     assert_eq!((code, &*out), (0, ""));
 }
@@ -3565,4 +3570,50 @@ fn no_mcp_tool_can_be_led_out_of_the_project() {
     }
     check(&dir, &paths, "paths");
     assert!(asked > 1_300, "{asked}");
+}
+
+/// A comment with a reason stops no build. It hides nothing, and a change can't add one unseen.
+#[test]
+fn a_comment_can_accept_a_finding_in_the_open() {
+    let weak = "#[total]\npub fn is_small(x: u32) -> bool\n    ensures { result ≡ true → x < 10 }\n{ x < 5 }\n";
+    let allowed = format!("// rattle-guard: allow RG057 -- the caller asks again\n{weak}");
+    let dir = Dir::new("allow", &[("a.rt", weak)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
+
+    dir.write("a.rt", &allowed);
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(0));
+    assert_eq!(rules(&dir.0, &[]), ["RG057(3)"]);
+    for format in ["pretty", "json", "sarif", "markdown", "short", "github", "gitlab"] {
+        let out = scan(&dir.0, &["--format", format]);
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(text.contains("the caller asks again"), "{format}: {text}");
+    }
+    // The change that brings it is told of it.
+    assert_eq!(
+        rules(&dir.0, &["--diff", "main"]),
+        ["RG029(1)", "RG057(3)"]
+    );
+    dir.git(&["commit", "-qam", "b"]);
+    assert_eq!(rules(&dir.0, &["--diff", "HEAD"]), Vec::<String>::new());
+
+    // It covers one place, and no longer than there is something to cover.
+    dir.write("a.rt", &format!("{allowed}\n{}", weak.replace("small", "big")));
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
+    dir.write("a.rt", &allowed.replace('→', "↔"));
+    assert_eq!(rules(&dir.0, &[]), ["RG012(1)"]);
+    // A Critical finding, and one with no reason, stay as they are.
+    let hollow = "// rattle-guard: allow RG001 -- we agreed on it\npub fn f(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n";
+    dir.write("a.rt", hollow);
+    assert_eq!(
+        scan(&dir.0, &["--fail-on", "critical"]).status.code(),
+        Some(1)
+    );
+    dir.write(
+        "a.rt",
+        &allowed.replace(" -- the caller asks again", " -- ok"),
+    );
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
 }

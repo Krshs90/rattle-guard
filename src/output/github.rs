@@ -8,6 +8,7 @@ pub fn render(report: &AuditReport) -> String {
     let mut out = String::new();
     for f in &report.findings {
         let level = match f.severity {
+            _ if f.allowed.is_some() => "notice",
             Severity::Critical | Severity::High => "error",
             Severity::Medium => "warning",
             Severity::Low | Severity::Info => "notice",

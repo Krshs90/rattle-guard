@@ -650,6 +650,12 @@ pub fn check(
             if let Some(last) = findings.last_mut() {
                 last.severity = Severity::Low;
             }
+        } else if let Some(answer) = crate::always::answer(&decl).filter(|_| !is_said) {
+            let message = format!(
+                "`{}` can always answer `{answer}`, whatever it is given, and meet this contract.",
+                decl.name
+            );
+            push_finding(findings, "RG057", file, line, 1, snippet, message);
         }
     }
     decided

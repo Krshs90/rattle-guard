@@ -109,10 +109,10 @@ async function activate(context) {
     diagnostics.set(document.uri, found.findings.map((f) => {
       const line = document.lineAt(Math.min(Math.max(f.line, 1), document.lineCount) - 1);
       const start = Math.min(f.column > 1 ? f.column - 1 : line.firstNonWhitespaceCharacterIndex, line.text.length);
-      const severity = { critical: "Error", high: "Error", medium: "Warning" }[f.severity] ?? "Information";
+      const severity = (!f.allowed && { critical: "Error", high: "Error", medium: "Warning" }[f.severity]) || "Information";
       const item = new vscode.Diagnostic(
         new vscode.Range(line.lineNumber, start, line.lineNumber, line.text.length),
-        `${f.message}\n${f.remediation}`,
+        `${f.message}\n${f.allowed ? `Allowed by a comment in the code: ${f.allowed}` : f.remediation}`,
         vscode.DiagnosticSeverity[severity],
       );
       item.source = "rattle-guard";

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use crate::allow;
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
 use crate::cdecl;
@@ -148,6 +149,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         };
         let mut metrics = CrateMetrics::default();
         let mut findings = Vec::new();
+        let allows = allow::read(rel, content);
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
         findings.extend(own::check(
@@ -175,8 +177,14 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 None => (String::new(), true),
             },
         };
+        let more = if merge_base.is_some() {
+            allow::added(&allow::read(rel, &old), &allows)
+        } else {
+            Vec::new()
+        };
+        let allows = (allows, more);
         if is_new_file && (merge_base.is_none() || kind != SourceKind::Rt) {
-            return Ok((metrics, findings, Strays::default()));
+            return Ok((metrics, findings, Strays::default(), allows));
         }
         let mut strays = Strays::default();
         if opts.new_only && !is_new_file {
@@ -239,11 +247,13 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             SourceKind::VerdictAxioms => {}
         }
         strays.renamed = renamed;
-        Ok((metrics, findings, strays))
+        Ok((metrics, findings, strays, allows))
     });
     let mut strays = Vec::new();
+    let mut allows = Vec::new();
     for (one, (_, rel, _)) in each.into_iter().zip(&wanted) {
-        let (more, mut new, stray) = one?;
+        let (more, mut new, stray, accepted) = one?;
+        allows.push((rel.as_str(), accepted));
         metrics.add(&more);
         findings.append(&mut new);
         strays.push((rel.as_str(), stray));
@@ -386,6 +396,23 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         }
     }
 
+    let is_off = |rule: &str| {
+        opts.disable_rules
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(rule))
+    };
+    for (rel, (all, _)) in &allows {
+        let is_whole = merge_base.is_none();
+        for (line, message) in allow::apply(rel, all, &mut findings, is_off, is_whole) {
+            push_finding(&mut findings, "RG012", rel, line, 1, "", message);
+        }
+    }
+    let accepted = findings.iter().filter(|f| f.allowed.is_some()).count();
+    if accepted > 0 {
+        notes.push(format!(
+            "{accepted} finding(s) are allowed by a comment that says why. They stop no build, and count in the score as before."
+        ));
+    }
     if ignored > 0 {
         notes.push(format!(
             "The settings leave out {ignored} file(s): {}.",
@@ -394,12 +421,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if !opts.disable_rules.is_empty() {
         let before = findings.len();
-        findings.retain(|f| {
-            !opts
-                .disable_rules
-                .iter()
-                .any(|d| d.eq_ignore_ascii_case(f.rule_id))
-        });
+        findings.retain(|f| !is_off(f.rule_id));
         notes.push(format!(
             "The settings turn off {}, which hid {} finding(s).",
             opts.disable_rules.join(", "),
@@ -418,6 +440,26 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let Some(ref base_ref) = merge_base {
         // A change can't quietly turn the audit down for itself.
+        for (rel, (_, more)) in &allows {
+            for a in more {
+                push_finding(
+                    &mut findings,
+                    "RG029",
+                    rel,
+                    a.line,
+                    1,
+                    "",
+                    format!(
+                        "This change accepts {} here, for this reason: {}. Check that a person agrees.",
+                        a.rules.join(", "),
+                        a.reason.trim_end_matches('.')
+                    ),
+                );
+                if let Some(f) = findings.last_mut() {
+                    f.severity = Severity::Medium;
+                }
+            }
+        }
         for settings in ["rattle-guard.toml", signoff::FILE] {
             if !is_wanted(settings) || !base_dir.join(settings).is_file() {
                 continue;
@@ -1145,6 +1187,7 @@ pub fn push_finding(
         remediation: def.remediation,
         count: 1,
         proved: None,
+        allowed: None,
     });
 }
 

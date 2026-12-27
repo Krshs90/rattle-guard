@@ -105,6 +105,13 @@ pub fn render(report: &AuditReport) -> String {
             out,
             "          \"partialFingerprints\": {{ \"rattleGuard/v1\": \"{hash}:{nth}\" }},"
         );
+        if let Some(why) = &f.allowed {
+            let _ = writeln!(
+                out,
+                "          \"suppressions\": [{{ \"kind\": \"inSource\", \"justification\": \"{}\" }}],",
+                escape_json(why)
+            );
+        }
         let _ = writeln!(out, "          \"locations\": [");
         let _ = writeln!(out, "            {{");
         let _ = writeln!(out, "              \"physicalLocation\": {{");

@@ -149,6 +149,11 @@ fn answer(message: &Json) -> Answer {
             let command = input("command").unwrap_or_default();
             if file.as_deref().is_some_and(is_setting) {
                 Answer::Ask("This file decides what rattle-guard checks, so an agent shouldn't change it on its own.".into())
+            } else if ["new_string", "content", "new_source", "command"]
+                .iter()
+                .any(|k| input(k).is_some_and(|t| t.contains("rattle-guard: allow ")))
+            {
+                Answer::Ask("This adds a comment that accepts a finding of rattle-guard. Check its reason first.".into())
             } else if command.contains("rattle-guard") && command.contains("--approve") {
                 Answer::Ask("This says that a person has read these contracts.".into())
             } else {

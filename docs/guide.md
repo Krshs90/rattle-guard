@@ -81,6 +81,25 @@ min_covered = 50
 fail_on = "high"
 ```
 
+### Allow a finding, with a reason
+
+Some findings are right, and still fine where they are. Say so above the function or on the line:
+
+```rattle
+// rattle-guard: allow RG057 -- it may refuse too much, and the caller then asks again
+#[total]
+pub fn is_free(slot: usize) -> bool
+    ensures { result ≡ true → specs.Free slot }
+```
+
+It can name several rules, and end on a day: `allow RG008, RG026 until 2027-03-01 -- why`. In a build file it starts with `#`, and in AnTT with `--`.
+
+- **Nothing is hidden.** The finding stays in every report, with your reason beside it. It no longer fails a build, and it counts in the score as before, since a comment makes no contract stronger.
+- **It covers one place:** the function, target or line that follows. There is none for a whole file.
+- **It needs a reason** of two words or more. One without a reason, past its day, or with nothing left to allow does nothing, and the report says so.
+- **A change that adds one is told of it** (RG029, Medium), and an agent has to ask you first if it runs with [the guard](#stop-an-agent-that-weakens-a-contract).
+- **Some can't be allowed:** a Critical finding, hidden text, a file that wasn't read to its end, a weaker contract in a change, and whatever is about the audit itself.
+
 ### Two numbers
 
 `Score: 92/100 (A), 64% covered` says how sound the contracts are, and what share of the public functions have an `ensures`. [The README](../README.md#the-score) says how the score is counted.

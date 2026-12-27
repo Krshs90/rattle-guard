@@ -1,6 +1,7 @@
 // Compares a contract with what a reader takes a function to do: by its name, and
 // by the examples and promises in its comment. The same code as `src/intent.rs`;
 // `scripts/check_parity.mjs` compares the two.
+import { alwaysFits } from "./always.js";
 import { withMacros } from "./macros.js";
 import { cleanRt, findWord, isIdentChar, lineIndex, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
 import { NOTHING, U128, bool, list, minus1, num, plus1, sizeOf, some } from "./eval.js";
@@ -359,6 +360,10 @@ export function checkIntent(raw, specs, findings) {
     const strong = contract ? againstName(contract) ?? againstExample(contract, doc) : againstSort(decl);
     const minor = strong ? null : againstPromise(decl, doc, isTotal || decl.isTotal);
     if (strong ?? minor) found.push(["RG055", line, strong ?? minor, !strong]);
+    else {
+      const answer = isSaid ? null : alwaysFits(decl);
+      if (answer) found.push(["RG057", line, `\`${decl.name}\` can always answer \`${answer}\`, whatever it is given, and meet this contract.`, false]);
+    }
   }
   return { found, promised, decided };
 }

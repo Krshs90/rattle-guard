@@ -11,6 +11,7 @@ pub fn render(report: &AuditReport) -> String {
         .iter()
         .map(|f| {
             let severity = match f.severity {
+                _ if f.allowed.is_some() => "info",
                 Severity::Critical => "blocker",
                 Severity::High => "critical",
                 Severity::Medium => "major",

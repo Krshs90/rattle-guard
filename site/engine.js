@@ -1,3 +1,4 @@
+import { applyAllows, readAllows } from "./allow.js";
 import { checkC } from "./cdecl.js";
 import { checkIntent } from "./intent.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
@@ -439,6 +440,14 @@ export const RULES = [
     category: "Axiom Boundary",
     summary: "A foreign function takes or gives something else here than in the project's own C files: another number of values, another size, or a number in place of a pointer. The two link without a word, and the proof assumes what Rattle was told.",
     remediation: "Make the two the same. For a slice, C has to take a pointer and a `size_t`. `int` is `i32`, and `long` is `i64`.",
+  },
+  {
+    id: "RG057",
+    title: "One Answer Always Fits",
+    severity: "low",
+    category: "Spec Soundness",
+    summary: "One fixed answer, such as `false`, `None` or `0`, meets this contract for every input. Often it says what holds if the answer is `true`, and never when it has to be. Code that does nothing has this proof too.",
+    remediation: "Say when the answer has to be the other one, with `↔` in place of `→`, or with a second clause. If only one side matters, as for a check that may refuse too much, say so in a comment and allow it.",
   },
 ];
 
@@ -3126,7 +3135,11 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
   }
 
-  findings = findings.filter((f) => !settings.disableRules.includes(f.ruleId));
+  const isOff = (rule) => settings.disableRules.includes(rule);
+  for (const [path, text] of rattle.filter(([path]) => isScannablePath(path))) {
+    for (const [line, message] of applyAllows(path, readAllows(path, text), findings, isOff)) pushFinding(findings, "RG012", path, line, 1, "", message);
+  }
+  findings = findings.filter((f) => !isOff(f.ruleId));
 
   // What wasn't read comes before anything that was.
   const isUnread = (f) => f.ruleId === UNREAD && f.severity !== "info";
@@ -3264,7 +3277,8 @@ export function toSarif(report) {
           results: report.findings.map((f) => ({
             ruleId: f.ruleId,
             level: levelFor(f.severity),
-            message: { text: f.message },
+            message: { text: f.allowed ? `${f.message} Allowed by a comment in the code: ${f.allowed}` : f.message },
+            ...(f.allowed && { suppressions: [{ kind: "inSource", justification: f.allowed }] }),
             locations: [
               {
                 physicalLocation: {

@@ -136,6 +136,9 @@ pub fn render(report: &AuditReport) -> String {
         if let Some(proved) = f.proved {
             let _ = writeln!(out, "      \"proved\": {proved},");
         }
+        if let Some(why) = &f.allowed {
+            let _ = writeln!(out, "      \"allowed\": \"{}\",", escape_json(why));
+        }
         let _ = writeln!(out, "      \"snippet\": \"{}\",", escape_json(&f.snippet));
         let _ = writeln!(out, "      \"message\": \"{}\",", escape_json(&f.message));
         let _ = writeln!(

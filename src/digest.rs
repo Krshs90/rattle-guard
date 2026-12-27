@@ -58,7 +58,7 @@ pub fn group(report: &mut AuditReport) {
     for f in report.findings.drain(..) {
         let subject = GROUPED
             .iter()
-            .any(|(rule, _)| *rule == f.rule_id)
+            .any(|(rule, _)| *rule == f.rule_id && f.allowed.is_none())
             .then(|| subject(&f))
             .flatten();
         let key = (f.rule_id, f.severity, f.file.clone());
@@ -96,7 +96,7 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 42] = [
+const ORDER: [(&str, &str); 43] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
     ("RG015", "this change lets the function do more than before"),
@@ -145,6 +145,7 @@ const ORDER: [(&str, &str); 42] = [
     ("RG027", "two different values count as equal here"),
     ("RG039", "this limit on `main` limits nothing"),
     ("RG016", "this contract only repeats the type"),
+    ("RG057", "code that does nothing keeps this promise too"),
     (
         "RG025",
         "the function can change this and nobody would know",
@@ -175,7 +176,8 @@ pub fn first(findings: &[Finding]) -> Vec<(&Finding, &'static str)> {
             };
             let mut of_rule = findings
                 .iter()
-                .filter(|f| f.rule_id == *rule && f.severity > Severity::Info);
+                .filter(|f| f.rule_id == *rule && f.severity > Severity::Info)
+                .filter(|f| f.allowed.is_none());
             let best = of_rule
                 .clone()
                 .find(|f| !is_test(f))

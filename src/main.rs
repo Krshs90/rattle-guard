@@ -1,4 +1,6 @@
+mod allow;
 mod allows;
+mod always;
 mod baseline;
 mod bazel;
 mod cdecl;
@@ -563,7 +565,14 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         ));
         return Ok(ExitCode::SUCCESS);
     }
-    let worst = report.findings.iter().map(|f| f.severity).max();
+    // What the code accepts with a reason is in the report, and stops no build.
+    let is_open = |f: &&model::Finding| f.allowed.is_none();
+    let worst = report
+        .findings
+        .iter()
+        .filter(is_open)
+        .map(|f| f.severity)
+        .max();
     if !args.all {
         digest::group(&mut report);
     }

@@ -73,7 +73,7 @@ if (cliRules.join("\n") !== webRules.join("\n")) {
   fail(`rule lists differ:\n${cliRules.join("\n")}\n---\n${webRules.join("\n")}`);
 }
 
-const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", "tests/supply", ...process.argv.slice(2)];
+const dirs = ["examples/verified_bytes", "examples/ai_cheated_crate", "tests/fixtures", "tests/passes", "tests/suggest", "tests/supply", "tests/allow", ...process.argv.slice(2)];
 for (const dir of dirs) {
   const path = resolve(root, dir);
   const cli = JSON.parse(run("scan", path, "--format", "json", "--all"));
@@ -85,8 +85,8 @@ for (const dir of dirs) {
   const settings = readSettings(existsSync(own) ? readFileSync(own, "utf8") : "");
   const files = Object.entries(readTree(path)).filter(([name]) => !isLeftOut(settings, name));
   const web = auditFiles(Object.fromEntries(files), path, settings);
-  const a = new Set(cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${f.message}`));
-  const b = new Set(web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${f.message}`));
+  const a = new Set(cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${f.message} ${f.allowed ?? ""}`));
+  const b = new Set(web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${f.message} ${f.allowed ?? ""}`));
   const onlyCli = [...a].filter((x) => !b.has(x));
   const onlyWeb = [...b].filter((x) => !a.has(x));
   if (onlyCli.length || onlyWeb.length) {

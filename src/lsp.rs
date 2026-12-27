@@ -10,6 +10,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use crate::allow;
 use crate::cheat::{self, Cheat};
 use crate::config::Config;
 use crate::json::Json;
@@ -19,7 +20,7 @@ use crate::output::text::visible;
 use crate::passes::{self, Entry};
 use crate::rules::{rule_by_id, url};
 use crate::says::{self, Says};
-use crate::scanner::{check_text, read_text_lossy, source_files, ScanOptions, TOOL_VERSION};
+use crate::scanner::{check_text, push_finding, read_text_lossy, source_files, ScanOptions, TOOL_VERSION};
 use crate::specs::{crate_of, read_all, Specs};
 use crate::suggest::{self, Fix};
 
@@ -174,6 +175,12 @@ impl Server {
         if !opts.is_ignored(&rel) {
             let specs = self.specs(&root, &rel);
             findings = check_text(&rel, &document.text, specs.as_ref())?;
+            let is_off = |rule: &str| opts.disable_rules.iter().any(|r| r == rule);
+            let allows = allow::read(&rel, &document.text);
+            // What only a whole project shows can be allowed too, so say nothing of the unused.
+            for (line, message) in allow::apply(&rel, &allows, &mut findings, is_off, false) {
+                push_finding(&mut findings, "RG012", &rel, line, 1, "", message);
+            }
             if rel.ends_with(".rt") {
                 let (text, specs) = (&document.text, specs.unwrap_or_default());
                 shown = Shown {
@@ -198,6 +205,7 @@ impl Server {
                     n => text.char_indices().nth(n - 1).map_or(text, |(at, _)| &text[..at]),
                 };
                 let level = match f.severity {
+                    _ if f.allowed.is_some() => 3,
                     Severity::Critical | Severity::High => 1,
                     Severity::Medium => 2,
                     _ => 3,
@@ -208,7 +216,10 @@ impl Server {
                     range(line, self.width(start), self.width(text)),
                     f.rule_id,
                     url(f.rule_id),
-                    quoted(&format!("{}\n{}", f.message, rule.remediation)),
+                    quoted(&match f.allowed {
+                        Some(_) => f.says(),
+                        None => format!("{}\n{}", f.message, rule.remediation),
+                    }),
                 )
             })
             .collect();

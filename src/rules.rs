@@ -498,6 +498,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'With foreign code: one false axiom voids every guarantee, including memory safety'",
         remediation: "Make the two the same. For a slice, C has to take a pointer and a `size_t`. `int` is `i32`, and `long` is `i64`.",
     },
+    RuleDef {
+        id: "RG057",
+        title: "One Answer Always Fits",
+        severity: Severity::Low,
+        category: Category::SpecSoundness,
+        summary: "One fixed answer, such as `false`, `None` or `0`, meets this contract for every input. Often it says what holds if the answer is `true`, and never when it has to be. Code that does nothing has this proof too.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Say when the answer has to be the other one, with `↔` in place of `→`, or with a second clause. If only one side matters, as for a check that may refuse too much, say so in a comment and allow it.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

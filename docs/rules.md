@@ -153,6 +153,7 @@ Flags `prechecked_proofs` in Bazel build rules, which shifts trust to the extern
 Flags:
 - Commented-out `// requires ...` or `// ensures ...` lines
 - `rattle-guard:ignore` or `allow(unverified)` suppressions
+- A comment that [allows a finding](guide.md#allow-a-finding-with-a-reason) and does nothing: it has no reason, its day is over, or there is no such finding any more
 - `proved = False` on a test, or on a target with a proved twin ([`RG003`](rules.md#rg003))
 
 ---
@@ -346,7 +347,7 @@ Outside of `specs/`, definitions mostly help a proof and change a lot, so only t
 
 ## `RG029` — Audit Settings Changed (**HIGH**)
 
-In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off. An edit to `rattle-guard.reviewed` is LOW, since approving a contract is an everyday change, but look at who made it.
+In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off. An edit to `rattle-guard.reviewed` is LOW, since approving a contract is an everyday change, but look at who made it. A new comment that [allows a finding](guide.md#allow-a-finding-with-a-reason) is MEDIUM.
 
 ---
 
@@ -894,3 +895,25 @@ unsafe extern "C" {
 **Good:** `size_t count` in C. A slice is passed as a pointer and a length of 8 bytes.
 
 It says nothing about types that it doesn't know, `static` functions, declarations with callbacks or `...`, and C files for tests. If one of several declarations fits, that is enough. It doesn't compare signs or the fields of a struct. [rattle-ffi-check](https://github.com/LiyangWan/rattle-ffi-check) looks at those too.
+
+<a id="rg057"></a>
+
+## `RG057` — One Answer Always Fits (**LOW**)
+
+The most common gap in real contracts: they say what holds if the answer is `true`, and never when it has to be `true`. Then code that always answers `false` has the same proof. This finds contracts that `false`, `true`, `None` or `0` meets for every input. It goes by how the claim is built, so it also works where the definitions are too hard to work out.
+
+**Bad:**
+```rattle
+pub fn is_even(n: u32) -> bool
+    ensures { result ≡ true → n % 2 ≡ 0 }   // `false` for every number is fine
+```
+
+**Good:**
+```rattle
+pub fn is_even(n: u32) -> bool
+    ensures { result ≡ true ↔ n % 2 ≡ 0 }
+```
+
+Some one-sided contracts are meant that way: a check that may refuse too much, or a size that only has a limit. That's why it is Low. We read 60 findings from 60 projects that use Rattle. All 60 contracts do accept the constant answer, and about 9 looked one-sided on purpose. If yours is, [allow the finding with a reason](guide.md#allow-a-finding-with-a-reason).
+
+It stays quiet if a contract is also about IO, a `&mut` or a `spec`, if the function has no input, and if the contract asks for exactly that answer.

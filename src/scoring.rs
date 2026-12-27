@@ -127,6 +127,7 @@ mod tests {
             remediation: "",
             count: 1,
             proved: None,
+            allowed: None,
         }
     }
 

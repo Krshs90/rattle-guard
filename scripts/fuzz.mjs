@@ -47,6 +47,7 @@ collect(join(root, "tests/fixtures"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/suggest"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/supply"));
+for (let i = 0; i < 4; i += 1) collect(join(root, "tests/allow"));
 seeds.push(["tools/bazel", Array.from("exec bazel\n")]);
 
 const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
@@ -65,6 +66,7 @@ const TOKENS = ["macro_rules! m { ", "($x:ident) => { ", "$( ", " )* ", "$x", "m
   "elim result [ Some n ↦ n ≤ x | None ↦ ⊤ ]", "elim x [ zero ↦ ", " | suc n ↦ ", " ]", " ∷ ", " ++ ", "length ", "take 1 ", "[ x , 2 ]", "None", "Option<u8>", "Vec<u8>", "&[u8]", "xs.now", "&'a ",
   "specs.Cases.Sorted result", "specs.Cases.fib x", "\nf zero = ", "\nf (suc n) = f n + ", "\nf (x ∷ xs) = ", "zero", " > ", " ≥ ",
   "{- ", " -}", " -- ", "«", "»", "b'}'", "'r\"", "r#\"", "prove!{ ", "ghost { ", "/*", "*/",
+  "// rattle-guard: allow RG057, RG009 -- it is meant\n", "# rattle-guard: allow RG035 until 2999-01-01 -- it is meant\n", "-- rattle-guard: allow RG020 -- it is meant\n",
   "rattle_test(", "testonly = True, ", "root = \"tests/a.rt\", ", "name = \"a_test\", ", "theorem_test(name = \"t\", crate = \":a\")\n", "axioms = [\"x\"], ", "axiom a::b, of", "extern \"C\" {}", "#[cfg(any())]\n", "#[path = \"../x.rt\"]\n", "from_elem(0, !0)", "vec![0; usize::MAX]", "safe fn ", "*mut u8", "bytes_out ", "rattle_join(", "proves_on_build = False",
   "git_override(", "archive_override(", "local_path_override(", "module_name = \"rattle\", ", "remote = \"", "https://github.com/anthropics/rattle.git", "path = \"../../x\", ", "patches = [\"a\"], ", "commit = \"3237\", ", "--remote_cache=", "--override_module=rattle=../r ", "--remote_executor=grpc://x ", "[submodule \"rattle\"]\n", "url = ", "\"axioms\": [\"a\"]", "USE_BAZEL_VERSION=a/b\n", "(x : _) × ", "panics_only_if { ⊤ }", "panic!(", "std::alloc::out_of_memory()", " => ", "Any _ = ⊤\n",
   "if x < y { y } else { x }", ".max(", ".saturating_add(", "let a = x + y; ", " else ", "return ", "&& ", "(n : ℕ) × ", "(n m : ℕ) (k : List ℕ) → ", " ↔ ", " → ",
@@ -246,8 +248,8 @@ function check(label, files) {
     return fail("the browser engine threw", e.message);
   }
   const webMs = performance.now() - webStarted;
-  const a = cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${same(f.message)}`).sort();
-  const b = web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${same(f.message)}`).sort();
+  const a = cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${same(f.message)} ${f.allowed ?? ""}`).sort();
+  const b = web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${same(f.message)} ${f.allowed ?? ""}`).sort();
   if (a.join("\n") !== b.join("\n")) {
     const onlyCli = a.filter((x) => !b.includes(x)).slice(0, 5);
     const onlyWeb = b.filter((x) => !a.includes(x)).slice(0, 5);

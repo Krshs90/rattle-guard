@@ -25,7 +25,7 @@ export function groupFindings(findings) {
   const out = [];
   const groups = new Map();
   for (const f of findings) {
-    const subject = GROUPED[f.ruleId] ? subjectOf(f) : null;
+    const subject = GROUPED[f.ruleId] && !f.allowed ? subjectOf(f) : null;
     const key = `${f.ruleId} ${f.severity} ${f.file}`;
     if (subject === null) out.push({ ...f, count: 1 });
     else if (groups.has(key)) groups.get(key).subjects.push(subject);
@@ -83,6 +83,7 @@ const ORDER = [
   ["RG027", "two different values count as equal here"],
   ["RG039", "this limit on `main` limits nothing"],
   ["RG016", "this contract only repeats the type"],
+  ["RG057", "code that does nothing keeps this promise too"],
   ["RG025", "the function can change this and nobody would know"],
   ["RG004", "one false contract on foreign code would undo every proof"],
   ["RG007", "the verdict rests on these axioms"],
@@ -97,7 +98,7 @@ const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "ex
 export function readFirst(findings) {
   const out = [];
   for (const [rule, why] of ORDER) {
-    const all = findings.filter((f) => f.ruleId === rule && f.severity !== "info");
+    const all = findings.filter((f) => f.ruleId === rule && f.severity !== "info" && !f.allowed);
     if (all.length) out.push({ finding: all.find((f) => !isTestPath(f.file)) ?? all[0], why });
     if (out.length === 3) break;
   }
