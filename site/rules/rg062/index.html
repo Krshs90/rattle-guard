@@ -39,9 +39,9 @@
       <div class="rule-body">
         <p>Flags a <code>git_override</code> with no <code>commit</code>, an archive with no checksum, and a <code>--registry</code> that isn't Bazel's own. Such a module can be another one tomorrow, with no edit to your project, and any module can change how proofs are checked. For Rattle itself, that is <a href="#rg045">RG045</a>.</p>
         <p><strong>Bad:</strong></p>
-        <pre class="rule-code" tabindex="0"><code>git_override(module_name = &quot;helpers&quot;, remote = &quot;https://github.com/someone/helpers&quot;, branch = &quot;main&quot;)</code></pre>
+        <pre class="rule-code" tabindex="0"><code>git_override(module_name = &quot;helpers&quot;, remote = &quot;https://git.example.com/someone/helpers&quot;, branch = &quot;main&quot;)</code></pre>
         <p><strong>Good:</strong></p>
-        <pre class="rule-code" tabindex="0"><code>git_override(module_name = &quot;helpers&quot;, remote = &quot;https://github.com/someone/helpers&quot;, commit = &quot;0f790c421bc7aa635cd3db409cca551f849e0fa5&quot;)</code></pre>
+        <pre class="rule-code" tabindex="0"><code>git_override(module_name = &quot;helpers&quot;, remote = &quot;https://git.example.com/someone/helpers&quot;, commit = &quot;0f790c421bc7aa635cd3db409cca551f849e0fa5&quot;)</code></pre>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

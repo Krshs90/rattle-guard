@@ -1044,12 +1044,12 @@ Flags a `git_override` with no `commit`, an archive with no checksum, and a `--r
 
 **Bad:**
 ```python
-git_override(module_name = "helpers", remote = "https://github.com/someone/helpers", branch = "main")
+git_override(module_name = "helpers", remote = "https://git.example.com/someone/helpers", branch = "main")
 ```
 
 **Good:**
 ```python
-git_override(module_name = "helpers", remote = "https://github.com/someone/helpers", commit = "0f790c421bc7aa635cd3db409cca551f849e0fa5")
+git_override(module_name = "helpers", remote = "https://git.example.com/someone/helpers", commit = "0f790c421bc7aa635cd3db409cca551f849e0fa5")
 ```
 
 ---

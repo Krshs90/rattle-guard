@@ -43,7 +43,7 @@ We attacked Rattle with its own compiler, and turned what it let through into ru
 
 ### Tests
 - The [1,064 changes that no release up to 0.11.0 had seen](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) come out as with 0.13.0: 600 of 602 caught, and 2 false alarms of 462. A first run had a third false alarm, from a new rule that said the same thing in other words after two clauses changed places. We fixed that and ran it again.
-- Each new rule ran over 1,238 public projects, and we read what it found there. RG058 finds nothing in them, and RG059 two public functions. They are for what somebody might try.
+- Each new rule ran over 1,238 public projects, and we read what it found there, or for RG044 a sample. RG058 finds nothing in them, and RG059 two public functions. They are for what somebody might try.
 - For RG057, 15,080 example calls went through the part that works out contracts, each with the constant answer. It allowed every one.
 
 ## [0.13.1] - 2026-12-27

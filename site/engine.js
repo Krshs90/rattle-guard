@@ -988,7 +988,16 @@ function parseFn(chars, at) {
   };
 }
 
+// Names that the file takes from the project's specs are in full, as in `specs.IsSafe`.
 export function parseFns(chars) {
+  const out = parseFnsAsWritten(chars);
+  const known = adopted(chars);
+  if (known.size) for (const decl of out) for (const clause of decl.clauses) clause.body = inFull(clause.body, known);
+  return out;
+}
+
+// The same with each clause as it stands in the file, for showing it to a person.
+export function parseFnsAsWritten(chars) {
   const out = [];
   let i = 0;
   while (i < chars.length) {
@@ -1002,8 +1011,6 @@ export function parseFns(chars) {
       out.push(decl);
     } else i += 2;
   }
-  const known = adopted(chars);
-  if (known.size) for (const decl of out) for (const clause of decl.clauses) clause.body = inFull(clause.body, known);
   return out;
 }
 
