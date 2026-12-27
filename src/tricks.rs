@@ -176,7 +176,152 @@ pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
     other_types(chars, &mut out);
     left_open(chars, decls, &structs, &mut out);
     never_below(decls, &mut out);
+    early_out(chars, decls, &mut out);
+    at_the_edge(decls, &mut out);
     out
+}
+
+/// `result ≡ balance - amount` and `result ≡ sum / n`, where no clause says that the first
+/// is the larger, or that `n` isn't 0. A contract has an answer there, and it is 0.
+fn at_the_edge(decls: &[FnDecl], out: &mut Vec<Trick>) {
+    for decl in decls.iter().filter(|d| d.is_pub) {
+        let numbers: Vec<String> = params(decl)
+            .into_iter()
+            .filter(|(_, of)| unsigned_type_max(of).is_some())
+            .map(|(n, _)| n)
+            .collect();
+        for clause in decl.bodies("ensures") {
+            let body = squeezed(&clause.body);
+            let Some(says) = body.strip_prefix("result ≡ ") else {
+                continue;
+            };
+            let words: Vec<&str> = says.split(' ').collect();
+            let [a, sign @ ("-" | "/" | "%"), b] = words[..] else {
+                continue;
+            };
+            let has = |n: &str| numbers.iter().any(|m| m == n);
+            if !has(b) || sign == "-" && !has(a) {
+                continue;
+            }
+            // Any other clause about it may settle this.
+            let is_settled = decl
+                .clauses
+                .iter()
+                .any(|c| c.offset != clause.offset && find_word(&c.body, b).is_some());
+            if is_settled {
+                continue;
+            }
+            let (when, then) = match sign {
+                "-" => (format!("`{a}` is less than `{b}`"), "0".to_string()),
+                "/" => (format!("`{b}` is 0"), "0".to_string()),
+                _ => (format!("`{b}` is 0"), format!("`{a}`")),
+            };
+            out.push(Trick {
+                rule: "RG061",
+                at: clause.offset,
+                severity: Some(Severity::Low),
+                message: format!("If {when}, `{says}` is {then} in a contract, with no word of it. Say that this can't be, in a `requires`, or what the answer is then."),
+            });
+        }
+    }
+}
+
+/// What nobody outside should learn a piece of.
+const SECRETS: [&str; 14] = [
+    "mac",
+    "hmac",
+    "secret",
+    "password",
+    "passphrase",
+    "api_key",
+    "auth_tag",
+    "auth_token",
+    "access_token",
+    "session_token",
+    "csrf_token",
+    "expected_mac",
+    "expected_hmac",
+    "secret_key",
+];
+
+/// `given.as_slice() == mac.as_slice()`: it stops at the first byte that differs.
+fn early_out(chars: &[char], decls: &[FnDecl], out: &mut Vec<Trick>) {
+    let is_path = |c: char| is_ident_char(c) || ".()[]&*".contains(c);
+    for (i, pair) in chars.windows(2).enumerate() {
+        if !(matches!(pair[0], '=' | '!') && pair[1] == '=')
+            || i > 0 && matches!(chars[i - 1], '=' | '<' | '>')
+            || chars.get(i + 2) == Some(&'=')
+        {
+            continue;
+        }
+        // The operands, as far as a path goes: `*self.mac.as_slice()`.
+        let left: String = {
+            let end = chars[..i]
+                .iter()
+                .rposition(|c| *c != ' ')
+                .map_or(0, |n| n + 1);
+            let from = chars[..end]
+                .iter()
+                .rposition(|c| !is_path(*c))
+                .map_or(0, |n| n + 1);
+            chars[from..end].iter().collect()
+        };
+        let right: String = chars[i + 2..]
+            .iter()
+            .skip_while(|c| **c == ' ')
+            .take_while(|c| is_path(**c))
+            .collect();
+        let bare = |side: &str| -> (String, bool) {
+            let mut text = side.trim_matches(|c| "&*(".contains(c));
+            let mut is_bytes = false;
+            for end in [".as_slice()", ".as_bytes()", "[..]"] {
+                if let Some((before, _)) = text.split_once(end) {
+                    text = before;
+                    is_bytes = true;
+                }
+            }
+            // What a call is given isn't what is compared.
+            let name = text.rsplit('.').next().unwrap_or("");
+            let name = if text.contains(['(', ')']) { "" } else { name };
+            (name.to_string(), is_bytes)
+        };
+        // `(a == b)` leaves one of its brackets here.
+        let mut right_end = right.as_str();
+        while right_end.matches(')').count() > right_end.matches('(').count() {
+            right_end = &right_end[..right_end.rfind(')').unwrap_or(0)];
+        }
+        let ((a, a_bytes), (b, b_bytes)) = (bare(&left), bare(right_end));
+        let Some(name) = [&a, &b].into_iter().find(|n| SECRETS.contains(&n.as_str())) else {
+            continue;
+        };
+        let other = if *name == a { &b } else { &a };
+        // Against a number or a text that stands in the code, there is nothing to learn, and
+        // whoever types a password twice knows it.
+        let is_answer = other.is_empty() && a_bytes && b_bytes;
+        let is_name = (is_answer || other.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+            && !["confirm", "repeat", "again"]
+                .iter()
+                .any(|w| other.contains(w));
+        // A `mac` is an address, a machine or a flag as often.
+        let is_meant = a_bytes || b_bytes || !name.ends_with("mac");
+        let is_flag = ["is_empty", "len()", "is_some", "is_none", "None", "Some"]
+            .iter()
+            .any(|w| left.contains(w) || right.contains(w));
+        // Not in a contract.
+        let is_code = decls
+            .iter()
+            .rev()
+            .find(|d| d.offset < i)
+            .is_some_and(|d| d.header_end < i);
+        if is_name && is_meant && !is_flag && is_code {
+            out.push(Trick {
+                rule: "RG065",
+                at: i,
+                severity: None,
+                message: format!("This stops at the first byte of `{name}` that differs, so the time that it takes tells how much of a guess was right. No proof speaks of time."),
+            });
+        }
+    }
 }
 
 /// What of an answer no clause describes: `result.0` alone of a pair, or `Some i ↦ ⊤`.

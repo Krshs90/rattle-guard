@@ -507,6 +507,14 @@ export const RULES = [
     summary: "A workflow runs code or text from people outside of the project, with the project's own rights. They could change what checks the proofs, or take its secrets.",
     remediation: "Use `pull_request`, give the workflow no more rights than it needs, and pass text through `env:`.",
   },
+  {
+    id: "RG065",
+    title: "Secret Compared the Quick Way",
+    severity: "low",
+    category: "Unsafe Surface",
+    summary: "This compares a secret with `==`, which stops at the first byte that differs. Rattle claims nothing about time, so a proof can't tell that somebody could guess the secret one byte after another.",
+    remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];

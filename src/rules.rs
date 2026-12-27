@@ -570,6 +570,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'What is trusted'",
         remediation: "Use `pull_request`, give the workflow no more rights than it needs, and pass text through `env:`.",
     },
+    RuleDef {
+        id: "RG065",
+        title: "Secret Compared the Quick Way",
+        severity: Severity::Low,
+        category: Category::UnsafeSurface,
+        summary: "This compares a secret with `==`, which stops at the first byte that differs. Rattle claims nothing about time, so a proof can't tell that somebody could guess the secret one byte after another.",
+        threat_model_ref: "THREAT_MODEL.md — 'What isn't claimed'",
+        remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

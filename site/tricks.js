@@ -108,7 +108,85 @@ export function tricks(chars, decls, allTotal) {
   otherTypes(chars, say);
   leftOpen(chars, decls, structs, say);
   neverBelow(decls, say);
+  earlyOut(chars, decls, say);
+  atTheEdge(decls, say);
   return out;
+}
+
+// `result ≡ balance - amount` and `result ≡ sum / n`, where no clause says that the first
+// is the larger, or that `n` isn't 0. A contract has an answer there, and it is 0.
+function atTheEdge(decls, say) {
+  for (const decl of decls) {
+    if (!decl.isPub) continue;
+    const numbers = params(decl).filter(([, of]) => unsignedTypeMax(of)).map(([n]) => n);
+    for (const clause of decl.clauses) {
+      const body = normalizeWs(clause.body);
+      if (clause.keyword !== "ensures" || !body.startsWith("result ≡ ")) continue;
+      const says = body.slice(9);
+      const words = says.split(" ");
+      const [a, sign, b] = words;
+      if (words.length !== 3 || !["-", "/", "%"].includes(sign)) continue;
+      if (!numbers.includes(b) || (sign === "-" && !numbers.includes(a))) continue;
+      // Any other clause about it may settle this.
+      if (decl.clauses.some((c) => c.offset !== clause.offset && has(c.body, b))) continue;
+      const when = sign === "-" ? `\`${a}\` is less than \`${b}\`` : `\`${b}\` is 0`;
+      say("RG061", clause.offset, `If ${when}, \`${says}\` is ${sign === "%" ? `\`${a}\`` : "0"} in a contract, with no word of it. Say that this can't be, in a \`requires\`, or what the answer is then.`, "low");
+    }
+  }
+}
+
+// What nobody outside should learn a piece of.
+const SECRETS = [
+  "mac", "hmac", "secret", "password", "passphrase", "api_key", "auth_tag", "auth_token", "access_token", "session_token",
+  "csrf_token", "expected_mac", "expected_hmac", "secret_key",
+];
+
+// `given.as_slice() == mac.as_slice()`: it stops at the first byte that differs.
+function earlyOut(chars, decls, say) {
+  const isPath = (c) => isIdentChar(c) || ".()[]&*".includes(c);
+  const bare = (side) => {
+    let text = side.replace(/^[&*(]+|[&*(]+$/g, "");
+    let isBytes = false;
+    for (const end of [".as_slice()", ".as_bytes()", "[..]"]) {
+      const at = text.indexOf(end);
+      if (at === -1) continue;
+      text = text.slice(0, at);
+      isBytes = true;
+    }
+    // What a call is given isn't what is compared.
+    return [/[()]/.test(text) ? "" : text.split(".").pop(), isBytes];
+  };
+  for (let i = 0; i + 1 < chars.length; i += 1) {
+    if (chars[i + 1] !== "=" || (chars[i] !== "=" && chars[i] !== "!")) continue;
+    if ("=<>".includes(chars[i - 1] ?? " ") || chars[i + 2] === "=") continue;
+    // The operands, as far as a path goes: `*self.mac.as_slice()`.
+    let end = i;
+    while (end > 0 && chars[end - 1] === " ") end -= 1;
+    let from = end;
+    while (from > 0 && isPath(chars[from - 1])) from -= 1;
+    const left = text(chars, from, end);
+    let to = i + 2;
+    while (chars[to] === " ") to += 1;
+    const begin = to;
+    while (to < chars.length && isPath(chars[to])) to += 1;
+    // `(a == b)` leaves one of its brackets here.
+    let right = text(chars, begin, to);
+    while (right.split(")").length > right.split("(").length) right = right.slice(0, right.lastIndexOf(")"));
+    const [[a, aBytes], [b, bBytes]] = [bare(left), bare(right)];
+    const name = [a, b].find((n) => SECRETS.includes(n));
+    if (name === undefined) continue;
+    const other = name === a ? b : a;
+    // Against a number or a text that stands in the code, there is nothing to learn, and
+    // whoever types a password twice knows it.
+    if (!(/^[\p{Alphabetic}_]/u.test(other) || (other === "" && aBytes && bBytes)) || /confirm|repeat|again/.test(other)) continue;
+    // A `mac` is an address, a machine or a flag as often.
+    if (!aBytes && !bBytes && name.endsWith("mac")) continue;
+    if (["is_empty", "len()", "is_some", "is_none", "None", "Some"].some((w) => left.includes(w) || right.includes(w))) continue;
+    // Not in a contract.
+    const decl = decls.findLast((d) => d.offset < i);
+    if (!decl || decl.headerEnd >= i) continue;
+    say("RG065", i, `This stops at the first byte of \`${name}\` that differs, so the time that it takes tells how much of a guess was right. No proof speaks of time.`);
+  }
 }
 
 // What of an answer no clause describes: `result.0` alone of a pair, or `Some i ↦ ⊤`.

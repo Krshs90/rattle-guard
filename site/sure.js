@@ -63,4 +63,5 @@ export const LEVELS = {
   RG062: ["sure", 0, 0],
   RG063: ["sure", 0, 0],
   RG064: ["sure", 0, 0],
+  RG065: ["check", 0, 0],
 };
