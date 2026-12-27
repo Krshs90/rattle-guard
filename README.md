@@ -79,6 +79,8 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
 | Find the commit that weakened a contract | `rattle-guard history .` |
 | Write down which contracts you have read | `rattle-guard review . --approve` |
+| See what a change makes your crates trust | `rattle-guard deps . --diff main` |
+| List what comments accept, why, who and when | `rattle-guard allowed .` |
 | Judge code that a stranger sent, as a site or registry | `rattle-guard registry ./upload` |
 | See what is set up here, and what is missing | `rattle-guard doctor .` |
 | See what your crates trust through others | `rattle-guard deps . --map trust.html` |

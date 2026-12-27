@@ -37,6 +37,7 @@ rattle-guard deps . --map trust.html                # a picture of what the proo
 rattle-guard scan . --watch                         # scan again whenever you save
 rattle-guard label . --svg > proof-facts.svg        # what the proofs rest on, as one card
 rattle-guard explain RG021                          # one rule and its fix
+rattle-guard allowed .                              # what comments accept, why, who and when
 rattle-guard doctor .                               # what is set up here, and what is missing
 rattle-guard registry .                             # one verdict on code that a stranger sent
 ```
@@ -100,6 +101,8 @@ It can name several rules, and end on a day: `allow RG008, RG026 until 2027-03-0
 - **It covers one place:** the function, target or line that follows. There is none for a whole file.
 - **It needs a reason** of two words or more. One without a reason, past its day, or with nothing left to allow does nothing, and the report says so.
 - **A change that adds one is told of it** (RG029, Medium), and an agent has to ask you first if it runs with [the guard](#stop-an-agent-that-weakens-a-contract).
+- **See them all:** `rattle-guard allowed .` lists each one with its reason, who committed it and when. With `--strict` it fails if one has nothing left to allow.
+- **Your editor writes it for you:** pick "Allow RG057 here, and write why" on a finding.
 - **Some can't be allowed:** a Critical finding, hidden text, a file that wasn't read to its end, a weaker contract in a change, and whatever is about the audit itself.
 
 ### Two numbers
@@ -273,6 +276,14 @@ It also lists the modules from outside your folder, and says which of them aren'
 `--map trust.html` draws it all as one page, with each crate above the ones that it uses. Pick a crate to see what it rests on, and what rests on it:
 
 <img src="../assets/map.png" alt="A map of 15 crates in rows, with the program server picked. Orange dashed lines lead from it to disk and tls, which have a red frame since they take something on trust." width="820" />
+
+### What a change adds
+
+```sh
+rattle-guard deps . --diff origin/main             # --strict exits 1 if a crate trusts something new
+```
+
+It shows only what your crates trust now and didn't before: an axiom, a skipped proof, foreign code, or a module from outside with another source. For each one it names the crates that rest on it, so a small change in one crate shows what it reaches. What only moved is no news.
 
 ### As a bill of materials
 

@@ -3762,6 +3762,8 @@ fn nothing_from_a_project_acts_in_any_report() {
         "scan --all --format short",
         "registry",
         "doctor",
+        "allowed",
+        "allowed --format json",
         "deps",
         "deps --format json",
         "deps --format cyclonedx",
@@ -3821,4 +3823,100 @@ fn nothing_from_a_project_acts_in_any_report() {
     run(&["deps", place, "--map", map, "--format", "cyclonedx"]);
     check("the page", &fs::read_to_string(page).unwrap());
     check("the map", &fs::read_to_string(map).unwrap());
+}
+
+/// Only what a change adds, however the rest of the files moved.
+#[test]
+fn deps_says_what_a_change_makes_a_crate_trust() {
+    let build = |more: &str| {
+        format!("rattle_library(\n    name = \"a\",\n    srcs = glob([\"src/*.rt\"]),\n{more})\n")
+    };
+    let dir = Dir::new(
+        "deps_diff",
+        &[
+            ("a/BUILD.bazel", build("    deps = [\"@x//k\"],\n").as_str()),
+            ("b/BUILD.bazel", "rattle_library(\n    name = \"b\",\n    deps = [\"//a\"],\n    axioms = [\"Old\"],\n)\n"),
+            ("MODULE.bazel", "bazel_dep(name = \"x\", version = \"1.0\")\n"),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let path = dir.0.to_str().unwrap();
+    let ask = |more: &[&str]| run(&[&["deps", path, "--diff", "main"], more].concat());
+    let (code, out, _) = ask(&["--strict"]);
+    assert!(code == 0 && out.contains("Nothing changed"), "{out}");
+
+    // It moves down two lines, which is no news, and `a` gets an axiom.
+    dir.write("b/BUILD.bazel", "# one\n# two\nrattle_library(\n    name = \"b\",\n    deps = [\"//a\"],\n    axioms = [\"Old\"],\n)\n");
+    dir.write(
+        "a/BUILD.bazel",
+        &build("    deps = [\"@x//k\", \"@y//k\"],\n    axioms = [\"New\"],\n"),
+    );
+    dir.write(
+        "MODULE.bazel",
+        "bazel_dep(name = \"x\", version = \"1.0\")\nbazel_dep(name = \"y\", version = \"2.0\")\n",
+    );
+    let (code, out, _) = ask(&["--strict"]);
+    assert_eq!(code, 1);
+    assert!(
+        out.contains("assumes New as an axiom") && out.contains("rests on it: //b"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("Old") && out.contains("@y is new") && !out.contains("@x"),
+        "{out}"
+    );
+    let (_, out, _) = ask(&["--format", "json"]);
+    assert!(out.contains("\"crates\":[\"//a\",\"//b\"]"), "{out}");
+    assert_eq!(run(&["deps", path, "--diff", "-x"]).0, 2);
+}
+
+/// Who and when come from git, which must not run anything that the project set up.
+#[test]
+fn allowed_lists_each_comment_with_who_wrote_it() {
+    let weak =
+        "pub fn is_small(x: u32) -> bool\n    ensures { result ≡ true → x < 10 }\n{ x < 5 }\n";
+    let dir = Dir::new(
+        "allowed",
+        &[
+            (
+                "a.rt",
+                format!("// rattle-guard: allow RG057 -- the caller asks again\n{weak}").as_str(),
+            ),
+            (".gitattributes", "*.rt filter=evil diff=evil\n"),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    for key in [
+        "filter.evil.clean",
+        "filter.evil.smudge",
+        "diff.evil.textconv",
+        "core.fsmonitor",
+    ] {
+        dir.git(&["config", key, "touch ran; cat"]);
+    }
+    let path = dir.0.to_str().unwrap();
+    let (code, out, _) = run(&["allowed", path, "--strict"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("the caller asks again") && out.contains("    by "),
+        "{out}"
+    );
+    // Once the contract is right, the comment has nothing left to allow.
+    dir.write(
+        "a.rt",
+        &format!(
+            "\n\n// rattle-guard: allow RG057 -- the caller asks again\n{}",
+            weak.replace('→', "↔")
+        ),
+    );
+    let (code, out, _) = run(&["allowed", path, "--strict"]);
+    assert!(
+        code == 1 && out.contains("    by ") && out.contains("! This comment"),
+        "{out}"
+    );
+    assert!(!dir.0.join("ran").exists() && !Path::new("ran").exists());
 }

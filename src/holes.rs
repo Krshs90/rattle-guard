@@ -465,7 +465,7 @@ pub fn run(
             "Working in a copy at {}\n",
             visible(&copy.0.display().to_string())
         ));
-        let temp = Temp::new().map_err(shown)?;
+        let temp = Temp::new("holes").map_err(shown)?;
         let bazel = Bazel {
             program: bazel.program,
             dir: copy.0.clone(),

@@ -126,6 +126,7 @@ fn run() -> ExitCode {
         "verify" => cmd_verify(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
         "doctor" => cmd_doctor(&args[1..]),
+        "allowed" => cmd_allowed(&args[1..]),
         "registry" => registry::run(&args[1..]).unwrap_or_else(|e| {
             eprintln!("error: {e}");
             ExitCode::from(2)
@@ -1126,9 +1127,24 @@ fn cmd_deps(args: &[String]) -> ExitCode {
             print_help();
             return Ok(ExitCode::SUCCESS);
         }
+        // `--diff` compares the whole of it, and not only the files that changed.
+        let base = args.diff.take();
         let opts = args.options()?;
         let found = deps::run(Path::new(&args.target), &opts, args.outside.as_ref())
             .map_err(|e| visible(&e.to_string()))?;
+        if let Some(base) = &base {
+            if args.outside.is_some() || args.map.is_some() {
+                return Err("`deps --diff` goes without --outside and --map".into());
+            }
+            let old = deps::at(Path::new(&args.target), base, &opts).map_err(|e| visible(&e))?;
+            let change = found.since(&old);
+            emit(&match args.format.as_str() {
+                "json" => change.json(),
+                "pretty" => change.text(base),
+                _ => return Err("`deps --diff` prints pretty or json".into()),
+            });
+            return Ok(ExitCode::from(u8::from(args.strict && change.is_more())));
+        }
         if let Some(path) = &args.map {
             let name = fs::canonicalize(&args.target)
                 .ok()
@@ -1144,6 +1160,31 @@ fn cmd_deps(args: &[String]) -> ExitCode {
             _ => return Err("`deps` prints pretty, json or cyclonedx".into()),
         });
         Ok(ExitCode::from(u8::from(args.strict && found.has_trust())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_allowed(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let all =
+            allow::list(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&match args.format.as_str() {
+            "json" => allow::json(&all),
+            "pretty" => allow::text(&all),
+            _ => return Err("`allowed` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(
+            args.strict && allow::has_idle(&all),
+        )))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -1477,6 +1518,8 @@ COMMANDS:
     lsp              Show findings and answers in your editor (language server)
     doctor [PATH]    See what is set up here and what is missing: the tools, the
                      settings, CI and the guard for agents. It runs nothing
+    allowed [PATH]   List what comments allow, with the reason, who and when.
+                     --strict exits 1 if one of them does nothing any more
     init [PATH]      Set up a project in one go: a workflow, today's findings as
                      known, and with --badge a badge. --dry-run only shows it
     prove [PATH]     Have AnTT prove what contracts say of every input. With
@@ -1497,6 +1540,7 @@ COMMANDS:
                      crates below it. --strict exits 1 if there is any.
                      --outside also follows modules outside the folder, from
                      local paths and what Bazel fetched (--external DIR).
+                     --diff REF shows only what a change adds or takes away.
                      --map FILE draws it all as one page, and --format cyclonedx
                      writes it as a bill of materials
     comment [PATH]   Print what a change does, as Markdown for its pull request.

@@ -2,12 +2,19 @@
 //! It stays in the report with its reason, and no longer fails a build. `site/allow.js` has
 //! the same code, and `scripts/check_parity.mjs` compares them.
 
+use std::fmt::Write;
+use std::io;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::git;
 use crate::lexer::{clean_rt, parse_fns, LineIndex};
 use crate::macros;
 use crate::model::{Finding, Severity};
+use crate::output::json::escape_json;
+use crate::output::text::{visible, wrap};
 use crate::rules::RULES;
+use crate::scanner::{read_text_lossy, scan_path_with_options, source_files, ScanOptions};
 
 const MARK: &str = "rattle-guard: allow ";
 /// The longest reason that a report shows.
@@ -231,6 +238,134 @@ pub fn apply(
         }
     }
     out
+}
+
+/// One comment, for a list of all that a project accepts.
+pub struct Entry {
+    file: String,
+    allow: Allow,
+    /// How many findings it's for.
+    count: usize,
+    /// Why it does nothing, if so.
+    idle: Vec<String>,
+    /// Who committed it, and when.
+    who: Option<(String, String)>,
+}
+
+/// Every such comment in a project, with who wrote it.
+pub fn list(target: &Path, opts: &ScanOptions) -> io::Result<Vec<Entry>> {
+    let report = scan_path_with_options(target, opts)?;
+    let dir = if target.is_dir() {
+        target
+    } else {
+        target.parent().unwrap_or(target)
+    };
+    let mut out = Vec::new();
+    for (path, rel) in source_files(target, opts)? {
+        let raw = read_text_lossy(&path)?;
+        for allow in read(&rel, &raw) {
+            let is_in = |f: &&Finding| {
+                f.file == rel
+                    && f.line >= allow.lines.0
+                    && f.line <= allow.lines.1
+                    && allow.rules.iter().any(|r| r == f.rule_id)
+                    && f.allowed.is_some()
+            };
+            let is_told = |f: &&Finding| {
+                f.rule_id == "RG012"
+                    && f.file == rel
+                    && f.line == allow.line
+                    && f.message.starts_with("This comment ")
+            };
+            let line = raw.lines().nth(allow.line - 1).unwrap_or("");
+            out.push(Entry {
+                count: report.findings.iter().filter(is_in).count(),
+                idle: report
+                    .findings
+                    .iter()
+                    .filter(is_told)
+                    .map(|f| f.message.clone())
+                    .collect(),
+                who: git::who(dir, &rel, line),
+                file: rel.clone(),
+                allow,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Whether any of them does nothing, so that it should go.
+pub fn has_idle(all: &[Entry]) -> bool {
+    all.iter().any(|e| !e.idle.is_empty())
+}
+
+pub fn text(all: &[Entry]) -> String {
+    if all.is_empty() {
+        return "\nNo comment here allows a finding.\n\n".to_string();
+    }
+    let mut out = String::from("\nFindings that a comment allows\n\n");
+    for e in all {
+        let until = match &e.allow.until {
+            Some(day) => format!(", until {}", visible(day)),
+            None => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "  {}{until}  {}:{}",
+            visible(&e.allow.rules.join(", ")),
+            visible(&e.file),
+            e.allow.line
+        );
+        if !e.allow.reason.is_empty() {
+            let _ = writeln!(out, "    {}", wrap(&visible(&e.allow.reason), 96, "    "));
+        }
+        let _ = match &e.who {
+            Some((name, day)) => writeln!(out, "    by {}, {day}", visible(name)),
+            None => writeln!(out, "    not committed yet"),
+        };
+        for idle in &e.idle {
+            let _ = writeln!(out, "    ! {}", wrap(&visible(idle), 94, "      "));
+        }
+        out.push('\n');
+    }
+    let idle = all.iter().filter(|e| !e.idle.is_empty()).count();
+    let _ = writeln!(
+        out,
+        "{} comment(s) for {} finding(s). {}\n",
+        all.len(),
+        all.iter().map(|e| e.count).sum::<usize>(),
+        match idle {
+            0 => "Each one has something to allow.".to_string(),
+            n => format!("{n} should be looked at, marked with !."),
+        }
+    );
+    out
+}
+
+pub fn json(all: &[Entry]) -> String {
+    let quoted = |s: &str| format!("\"{}\"", escape_json(s));
+    let or_null = |s: Option<&String>| s.map_or("null".to_string(), |s| quoted(s));
+    let items: Vec<String> = all
+        .iter()
+        .map(|e| {
+            let rules: Vec<String> = e.allow.rules.iter().map(|r| quoted(r)).collect();
+            let idle: Vec<String> = e.idle.iter().map(|r| quoted(r)).collect();
+            format!(
+                "  {{\"rules\":[{}],\"file\":{},\"line\":{},\"reason\":{},\"until\":{},\"findings\":{},\"by\":{},\"on\":{},\"problems\":[{}]}}",
+                rules.join(","),
+                quoted(&e.file),
+                e.allow.line,
+                quoted(&e.allow.reason),
+                or_null(e.allow.until.as_ref()),
+                e.count,
+                or_null(e.who.as_ref().map(|w| &w.0)),
+                or_null(e.who.as_ref().map(|w| &w.1)),
+                idle.join(",")
+            )
+        })
+        .collect();
+    format!("{{\"allowed\":[\n{}\n]}}\n", items.join(",\n"))
 }
 
 /// The comments that a change adds or edits.

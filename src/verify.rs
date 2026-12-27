@@ -508,12 +508,12 @@ fn is_left_out(file: &str, unproved: &[String], folder: &str) -> bool {
     })
 }
 
-/// A folder of our own for Bazel's events, removed at the end.
+/// A folder of our own, for Bazel's events or old files, removed at the end.
 pub(crate) struct Temp(pub PathBuf);
 
 impl Temp {
-    pub fn new() -> io::Result<Temp> {
-        let name = format!("rattle-guard-verify-{}", std::process::id());
+    pub fn new(what: &str) -> io::Result<Temp> {
+        let name = format!("rattle-guard-{what}-{}", std::process::id());
         let path = env::temp_dir().join(name);
         fs::create_dir(&path)?;
         Ok(Temp(path))
@@ -636,7 +636,7 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
     }
 
     let files = hashes(&root, opts).map_err(shown)?;
-    let temp = Temp::new().map_err(shown)?;
+    let temp = Temp::new("verify").map_err(shown)?;
     let events_file = temp.0.join("events.json");
     let mut flags: Vec<OsString> = settings.options.iter().map(OsString::from).collect();
     if settings.fresh {
