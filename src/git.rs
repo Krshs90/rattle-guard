@@ -35,7 +35,7 @@ fn line(cmd: &mut Command) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-fn check_ref(base_ref: &str) -> Result<(), String> {
+pub fn check_ref(base_ref: &str) -> Result<(), String> {
     // Git would read such a ref as an option.
     if base_ref.is_empty() || base_ref.starts_with('-') || base_ref.contains(char::is_whitespace) {
         return Err(format!("invalid git ref '{}'", base_ref.escape_debug()));
@@ -253,6 +253,54 @@ pub fn files_at(dir: &Path, commit: &str, paths: &[&str]) -> BTreeMap<String, St
         at += 1;
     });
     out
+}
+
+/// Every file that was there at `commit` and that `wants` picks, by its path in `dir`.
+pub fn all_at(
+    dir: &Path,
+    commit: &str,
+    wants: impl Fn(&str) -> bool,
+) -> Result<BTreeMap<String, String>, String> {
+    let tree = output(git(dir).args(["ls-tree", "-r", "-z", commit]))
+        .ok_or_else(|| "git can't list the files of that commit".to_string())?;
+    let tree = String::from_utf8_lossy(&tree);
+    let paths: Vec<&str> = tree
+        .split('\0')
+        .filter_map(|entry| entry.split_once('\t'))
+        .map(|(_, path)| path)
+        .filter(|path| wants(path))
+        .collect();
+    Ok(files_at(dir, commit, &paths))
+}
+
+/// Who committed a line and on which day, or nothing if the last commit doesn't have it.
+///
+/// It asks about the commit and not the file here, since git would run a checkout's own
+/// filters on that.
+pub fn who(dir: &Path, rel_path: &str, line: &str) -> Option<(String, String)> {
+    let text = file_at(dir, "HEAD", rel_path)?;
+    let at = text.lines().position(|l| l.trim() == line.trim())? + 1;
+    let range = format!("{at},{at}");
+    let args = [
+        "blame",
+        "--porcelain",
+        "--no-textconv",
+        "-L",
+        &range,
+        "HEAD",
+        "--",
+        rel_path,
+    ];
+    let text = output(git(dir).args(args))?;
+    let text = String::from_utf8_lossy(&text);
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(name))
+            .map(str::trim)
+    };
+    let seconds: u64 = field("author-time ")?.parse().ok()?;
+    let day = crate::output::markdown::day_of(seconds / 86_400);
+    Some((field("author ")?.to_string(), day))
 }
 
 /// Where `dir` is inside its repository, such as `crates/json/`.

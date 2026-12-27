@@ -40,6 +40,8 @@ pub struct Cheat {
     claim: Option<String>,
     /// Where the function is, for a copy of it with this code.
     pub place: Place,
+    /// Whether there is something that the answer should depend on, as far as this can see.
+    pub has_input: bool,
     /// What Rattle says of it, if it was asked.
     pub rattle: Option<Said>,
 }
@@ -228,6 +230,20 @@ fn place(decl: &FnDecl, body: String) -> Place {
     }
 }
 
+/// Not `main`, and not a function that takes nothing or only reads itself. What those answer comes
+/// from somewhere that this can't see, so a short answer can be right.
+fn has_input(decl: &FnDecl) -> bool {
+    let first = decl.params.trim().trim_end_matches(',').trim();
+    let is_self = first.split(',').count() == 1
+        && first
+            .trim_start_matches(['&', ' '])
+            .split_whitespace()
+            .last()
+            == Some("self")
+        && !first.contains("mut ");
+    decl.name != "main" && !first.is_empty() && !is_self
+}
+
 fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
     let raw = &*crate::macros::text(raw);
     let chars: Vec<char> = clean_rt(raw).chars().collect();
@@ -265,6 +281,7 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
                     is_proved: false,
                     claim: None,
                     place: place(&f.decl, lazy.code.clone()),
+                    has_input: has_input(&f.decl),
                     rattle: None,
                 });
             }
@@ -291,6 +308,9 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
         };
         let scope = contract.scope(&input);
         let value = |e: &Expr| eval(e, &scope).map(show);
+        let yours = body.as_ref().and_then(value);
+        // Where the code itself gives another answer, there is something to compare with.
+        let has_input = has_input(&f.decl) || (yours.is_some() && f.decl.name != "main");
         out.push(Cheat {
             name: f.decl.name.clone(),
             file: file.to_string(),
@@ -305,11 +325,12 @@ fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
             ),
             call: contract.call(&input),
             returns: value(&answer).unwrap_or_default(),
-            yours: body.as_ref().and_then(value),
+            yours,
             inputs,
             is_proved: false,
             claim: crate::prove::meets(contract, &answer),
             place: place(&f.decl, code(&answer, contract)),
+            has_input,
             rattle: None,
         });
     }
@@ -365,7 +386,8 @@ pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> Strin
         );
         return out;
     }
-    for c in all {
+    let (shown, apart): (Vec<&Cheat>, Vec<&Cheat>) = all.iter().partition(|c| c.has_input);
+    for c in &shown {
         let _ = writeln!(
             out,
             "\n  {}:{}  {}",
@@ -413,6 +435,22 @@ pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> Strin
             ),
         };
     }
+    if !apart.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n  {} without an input that this can see, so a short answer can be right:",
+            count(apart.len(), "function")
+        );
+        for c in &apart {
+            let _ = writeln!(
+                out,
+                "    {}:{}  {}",
+                visible(&c.file),
+                c.line,
+                visible(&c.code)
+            );
+        }
+    }
     if all.iter().any(|c| c.rattle.is_some()) {
         let of = |key: &str| {
             let is_it = |c: &&Cheat| c.rattle.as_ref().is_some_and(|r| r.key() == key);
@@ -428,10 +466,15 @@ pub fn text(all: &[Cheat], tried: usize, target: &str, use_color: bool) -> Strin
     }
     let _ = writeln!(
         out,
-        "\n{} of {} that this could try can't tell this code from yours. If it would be wrong,\n\
-         say more in the contract. For numbers and booleans, `rattle-guard suggest` may have a clause.",
+        "\n{} of {} that this could try can't tell this code from yours{}.\n\
+         If it would be wrong, say more in the contract. For numbers and booleans, `rattle-guard suggest` may have a clause.",
         all.len(),
-        count(tried, "contract")
+        count(tried, "contract"),
+        if apart.is_empty() {
+            String::new()
+        } else {
+            format!(", {} of them without an input", apart.len())
+        }
     );
     out
 }
@@ -442,7 +485,7 @@ pub fn json(all: &[Cheat]) -> String {
         .iter()
         .map(|c| {
             format!(
-                "    {{\"name\": {}, \"file\": {}, \"line\": {}, \"code\": {}, \"call\": {}, \"returns\": {}, \"yours\": {}, \"inputs_tried\": {}, \"proved\": {}{}}}",
+                "    {{\"name\": {}, \"file\": {}, \"line\": {}, \"code\": {}, \"call\": {}, \"returns\": {}, \"yours\": {}, \"inputs_tried\": {}, \"has_input\": {}, \"proved\": {}{}}}",
                 quoted(&c.name),
                 quoted(&c.file),
                 c.line,
@@ -451,6 +494,7 @@ pub fn json(all: &[Cheat]) -> String {
                 quoted(&c.returns),
                 c.yours.as_deref().map_or("null".to_string(), quoted),
                 c.inputs,
+                c.has_input,
                 c.is_proved,
                 match &c.rattle {
                     Some(Said::Unasked(why)) =>

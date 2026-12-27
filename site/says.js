@@ -2,7 +2,7 @@
 // looked up. The same code as `src/says.rs`; `scripts/check_parity.mjs` compares
 // the two.
 import { withMacros } from "./macros.js";
-import { cleanRt, lineIndex, normalizeWs, parseFns, splitTopLevelCommas, trim } from "./engine.js";
+import { cleanRt, lineIndex, normalizeWs, parseFnsAsWritten, splitTopLevelCommas, trim } from "./engine.js";
 import { hasCases, isPlainName, parse, showExpr } from "./eval.js";
 import { citesOwn, crateOf, expand, readSpecs, textOf } from "./specs.js";
 
@@ -323,7 +323,7 @@ export function says(filesMap) {
     const home = crateOf(file);
     const specs = all.get(home);
     const imports = importsOf(clean, home);
-    for (const decl of parseFns(chars)) {
+    for (const decl of parseFnsAsWritten(chars)) {
       if (!(decl.isPub || decl.name === "main") || !decl.clauses.length) continue;
       const has = (signs) => decl.clauses.some((c) => c.body.split(" ").some((w) => signs.includes(w)));
       contracts.push({

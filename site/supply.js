@@ -1,6 +1,8 @@
 // What builds the proofs: which Rattle compiler and which Bazel a project gets,
 // and what it takes from a cache. The same as `src/supply.rs`, without `--diff`.
 
+import { modules, options, workflow } from "./chain.js";
+
 const HOME = "anthropics/rattle";
 const LOW = "low";
 
@@ -16,7 +18,7 @@ const isCiName = (name, folders) =>
 // Flags with which a build proves nothing.
 const PROOFS_OFF = [
   "--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no",
-  "--output_groups=code", "--unproved",
+  "--output_groups=code", "--output_groups=none", "--nobuild", "--unproved",
 ];
 
 // The variables of a script that hold one of these flags, with that flag.
@@ -117,7 +119,7 @@ const isFromHome = (address) =>
     address.trim().toLowerCase().startsWith(`${start}${HOME}/`));
 
 // The text in quotes, for each string in a value.
-function strings(value) {
+export function strings(value) {
   const out = [];
   const quote = /["']/g;
   for (let found = quote.exec(value); found; found = quote.exec(value)) {
@@ -145,7 +147,7 @@ const elsewhere = (path) =>
   `The compiler is whatever is at \`${path}\` on the machine that builds, and nothing here says which one.`;
 
 // Each call such as `bazel_dep(name = "x")`, as where it starts and what is in it.
-const callsIn = (code, tools) => (name) => {
+export const callsIn = (code, tools) => (name) => {
   const out = [];
   let from = 0;
   for (;;) {
@@ -208,7 +210,7 @@ function checkModule(file, raw, tools, say) {
         }
       } else if (rule === "local_path_override") {
         const path = of("path")[0];
-        if (path !== undefined && leaves(file, path)) say(line, elsewhere(path), LOW);
+        if (path !== undefined) say(line, leaves(file, path) ? elsewhere(path) : `The compiler is a copy in this project, at \`${path}\`, so an edit there changes what each proof means.`, LOW);
       } else {
         const registry = of("registry")[0];
         if (registry !== undefined) copy(`the registry \`${registry}\``);
@@ -277,10 +279,14 @@ export function checkSetup(file, raw, tools, metrics, push) {
   const kind = setupKind(file);
   if (kind === "script") {
     checkScript(file, lines, tools, push);
+    for (const [rule, line, level, message] of workflow(file, lines, tools)) push(rule, line, message, level);
     return;
   }
   metrics.bazelFiles += 1;
-  if (kind === "module") checkModule(file, raw, tools, say);
+  if (kind === "module") {
+    checkModule(file, raw, tools, say);
+    for (const [rule, line, level, message] of modules(raw, tools)) push(rule, line, message, level);
+  }
   else if (kind === "version") {
     const at = lines.findIndex((l) => l.trim());
     const fork = at === -1 ? "" : forkOf(lines[at]);
@@ -321,6 +327,7 @@ export function checkSetup(file, raw, tools, metrics, push) {
 
 // What a `.bazelrc` says of where the compiler and the checked proofs come from.
 export function checkOptions(file, raw, tools, push) {
+  for (const [rule, line, level, message] of options(raw, tools)) push(rule, line, message, level);
   tools.splitLines(tools.cleanBazel(raw, false)).forEach((line, i) => {
     const [first, path] = tools.wordsOf(line).map((w) => w.replace(/^["']+|["']+$/g, ""));
     if ((first === "import" || first === "try-import") && path !== undefined) {
@@ -335,7 +342,7 @@ export function checkOptions(file, raw, tools, push) {
       const flag = word.slice(0, at);
       const value = word.slice(at + 1).replace(/^["']+|["']+$/g, "");
       if (flag === "--override_module" || flag === "--override_repository") {
-        const path = value.startsWith("rattle=") ? value.slice(7) : undefined;
+        const path = /^rattle\+?=/.test(value) ? value.slice(value.indexOf("=") + 1) : undefined;
         if (path !== undefined && leaves(file, path)) push("RG045", i + 1, elsewhere(path), LOW);
       } else if ((flag === "--remote_cache" || flag === "--remote_executor") && value) {
         const what = flag === "--remote_cache" ? "A build takes results from" : "A build runs its checks at";

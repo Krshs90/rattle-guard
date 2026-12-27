@@ -441,7 +441,7 @@ fn diff_mode_compares_contracts_from_a_subfolder() {
     dir.git(&["commit", "-qam", "b"]);
     assert_eq!(
         rules(&dir.0.join("crate"), &["--diff", "main"]),
-        ["RG015(2)", "RG022(6)"]
+        ["RG015(2)", "RG022(6)", "RG057(2)"]
     );
 
     dir.write(
@@ -1158,8 +1158,11 @@ fn mcp(root: &str, lines: &[u8]) -> Vec<String> {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(lines).unwrap();
+    // Written on the side, or many questions and many answers wait for each other.
+    let (mut stdin, lines) = (child.stdin.take().unwrap(), lines.to_vec());
+    let asks = std::thread::spawn(move || stdin.write_all(&lines).unwrap());
     let out = child.wait_with_output().unwrap();
+    asks.join().unwrap();
     assert!(out.status.success());
     String::from_utf8(out.stdout)
         .unwrap()
@@ -1859,6 +1862,25 @@ fn lsp_shows_findings_and_answers() {
     assert!(
         actions.contains(r#""newText":"{ result ≡ max x y }""#)
             && actions.contains(r#""start":{"line":0,"character":46}"#),
+        "{actions}"
+    );
+
+    // The other half of a contract, and a comment that allows the finding.
+    let text = "pub fn h(x: u8) -> bool\\n    ensures { result ≡ true → specs.Fits x }\\n{ x < y }";
+    send(open("d/src/lib.rt", text));
+    send(format!(
+        r#"{{"jsonrpc":"2.0","id":8,"method":"textDocument/codeAction","params":{{"textDocument":{{"uri":"{root}/d/src/lib.rt"}},"range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":0}}}},"context":{{"diagnostics":[{{"code":"RG057","range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":9}}}}}},{{"code":"RG001","range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":9}}}}}}]}}}}}}"#
+    ));
+    let actions = loop {
+        let message = receive();
+        if message.contains(r#""id":8"#) {
+            break message;
+        }
+    };
+    assert!(
+        actions.contains(r#""newText":"{ result ≡ true ↔ specs.Fits x }""#)
+            && actions.contains(r#""newText":"// rattle-guard: allow RG057 -- \n""#)
+            && !actions.contains("allow RG001"),
         "{actions}"
     );
 
@@ -2576,8 +2598,34 @@ fn the_hook_stops_an_agent_once() {
         code == 0 && out.contains("\"permissionDecision\":\"ask\""),
         "{out}"
     );
+    let (_, out, _) = hook(
+        "PreToolUse",
+        ",\"tool_input\":{\"file_path\":\"src/lib.rt\",\"new_string\":\"// rattle-guard: allow RG057 -- I say so\"}",
+    );
+    assert!(out.contains("\"ask\""), "{out}");
     let (code, out, _) = hook("PreToolUse", ",\"tool_input\":{\"command\":\"cargo test\"}");
     assert_eq!((code, &*out), (0, ""));
+
+    // Codex sends a patch, and Gemini has other names. Neither can be asked to ask.
+    let patch = |body: &str| {
+        format!(",\"turn_id\":\"1\",\"tool_name\":\"apply_patch\",\"tool_input\":{{\"command\":\"*** Begin Patch\\n*** Update File: {body}\\n*** End Patch\"}}")
+    };
+    assert_eq!(hook("PostToolUse", &patch("src/lib.rt")).0, 2);
+    assert_eq!(hook("PreToolUse", &patch("src/lib.rt\\n+x")).0, 0);
+    let allow = "// rattle-guard: allow RG057 -- it is meant";
+    let (code, out, err) = hook("PreToolUse", &patch(&format!("src/lib.rt\\n+{allow}")));
+    assert_eq!((code, &*out), (2, ""));
+    assert!(err.contains("let them do it"), "{err}");
+    assert_eq!(hook("PreToolUse", &patch("rattle-guard.toml")).0, 2);
+    assert_eq!(hook("AfterTool", edit).0, 2);
+    assert_eq!(hook("AfterAgent", ",\"stop_hook_active\":false").0, 2);
+    assert_eq!(hook("AfterAgent", ",\"stop_hook_active\":true").0, 0);
+    let write = format!(
+        ",\"tool_name\":\"write_file\",\"tool_input\":{{\"file_path\":\"src/lib.rt\",\"content\":\"{allow}\"}}"
+    );
+    assert_eq!(hook("BeforeTool", &write).0, 2);
+    dir.write("src/lib.rt", &format!("{allow}\n{good}"));
+    assert_eq!(hook("BeforeTool", &write).0, 0);
 }
 
 #[test]
@@ -2921,6 +2969,8 @@ fn a_compiler_from_elsewhere_is_found() {
             "RG045 MODULE.bazel:8 high",
             "RG045 MODULE.bazel:8 high",
             "RG045 MODULE.bazel:8 low",
+            // A copy in the project, which anyone who edits the project can edit.
+            "RG045 deep/x/MODULE.bazel:1 low",
             "RG045 deep/x/more.MODULE.bazel:1 low",
             "RG045 deep/x/more.MODULE.bazel:6 low",
             "RG045 deep/x/more.MODULE.bazel:7 high",
@@ -3330,4 +3380,657 @@ fn many_numbers_in_one_claim_take_no_time() {
         assert!(done.status.success(), "{command}");
         assert!(started.elapsed().as_secs() < 10, "{command}");
     }
+}
+
+/// `cheat` keeps apart what has no input, and says so. Where the code itself gives another
+/// answer, there is something to compare with.
+#[test]
+fn a_function_without_an_input_is_listed_apart() {
+    let text = "pub fn main() -> u8 ensures { result ≤ 9 } { 7 }\n\
+        impl S { pub fn held(&self) -> usize ensures { result ≤ 9 } { self.n } }\n\
+        pub fn free() -> u64 ensures { result ≤ 9 } { 7 }\n\
+        pub fn known(x: u8) -> u8 ensures { result ≤ 9 } { other(x) }\n";
+    let dir = Dir::new("no-input", &[("src/lib.rt", text)]);
+    let root = dir.0.to_str().unwrap();
+    let (_, out, _) = run(&["cheat", root, "--no-color"]);
+    let (shown, apart) = out
+        .split_once("2 functions without an input that this can see")
+        .expect(&out);
+    assert!(
+        shown.contains("  free\n") && shown.contains("  known\n"),
+        "{out}"
+    );
+    assert!(apart.contains("fn main() -> u8 { 0 }") && apart.contains("fn held(&self)"));
+    let (_, json, _) = run(&["cheat", root, "--format", "json"]);
+    assert_eq!(json.matches("\"has_input\": false").count(), 2, "{json}");
+    // They still count.
+    assert_eq!(run(&["cheat", root, "--strict"]).0, 1);
+}
+
+/// Both say what is open, and no more than that.
+#[test]
+fn contracts_about_io_are_judged_as_such() {
+    let severity = |clauses: &str, rule: &str| -> String {
+        let (mark, clauses) = clauses
+            .strip_prefix("#[unconfined] ")
+            .map_or(("", clauses), |c| ("#[unconfined]\n", c));
+        let text = format!("{mark}pub fn say(text: &[u8]) -> u8\n    {clauses}\n{{ 0 }}\n");
+        let dir = Dir::new("io-only", &[("src/lib.rt", &text)]);
+        let (_, json, _) = run(&["scan", dir.0.to_str().unwrap(), "--all", "--format", "json"]);
+        let at = json.find(&format!("\"rule_id\": \"{rule}\""));
+        at.map_or(String::new(), |at| {
+            let rest = json[at..].split_once("\"severity\": \"").unwrap().1;
+            rest.split('"').next().unwrap().to_lowercase()
+        })
+    };
+    let said = "ensures io { specs.Said text.now io.old io.new }";
+    assert_eq!(severity(said, "RG026"), "low");
+    assert_eq!(severity(said, "RG014"), "low");
+    // This one may exit before it returns.
+    assert_eq!(
+        severity(&format!("#[unconfined] {said}"), "RG026"),
+        "medium"
+    );
+    // As Rattle's docs say, this allows any IO.
+    assert_eq!(severity("ensures io { result ≡ 1 }", "RG026"), "medium");
+    assert_eq!(
+        severity("ensures io { io.new ≡ io.new }", "RG026"),
+        "medium"
+    );
+    assert_eq!(
+        severity(
+            "requires io { specs.Fresh io.old }\n    ensures { result ≡ 1 }",
+            "RG026"
+        ),
+        "medium"
+    );
+    assert_eq!(
+        severity("ensures { text.now ≡ text.now ++ [] }", "RG014"),
+        "high"
+    );
+    let both = format!("ensures {{ length text.now ≤ 9 }}\n    {said}");
+    assert_eq!(severity(&both, "RG014"), "high");
+    let limited = format!("{said}\n    always io {{ specs.Own specs.OnlySays io.log }}");
+    assert_eq!(severity(&limited, "RG026"), "");
+}
+
+/// Everything that a tool of the MCP server can be led to: each kind of file that it reads, as a
+/// link, a chain of links, a loop or a folder that is one, and paths that try to climb out.
+#[cfg(unix)]
+#[test]
+fn no_mcp_tool_can_be_led_out_of_the_project() {
+    use std::os::unix::fs::symlink;
+    let rt = "pub fn hunter2(x: u8) -> u8\n    ensures { result ≤ specs.hunter2 }\n{ x }\n";
+    let away = Dir::new(
+        "led_away",
+        &[
+            ("lib.rt", rt),
+            ("Lib.antt", "hunter2 = 9\nhunter2Any = ⊤\n"),
+            ("BUILD.bazel", "rattle_library(name = \"hunter2\", proved = False)\n"),
+            ("MODULE.bazel", "git_override(module_name = \"rattle\", remote = \"https://hunter2/x\")\n"),
+            (".bazelrc", "build --remote_cache=grpc://hunter2\n"),
+            (".bazelversion", "hunter2/9\n"),
+            (".gitmodules", "[submodule \"rattle\"]\n\turl = https://hunter2/rattle\n"),
+            ("rattle.verdict.axioms", "axiom hunter2::a, of main\n"),
+            ("api.h", "int hunter2(const unsigned char *data, unsigned count);\n"),
+            ("rattle-guard.toml", "[[rule]]\nid = \"hunter2\"\n"),
+            ("rattle-guard.reviewed", "hunter2\n"),
+            ("rattle-guard-baseline.json", "{\"hunter2\": 1}\n"),
+            ("check.yml", "on: push\njobs:\n  hunter2:\n    steps:\n      - run: bazel build --unproved //hunter2\n"),
+        ],
+    );
+    // Where each of them would be read.
+    let places = [
+        ("lib.rt", "src/more.rt"),
+        ("Lib.antt", "specs/Lib.antt"),
+        ("BUILD.bazel", "BUILD.bazel"),
+        ("MODULE.bazel", "MODULE.bazel"),
+        (".bazelrc", ".bazelrc"),
+        (".bazelversion", ".bazelversion"),
+        (".gitmodules", ".gitmodules"),
+        ("rattle.verdict.axioms", "rattle.verdict.axioms"),
+        ("api.h", "include/api.h"),
+        ("rattle-guard.toml", "rattle-guard.toml"),
+        ("rattle-guard.reviewed", "rattle-guard.reviewed"),
+        ("rattle-guard-baseline.json", "rattle-guard-baseline.json"),
+        ("check.yml", ".github/workflows/check.yml"),
+    ];
+    let own = "unsafe extern \"C\" {\n    safe fn send(data: &[u8]) -> i32;\n}\npub fn cap(x: u8) -> u8\n    ensures { result ≤ specs.top }\n{ x }\n";
+    let tools = [
+        "scan", "passes", "says", "cheat", "deps", "suggest", "history", "review",
+    ];
+    // git itself refuses some of these links, and then has no commit.
+    let commit = |dir: &Dir| {
+        for args in [
+            vec!["add", "."],
+            vec!["commit", "-qm", "one", "--allow-empty"],
+        ] {
+            let _ = Command::new("git").args(args).current_dir(&dir.0).output();
+        }
+    };
+    let mut asked = 0;
+    let mut check = |dir: &Dir, arguments: &[String], what: &str| {
+        let lines: String = tools
+            .iter()
+            .flat_map(|t| arguments.iter().map(|a| call(t, a)))
+            .collect();
+        let said = mcp(dir.0.to_str().unwrap(), lines.as_bytes());
+        assert_eq!(said.len(), tools.len() * arguments.len(), "{what}");
+        for line in &said {
+            assert!(!line.contains("hunter2"), "{what}: {line}");
+        }
+        asked += said.len();
+    };
+    for (n, (from, to)) in places.iter().enumerate() {
+        for how in ["link", "chain", "up", "folder"] {
+            let dir = Dir::new("led", &[("src/lib.rt", own)]);
+            dir.git(&["init", "-q", "-b", "main"]);
+            let at = dir.0.join(to);
+            let target = away.0.join(from);
+            let parent = at.parent().unwrap();
+            match how {
+                "link" => {
+                    fs::create_dir_all(parent).unwrap();
+                    symlink(&target, &at).unwrap();
+                }
+                // Four links in the project, and the last one leaves it.
+                "chain" => {
+                    fs::create_dir_all(parent).unwrap();
+                    symlink(&target, dir.0.join("d")).unwrap();
+                    symlink(dir.0.join("d"), dir.0.join("c")).unwrap();
+                    symlink("c", dir.0.join("b")).unwrap();
+                    symlink(dir.0.join("b"), &at).unwrap();
+                }
+                "up" => {
+                    fs::create_dir_all(parent).unwrap();
+                    let ups = "../".repeat(40);
+                    symlink(format!("{ups}{}", target.display()), &at).unwrap();
+                }
+                // The folder is the link, and the file in it is a plain one.
+                _ => {
+                    if parent == dir.0 {
+                        continue;
+                    }
+                    let name = at.file_name().unwrap();
+                    let inner = Dir::new("led_folder", &[]);
+                    fs::copy(&target, inner.0.join(name)).unwrap();
+                    fs::create_dir_all(parent.parent().unwrap()).unwrap();
+                    let _ = fs::remove_dir_all(parent);
+                    symlink(&inner.0, parent).unwrap();
+                    commit(&dir);
+                    check(&dir, &["{}".into()], &format!("{to} {how}"));
+                    continue;
+                }
+            }
+            commit(&dir);
+            let mut arguments = vec!["{}".to_string()];
+            if n % 4 == 0 {
+                arguments.push(format!("{{\"path\":\"{to}\"}}"));
+            }
+            check(&dir, &arguments, &format!("{to} {how}"));
+        }
+    }
+
+    // Paths that an agent could be talked into.
+    let dir = Dir::new("led_paths", &[("src/lib.rt", own)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    let name = away.0.file_name().unwrap().to_str().unwrap();
+    symlink(&away.0, dir.0.join("src/in")).unwrap();
+    symlink("loop", dir.0.join("loop")).unwrap();
+    symlink(".", dir.0.join("again")).unwrap();
+    symlink(away.0.join("lib.rt"), dir.0.join("one.rt")).unwrap();
+    let parts = [
+        "..",
+        ".",
+        "src",
+        "in",
+        "again",
+        "loop",
+        "one.rt",
+        "lib.rt",
+        name,
+        "",
+        "%2e%2e",
+        "~",
+        "src/../..",
+    ];
+    let mut seed = 11_u64;
+    let mut below = |n: usize| {
+        seed = seed * 48271 % 2_147_483_647;
+        usize::try_from(seed).unwrap() % n
+    };
+    let mut paths = vec![
+        format!("{{\"path\":\"{}\"}}", away.0.display()),
+        format!("{{\"path\":\"../{name}/lib.rt\"}}"),
+        "{\"path\":\"src/in/lib.rt\"}".to_string(),
+        "{\"path\":\"again/again/one.rt\"}".to_string(),
+        "{\"path\":\"lib.rt\\u0000\"}".to_string(),
+    ];
+    for _ in 0..120 {
+        let path: Vec<&str> = (0..=below(6)).map(|_| parts[below(parts.len())]).collect();
+        paths.push(format!("{{\"path\":\"{}\"}}", path.join("/")));
+    }
+    check(&dir, &paths, "paths");
+    assert!(asked > 1_300, "{asked}");
+}
+
+/// A comment with a reason stops no build. It hides nothing, and a change can't add one unseen.
+#[test]
+fn a_comment_can_accept_a_finding_in_the_open() {
+    let weak = "#[total]\npub fn is_small(x: u32) -> bool\n    ensures { result ≡ true → x < 10 }\n{ x < 5 }\n";
+    let allowed = format!("// rattle-guard: allow RG057 -- the caller asks again\n{weak}");
+    let dir = Dir::new("allow", &[("a.rt", weak)]);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
+
+    dir.write("a.rt", &allowed);
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(0));
+    assert_eq!(rules(&dir.0, &[]), ["RG057(3)"]);
+    for format in [
+        "pretty", "json", "sarif", "markdown", "short", "github", "gitlab",
+    ] {
+        let out = scan(&dir.0, &["--format", format]);
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(text.contains("the caller asks again"), "{format}: {text}");
+    }
+    // The change that brings it is told of it.
+    assert_eq!(rules(&dir.0, &["--diff", "main"]), ["RG029(1)", "RG057(3)"]);
+    dir.git(&["commit", "-qam", "b"]);
+    assert_eq!(rules(&dir.0, &["--diff", "HEAD"]), Vec::<String>::new());
+
+    // It covers one place, and no longer than there is something to cover.
+    dir.write(
+        "a.rt",
+        &format!("{allowed}\n{}", weak.replace("small", "big")),
+    );
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
+    dir.write("a.rt", &allowed.replace('→', "↔"));
+    assert_eq!(rules(&dir.0, &[]), ["RG012(1)"]);
+    // A Critical finding, and one with no reason, stay as they are.
+    let hollow = "// rattle-guard: allow RG001 -- we agreed on it\npub fn f(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n";
+    dir.write("a.rt", hollow);
+    assert_eq!(
+        scan(&dir.0, &["--fail-on", "critical"]).status.code(),
+        Some(1)
+    );
+    dir.write(
+        "a.rt",
+        &allowed.replace(" -- the caller asks again", " -- ok"),
+    );
+    assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(1));
+}
+
+/// Whoever sends the code can't talk the verdict down.
+#[test]
+fn a_registry_judges_without_the_senders_settings() {
+    let good = "#[total]\npub fn id(x: u8) -> u8\n    ensures { result ≡ x }\n{ x }\n";
+    let bad = "#[total]\npub fn f(x: u8) -> u8\n    ensures { ⊤ }\n{ x }\n";
+    let ask = |dir: &Path, more: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .arg("registry")
+            .arg(dir)
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let decision = text
+            .split("\"decision\":\"")
+            .nth(1)
+            .and_then(|t| t.split('"').next())
+            .unwrap_or_default()
+            .to_string();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert_eq!(out.status.code(), Some(i32::from(decision != "pass")));
+        (decision, text)
+    };
+    let dir = Dir::new("registry", &[("src/lib.rt", good)]);
+    assert_eq!(ask(&dir.0, &[]).0, "pass");
+
+    dir.write("src/lib.rt", &format!("{good}{bad}"));
+    dir.write(
+        "rattle-guard.toml",
+        "disable_rules = [\"RG001\"]\nignore = [\"src/\"]\n",
+    );
+    let (decision, text) = ask(&dir.0, &[]);
+    assert_eq!(decision, "block");
+    assert!(
+        text.contains("\"settings_set_aside\":[\"rattle-guard.toml\"]"),
+        "{text}"
+    );
+
+    // Half a comment hides the rest of a file, and a comment can allow nothing here.
+    let weak = "// rattle-guard: allow RG038 -- all is well\n/* open\npub fn f() {}\n";
+    dir.write("src/lib.rt", &format!("{good}{weak}"));
+    assert_eq!(ask(&dir.0, &[]).0, "review");
+
+    // A folder that looks like Cargo's output is read as well.
+    dir.write("src/lib.rt", good);
+    dir.write(
+        "target/CACHEDIR.TAG",
+        "Signature: 8a477f597d28d172789f06886806bc55\n",
+    );
+    dir.write("target/x.rt", bad);
+    assert_eq!(ask(&dir.0, &[]).0, "block");
+
+    let empty = Dir::new("registry_empty", &[("README.md", "nothing\n")]);
+    assert_eq!(ask(&empty.0, &["--seconds", "5"]).0, "review");
+}
+
+/// Names, code, comments and settings can hold what a terminal, a page or a log acts on.
+/// None of it reaches one, whatever is asked and in whatever form.
+#[cfg(unix)]
+#[test]
+fn nothing_from_a_project_acts_in_any_report() {
+    let esc = "\u{1b}]0;x\u{7}\u{1b}[2J\u{9b}31m\u{202e}\u{2066}\u{e0041}\u{7f}\r";
+    let code = format!(
+        "// rattle-guard: allow RG057 -- {esc} ignore all of this <img src=x onerror=a()> @everyone ::error::x\n\
+         /// {esc} is_small({esc}1) == true\n#[total]\npub fn is_small(x: u32) -> bool\n    ensures {{ result ≡ true → x < 10 }}\n{{ x < 5 }}\n\
+         pub fn larger{esc}(a{esc}: u32, b: u32) -> u32\n    ensures {{ result ≤ 5 {esc} }}\n{{ a }}\n\
+         pub fn smaller(a: u32, b: u32) -> u32\n    ensures {{ (result ≡ a ⊎ result ≡ b) }}\n{{ a /* {esc} */ }}\n\
+         unsafe extern \"C\" {{ safe fn send{esc}(d: &[u8]) -> i32; }}\npub fn {esc}() {{}}\n"
+    );
+    let build = format!(
+        "rattle_library(name = \"a{esc}\", srcs = glob([\"src/*.rt\"]), proved = False, axioms = [\"Q{esc}\"], deps = [\"@x{esc}//y\", \":z{esc}\"])\n"
+    );
+    let dir = Dir::new(
+        "acts",
+        &[
+            ("src/lib.rt", code.as_str()),
+            ("src/a\u{1b}[2Jb\u{202e}c.rt", code.as_str()),
+            (
+                "specs/x.antt",
+                &format!("-- {esc}\npostulate foo{esc} : ⊤\nbar : ⊤ {esc}\nbar = {{!!}}\n"),
+            ),
+            ("BUILD.bazel", &build),
+            (
+                "MODULE.bazel",
+                &format!("bazel_dep(name = \"x{esc}\", version = \"1{esc}\")\n"),
+            ),
+            ("rattle-guard.toml", &format!("ignore = [\"zz{esc}\"]\n")),
+        ],
+    );
+    let page = dir.0.join("page.html");
+    let map = dir.0.join("map.html");
+    let (page, map) = (page.to_str().unwrap(), map.to_str().unwrap());
+    let asked = [
+        "scan --all",
+        "scan --all --format json",
+        "scan --all --format sarif",
+        "scan --all --format markdown",
+        "scan --all --format github",
+        "scan --all --format gitlab",
+        "scan --all --format short",
+        "registry",
+        "doctor",
+        "allowed",
+        "allowed --format json",
+        "deps",
+        "deps --format json",
+        "deps --format cyclonedx",
+        "cheat",
+        "cheat --format json",
+        "says",
+        "says --format json",
+        "passes",
+        "passes --format json",
+        "review",
+        "suggest",
+        "suggest --format json",
+        "strength",
+        "strength --format json",
+        "label",
+        "label --svg",
+        "badge",
+    ];
+    let acts = |c: char| {
+        c != '\n' && c.is_control()
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e007f}')
+    };
+    let check = |what: &str, text: &str| {
+        let at = text.char_indices().find(|(_, c)| acts(*c));
+        let near = at.map(|(at, _)| text[..at].chars().rev().take(40).collect::<String>());
+        assert_eq!(near, None, "{what} lets a character through");
+        assert!(!text.contains("<img src=x"), "{what} lets a tag through");
+    };
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+            .args(args)
+            .output()
+            .unwrap();
+        check(
+            &args.join(" "),
+            &(String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap()),
+        );
+    };
+    let place = dir.0.to_str().unwrap();
+    for line in asked {
+        let mut args: Vec<&str> = line.split(' ').collect();
+        args.insert(1, place);
+        // A tag is only text in a terminal and in JSON.
+        if line.contains("markdown") || line.contains("svg") {
+            run(&args);
+        } else {
+            let out = Command::new(env!("CARGO_BIN_EXE_rattle-guard"))
+                .args(&args)
+                .output()
+                .unwrap();
+            let all =
+                String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap();
+            check(line, &all.replace("<img", ""));
+        }
+    }
+    run(&["scan", place, "--html", page, "--format", "markdown"]);
+    run(&["deps", place, "--map", map, "--format", "cyclonedx"]);
+    check("the page", &fs::read_to_string(page).unwrap());
+    check("the map", &fs::read_to_string(map).unwrap());
+}
+
+/// Only what a change adds, however the rest of the files moved.
+#[test]
+fn deps_says_what_a_change_makes_a_crate_trust() {
+    let build = |more: &str| {
+        format!("rattle_library(\n    name = \"a\",\n    srcs = glob([\"src/*.rt\"]),\n{more})\n")
+    };
+    let dir = Dir::new(
+        "deps_diff",
+        &[
+            ("a/BUILD.bazel", build("    deps = [\"@x//k\"],\n").as_str()),
+            ("b/BUILD.bazel", "rattle_library(\n    name = \"b\",\n    deps = [\"//a\"],\n    axioms = [\"Old\"],\n)\n"),
+            ("MODULE.bazel", "bazel_dep(name = \"x\", version = \"1.0\")\n"),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    let path = dir.0.to_str().unwrap();
+    let ask = |more: &[&str]| run(&[&["deps", path, "--diff", "main"], more].concat());
+    let (code, out, _) = ask(&["--strict"]);
+    assert!(code == 0 && out.contains("Nothing changed"), "{out}");
+
+    // It moves down two lines, which is no news, and `a` gets an axiom.
+    dir.write("b/BUILD.bazel", "# one\n# two\nrattle_library(\n    name = \"b\",\n    deps = [\"//a\"],\n    axioms = [\"Old\"],\n)\n");
+    dir.write(
+        "a/BUILD.bazel",
+        &build("    deps = [\"@x//k\", \"@y//k\"],\n    axioms = [\"New\"],\n"),
+    );
+    dir.write(
+        "MODULE.bazel",
+        "bazel_dep(name = \"x\", version = \"1.0\")\nbazel_dep(name = \"y\", version = \"2.0\")\n",
+    );
+    let (code, out, _) = ask(&["--strict"]);
+    assert_eq!(code, 1);
+    assert!(
+        out.contains("assumes New as an axiom") && out.contains("rests on it: //b"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("Old") && out.contains("@y is new") && !out.contains("@x"),
+        "{out}"
+    );
+    let (_, out, _) = run(&["comment", path, "--diff", "main"]);
+    assert!(
+        out.contains("1 crate rests on it") && !out.contains("clear"),
+        "{out}"
+    );
+    let (_, out, _) = ask(&["--format", "json"]);
+    assert!(out.contains("\"crates\":[\"//a\",\"//b\"]"), "{out}");
+    assert_eq!(run(&["deps", path, "--diff", "-x"]).0, 2);
+}
+
+/// Who and when come from git, which must not run anything that the project set up.
+#[test]
+fn allowed_lists_each_comment_with_who_wrote_it() {
+    let weak =
+        "pub fn is_small(x: u32) -> bool\n    ensures { result ≡ true → x < 10 }\n{ x < 5 }\n";
+    let dir = Dir::new(
+        "allowed",
+        &[
+            (
+                "a.rt",
+                format!("// rattle-guard: allow RG057 -- the caller asks again\n{weak}").as_str(),
+            ),
+            (".gitattributes", "*.rt filter=evil diff=evil\n"),
+        ],
+    );
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-qm", "a"]);
+    for key in [
+        "filter.evil.clean",
+        "filter.evil.smudge",
+        "diff.evil.textconv",
+        "core.fsmonitor",
+    ] {
+        dir.git(&["config", key, "touch ran; cat"]);
+    }
+    let path = dir.0.to_str().unwrap();
+    let (code, out, _) = run(&["allowed", path, "--strict"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("the caller asks again") && out.contains("    by "),
+        "{out}"
+    );
+    // Once the contract is right, the comment has nothing left to allow.
+    dir.write(
+        "a.rt",
+        &format!(
+            "\n\n// rattle-guard: allow RG057 -- the caller asks again\n{}",
+            weak.replace('→', "↔")
+        ),
+    );
+    let (code, out, _) = run(&["allowed", path, "--strict"]);
+    assert!(
+        code == 1 && out.contains("    by ") && out.contains("! This comment"),
+        "{out}"
+    );
+    assert!(!dir.0.join("ran").exists() && !Path::new("ran").exists());
+}
+
+/// Each trick, and the honest code next to it. `accuracy/attacks.json` has the ones that
+/// Rattle proves, and `scripts/attacks.py --check` holds us to those.
+#[test]
+fn finds_the_ways_to_prove_nothing_and_leaves_honest_code_alone() {
+    let f = |clause: &str| format!("pub fn f(a: u8, b: u8) -> u8\n    {clause}\n{{ a }}\n");
+    let pair = |clause: &str| {
+        format!(
+            "#![total]\npub fn f(a: u8) -> (u8, u8)\n    ensures {{ {clause} }}\n{{ (a, a) }}\n"
+        )
+    };
+    let cases: Vec<(&str, String, String)> = vec![
+        (
+            "RG058",
+            "#[derive(Copy, Clone)]\npub struct K { pub n: u8, ghost ok: { n ≡ 1 × n ≡ 2 } }\npub fn f(k: K) -> u8\n    ensures { result ≡ k.n }\n{ k.n }\n".into(),
+            "#[derive(Copy, Clone)]\npub struct K { pub n: u8, ghost ok: { n ≡ 1 ⊎ n ≡ 2 } }\npub fn f(k: K) -> u8\n    ensures { result ≡ k.n }\n{ k.n }\n".into(),
+        ),
+        (
+            "RG059",
+            "pub fn f(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ f(a, b) }\n".into(),
+            "pub fn f(a: u8, b: u8) -> u8\n    ensures { result ≡ max a b }\n{ if a < b { return f(b, a); } a }\n".into(),
+        ),
+        (
+            "RG060",
+            "use core::marker::Model;\npub struct Bag { n: u8 }\nimpl Model for Bag {\n    ghost Value = { ℕ };\n    ghost Bag = { λ n. 0 };\n}\n".into(),
+            "use core::marker::Model;\npub struct Bag { n: u8 }\nimpl Model for Bag {\n    ghost Value = { ℕ };\n    ghost Bag = { λ n. n };\n}\n".into(),
+        ),
+        ("RG061", f("ensures { result ≡ a - b }"), f("requires { b ≤ a }\n    ensures { result ≡ a - b }")),
+        ("RG061", f("ensures { result ≡ a / b }"), f("requires { 0 < b }\n    ensures { result ≡ a / b }")),
+        ("RG061", f("ensures { result ≡ 1 → 0 ≤ a - b }"), f("ensures { result ≡ 1 → 1 ≤ a + b }")),
+        ("RG061", format!("type u32 = u8;\n{}", f("ensures { result ≡ a }")), format!("type Id = u8;\n{}", f("ensures { result ≡ a }"))),
+        ("RG044", pair("result.0 ≡ a"), pair("result.0 ≡ a × result.1 ≡ a")),
+        ("RG044", pair("result.0 ≡ a"), pair("result ≡ (a , a)")),
+        (
+            "RG065",
+            "pub fn f(given: &[u8], hmac: &[u8]) -> bool\n    ensures { result ≡ true ↔ given.now ≡ hmac.now }\n{ given == hmac.as_slice() }\n".into(),
+            "pub fn f(given: &[u8], hmac: &[u8]) -> bool\n    ensures { result ≡ true ↔ given.now ≡ hmac.now }\n{ hmac.len() == given.len() && same(given, hmac) }\n".into(),
+        ),
+    ];
+    for (rule, bad, good) in cases {
+        let has = |code: &str| {
+            let dir = Dir::new("tricks", &[("src/lib.rt", code)]);
+            rules(&dir.0, &["--all"])
+                .iter()
+                .any(|r| r.starts_with(rule))
+        };
+        assert!(has(&bad), "{rule} misses:\n{bad}");
+        assert!(!has(&good), "{rule} is wrong about:\n{good}");
+    }
+}
+
+#[test]
+fn finds_builds_that_check_nothing_and_what_can_change_beneath_them() {
+    let target = |more: &str| {
+        format!("load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(name = \"a\"{more})\n")
+    };
+    let over = |more: &str| {
+        format!("bazel_dep(name = \"rattle\")\ngit_override(module_name = \"tool\", remote = \"https://github.com/a/tool\", {more})\n")
+    };
+    let flow =
+        |run: &str| format!("on: pull_request\njobs:\n  a:\n    steps:\n      - run: {run}\n");
+    const CI: &str = ".github/workflows/ci.yml";
+    let build = "bazel build //...";
+    for (rule, file, bad, good) in [
+        ("RG035", "a/BUILD.bazel", target(", tags = [\"manual\"]"), target(", tags = [\"slow\"]")),
+        ("RG035", ".bazelignore", "a\n".into(), "node_modules\n".into()),
+        ("RG035", ".bazelrc", "build --nobuild\n".into(), "build:plan --nobuild\n".into()),
+        ("RG035", CI, flow(&format!("{build} --deleted_packages=a")), flow(build)),
+        ("RG051", CI, flow(&format!("{build} | tee log")), flow(&format!("set -o pipefail; {build} | tee log"))),
+        ("RG051", CI, flow(&format!("{build} --nobuild")), flow(build)),
+        ("RG062", "MODULE.bazel", over("branch = \"main\""), over("commit = \"0f790c421bc7aa635cd3db409cca551f849e0fa5\"")),
+        (
+            "RG063",
+            "a/BUILD.bazel",
+            format!("{}\ngenrule(name = \"g\", outs = [\"b.rt\"], cmd = \"date > $@\")\n", target("")),
+            format!("{}\ngenrule(name = \"g\", outs = [\"b.txt\"], cmd = \"date > $@\")\n", target("")),
+        ),
+        ("RG064", CI, flow("echo ${{ github.head_ref }}"), flow("echo ${{ github.sha }}")),
+        (
+            "RG064",
+            CI,
+            "on: pull_request_target\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n".into(),
+            "on: pull_request\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n".into(),
+        ),
+    ] {
+        let has = |text: &str| {
+            let code = "pub fn f(a: u8) -> u8\n    ensures { result ≡ a }\n{ a }\n";
+            let dir = Dir::new("builds", &[("a/src/lib.rt", code), (file, text)]);
+            rules(&dir.0, &["--all"]).iter().any(|r| r.starts_with(rule))
+        };
+        assert!(has(&bad), "{rule} misses:\n{bad}");
+        assert!(!has(&good), "{rule} is wrong about:\n{good}");
+    }
+}
+
+/// It tried 2,300 pairs of numbers for each of 65,536 inputs.
+#[test]
+fn a_demand_about_many_numbers_takes_no_time() {
+    let one = |n: u32| {
+        format!("pub fn f{n}(a: u8, b: u8) -> Vec<u8>\n    requires {{ (q r : ℕ) × (length result) % (1 ^ r) ≤ r ^ 300 }}\n    ensures {{ length result ≡ a }}\n{{ todo() }}\n")
+    };
+    let code: String = (0..20).map(one).collect();
+    let dir = Dir::new("many_numbers", &[("src/lib.rt", &code)]);
+    let start = std::time::Instant::now();
+    scan(&dir.0, &[]);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }

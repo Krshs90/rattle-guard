@@ -14,7 +14,7 @@ pub struct Fields {
     impls: Vec<(usize, usize, String)>,
 }
 
-fn close(chars: &[char], open: usize) -> Option<usize> {
+pub fn close(chars: &[char], open: usize) -> Option<usize> {
     let mut depth = 0i32;
     for (i, c) in chars.iter().enumerate().skip(open) {
         match c {
@@ -31,38 +31,51 @@ fn close(chars: &[char], open: usize) -> Option<usize> {
     None
 }
 
-/// Where the keyword starts a line, after its `pub`, with the offset behind it.
-fn starts(chars: &[char], word: &str) -> Vec<usize> {
+/// Where the first word of each line is, after its `pub`.
+pub fn heads(chars: &[char]) -> Vec<usize> {
     // This runs on each line of each file, so it copies none of them.
-    let blanks =
-        |at: usize, line: &[char]| at + line[at..].iter().take_while(|c| c.is_whitespace()).count();
-    let has = |at: usize, line: &[char], word: &str| {
-        let mut rest = line[at..].iter();
-        word.chars().all(|c| rest.next() == Some(&c))
+    let blanks = |mut at: usize| {
+        while chars
+            .get(at)
+            .is_some_and(|c| *c != '\n' && c.is_whitespace())
+        {
+            at += 1;
+        }
+        at
     };
     let mut out = Vec::new();
     let mut from = 0;
-    for line in chars.split(|c| *c == '\n') {
-        let mut at = blanks(0, line);
-        if has(at, line, "pub") {
-            at = blanks(at + 3, line);
-            if line.get(at) == Some(&'(') {
-                let close = line[at..].iter().position(|c| *c == ')');
-                at = blanks(close.map_or(at + 1, |n| at + n + 1), line);
+    loop {
+        let mut at = blanks(from);
+        let end = chars[at..].iter().position(|c| *c == '\n').map(|n| at + n);
+        if chars[at..].starts_with(&['p', 'u', 'b']) {
+            at = blanks(at + 3);
+            if chars.get(at) == Some(&'(') {
+                let line = &chars[at..end.unwrap_or(chars.len())];
+                let close = line.iter().position(|c| *c == ')');
+                at = blanks(close.map_or(at + 1, |n| at + n + 1));
             }
         }
-        if has(at, line, word) {
-            let end = at + word.chars().count();
-            if !line.get(end).is_some_and(|c| is_ident_char(*c)) {
-                out.push(from + end);
-            }
+        if chars.get(at).is_some_and(|c| *c != '\n') {
+            out.push(at);
         }
-        from += line.len() + 1;
+        let Some(end) = end else { return out };
+        from = end + 1;
     }
-    out
 }
 
-fn first_name(text: &str) -> String {
+/// Where the keyword starts a line, after its `pub`, with the offset behind it.
+pub fn starts(chars: &[char], heads: &[usize], word: &str) -> Vec<usize> {
+    let word: Vec<char> = word.chars().collect();
+    heads
+        .iter()
+        .filter(|at| chars[**at..].starts_with(&word))
+        .map(|at| at + word.len())
+        .filter(|end| !chars.get(*end).is_some_and(|c| is_ident_char(*c)))
+        .collect()
+}
+
+pub fn first_name(text: &str) -> String {
     text.trim_start()
         .chars()
         .take_while(|c| is_ident_char(*c))
@@ -70,7 +83,7 @@ fn first_name(text: &str) -> String {
 }
 
 /// `impl<T: Copy> Trait for Name<T> where ..` is about `Name`.
-fn subject(header: &str) -> String {
+pub fn subject(header: &str) -> String {
     let mut text = header.trim_start();
     if text.starts_with('<') {
         let mut depth = 0i32;
@@ -87,7 +100,8 @@ fn subject(header: &str) -> String {
 impl Fields {
     pub fn read(chars: &[char]) -> Fields {
         let mut out = Fields::default();
-        for at in starts(chars, "struct") {
+        let heads = heads(chars);
+        for at in starts(chars, &heads, "struct") {
             let Some(len) = chars[at..]
                 .iter()
                 .position(|c| matches!(c, '{' | ';' | '('))
@@ -115,7 +129,7 @@ impl Fields {
                 .collect();
             out.structs.insert(name, fields);
         }
-        for at in starts(chars, "impl") {
+        for at in starts(chars, &heads, "impl") {
             let Some(len) = chars[at..].iter().position(|c| matches!(c, '{' | ';')) else {
                 continue;
             };

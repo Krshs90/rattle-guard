@@ -76,8 +76,21 @@ rattle-guard verify . --check proof.json            # are these still the same f
 rattle-guard label . --receipt proof.json --svg     # put it on the card of proof facts</code></pre>
       <p>The receipt has the commit, the compiler's SHA-256, each target with its result and axioms, each function with a hash of its contract, and the SHA-256 of each file. Checking it takes a moment and builds nothing.</p>
       <p><strong>It is a claim and not a proof.</strong> Anyone can write such a file. It says what somebody ran, so that you can run the same and compare.</p>
+      <h3 id="sign-it">Sign it</h3>
+      <p>On GitHub, a workflow can sign the receipt. Then it can't have been written by hand: anyone can check that a workflow of your repository made it, and from which commit. For a public repository this is free.</p>
+      <pre class="rule-code" tabindex="0"><code>permissions:
+  contents: read
+  id-token: write
+  attestations: write
+# after the step that runs `verify`
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: rattle-guard.receipt.json</code></pre>
+      <pre class="rule-code" tabindex="0"><code>gh attestation verify rattle-guard.receipt.json --repo you/your-project   # who made it, and from what
+rattle-guard verify . --check rattle-guard.receipt.json                   # is it about these files?</code></pre>
+      <p>A signature says who ran it and where. What the workflow did is in its file at that commit, so look there too: one that builds something else can sign that as well.</p>
       <h2 id="in-ci">In CI</h2>
-      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.13.0
+      <pre class="rule-code" tabindex="0"><code>      - uses: Krshs90/rattle-guard@v0.14.0
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle</code></pre>

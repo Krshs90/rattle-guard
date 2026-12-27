@@ -50,6 +50,7 @@ impl Cart {
         <pre class="rule-code" tabindex="0"><code>    pub fn empty(&amp;mut self)
         ensures { self.new ≡ record self.old { count = 0; } }</code></pre>
         <p>A clause that has the whole of <code>self.new</code> says something of every field, so it is no finding.</p>
+        <p>The same goes for an answer: <code>result.0</code> alone of a pair, some public fields of a struct, or <code>Some i ↦ ⊤</code>, which says when there is an answer and not which one.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

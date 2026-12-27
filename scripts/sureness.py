@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RULES = re.findall(r'id: "(RG\d+)"', (ROOT / "src/rules.rs").read_text(encoding="utf-8"))
 # What a rule reads the meaning of can be read wrong. One that says "maybe" itself is a guess.
-MEANING = "01 02 13 14 16 20 21 30 31 36 37 44 55"
-GUESS = "06 22 28 32 53 54"
+MEANING = "01 02 13 14 16 20 21 30 31 36 37 44 55 58 59 60 61"
+GUESS = "06 22 28 32 53 54 57 65"
 KIND = {f"RG0{n}": kind for kind, all_ in (("meaning", MEANING), ("guess", GUESS)) for n in all_.split()}
 
 

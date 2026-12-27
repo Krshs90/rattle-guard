@@ -98,6 +98,16 @@ jobs:
         run: |
           set -o pipefail
           python3 -u scripts/golden.py --rattle -- --override_module=rattle="$RATTLE_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Try every attack on Rattle again
+        run: |
+          set -o pipefail
+          cp accuracy/attacks-rattle.json before.json
+          python3 -u scripts/attacks.py --rattle --commit "$(git -C "$RATTLE_WORKSPACE" rev-parse HEAD || echo unknown)" -- --override_module=rattle="$RATTLE_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - <<'EOF'
+          import json
+          a, b = (json.load(open(p)) for p in ("before.json", "accuracy/attacks-rattle.json"))
+          assert all(a[k] == b[k] for k in ("attacks", "false", "builds", "plain_build")), "Rattle says something else now"
+          EOF
 
   antt:
     runs-on: ubuntu-24.04

@@ -83,6 +83,12 @@ pub fn render(report: &AuditReport, use_color: bool, show_all: bool) -> String {
         if let Some(proof) = f.proof() {
             let _ = writeln!(out, "  {}{proof}{}", c.green, c.reset);
         }
+        if let Some(why) = &f.allowed {
+            let said = format!("Allowed by a comment in the code: {}", visible(why));
+            let _ = writeln!(out, "  {}", wrap(&said, WIDTH, "  "));
+            let _ = writeln!(out);
+            continue;
+        }
         let fix = wrap(&format!("Fix: {}", f.remediation), WIDTH, "  ");
         let _ = writeln!(out, "  {}{fix}{}\n", c.dim, c.reset);
     }

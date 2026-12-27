@@ -198,8 +198,18 @@ pub fn find(target: &Path, opts: &ScanOptions, with_contracts: bool) -> io::Resu
         let specs = specs_of(&context.specs, name).unwrap_or(&none);
         let mut changes = hidden(name, raw);
         if name.ends_with(".rt") {
+            let mut more = contracts(name, raw, specs);
             for fix in suggest::fixes(name, raw, specs) {
-                if fix.rules == ["RG021"] {
+                // Two contracts from two sources may not fit together.
+                let is_free = |c: &Change| c.line != fix.lines.0;
+                if fix.rules == ["RG057"] && more.iter().all(is_free) {
+                    more.push(Change {
+                        line: fix.lines.0,
+                        why: "also say when the answer has to be the other one. Rattle says if the code keeps that".to_string(),
+                        is_guess: true,
+                        edit: fix.edit,
+                    });
+                } else if fix.rules == ["RG021"] {
                     changes.push(Change {
                         line: fix.lines.0,
                         why: fix.title.replacen("Change", "change", 1).replace('`', "'"),
@@ -208,7 +218,6 @@ pub fn find(target: &Path, opts: &ScanOptions, with_contracts: bool) -> io::Resu
                     });
                 }
             }
-            let mut more = contracts(name, raw, specs);
             if with_contracts {
                 changes.append(&mut more);
             }

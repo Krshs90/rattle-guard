@@ -55,4 +55,13 @@ export const LEVELS = {
   RG054: ["check", 0, 1],
   RG055: ["likely", 6, 6],
   RG056: ["sure", 0, 0],
+  RG057: ["check", 0, 0],
+  RG058: ["likely", 0, 0],
+  RG059: ["likely", 0, 0],
+  RG060: ["likely", 0, 0],
+  RG061: ["likely", 0, 0],
+  RG062: ["sure", 0, 0],
+  RG063: ["sure", 0, 0],
+  RG064: ["sure", 0, 0],
+  RG065: ["check", 0, 0],
 };

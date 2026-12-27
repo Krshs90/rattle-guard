@@ -49,7 +49,7 @@
       "image": "https://krshs90.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows, Web",
-      "softwareVersion": "0.13.0",
+      "softwareVersion": "0.14.0",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "downloadUrl": "https://github.com/Krshs90/rattle-guard/releases/latest",
@@ -182,7 +182,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Rattle security checker &middot; v0.13.0 &middot; MIT</p>
+      <p class="eyebrow">Rattle security checker &middot; v0.14.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
@@ -244,7 +244,7 @@
   safe fn aes(k: *const u8);
 }</code></pre><p>Rattle assumes that this is true. One false claim undoes every proof.</p></article>
         </div>
-        <p class="home-more"><a href="rules/">See all 54 rules</a>, each with an example and its fix.</p>
+        <p class="home-more"><a href="rules/">See all 63 rules</a>, each with an example and its fix.</p>
 
         <div class="section-head" id="badge">
           <h2 class="section-title">add a badge to your project.</h2>
@@ -264,6 +264,14 @@
         </div>
 
         <ol class="news">
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.14.0">v0.14.0</a> <time datetime="2026-12-27">27 December 2026</time></p>
+            <div><h3>We attacked Rattle.</h3><p>We wrote wrong code, and looked for ways to have Rattle's own compiler prove it. 87 worked, and <a href="attacks/">here they are</a>, with the rule that finds each and the few that nothing finds. Another new rule finds the most common gap in real contracts: one that always answering <code>false</code> or <code>None</code> would meet. A finding that is fine can be allowed with a written reason, which stays in the report. <code>deps --diff</code> shows what a change makes your crates trust, and <code>registry</code> gives sites that take code from strangers one clear verdict. <a href="guide/#allow-a-finding-with-a-reason">How to</a></p></div>
+          </li>
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.13.1">v0.13.1</a> <time datetime="2026-12-27">27 December 2026</time></p>
+            <div><h3>No contract can keep it busy.</h3><p>One short line could keep a scan going for nine seconds, and <code>cheat</code> for two minutes. Now there is a limit, and two rules say less where they said too much. <a href="play/">The game</a> has mice, crates, bells and a speedrun. And there is a <a href="https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt">bug hunt</a> that anyone can join.</p></div>
+          </li>
           <li>
             <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.13.0">v0.13.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Is it proved, and is it what you meant?</h3><p><code>verify</code> has Rattle check a project's proofs, makes sure that none was skipped, and says what each one is worth. A new rule compares a contract with its function's name, and finds a proved <code>max</code> that always returns 255. <code>cheat --rattle</code> has Rattle itself prove the wrong code that a contract lets through. We also attacked our own rules, and <a href="threats/">say what still gets through</a>.</p></div>
@@ -323,7 +331,7 @@ rattle-guard scan .</code></pre>
           <article>
             <h3>AI coding agents</h3>
             <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace Krshs90/rattle-guard</code></pre>
-            <p>Gives Claude Code the checks as tools, and stops it when an edit makes a contract promise less. Other agents use rattle-guard mcp. <a href="guide/#for-coding-agents">How to</a></p>
+            <p>Gives Claude Code the checks as tools, and stops it when an edit makes a contract promise less. Codex and Gemini run the same hook, and other agents use rattle-guard mcp. <a href="guide/#for-coding-agents">How to</a></p>
           </article>
         </div>
 
@@ -584,7 +592,7 @@ rattle-guard scan .</code></pre>
         </div>
 
         <p class="section-lead">
-          All 54 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
+          All 63 rules, mapped to <code>anthropics/rattle</code>'s <code>THREAT_MODEL.md</code>.
         </p>
         <div id="rules-mount" class="rules-grid"></div>
       </div>
@@ -606,8 +614,8 @@ rattle-guard scan .</code></pre>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.13.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
-      <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
+      <span><strong>rattle-guard v0.14.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="attacks/">Attacks</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>
 

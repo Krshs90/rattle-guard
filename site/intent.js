@@ -1,9 +1,10 @@
 // Compares a contract with what a reader takes a function to do: by its name, and
 // by the examples and promises in its comment. The same code as `src/intent.rs`;
 // `scripts/check_parity.mjs` compares the two.
+import { alwaysFits } from "./always.js";
 import { withMacros } from "./macros.js";
 import { cleanRt, findWord, isIdentChar, lineIndex, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
-import { NOTHING, U128, bool, list, minus1, num, plus1, some } from "./eval.js";
+import { NOTHING, U128, bool, list, minus1, num, plus1, sizeOf, some } from "./eval.js";
 import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, isKnown, isPlainType, readContract, show } from "./passes.js";
 
 // The endings of a name that only say for which type it is.
@@ -243,11 +244,16 @@ function settling(contract, claims, most) {
   return [all, isAll];
 }
 
+// The most work for one contract, going by the size of its claims.
+const MOST_WORK = 100_000_000;
+
 // Why no caller can meet what a contract asks for, if so.
 function unmeetable(contract) {
   if (!contract.requires.length || inputsOf(contract, constantsOf(contract)).length) return null;
   const [all, isAll] = settling(contract, contract.requires, 70_000) ?? [];
-  if (!all || all.some((row) => accepts(contract, row))) return null;
+  // A claim about many numbers takes seconds for each input of two bytes.
+  if (!all || all.length * contract.requires.reduce((n, e) => n + sizeOf(e), 0) > MOST_WORK / 10) return null;
+  if (all.some((row) => accepts(contract, row))) return null;
   return isAll ? "No argument meets every `requires` of" : "No value that we tried meets every `requires` of";
 }
 
@@ -259,6 +265,8 @@ function empties(contract) {
   if (!isSettled && !(isSmall(result) && contract.params.length === 1)) return null;
   const [inputs, isAll] = settling(contract, [...contract.requires, ...contract.ensures], 2_000) ?? [];
   if (!inputs || (!isSettled && !isAll)) return null;
+  // A claim about many numbers takes too long for that.
+  if (!isSettled && inputs.length * 256 * contract.ensures.reduce((n, e) => n + sizeOf(e), 0) > MOST_WORK) return null;
   const constants = constantsOf(contract);
   let shown = null;
   for (const input of inputs.filter((i) => accepts(contract, i))) {
@@ -356,6 +364,10 @@ export function checkIntent(raw, specs, findings) {
     const strong = contract ? againstName(contract) ?? againstExample(contract, doc) : againstSort(decl);
     const minor = strong ? null : againstPromise(decl, doc, isTotal || decl.isTotal);
     if (strong ?? minor) found.push(["RG055", line, strong ?? minor, !strong]);
+    else {
+      const answer = isSaid ? null : alwaysFits(decl);
+      if (answer) found.push(["RG057", line, `Function \`${decl.name}\` can always answer ${answer === "Err" ? "with an " : ""}\`${answer}\`, whatever it is given, and meet this contract.`, false]);
+    }
   }
   return { found, promised, decided };
 }

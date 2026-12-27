@@ -8,6 +8,7 @@ use std::fmt::Write;
 use std::io;
 use std::path::Path;
 
+use crate::always;
 use crate::eval::{eval, parse, show, Expr, Op, Value};
 use crate::lexer::{clean_rt, find_clauses, is_ident_char, parse_fns, FnDecl, LineIndex};
 use crate::output::json::escape_json;
@@ -766,6 +767,7 @@ fn is_slip(a: &str, b: &str) -> bool {
 pub fn fixes(file: &str, raw: &str, specs: &Specs) -> Vec<Fix> {
     let clean = clean_rt(raw);
     let chars: Vec<char> = clean.chars().collect();
+    let raw_chars: Vec<char> = raw.chars().collect();
     let lines = LineIndex::new(&chars);
     let decls = parse_fns(&chars);
     let mut out = Vec::new();
@@ -790,6 +792,23 @@ pub fn fixes(file: &str, raw: &str, specs: &Specs) -> Vec<Fix> {
                 edit,
             });
         }
+    }
+    for decl in decls.iter().filter(|d| d.is_pub) {
+        let Some(clause) = always::both_ways(decl) else {
+            continue;
+        };
+        let edit = place(&chars, decl, &clause);
+        // A comment in there would be gone.
+        if !raw_chars[edit.start..edit.end].eq(&chars[edit.start..edit.end]) {
+            continue;
+        }
+        let shown = clause.split_whitespace().collect::<Vec<_>>().join(" ");
+        out.push(Fix {
+            rules: &["RG057"],
+            lines: (lines.locate(decl.offset).0, lines.locate(decl.header_end).0),
+            title: format!("Say it both ways: `{shown}`"),
+            edit,
+        });
     }
     for clause in find_clauses(&chars) {
         let Some((wrong, missing)) = wrong_constructor(&clause.body) else {

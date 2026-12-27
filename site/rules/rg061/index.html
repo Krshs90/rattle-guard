@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG061: Clause That Reads Otherwise in Rattle</title>
+  <meta name="description" content="Flags a clause that means something else than a reader of the code would take it for." />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg061/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG061: Clause That Reads Otherwise in Rattle" />
+  <meta property="og:description" content="Flags a clause that means something else than a reader of the code would take it for." />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg061/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG061 <span class="rule-sev is-warn">medium</span></p>
+      <h1>Clause That Reads Otherwise</h1>
+      <div class="rule-body">
+        <p>Flags a clause that means something else than a reader of the code would take it for.</p>
+        <p>| What it finds | Severity |
+|---|---|
+| <code>type u32 = u8;</code>, so that each <code>u32</code> after it is a byte | high |
+| <code>types.LIMIT</code> for the constant of the crate's root, in a module that has a <code>LIMIT</code> of its own | medium |
+| A constant that is another in a test build, so that a test proves another contract | medium |
+| <code>^</code>, which is a power in a contract and an exclusive or in code | medium |
+| <code>0 ≤ have - cost</code>, which always holds, since numbers in a contract stop at 0 | medium |
+| <code>result ≡ true ↔ ..</code>, where the rest always holds | medium |
+| An <code>impl</code> with the trait's parameters in another order | medium |
+| <code>a - b</code> or <code>a / b</code>, with no word on <code>a &lt; b</code> or <code>b = 0</code>. Both are 0 there | low |
+| <code>(it : types.Tally) ×</code>, which a value can meet that no program could make | low |
+| An <code>impl</code> that leaves out a <code>#[total]</code> of its trait | low |</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>pub fn left(balance: u8, amount: u8) -&gt; u8
+    ensures { result ≡ balance - amount }
+{ if amount &gt; balance { 0 } else { balance - amount } }   // proved, and nobody hears of the overdraft</code></pre>
+        <p><strong>Good:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>pub fn left(balance: u8, amount: u8) -&gt; Option&lt;u8&gt;
+    ensures { elim result [ Some it ↦ it + amount ≡ balance | None ↦ balance &lt; amount ] }</code></pre>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG061</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg060/"><span>Before</span>RG060 Model That Hides the Value</a><a href="../rg062/"><span>Next</span>RG062 Dependency That Can Change</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

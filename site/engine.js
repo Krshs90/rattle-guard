@@ -1,11 +1,14 @@
+import { applyAllows, readAllows } from "./allow.js";
 import { checkC } from "./cdecl.js";
+import { build } from "./chain.js";
 import { checkIntent } from "./intent.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
+import { tricks } from "./tricks.js";
 import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 
-export const TOOL_VERSION = "0.13.0";
+export const TOOL_VERSION = "0.14.0";
 
 export const RULES = [
   {
@@ -440,6 +443,78 @@ export const RULES = [
     summary: "A foreign function takes or gives something else here than in the project's own C files: another number of values, another size, or a number in place of a pointer. The two link without a word, and the proof assumes what Rattle was told.",
     remediation: "Make the two the same. For a slice, C has to take a pointer and a `size_t`. `int` is `i32`, and `long` is `i64`.",
   },
+  {
+    id: "RG057",
+    title: "One Answer Always Fits",
+    severity: "low",
+    category: "Spec Soundness",
+    summary: "One fixed answer, such as `false`, `None` or `0`, meets this contract for every input. Often it says what holds if the answer is `true`, and never when it has to be. Code that does nothing has this proof too.",
+    remediation: "Say when the answer has to be the other one, with `↔` in place of `→`, or with a second clause. If only one side matters, as for a check that may refuse too much, say so in a comment and allow it.",
+  },
+  {
+    id: "RG058",
+    title: "Type That No Value Has",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "Nothing can meet the invariant of this type, the law of this trait or the ghost that this function asks for. So nobody can call the code that takes it, and Rattle proves whatever that code promises.",
+    remediation: "Fix the invariant, and add a function that makes such a value, so that Rattle has to prove that there is one.",
+  },
+  {
+    id: "RG059",
+    title: "Code That Never Answers",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "This function loops forever, always calls itself or always panics. A contract is about the answers that a function gives, so one that gives none meets every contract.",
+    remediation: "Finish the code, and mark it `#[total]`, so that Rattle has to prove that it ends.",
+  },
+  {
+    id: "RG060",
+    title: "Model That Hides the Value",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "A model is what contracts see of a type. This one shows the same for every value, so all of them count as equal.",
+    remediation: "Have the model show what contracts should speak of, as in `ghost Bag = { λ n. n }`.",
+  },
+  {
+    id: "RG061",
+    title: "Clause That Reads Otherwise",
+    severity: "medium",
+    category: "Spec Soundness",
+    summary: "This clause has a name or a sign that means something else in a contract than it does in the code beside it, or a part that is about nothing here.",
+    remediation: "Write what the message says, or name the thing that you mean in full.",
+  },
+  {
+    id: "RG062",
+    title: "Dependency That Can Change",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "A Bazel module or archive has no fixed commit or checksum, or comes from another registry. Whoever controls it can change how proofs are checked, with no edit to this project.",
+    remediation: "Give a `commit` to `git_override`, and `integrity` to an archive.",
+  },
+  {
+    id: "RG063",
+    title: "Source That the Build Writes",
+    severity: "medium",
+    category: "Build Verification",
+    summary: "The build makes a source file, a spec or a proof as it runs. It can be proved, and nobody has read it: it is in no commit, and a scan can't see it.",
+    remediation: "Put the file into the project, and have a test compare it with what the generator makes.",
+  },
+  {
+    id: "RG064",
+    title: "Workflow Open to Strangers",
+    severity: "high",
+    category: "Build Verification",
+    summary: "A workflow runs code or text from people outside of the project, with the project's own rights. They could change what checks the proofs, or take its secrets.",
+    remediation: "Use `pull_request`, give the workflow no more rights than it needs, and pass text through `env:`.",
+  },
+  {
+    id: "RG065",
+    title: "Secret Compared the Quick Way",
+    severity: "low",
+    category: "Unsafe Surface",
+    summary: "This compares a secret with `==`, which stops at the first byte that differs. Rattle claims nothing about time, so a proof can't tell that somebody could guess the secret one byte after another.",
+    remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
@@ -495,6 +570,9 @@ export function trim(s) {
 const isDigit = (ch) => ch !== undefined && ch >= "0" && ch <= "9";
 
 export function findWord(haystack, word) {
+  // As the name of a parameter that is still being typed. It is found
+  // everywhere, so the search below would never move on.
+  if (!word) return -1;
   let offset = 0;
   while (offset <= haystack.length) {
     const pos = haystack.indexOf(word, offset);
@@ -913,7 +991,16 @@ function parseFn(chars, at) {
   };
 }
 
+// Names that the file takes from the project's specs are in full, as in `specs.IsSafe`.
 export function parseFns(chars) {
+  const out = parseFnsAsWritten(chars);
+  const known = adopted(chars);
+  if (known.size) for (const decl of out) for (const clause of decl.clauses) clause.body = inFull(clause.body, known);
+  return out;
+}
+
+// The same with each clause as it stands in the file, for showing it to a person.
+export function parseFnsAsWritten(chars) {
   const out = [];
   let i = 0;
   while (i < chars.length) {
@@ -926,6 +1013,63 @@ export function parseFns(chars) {
       i = Math.max(decl.headerEnd, i + 2);
       out.push(decl);
     } else i += 2;
+  }
+  return out;
+}
+
+// The crates of Rattle's own library, whose specs aren't those of the project.
+const LIBRARY = ["core", "alloc", "std", "os", "access", "heap", "global"];
+const MAX_IMPORTS = 10_000;
+
+// What `ghost { from Rattle.pay.specs use IsSafe }` takes from the project's specs: each
+// name here, and the name that a contract has for it without that line.
+function adopted(chars) {
+  const out = new Map();
+  for (let i = 0; i < chars.length; i += 1) {
+    if (chars[i] !== "g" || chars.slice(i, i + 5).join("") !== "ghost" || (i > 0 && isIdentChar(chars[i - 1]))) continue;
+    let open = i + 5;
+    while (open < chars.length && isSpace(chars[open])) open += 1;
+    if (chars[open] !== "{") continue;
+    const size = chars.slice(open, open + MAX_IMPORTS).indexOf("}");
+    if (size === -1) continue;
+    const words = wordsOf(chars.slice(open + 1, open + size).join("").replace(/[,;]/g, " "));
+    let home = null;
+    for (let n = 0; n < words.length; n += 1) {
+      if (words[n] === "from") {
+        const [root, crate, specs, ...rest] = (words[n + 1] ?? "").split(".");
+        const isOurs = root === "Rattle" && crate !== undefined && !LIBRARY.includes(crate) && specs === "specs";
+        home = isOurs ? `specs.${rest.length ? `${rest.join(".")}.` : ""}` : null;
+        n += 1;
+        continue;
+      }
+      if (home === null || words[n] === "use" || words[n] === "pub") continue;
+      const old = words[n];
+      let name = old;
+      if (words[n + 1] === "as") {
+        name = words[n + 2] ?? old;
+        n += 2;
+      }
+      if (Array.from(name + old).every(isIdentChar)) out.set(name, home + old);
+    }
+  }
+  return out;
+}
+
+// A clause with those names in full. A name after a `.` or beside a `-` is another.
+function inFull(body, known) {
+  let out = "";
+  let word = "";
+  let before = " ";
+  for (const c of [...body, null]) {
+    if (c !== null && isIdentChar(c)) {
+      word += c;
+      continue;
+    }
+    const isWhole = before !== "." && before !== "-" && c !== "-";
+    out += (isWhole && known.get(word)) || word;
+    word = "";
+    if (c !== null) out += c;
+    before = c;
   }
   return out;
 }
@@ -953,13 +1097,13 @@ export function splitLines(s) {
   return lines;
 }
 
-const wordsOf = (s) => normalizeWs(s).split(" ").filter(Boolean);
+export const wordsOf = (s) => normalizeWs(s).split(" ").filter(Boolean);
 
 export function normalizeWs(s) {
   return s.replace(SPACES, " ").replace(/^ | $/g, "");
 }
 
-function unsignedTypeMax(ty) {
+export function unsignedTypeMax(ty) {
   const t = trim(ty);
   if (t === "u8") return { max: 255n };
   if (t === "u16") return { max: 65535n };
@@ -1459,10 +1603,10 @@ function isClosureClause(chars, offset) {
 // nothing in hand that it could change. `main` still does IO.
 const CHANGES = ["&mut", "&pin", "*mut", "*const", "Cell", "Lock", "Mutex", "Atomic", "dyn", "Fn", "File"];
 const hasNoEffect = (decl) =>
-  (!decl.returnType || decl.returnType === "()") && decl.name !== "main" && !decl.prefix.includes("unconfined") &&
+  (decl.returnType === null || decl.returnType === "()") && decl.name !== "main" && !decl.prefix.includes("unconfined") &&
   findWord(decl.prefix, "unsafe") === -1 && !decl.clauses.some((c) => c.io) && !CHANGES.some((word) => decl.params.includes(word));
 
-function evalTruth(body, unsignedSet = new Set()) {
+export function evalTruth(body, unsignedSet = new Set()) {
   const norm = normalizeWs(body);
   if (norm === "true" || norm === "⊤" || norm === "() ≡ ()" || norm === "() == ()" || norm === "()") return "true";
   if (norm === "false" || norm === "⊥" || norm === "0 ≡ 1" || norm === "0 == 1") return "false";
@@ -2082,7 +2226,7 @@ function otherRules(line) {
   return name ? `\`${name}\` is an \`asm fn\`, so what runs is its machine code, and only the contract ties that to the body.` : null;
 }
 
-function firstName(text) {
+export function firstName(text) {
   let out = "";
   for (const ch of text.trimStart()) {
     if (!isIdentChar(ch)) break;
@@ -2091,7 +2235,7 @@ function firstName(text) {
   return out;
 }
 
-function closingBrace(chars, open) {
+export function closingBrace(chars, open) {
   for (let i = open, depth = 0; i < chars.length; i += 1) {
     if (chars[i] === "{") depth += 1;
     else if (chars[i] === "}" && (depth -= 1) === 0) return i;
@@ -2100,7 +2244,7 @@ function closingBrace(chars, open) {
 }
 
 // Where the keyword starts a line, after its `pub`, as offsets in characters.
-function lineStarts(chars, word) {
+export function lineStarts(chars, word) {
   const out = [];
   let from = 0;
   for (const text of chars.join("").split("\n")) {
@@ -2309,10 +2453,13 @@ function specBlocks(lines) {
 export function trivialDefinitions(lines) {
   const defs = new Map();
   lines.forEach((line, i) => {
-    const eq = line.indexOf(" =");
+    const eq = line.includes(" = ") ? line.indexOf(" = ") : line.endsWith(" =") ? line.length - 2 : -1;
     if (eq === -1 || isSpace(line[0])) return;
     const lhs = line.slice(0, eq);
-    const name = wordsOf(lhs)[0];
+    // `a =< b = ..` defines an operator.
+    const words = wordsOf(lhs);
+    const isSign = words.length === 3 && !Array.from(words[1]).some((c) => isIdentChar(c) || "([{⦃_".includes(c));
+    const name = isSign ? `◌${words[1]}◌` : words[0];
     if (!name || lhs.includes(" : ")) return;
     let value = line.slice(eq + 2).trim();
     for (let k = i + 1; k < lines.length && (isSpace(lines[k][0]) || lines[k].trim() === ""); k += 1) {
@@ -2427,7 +2574,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
   rawLines.forEach((text, i) => {
     const trimmed = trim(text);
     if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/su.test(trimmed)) {
-      push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a specification was disabled.");
+      push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a formal specification was disabled.");
     }
     if (trimmed.includes("rattle-guard:ignore") || trimmed.includes("allow(unverified)")) {
       push("RG012", i + 1, 1, "Explicit audit suppression directive detected.");
@@ -2451,7 +2598,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const { keyword, body } = clause;
     const from = findings.length;
     if (keyword === "ensures" && truth === "true") {
-      push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about behavior.`);
+      push("RG001", line, column, `Vacuous postcondition \`ensures { ${body} }\` guarantees nothing about function behavior.`);
     } else if (keyword === "ensures" && !clause.io && specs && alwaysTrue(specs, body)) {
       push("RG001", line, column, `Postcondition \`ensures { ${body} }\` is always true, since \`${alwaysTrue(specs, body)}\` is \`⊤\` whatever it is given.`);
     } else if (keyword === "requires" && truth === "false" && !neverReturns) {
@@ -2497,7 +2644,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const unsafeCol = findWord(line, "unsafe");
     if (unsafeCol !== -1) {
       metrics.unsafeCount += 1;
-      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual justification against memory invariants.");
+      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual verification against memory model invariants.");
     }
     const extCol = findWord(line, "extern");
     if (extCol !== -1) {
@@ -2549,6 +2696,13 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     if (unchecked === "off") push("RG037", i + 1, 1, "This `cfg` is never true, so nothing checks or proves the item under it.");
     if (unchecked === "elsewhere") push("RG037", i + 1, 1, "This module is a file outside of the folder of this scan, which doesn't read it.");
   });
+
+  for (const t of tricks(chars, decls, fileIsTotal)) {
+    const [line, column] = locate(t.at);
+    if (t.rule === "RG001" && findings.some((f) => f.ruleId === "RG001" && f.file === file && f.line === line)) continue;
+    push(t.rule, line, column, t.message);
+    if (t.severity) findings.at(-1).severity = t.severity;
+  }
 
   const foreign = foreignBlocks(chars, raw);
   for (const decl of decls) {
@@ -2603,7 +2757,14 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     // This says that it does none.
     const isSilent = decl.clauses.some((c) => c.io && c.keyword === "ensures" && normalizeWs(c.body) === "io.new ≡ io.old");
     if ((decl.isUnconfined || decl.clauses.some((c) => c.io)) && !isSilent && !decl.has("always") && decl.returnType !== "!") {
-      push("RG026", line, column, `Public function \`${decl.name}\` may do IO and has no \`always io\` or limit, so its contract allows any IO.`);
+      // A claim about `io.new` covers every call that it made, but only once it has returned.
+      const isLimitedAfter = decl.clauses.some((c) => c.io && c.keyword === "ensures" && c.body.includes("io.new") && clauseTruth(c.body, decl) !== "true");
+      push("RG026", line, column, isLimitedAfter && decl.isUnconfined
+        ? `Public function \`${decl.name}\` limits its IO only in \`ensures io\`, which counts once it has returned. It is \`#[unconfined]\`, so until then it may do any IO, and exit.`
+        : isLimitedAfter
+        ? `Public function \`${decl.name}\` limits its IO only in \`ensures io\`, which counts once it has returned. With no \`always io\`, nothing limits a call that never returns.`
+        : `Public function \`${decl.name}\` may do IO and has no \`always io\` or limit, so its contract allows any IO.`);
+      if (isLimitedAfter && !decl.isUnconfined) lower(findings);
     }
     if (decl.returnType === "!") continue;
     const ensures = decl.clauses.filter((c) => c.keyword === "ensures");
@@ -2631,7 +2792,11 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const isPlain = !solid.some((c) => chars[c.offset + "ensures".length] === "*");
     if (decl.returnType !== "()" && isPlain && !decl.hasMutParam && !solid.some((c) => findWord(c.body, "result") !== -1 || trim(c.body).startsWith("|"))) {
       const [l, c] = locate(solid[0].offset);
-      push("RG014", l, c, `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` never references \`result\`.`);
+      const isAllIo = solid.every((clause) => clause.io);
+      push("RG014", l, c, isAllIo
+        ? `The contract of \`${decl.name}\` is about its IO only, so nothing says what the \`${decl.returnType}\` that it returns means.`
+        : `Public function \`${decl.name}\` returns \`${decl.returnType}\`, but its \`ensures\` contract never references \`result\`.`);
+      if (isAllIo) lower(findings);
     }
     const ret = unsignedTypeMax(decl.returnType);
     if (decl.returnType !== "()" && decl.returnType !== "bool" && !ret && isPlain && ignoresInput(decl, solid)) {
@@ -2826,6 +2991,10 @@ function analyzeBazel(file, raw, metrics, findings) {
   const resolve = bazelNames(code);
   const lineOf = linesOf(code);
   if (file.endsWith(".bazelrc")) checkOptions(file, raw, TOOLS, setupFinding(findings, file, rawLines));
+  else for (const [rule, line, level, message] of build(raw, TOOLS)) {
+    pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
+    if (level) findings.at(-1).severity = level;
+  }
   const push = (rule, line, message) =>
     pushFinding(findings, rule, file, line, 1, rawLines[line - 1] ?? "", message);
 
@@ -2872,7 +3041,14 @@ function analyzeBazel(file, raw, metrics, findings) {
   }
 
   for (const [at, value] of bazelSettings(code, "unproved")) {
-    if (!isNonemptyList(resolve(value))) continue;
+    const given = resolve(value);
+    // `unproved = LIST`, where another file has the list.
+    if (given !== "" && given !== "None" && Array.from(given).every(isIdentChar) && !file.endsWith(".bzl")) {
+      push("RG019", lineOf(at), `What isn't proved here is up to \`${given}\`, which another file has.`);
+      findings.at(-1).severity = "low";
+      continue;
+    }
+    if (!isNonemptyList(given)) continue;
     if (isForTests(lineOf(at))) {
       push("RG012", lineOf(at), "Test target leaves some modules unproved (`unproved = [...]`).");
     } else {
@@ -2952,6 +3128,8 @@ function analyzeVerdictAxioms(file, raw, metrics, findings) {
 // A project's own C files are read only for how they declare what its Rattle code calls.
 export const isC = (path) => path.endsWith(".h") || path.endsWith(".c");
 
+const IGNORED = ".bazelignore";
+
 export function isScannablePath(path) {
   const norm = path.replace(/\\/g, "/");
   const name = norm.split("/").pop() || "";
@@ -2967,6 +3145,7 @@ export function isScannablePath(path) {
     name.endsWith(".bazelrc") ||
     name.endsWith(".verdict.axioms") ||
     isC(name) ||
+    norm === IGNORED ||
     setupKind(norm) !== ""
   );
 }
@@ -3115,7 +3294,26 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
     pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
   }
 
-  findings = findings.filter((f) => !settings.disableRules.includes(f.ruleId));
+  // Folders with Rattle code that every build skips.
+  const ignored = filesMap[IGNORED];
+  if (ignored !== undefined) {
+    const code = rattle.map(([path]) => path).filter((path) => path.endsWith(".rt"));
+    splitLines(ignored).forEach((text, i) => {
+      const folder = trim(text).replace(/\/+$/, "");
+      if (!folder || folder.startsWith("#")) return;
+      const count = code.filter((path) => path.startsWith(`${folder.replace(/^(\.\/)+/, "")}/`)).length;
+      if (count) {
+        pushFinding(findings, "RG035", IGNORED, i + 1, 1, text, `Bazel skips \`${folder}\` without a word, and with it ${count} Rattle file(s). Something else has to check their proofs.`);
+        findings.at(-1).severity = "low";
+      }
+    });
+  }
+
+  const isOff = (rule) => settings.disableRules.includes(rule);
+  for (const [path, text] of rattle.filter(([path]) => isScannablePath(path))) {
+    for (const [line, message] of applyAllows(path, readAllows(path, text), findings, isOff)) pushFinding(findings, "RG012", path, line, 1, "", message);
+  }
+  findings = findings.filter((f) => !isOff(f.ruleId));
 
   // What wasn't read comes before anything that was.
   const isUnread = (f) => f.ruleId === UNREAD && f.severity !== "info";
@@ -3253,7 +3451,8 @@ export function toSarif(report) {
           results: report.findings.map((f) => ({
             ruleId: f.ruleId,
             level: levelFor(f.severity),
-            message: { text: f.message },
+            message: { text: f.allowed ? `${f.message} Allowed by a comment in the code: ${f.allowed}` : f.message },
+            ...(f.allowed && { suppressions: [{ kind: "inSource", justification: f.allowed }] }),
             locations: [
               {
                 physicalLocation: {

@@ -36,7 +36,7 @@ pub fn dated_badge_url(report: &AuditReport) -> String {
 }
 
 /// The date that is this many days after 1970-01-01.
-fn day_of(days: u64) -> String {
+pub fn day_of(days: u64) -> String {
     // Counted in eras of 400 years, from a March, so that leap days come last.
     let days = days + 719_468;
     let era = days / 146_097;

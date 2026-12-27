@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use crate::allow;
 use crate::baseline::{fingerprint, Baseline};
 use crate::bazel;
 use crate::cdecl;
+use crate::chain;
 use crate::changes;
 use crate::ci;
 use crate::expr::{claims, eval_truth, is_redundant_unsigned_bound, split_conjuncts, Truth};
@@ -35,6 +37,7 @@ use crate::stack;
 use crate::supply;
 use crate::tested;
 use crate::traps;
+use crate::tricks;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -62,6 +65,8 @@ pub struct ScanOptions {
     pub own_rules: Vec<OwnRule>,
     /// The contracts that someone approved, if the project keeps a list.
     pub reviewed: Option<Reviewed>,
+    /// Code that somebody else sent. What it says of itself has no say, and no folder is left out.
+    pub is_from_stranger: bool,
 }
 
 impl ScanOptions {
@@ -84,7 +89,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     let mut found = Found::default();
     let base_dir = if target.is_dir() {
-        collect_files(target, 0, &mut found)?;
+        collect_files(target, 0, opts.is_from_stranger, &mut found)?;
         target.to_path_buf()
     } else {
         let meta = fs::symlink_metadata(target)?;
@@ -148,6 +153,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         };
         let mut metrics = CrateMetrics::default();
         let mut findings = Vec::new();
+        let allows = if opts.is_from_stranger {
+            Vec::new()
+        } else {
+            allow::read(rel, content)
+        };
         let specs = specs_of(&context.specs, rel);
         analyze(kind, rel, content, specs, &mut metrics, &mut findings);
         findings.extend(own::check(
@@ -175,8 +185,14 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 None => (String::new(), true),
             },
         };
+        let more = if merge_base.is_some() {
+            allow::added(&allow::read(rel, &old), &allows)
+        } else {
+            Vec::new()
+        };
+        let allows = (allows, more);
         if is_new_file && (merge_base.is_none() || kind != SourceKind::Rt) {
-            return Ok((metrics, findings, Strays::default()));
+            return Ok((metrics, findings, Strays::default(), allows));
         }
         let mut strays = Strays::default();
         if opts.new_only && !is_new_file {
@@ -239,11 +255,13 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             SourceKind::VerdictAxioms => {}
         }
         strays.renamed = renamed;
-        Ok((metrics, findings, strays))
+        Ok((metrics, findings, strays, allows))
     });
     let mut strays = Vec::new();
+    let mut allows = Vec::new();
     for (one, (_, rel, _)) in each.into_iter().zip(&wanted) {
-        let (more, mut new, stray) = one?;
+        let (more, mut new, stray, accepted) = one?;
+        allows.push((rel.as_str(), accepted));
         metrics.add(&more);
         findings.append(&mut new);
         strays.push((rel.as_str(), stray));
@@ -283,12 +301,35 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .collect();
         left_out::check_gone(&builds, &read, &mut findings);
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
+        // One target that no build sees any more needs one finding.
+        let hidden: Vec<(String, usize, String)> = findings
+            .iter()
+            .filter(|f| f.rule_id == "RG050")
+            .filter_map(|f| {
+                Some((
+                    f.file.clone(),
+                    f.line,
+                    f.message.split('`').nth(1)?.to_string(),
+                ))
+            })
+            .collect();
+        findings.retain(|f| {
+            f.rule_id != "RG035"
+                || !hidden.iter().any(|(file, line, name)| {
+                    *file == f.file
+                        && (*line == f.line || f.message.starts_with(&format!("`{name}` ")))
+                })
+        });
     }
     let changed: Vec<(String, usize)> = findings
         .iter()
         .filter(|f| f.rule_id == "RG052")
         .map(|f| (f.file.clone(), f.line))
         .collect();
+    if merge_base.is_none() && target.is_dir() {
+        let read: Vec<&str> = context.files.keys().map(String::as_str).collect();
+        left_out::hidden(target, &read, &mut findings);
+    }
     let rattle = context
         .files
         .iter()
@@ -347,9 +388,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     let scanned = fs::canonicalize(&base_dir)?;
     for (path, why) in &found.skipped {
         // A folder of tools or settings isn't read when it's no link either.
-        if path
-            .file_name()
-            .is_some_and(|n| SKIP_DIRS.iter().any(|d| n == *d))
+        let is_all = opts.is_from_stranger;
+        if !is_all
+            && path
+                .file_name()
+                .is_some_and(|n| SKIP_DIRS.iter().any(|d| n == *d))
         {
             continue;
         }
@@ -386,6 +429,23 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         }
     }
 
+    let is_off = |rule: &str| {
+        opts.disable_rules
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(rule))
+    };
+    for (rel, (all, _)) in &allows {
+        let is_whole = merge_base.is_none();
+        for (line, message) in allow::apply(rel, all, &mut findings, is_off, is_whole) {
+            push_finding(&mut findings, "RG012", rel, line, 1, "", message);
+        }
+    }
+    let accepted = findings.iter().filter(|f| f.allowed.is_some()).count();
+    if accepted > 0 {
+        notes.push(format!(
+            "{accepted} finding(s) are allowed by a comment that says why. They stop no build, and count in the score as before."
+        ));
+    }
     if ignored > 0 {
         notes.push(format!(
             "The settings leave out {ignored} file(s): {}.",
@@ -394,12 +454,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if !opts.disable_rules.is_empty() {
         let before = findings.len();
-        findings.retain(|f| {
-            !opts
-                .disable_rules
-                .iter()
-                .any(|d| d.eq_ignore_ascii_case(f.rule_id))
-        });
+        findings.retain(|f| !is_off(f.rule_id));
         notes.push(format!(
             "The settings turn off {}, which hid {} finding(s).",
             opts.disable_rules.join(", "),
@@ -418,6 +473,26 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let Some(ref base_ref) = merge_base {
         // A change can't quietly turn the audit down for itself.
+        for (rel, (_, more)) in &allows {
+            for a in more {
+                push_finding(
+                    &mut findings,
+                    "RG029",
+                    rel,
+                    a.line,
+                    1,
+                    "",
+                    format!(
+                        "This change accepts {} here, for this reason: {}. Check that a person agrees.",
+                        a.rules.join(", "),
+                        a.reason.trim_end_matches('.')
+                    ),
+                );
+                if let Some(f) = findings.last_mut() {
+                    f.severity = Severity::Medium;
+                }
+            }
+        }
         for settings in ["rattle-guard.toml", signoff::FILE] {
             if !is_wanted(settings) || !base_dir.join(settings).is_file() {
                 continue;
@@ -479,7 +554,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         metrics,
         findings,
         notes,
-        repo_prefix: git::prefix(&base_dir),
+        repo_prefix: if opts.is_from_stranger {
+            String::new()
+        } else {
+            git::prefix(&base_dir)
+        },
     })
 }
 
@@ -680,7 +759,7 @@ pub fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync)
 pub fn source_files(target: &Path, opts: &ScanOptions) -> io::Result<Vec<(PathBuf, String)>> {
     let mut found = Found::default();
     if target.is_dir() {
-        collect_files(target, 0, &mut found)?;
+        collect_files(target, 0, opts.is_from_stranger, &mut found)?;
     } else {
         found.files.push(target.to_path_buf());
     }
@@ -997,7 +1076,7 @@ fn is_output_dir(path: &Path, name: &str) -> bool {
     SKIP_DIRS.contains(&name) || (name == "target" && path.join("CACHEDIR.TAG").is_file())
 }
 
-fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
+fn collect_files(dir: &Path, depth: usize, is_all: bool, out: &mut Found) -> io::Result<()> {
     if depth > MAX_DEPTH {
         out.skip(dir, "it's nested too deeply");
         return Ok(());
@@ -1012,7 +1091,7 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
         if file_type.is_symlink() {
             // Bazel's own `bazel-bin` and the like are links too.
             let is_source = match fs::metadata(&path) {
-                Ok(meta) if meta.is_dir() => !name.starts_with("bazel-"),
+                Ok(meta) if meta.is_dir() => is_all || !name.starts_with("bazel-"),
                 Ok(_) => SourceKind::of(&path).is_some(),
                 Err(_) => false,
             };
@@ -1020,8 +1099,8 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Found) -> io::Result<()> {
                 out.skip(&path, "it's a symbolic link");
             }
         } else if file_type.is_dir() {
-            if !is_output_dir(&path, &name) {
-                collect_files(&path, depth + 1, out)?;
+            if is_all || !is_output_dir(&path, &name) {
+                collect_files(&path, depth + 1, is_all, out)?;
             }
         } else if file_type.is_file() && SourceKind::of(&path).is_some() {
             if entry.metadata()?.len() > MAX_FILE_BYTES {
@@ -1145,6 +1224,7 @@ pub fn push_finding(
         remediation: def.remediation,
         count: 1,
         proved: None,
+        allowed: None,
     });
 }
 
@@ -2597,6 +2677,26 @@ fn analyze_rt(
         }
     }
 
+    for t in tricks::check(&chars, &decls, all_total) {
+        let (line, column) = lines.locate(t.at);
+        let is_known = |f: &Finding| f.rule_id == "RG001" && f.file == file && f.line == line;
+        if t.rule == "RG001" && findings.iter().any(is_known) {
+            continue;
+        }
+        push_finding(
+            findings,
+            t.rule,
+            file,
+            line,
+            column,
+            raw_line(line),
+            t.message,
+        );
+        if let (Some(severity), Some(last)) = (t.severity, findings.last_mut()) {
+            last.severity = severity;
+        }
+    }
+
     let foreign = foreign_blocks(&chars, raw);
     for decl in &decls {
         let (line, column) = lines.locate(decl.offset);
@@ -2707,6 +2807,13 @@ fn analyze_rt(
             c.io && c.keyword == "ensures" && words == ["io.new", "≡", "io.old"]
         });
         if free_io && !is_silent && !decl.has("always") && !decl.never_returns() {
+            // A claim about `io.new` covers every call that it made, but only once it has returned.
+            let is_limited_after = decl.clauses.iter().any(|c| {
+                c.io && c.keyword == "ensures"
+                    && c.body.contains("io.new")
+                    && clause_truth(&c.body, &unsigned_vars(decl)) != Truth::AlwaysTrue
+            });
+            let is_unconfined = decl.prefix.contains("#[unconfined]");
             push_finding(
                 findings,
                 "RG026",
@@ -2714,8 +2821,17 @@ fn analyze_rt(
                 line,
                 column,
                 raw_line(line),
-                format!("Public function `{name}` may do IO and has no `always io` or limit, so its contract allows any IO."),
+                if is_limited_after && is_unconfined {
+                    format!("Public function `{name}` limits its IO only in `ensures io`, which counts once it has returned. It is `#[unconfined]`, so until then it may do any IO, and exit.")
+                } else if is_limited_after {
+                    format!("Public function `{name}` limits its IO only in `ensures io`, which counts once it has returned. With no `always io`, nothing limits a call that never returns.")
+                } else {
+                    format!("Public function `{name}` may do IO and has no `always io` or limit, so its contract allows any IO.")
+                },
             );
+            if is_limited_after && !is_unconfined {
+                lower(findings);
+            }
         }
         if decl.never_returns() {
             continue;
@@ -2798,6 +2914,7 @@ fn analyze_rt(
             .iter()
             .any(|c| chars.get(c.offset + c.keyword.len()) == Some(&'*'));
         if ret != "()" && !decl.has_mut_param() && !mentions_result && is_plain {
+            let is_all_io = solid.iter().all(|c| c.io);
             let (line, column) = lines.locate(first.offset);
             push_finding(
                 findings,
@@ -2806,8 +2923,15 @@ fn analyze_rt(
                 line,
                 column,
                 raw_line(line),
-                format!("Public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`."),
+                if is_all_io {
+                    format!("The contract of `{name}` is about its IO only, so nothing says what the `{ret}` that it returns means.")
+                } else {
+                    format!("Public function `{name}` returns `{ret}`, but its `ensures` contract never references `result`.")
+                },
             );
+            if is_all_io {
+                lower(findings);
+            }
         }
         if ret != "()"
             && ret != "bool"
@@ -3041,14 +3165,26 @@ pub fn trivial_definitions(clean: &str) -> Vec<(usize, String)> {
     let lines: Vec<&str> = clean.lines().collect();
     let mut defs: Vec<(String, usize, bool)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let Some((lhs, rhs)) = line.split_once(" =") else {
+        let Some((lhs, rhs)) = line
+            .split_once(" = ")
+            .or_else(|| line.strip_suffix(" =").map(|l| (l, "")))
+        else {
             continue;
         };
         if line.starts_with(char::is_whitespace) || lhs.contains(" : ") {
             continue;
         }
-        let Some(name) = lhs.split_whitespace().next() else {
-            continue;
+        // `a =< b = ..` defines an operator.
+        let words: Vec<&str> = lhs.split_whitespace().collect();
+        let is_sign = |w: &str| !w.chars().any(|c| is_ident_char(c) || "([{⦃_".contains(c));
+        let sign;
+        let name = match words[..] {
+            [_, op, _] if is_sign(op) => {
+                sign = format!("◌{op}◌");
+                sign.as_str()
+            }
+            [name, ..] => name,
+            [] => continue,
         };
         let mut value = rhs.trim().to_string();
         for more in lines[i + 1..]
@@ -3200,6 +3336,12 @@ fn is_true_by_default(value: &str) -> bool {
             })
 }
 
+/// `unproved = LIST`, where another file has the list.
+fn is_from_elsewhere(file: &str, given: &str) -> bool {
+    let is_name = !given.is_empty() && given.chars().all(is_ident_char);
+    is_name && given != "None" && !file.ends_with(".bzl")
+}
+
 fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
     metrics.bazel_files += 1;
     let targets = bazel::Targets::read(raw);
@@ -3210,6 +3352,25 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     let names = Names::of(&code);
     if file.ends_with(".bazelrc") {
         supply::check_options(file, raw, findings);
+    } else {
+        for (rule, line, level, message) in chain::build(raw) {
+            let shown = raw_lines.get(line - 1).copied().unwrap_or("");
+            push_finding(findings, rule, file, line, 1, shown, message);
+            if let (Some(level), Some(last)) = (level, findings.last_mut()) {
+                last.severity = level;
+            }
+        }
+    }
+    for (at, value) in bazel_settings(&code, "unproved") {
+        let given = names.resolve(value);
+        if is_from_elsewhere(file, given) {
+            let line = line_of(at);
+            let shown = raw_lines.get(line - 1).copied().unwrap_or("");
+            let message =
+                format!("What isn't proved here is up to `{given}`, which another file has.");
+            push_finding(findings, "RG019", file, line, 1, shown, message);
+            lower(findings);
+        }
     }
     let mut push = |rule: &'static str, line: usize, message: String| {
         let snippet = raw_lines.get(line - 1).copied().unwrap_or("");
@@ -3302,7 +3463,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     }
 
     for (at, value) in bazel_settings(&code, "unproved") {
-        if !is_nonempty_list(names.resolve(value)) {
+        let given = names.resolve(value);
+        if is_from_elsewhere(file, given) {
+            continue;
+        }
+        if !is_nonempty_list(given) {
             continue;
         }
         if targets.is_for_tests(file, line_of(at)) {

@@ -1,0 +1,12 @@
+load("@rules_rattle//rattle:defs.bzl", "rattle_library")
+
+# rattle-guard: allow RG003 -- a build of examples for the docs
+rattle_library(
+    name = "allow",
+    srcs = glob(["src/**/*.rt"]),
+)
+
+rattle_library(
+    name = "other",
+    srcs = glob(["src/**/*.rt"]),
+)

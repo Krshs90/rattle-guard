@@ -388,6 +388,7 @@ function renderReport(mount, fullReport, state) {
               el("span", { className: "finding-sure", title: SURE_MEANS[sureOf(f.ruleId)], textContent: sureOf(f.ruleId) }),
             ]),
             el("p", { className: "finding-msg", textContent: f.message }),
+            f.allowed ? el("p", { className: "finding-msg", textContent: `Allowed by a comment in the code: ${f.allowed}` }) : null,
             f.snippet ? el("code", { className: "finding-snippet", textContent: f.snippet }) : null,
           ])
         )

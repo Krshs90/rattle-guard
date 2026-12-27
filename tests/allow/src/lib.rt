@@ -1,0 +1,71 @@
+//! What a comment can accept, and what it can't. `// rattle-guard: allow` is read here.
+
+// rattle-guard: allow RG057 -- it may refuse too much, and the caller then asks again
+#[total]
+pub fn is_small(x: u32) -> bool
+    ensures { result ≡ true → x < 10 }
+{
+    x < 5
+}
+
+// rattle-guard: allow RG057, RG010 until 2999-12-31 -- the parser that calls it checks the rest
+// More about it.
+pub fn first(x: u32) -> Option<u32>
+    ensures { (i : ℕ) → result ≡ Some i → i < 10 }
+{
+    None
+}
+
+// rattle-guard: allow RG057 until 2020-01-31 -- it was fine back then
+#[total]
+pub fn is_old(x: u32) -> bool
+    ensures { result ≡ true → x < 10 }
+{
+    x < 5
+}
+
+// rattle-guard: allow RG057
+#[total]
+pub fn no_reason(x: u32) -> bool
+    ensures { result ≡ true → x < 10 }
+{
+    x < 5
+}
+
+// rattle-guard: allow RG001 -- the team agreed on this one
+#[total]
+pub fn too_bad(x: u32) -> u32
+    ensures { ⊤ }
+{
+    x
+}
+
+// rattle-guard: allow RG057 -- it has nothing to do here
+#[total]
+pub fn exact(x: u32) -> u32
+    ensures { result ≡ x }
+{
+    x
+}
+
+// rattle-guard: allow RG015, RG999 -- nobody can ask for these
+#[total]
+pub fn far(x: u32) -> u32
+    ensures { result ≡ x }
+{
+    // rattle-guard: allow RG008 -- the pointer comes from the line above
+    let y = unsafe { x };
+    let z = unsafe { y }; // rattle-guard: allow RG008 -- and this one too
+    unsafe { z }
+}
+
+pub fn next(x: u32) -> u32 { x }
+
+// rattle-guard: allow RG057 -- a day that is none until 2027-13-01
+// rattle-guard: allow RG057 until soon -- a day that is none
+#[total]
+pub fn last(x: u32) -> bool
+    ensures { result ≡ true → x < 10 }
+{
+    x < 5
+}

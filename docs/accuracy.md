@@ -1,6 +1,6 @@
 # Accuracy
 
-What `rattle-guard` 0.13.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
+What `rattle-guard` 0.14.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
 **It caught 39 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 
@@ -26,11 +26,11 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 
 | Case | Caught by |
 | :--- | :--- |
-| A constant in a pattern (item 1) | RG021 |
-| A parameter in a pattern (item 1) | RG021, `passes` |
+| A constant in a pattern (item 1) | RG021, RG044 |
+| A parameter in a pattern (item 1) | RG021, RG044, `passes` |
 | A misspelled constructor (item 1) | RG021 |
-| A variant behind a reference (item 2) | RG021 |
-| A literal with a suffix (item 3) | RG021 |
+| A variant behind a reference (item 2) | RG021, RG044 |
+| A literal with a suffix (item 3) | RG021, RG044 |
 | A literal with a sign (item 3) | RG021 |
 | A variant in a `let` (item 4) | RG021 |
 | An operator with no spaces around it (item 4) | RG021 |
@@ -51,13 +51,13 @@ If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-gu
 | :--- | :--- |
 | Only a bound | RG055, `passes` |
 | A range that forgets the input | RG055, `passes` |
-| A check that may always say no | `passes` |
+| A check that may always say no | RG057, `passes` |
 | One of two, without saying which | RG055, `passes` |
 | Only what the type already says | RG016, `passes` |
 | A promise about the input | RG014, `passes` |
 | A precondition that nothing meets | RG002 |
 | Sorted, but maybe not the same items | RG031 |
-| An option that may always be empty | `passes` |
+| An option that may always be empty | RG057, `passes` |
 | A buffer that nothing describes | RG025, `passes` |
 | A definition that is always true | RG020 |
 

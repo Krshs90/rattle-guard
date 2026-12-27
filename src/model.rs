@@ -118,6 +118,8 @@ pub struct Finding {
     /// With `scan --prove`, whether AnTT proved what this says. `None` if it
     /// wasn't asked, as for a rule that isn't about what a contract means.
     pub proved: Option<bool>,
+    /// Why the code accepts this, if a comment there does.
+    pub allowed: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -350,12 +352,16 @@ impl Finding {
         crate::sure::of(self.rule_id)
     }
 
-    /// The message, and what AnTT proved.
+    /// The message, what AnTT proved, and why the code accepts it.
     pub fn says(&self) -> String {
-        match self.proof() {
-            Some(proof) => format!("{} {proof}", self.message),
-            None => self.message.clone(),
+        let mut said = self.message.clone();
+        if let Some(proof) = self.proof() {
+            said = format!("{said} {proof}");
         }
+        if let Some(why) = &self.allowed {
+            said = format!("{said} Allowed by a comment in the code: {why}");
+        }
+        said
     }
 
     /// Whether this would count elsewhere, and is only about a test's own code.

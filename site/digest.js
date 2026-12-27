@@ -7,6 +7,7 @@ const GROUPED = {
   RG008: (n, list) => `This file has ${n} uses of \`unsafe\`, on lines ${list}.`,
   RG009: (n, list) => `${n} public functions here have no \`ensures\`: ${list}.`,
   RG010: (n, list) => `${n} public functions here omit \`#[total]\`, so they may loop or panic: ${list}.`,
+  RG044: (n, list) => `${n} contracts here say what some parts of an answer or a \`&mut\` are, and nothing of the rest: ${list}.`,
   RG036: (n, list) => `${n} foreign functions here say too little about what Rattle has to assume: ${list}.`,
 };
 const SHOWN = 5;
@@ -15,7 +16,7 @@ const SHOWN = 5;
 function subjectOf(f) {
   if (f.ruleId === "RG008") return String(f.line);
   // `main` has a message of its own.
-  const isNamed = f.message.startsWith("Public function `") || f.ruleId === "RG036";
+  const isNamed = f.message.startsWith("Public function `") || ["RG036", "RG044"].includes(f.ruleId);
   return isNamed ? `\`${f.message.split("`")[1]}\`` : null;
 }
 
@@ -25,7 +26,7 @@ export function groupFindings(findings) {
   const out = [];
   const groups = new Map();
   for (const f of findings) {
-    const subject = GROUPED[f.ruleId] ? subjectOf(f) : null;
+    const subject = GROUPED[f.ruleId] && !f.allowed ? subjectOf(f) : null;
     const key = `${f.ruleId} ${f.severity} ${f.file}`;
     if (subject === null) out.push({ ...f, count: 1 });
     else if (groups.has(key)) groups.get(key).subjects.push(subject);
@@ -61,13 +62,18 @@ const ORDER = [
   ["RG051", "a broken proof here would go unnoticed"],
   ["RG050", "no build asks for this proof any more"],
   ["RG045", "a verdict is worth what its compiler is worth"],
+  ["RG064", "someone else can change what checks these proofs"],
   ["RG019", "these modules aren't proved, so their contracts are only claims"],
   ["RG006", "a proof or a body isn't finished"],
   ["RG032", "it never returns, so any contract holds"],
   ["RG001", "this contract is met by any code"],
+  ["RG059", "it gives no answer, so any contract holds"],
   ["RG002", "no call can meet this, so the proof says nothing"],
+  ["RG058", "nobody can call this, so the proof says nothing"],
   ["RG040", "no right answer meets this contract"],
   ["RG021", "this contract doesn't test what it seems to test"],
+  ["RG061", "this clause says something else than it seems to"],
+  ["RG060", "contracts can't tell one value from another here"],
   ["RG030", "this asks callers for something that they can't promise"],
   ["RG020", "contracts that cite this say nothing"],
   ["RG024", "this text isn't what it looks like"],
@@ -78,12 +84,17 @@ const ORDER = [
   ["RG047", "this change lets the function reach further"],
   ["RG037", "nothing checks this code"],
   ["RG035", "these proofs may never run"],
+  ["RG063", "nobody has read what is proved here"],
   ["RG046", "a proof here may never have been checked"],
+  ["RG062", "this can be something else tomorrow"],
   ["RG028", "contracts mean something else now, with no edit to them"],
   ["RG027", "two different values count as equal here"],
   ["RG039", "this limit on `main` limits nothing"],
   ["RG016", "this contract only repeats the type"],
+  ["RG057", "code that does nothing keeps this promise too"],
+  ["RG044", "code that meets this can put anything there"],
   ["RG025", "the function can change this and nobody would know"],
+  ["RG065", "the time that this takes tells what it shouldn't"],
   ["RG004", "one false contract on foreign code would undo every proof"],
   ["RG007", "the verdict rests on these axioms"],
   ["RG022", "this contract was rewritten, so check it says as much"],
@@ -97,7 +108,7 @@ const isTestPath = (file) => file.split("/").some((seg) => ["tests", "test", "ex
 export function readFirst(findings) {
   const out = [];
   for (const [rule, why] of ORDER) {
-    const all = findings.filter((f) => f.ruleId === rule && f.severity !== "info");
+    const all = findings.filter((f) => f.ruleId === rule && f.severity !== "info" && !f.allowed);
     if (all.length) out.push({ finding: all.find((f) => !isTestPath(f.file)) ?? all[0], why });
     if (out.length === 3) break;
   }

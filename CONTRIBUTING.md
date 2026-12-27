@@ -7,6 +7,7 @@ Thanks for helping! You don't need to know Rust for most of this.
 | Time | What | Where |
 | :--- | :--- | :--- |
 | 2 minutes | Tell us about a contract that passed and shouldn't have, or a false alarm | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
+| 5 minutes | Join the [bug hunt](#bug-hunt), with a number that nobody has tried | [`scripts/fuzz.mjs`](scripts/fuzz.mjs) |
 | 5 minutes | Run `rattle-guard scan .` on your project, and say what was wrong or unclear | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
 | 15 minutes | Add a test case: one contract that misleads, and the same one fixed. It is plain Markdown | [`accuracy/cases.md`](accuracy/cases.md) |
 | 15 minutes | Judge the findings of our last audit, without looking at our calls first | [The blank sheet](accuracy/seventh-audit-blank.csv) |
@@ -27,6 +28,27 @@ Thanks for helping! You don't need to know Rust for most of this.
 **Money:** the project is free, and stays free. If there is a Sponsor button at the top of the repository, it goes to the person who maintains it. Nothing here is kept back for sponsors, and sponsoring changes no result, no rule and no place in a comparison.
 
 **First pull request?** Say so in it, and leave it unfinished if you get stuck. We would rather finish one with you than not get it.
+
+## Bug hunt
+
+We want to hear about each way to break this. **You don't need to know Rust, and a small one counts.**
+
+| What counts | How to try |
+| :--- | :--- |
+| **It passes, and it shouldn't.** A contract, build or pull request that says less than it seems to | Write one, and run `rattle-guard scan`. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=missed_case.yml) |
+| **A false alarm.** It flags something that is fine | Run it on a project that you know. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=false_alarm.yml) |
+| **It crashes, hangs or takes over 10 seconds** on one file | `node scripts/fuzz.mjs 15 SEED`, with any number as `SEED`. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=bug_report.yml) |
+| **The website and the command line disagree** | Scan the same file with both. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=bug_report.yml) |
+| **It reads, writes or runs something that it shouldn't** | [Tell us in private](https://github.com/Krshs90/rattle-guard/security/advisories/new), please, and not in an issue |
+
+Each one that we can repeat becomes a test, with your name in the changelog if you want it there. There is no money in it, since the project has none.
+
+**Found so far**
+
+| Who | What | Fixed in |
+| :--- | :--- | :--- |
+| [kantorcodes](https://github.com/kantorcodes) | Settings were read through a symbolic link | 0.13.0 |
+| Our own fuzzer, seed 69 | One line of "for all" kept `cheat` busy for over two minutes | 0.13.1 |
 
 ## Development Philosophy
 

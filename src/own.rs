@@ -98,6 +98,7 @@ impl OwnRule {
             remediation: "This project made this rule in its `rattle-guard.toml`.",
             count: 1,
             proved: None,
+            allowed: None,
         }
     }
 }

@@ -89,6 +89,7 @@ pub fn render(
     report: &AuditReport,
     opened: &[Opened],
     proofs: &Proofs,
+    reach: &str,
     links: Option<&str>,
 ) -> String {
     let place = |file: &str, line: usize| {
@@ -109,14 +110,14 @@ pub fn render(
 
     let mut out = format!("{MARK}\n");
     let is_asked = !matches!(proofs, Proofs::NotAsked);
-    if opened.is_empty() && findings.is_empty() {
+    if opened.is_empty() && findings.is_empty() && reach.is_empty() {
         if !is_asked {
             let _ = writeln!(out, "{CLEAR}");
         }
         out.push_str("### rattle-guard: nothing new in this change\n\n");
         out.push_str("No contract that lets through new answers, and no new findings.\n");
     } else {
-        let count = opened.len() + findings.len();
+        let count = (opened.len() + findings.len()).max(1);
         let things = if count == 1 { "thing" } else { "things" };
         let _ = writeln!(
             out,
@@ -186,6 +187,12 @@ pub fn render(
         );
         table(&mut out, &small);
         out.push_str("\n</details>\n");
+    }
+    if !reach.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n**What other crates now rest on, without a proof**\n\n{reach}"
+        );
     }
     for note in &report.notes {
         let _ = writeln!(out, "\n> {}", markdown(&cut(note, MAX_MESSAGE)));

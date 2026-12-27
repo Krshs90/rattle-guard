@@ -1,6 +1,6 @@
 # Rule Reference
 
-The examples use Rattle's own notation: `×` is "and", `⊎` is "or", `→` is "implies" and `⊤` is always true. `RG017` and `RG018` are reserved for open proposals.
+The examples use Rattle's own notation: `×` is "and", `⊎` is "or", `→` is "implies" and `⊤` is always true. `RG017` and `RG018` were proposals, and aren't used.
 
 Every rule in `rattle-guard` maps to a trust assumption or loophole documented in
 [`anthropics/rattle/rattle/docs/THREAT_MODEL.md`](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
@@ -153,6 +153,7 @@ Flags `prechecked_proofs` in Bazel build rules, which shifts trust to the extern
 Flags:
 - Commented-out `// requires ...` or `// ensures ...` lines
 - `rattle-guard:ignore` or `allow(unverified)` suppressions
+- A comment that [allows a finding](guide.md#allow-a-finding-with-a-reason) and does nothing: it has no reason, its day is over, or there is no such finding any more
 - `proved = False` on a test, or on a target with a proved twin ([`RG003`](rules.md#rg003))
 
 ---
@@ -187,6 +188,8 @@ pub fn each_chunk<T, F>(items: &mut [T], size: usize, work: &F)
 ## `RG014` — Result-Disconnected Postcondition (**HIGH**)
 
 Flags a pure `pub fn` (no `&mut` parameters) with an explicit non-unit return type (`-> T`, `T != ()`) whose non-vacuous `ensures` contract never references `result`. `ensures*` describes memory, so it is fine, and so is a clause that names its result in another way, such as `ensures { |r| .. }`.
+
+It is **LOW** if the contract is about IO only, as `ensures io { specs.Said text io.old io.new }`. The IO is the point there, and the result is still open.
 
 ---
 
@@ -318,6 +321,8 @@ It's low because a cache or a scratch buffer often needs no promise. Parameters 
 
 Flags a `pub fn` that is `#[unconfined]`, or has a `requires io` or `ensures io`, with no `always io` or `spec`. As Rattle's docs put it, such a contract allows any IO.
 
+It is **LOW** if an `ensures io` says something of `io.new`. That covers each call that the function made, but only once it has returned. An `#[unconfined]` function stays **MEDIUM**, since it may do any IO and exit before that.
+
 ---
 
 <a id="rg027"></a>
@@ -342,7 +347,7 @@ Outside of `specs/`, definitions mostly help a proof and change a lot, so only t
 
 ## `RG029` — Audit Settings Changed (**HIGH**)
 
-In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off. An edit to `rattle-guard.reviewed` is LOW, since approving a contract is an everyday change, but look at who made it.
+In `--diff` mode, flags a `rattle-guard.toml` that was added or edited, since it can turn rules off or leave files out. `disable_rules` can't turn this rule off. An edit to `rattle-guard.reviewed` is LOW, since approving a contract is an everyday change, but look at who made it. A new comment that [allows a finding](guide.md#allow-a-finding-with-a-reason) is MEDIUM.
 
 ---
 
@@ -432,7 +437,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, `rattle_join`, which never checks a proof, and `--norun_validations` in a `.bazelrc`, which skips the check of every proof. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, `rattle_join`, which never checks a proof, and `--norun_validations` in a `.bazelrc`, which skips the check of every proof, as `--nobuild`, `--output_groups=none` and a target that is `incompatible` with every machine do. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
@@ -441,6 +446,8 @@ rattle_library(
     proves_on_build = False,
 )
 ```
+
+What `bazel build //...` leaves out without a word is LOW: a target with the tag `manual`, a folder in `.bazelignore`, and what `--build_tag_filters`, `--deleted_packages` or `--build_tests_only` drop. Many of those are meant that way, so ask what else builds them.
 
 **Fix:** Prove on every build, or have CI build the `theorem_test` or the verdict.
 
@@ -628,6 +635,8 @@ impl Cart {
 
 A clause that has the whole of `self.new` says something of every field, so it is no finding.
 
+The same goes for an answer: `result.0` alone of a pair, some public fields of a struct, or `Some i ↦ ⊤`, which says when there is an answer and not which one.
+
 ---
 
 <a id="rg045"></a>
@@ -643,6 +652,8 @@ Flags what makes another program than Anthropic's Rattle and Bazel check the pro
 | Bazel from a fork or a mirror | high |
 | Rattle at a branch, or an archive with no checksum | low |
 | Rattle in a folder outside the project, so nothing says which version it is | low |
+| A copy of Rattle inside the project, where an edit can change what counts as proved | low |
+| `rattle_library` from another file than Rattle's, which decides if a proof is checked | low |
 | A script at `tools/bazel`, which Bazelisk runs in place of Bazel | low |
 | With `--diff`: a change that moves Rattle to another commit | low |
 
@@ -890,3 +901,212 @@ unsafe extern "C" {
 **Good:** `size_t count` in C. A slice is passed as a pointer and a length of 8 bytes.
 
 It says nothing about types that it doesn't know, `static` functions, declarations with callbacks or `...`, and C files for tests. If one of several declarations fits, that is enough. It doesn't compare signs or the fields of a struct. [rattle-ffi-check](https://github.com/LiyangWan/rattle-ffi-check) looks at those too.
+
+---
+
+<a id="rg057"></a>
+
+## `RG057` — One Answer Always Fits (**LOW**)
+
+The most common gap in real contracts: they say what holds if the answer is `true`, and never when it has to be `true`. Then code that always answers `false` has the same proof. This finds contracts that `false`, `true`, `None` or `0` meets for every input. It goes by how the claim is built, so it also works where the definitions are too hard to work out.
+
+**Bad:**
+```rattle
+pub fn is_even(n: u32) -> bool
+    ensures { result ≡ true → n % 2 ≡ 0 }   // `false` for every number is fine
+```
+
+**Good:**
+```rattle
+pub fn is_even(n: u32) -> bool
+    ensures { result ≡ true ↔ n % 2 ≡ 0 }
+```
+
+Some one-sided contracts are meant that way: a check that may refuse too much, or a size that only has a limit. That's why it is Low. We read 60 findings from 60 projects that use Rattle. All 60 contracts do accept the constant answer, and about 9 looked one-sided on purpose. If yours is, [allow the finding with a reason](guide.md#allow-a-finding-with-a-reason).
+
+A function that gives back a `Result` is held to the same: a contract that `Err` always meets never asks it to succeed.
+
+It stays quiet if a contract is also about IO, a `&mut` or a `spec`, if the function has no input, and if the contract asks for exactly that answer.
+
+---
+
+<a id="rg058"></a>
+
+## `RG058` — Type That No Value Has (**HIGH**)
+
+Flags an invariant that nothing meets, a trait whose law nothing meets, a function that asks for a ghost that nobody has, and an input whose type has no value. Nobody can call such code, so Rattle proves whatever it promises.
+
+**Bad:**
+```rattle
+pub struct Key { pub n: u8, ghost ok: { n ≡ 1 × n ≡ 2 } }
+
+pub fn open(k: Key) -> u8
+    ensures { result ≡ 7 }
+{ 0 }   // proved
+```
+
+**Good:**
+```rattle
+pub struct Key { pub n: u8, ghost ok: { n ≡ 1 ⊎ n ≡ 2 } }
+
+impl Key { pub fn first() -> Key { Key { n: 1 } } }
+```
+
+A function that makes such a value is the best test, since Rattle has to prove the invariant there. An empty `enum` is MEDIUM, since `Never` in an error type is a fine thing to have.
+
+---
+
+<a id="rg059"></a>
+
+## `RG059` — Code That Never Answers (**HIGH**)
+
+Flags a public function with a contract whose body loops forever, calls itself with the same input, goes round between two functions, or always panics. A contract is about the answers that a function gives. One that gives none meets every contract.
+
+**Bad:**
+```rattle
+pub fn max(a: u8, b: u8) -> u8
+    ensures { result ≡ max a b }
+{ max(a, b) }   // proved
+```
+
+**Good:**
+```rattle
+#[total]
+pub fn max(a: u8, b: u8) -> u8
+    ensures { result ≡ max a b }
+{ if a < b { b } else { a } }
+```
+
+`#[total]` is the way to have Rattle refuse all of these. The rule goes by the shape of the code, so it doesn't see a loop that never ends for a reason of its own.
+
+---
+
+<a id="rg060"></a>
+
+## `RG060` — Model That Hides the Value (**MEDIUM**)
+
+Contracts don't see a value itself, but its model. This flags an `impl Model` that shows the same for every value, so that `result ≡ x` holds for any two of them. It is LOW if the model is `tt`, which says so itself, and for a ghost of another trait that is a fixed `0`, `true` or `⊤`.
+
+**Bad:**
+```rattle
+impl Model for Bag {
+    ghost Value = { ℕ };
+    ghost Bag = { λ n. 0 };
+}
+```
+
+**Good:**
+```rattle
+    ghost Bag = { λ n. n };
+```
+
+---
+
+<a id="rg061"></a>
+
+## `RG061` — Clause That Reads Otherwise (**MEDIUM**)
+
+Flags a clause that means something else than a reader of the code would take it for.
+
+| What it finds | Severity |
+|---|---|
+| `type u32 = u8;`, so that each `u32` after it is a byte | high |
+| `types.LIMIT` for the constant of the crate's root, in a module that has a `LIMIT` of its own | medium |
+| A constant that is another in a test build, so that a test proves another contract | medium |
+| `^`, which is a power in a contract and an exclusive or in code | medium |
+| `0 ≤ have - cost`, which always holds, since numbers in a contract stop at 0 | medium |
+| `result ≡ true ↔ ..`, where the rest always holds | medium |
+| An `impl` with the trait's parameters in another order | medium |
+| `a - b` or `a / b`, with no word on `a < b` or `b = 0`. Both are 0 there | low |
+| `(it : types.Tally) ×`, which a value can meet that no program could make | low |
+| An `impl` that leaves out a `#[total]` of its trait | low |
+
+**Bad:**
+```rattle
+pub fn left(balance: u8, amount: u8) -> u8
+    ensures { result ≡ balance - amount }
+{ if amount > balance { 0 } else { balance - amount } }   // proved, and nobody hears of the overdraft
+```
+
+**Good:**
+```rattle
+pub fn left(balance: u8, amount: u8) -> Option<u8>
+    ensures { elim result [ Some it ↦ it + amount ≡ balance | None ↦ balance < amount ] }
+```
+
+---
+
+<a id="rg062"></a>
+
+## `RG062` — Dependency That Can Change (**MEDIUM**)
+
+Flags a `git_override` with no `commit`, an archive with no checksum, and a `--registry` that isn't Bazel's own. Such a module can be another one tomorrow, with no edit to your project, and any module can change how proofs are checked. For Rattle itself, that is [RG045](#rg045).
+
+**Bad:**
+```python
+git_override(module_name = "helpers", remote = "https://git.example.com/someone/helpers", branch = "main")
+```
+
+**Good:**
+```python
+git_override(module_name = "helpers", remote = "https://git.example.com/someone/helpers", commit = "0f790c421bc7aa635cd3db409cca551f849e0fa5")
+```
+
+---
+
+<a id="rg063"></a>
+
+## `RG063` — Source That the Build Writes (**MEDIUM**)
+
+Flags a `genrule`, `write_file` and the like that makes a `.rt` or `.antt` file. Rattle proves what the build wrote. A person who reads the project, a review and a scan all see something else, or nothing.
+
+**Bad:**
+```python
+genrule(name = "g", outs = ["lib.rt"], cmd = "$(location //tools:gen) > $@", tools = ["//tools:gen"])
+```
+
+**Good:** Keep the file in the project, and have a test compare it with what the generator makes.
+
+---
+
+<a id="rg064"></a>
+
+## `RG064` — Workflow Open to Strangers (**HIGH**)
+
+Flags a GitHub workflow that lets somebody else run code with your project's rights: one on `pull_request_target` or `workflow_run` that checks out the pull request's code, and a command with the title of an issue, the name of a branch or another text that anyone can write. They could change what checks the proofs, or publish something in your name. `curl .. | sh` is LOW.
+
+**Bad:**
+```yaml
+      - run: echo "${{ github.event.pull_request.title }}"
+```
+
+**Good:**
+```yaml
+      - run: echo "$TITLE"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+```
+
+It knows the ways that matter for the proofs. For everything else about GitHub Actions, there are tools that do only that.
+
+---
+
+<a id="rg065"></a>
+
+## `RG065` — Secret Compared the Quick Way (**LOW**)
+
+Flags `==` and `!=` between something and a `mac`, a `password`, a `secret` or a token, going by its name. Such a comparison stops at the first byte that differs. Someone who can measure the time can guess the secret one byte after another. [Rattle claims nothing about time](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#what-isnt-claimed), so no proof helps here.
+
+**Bad:**
+```rust
+if given.as_slice() == mac.as_slice() { .. }
+```
+
+**Good:**
+```rust
+let mut differs = 0u8;
+for i in 0..32 { differs |= given[i] ^ mac[i]; }
+if differs == 0 { .. }
+```
+
+A name can be misleading. Where time gives nothing away, such as for two of your own keys, [allow it](guide.md#allow-a-finding-with-a-reason).

@@ -109,10 +109,10 @@ async function activate(context) {
     diagnostics.set(document.uri, found.findings.map((f) => {
       const line = document.lineAt(Math.min(Math.max(f.line, 1), document.lineCount) - 1);
       const start = Math.min(f.column > 1 ? f.column - 1 : line.firstNonWhitespaceCharacterIndex, line.text.length);
-      const severity = { critical: "Error", high: "Error", medium: "Warning" }[f.severity] ?? "Information";
+      const severity = (!f.allowed && { critical: "Error", high: "Error", medium: "Warning" }[f.severity]) || "Information";
       const item = new vscode.Diagnostic(
         new vscode.Range(line.lineNumber, start, line.lineNumber, line.text.length),
-        `${f.message}\n${f.remediation}`,
+        `${f.message}\n${f.allowed ? `Allowed by a comment in the code: ${f.allowed}` : f.remediation}`,
         vscode.DiagnosticSeverity[severity],
       );
       item.source = "rattle-guard";
@@ -205,7 +205,7 @@ async function activate(context) {
       },
     }),
     vscode.languages.registerCodeActionsProvider({ pattern: "**/*.rt" }, {
-      provideCodeActions: (document, range, { diagnostics: here }) => detailsOf(document).fixes
+      provideCodeActions: (document, range, { diagnostics: here }) => [...detailsOf(document).fixes
         .filter((f) => f.lines[0] <= range.end.line + 1 && range.start.line < f.lines[1])
         .map((f) => {
           const action = new vscode.CodeAction(f.title, vscode.CodeActionKind.QuickFix);
@@ -213,8 +213,23 @@ async function activate(context) {
           action.edit = new vscode.WorkspaceEdit();
           action.edit.replace(document.uri, new vscode.Range(document.positionAt(f.start), document.positionAt(f.end)), f.text);
           return action;
-        }),
+        }), ...here.filter((d) => d.source === "rattle-guard").flatMap((d) => {
+          const start = engine.allowComment(document.uri.path, d.code?.value);
+          if (!start) return [];
+          // Without a reason it allows nothing, so the cursor goes to where that belongs.
+          const line = document.lineAt(d.range.start.line);
+          const indent = line.text.slice(0, line.firstNonWhitespaceCharacterIndex);
+          const action = new vscode.CodeAction(`Allow ${d.code.value} here, and write why`, vscode.CodeActionKind.QuickFix);
+          action.diagnostics = [d];
+          action.command = { title: action.title, command: "rattleGuard.allow", arguments: [document.uri, d.range.start.line, `${indent}${start}`] };
+          return [action];
+        })],
     }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+    vscode.commands.registerCommand("rattleGuard.allow", async (uri, line, text) => {
+      const editor = vscode.window.activeTextEditor;
+      if (editor?.document.uri.toString() !== uri?.toString() || typeof text !== "string") return;
+      await editor.insertSnippet(new vscode.SnippetString().appendText(text).appendPlaceholder("why this is fine").appendText("\n"), new vscode.Position(line, 0), { undoStopBefore: true, undoStopAfter: true });
+    }),
     vscode.commands.registerCommand("rattleGuard.prove", async () => {
       const at = current();
       if (!at) return;

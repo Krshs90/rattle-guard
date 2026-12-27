@@ -9,14 +9,17 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 | A coding agent that can't get a proof to pass | A green build, by asking for less | `--diff` compares each contract with the one before. The hook tells the agent at once |
 | Someone who sends a pull request | A weaker promise that nobody notices | The same, with a comment that shows an answer that got in |
 | Someone who publishes a project | To look proved, and not be | `scan` reads how it builds. `verify` runs the proofs and looks at what Bazel did |
+| Someone who uploads code to a site that scans it | A pass, through settings, comments or a file that never ends | [`registry`](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#judge-code-that-strangers-send) sets all of that aside, and answers in time |
 | Someone who writes a file for you to scan | To run code on your machine, or to forge your report | A scan runs nothing, follows no links out of the folder, and escapes what it prints |
 
 ## What we did to attack it ourselves
 
 - **Tricks for every kind of rule.** For 0.13.0 we wrote 53 contracts and builds that are empty or unproved, many in unusual ways. 28 got past the rules. Now 49 are caught, and the kinds that got past are tests. The four that are left are below.
+- **Rattle itself.** For 0.14.0 we wrote wrong code, and looked for ways to have Rattle's compiler prove it. [The whole list](attacks.md) says what worked, what finds it, and what nothing finds.
 - **Real builds that lie.** We ran `verify` with Rattle on projects whose settings skip the proofs: options in `.bazelrc`, `proved = False` behind a macro, broken code. None came out as proved.
 - **Random files.** A fuzzer changes real projects at random and checks that both of our engines still agree and end.
 - **Two engines.** The program is in Rust, and the website in JavaScript. They have the same rules and are compared on 588 public projects before each release. A mistake in one shows as a difference.
+- **Text that acts.** For 0.14.0 we put characters that move a cursor, turn text around or open a tag into file names, code, comments and settings, and asked for every report in every form. The JSON reports and the HTML page let some through, though none could run anything. Now all of them come out as text, and a test keeps it so.
 - **Other people's eyes.** kantorcodes found what we had missed: settings could be a link to a file outside of the project, and an error quoted a piece of it. We fixed that, and then looked at every other file that we read by a fixed name. [What it was](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md#fixed).
 - **AnTT as the judge.** What we work out about contracts is compared with Rattle's own proof checker, on [random contracts](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md).
 - **Rattle's compiler as the judge.** It accepts 1,919 crates from public projects without their dependencies. We read the 53,387 functions there that are written in their files, and missed none.
@@ -26,11 +29,12 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 We know of these, and would rather say so.
 
 - **A contract that it can't work out,** such as one about who owns which memory, or one about all numbers where none of the small ones settles it. It is called "not worked out", and a project with many of those gets no A+.
-- **A CI file that only plans its build**, with `--nobuild`. It proves nothing, and doesn't claim to, so we leave it alone when it was always like that. A change that adds it is a finding.
+- **An error that isn't the right one,** a length in bytes where you meant letters, and [a few more](attacks.md#what-still-gets-past-a-scan) that depend on what somebody meant.
 - **Options that Bazel takes from outside the project.** A `.bazelrc` can import a file from your home folder. A scan says that it does, and can't read it. `verify` sets the options that matter itself.
 - **Contracts that a macro from another file writes.** We read a macro that is used in its own file. For one that comes from elsewhere, a scan sees its text, with names like `$limit` in it, and not what it writes.
 - **A finding marked `check` that somebody waves off.** That word means that most of its kind were false when we looked. This one may not be.
-- **A name that lies.** A comment can't clear a finding, but nothing stops a function called `sorted_copy` that sorts nothing and says so in its contract.
+- **A bad reason.** [A comment can allow a finding](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#allow-a-finding-with-a-reason). It stays in the report and in the score, and a change that adds one is told of it. Whether the reason is good is for a person to say.
+- **A name that lies.** Nothing stops a function called `sorted_copy` that sorts nothing and says so in its contract.
 - **Whoever can change the checks.** Someone who can edit both the code and the workflow can take rattle-guard out. With `--diff` that is a finding, so protect the branch and have a person look.
 
 ## What `verify` trusts

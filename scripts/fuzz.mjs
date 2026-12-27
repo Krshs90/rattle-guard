@@ -1,5 +1,5 @@
-// Mutates the example and fixture sources, then runs both engines on the
-// result. Fails on a crash, a slow file, invalid output or a disagreement.
+// Mutates the example and fixture sources and writes contracts by a grammar, then
+// runs both engines on the result. Fails on a crash, a slow file, invalid output or a disagreement.
 //
 //   cargo build --release
 //   node scripts/fuzz.mjs [ROUNDS] [SEED]
@@ -47,6 +47,14 @@ collect(join(root, "tests/fixtures"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/passes"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/suggest"));
 for (let i = 0; i < 4; i += 1) collect(join(root, "tests/supply"));
+for (let i = 0; i < 4; i += 1) collect(join(root, "tests/allow"));
+const known = JSON.parse(readFileSync(join(root, "accuracy/attacks.json"), "utf8"));
+for (const { files } of [...known.attacks, ...known.builds]) {
+  for (const [path, text] of Object.entries(files)) {
+    const name = path.split("/").pop();
+    if (text !== null && isScannablePath(name)) seeds.push([name, Array.from(text)]);
+  }
+}
 seeds.push(["tools/bazel", Array.from("exec bazel\n")]);
 
 const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
@@ -65,6 +73,7 @@ const TOKENS = ["macro_rules! m { ", "($x:ident) => { ", "$( ", " )* ", "$x", "m
   "elim result [ Some n ↦ n ≤ x | None ↦ ⊤ ]", "elim x [ zero ↦ ", " | suc n ↦ ", " ]", " ∷ ", " ++ ", "length ", "take 1 ", "[ x , 2 ]", "None", "Option<u8>", "Vec<u8>", "&[u8]", "xs.now", "&'a ",
   "specs.Cases.Sorted result", "specs.Cases.fib x", "\nf zero = ", "\nf (suc n) = f n + ", "\nf (x ∷ xs) = ", "zero", " > ", " ≥ ",
   "{- ", " -}", " -- ", "«", "»", "b'}'", "'r\"", "r#\"", "prove!{ ", "ghost { ", "/*", "*/",
+  "// rattle-guard: allow RG057, RG009 -- it is meant\n", "# rattle-guard: allow RG035 until 2999-01-01 -- it is meant\n", "-- rattle-guard: allow RG020 -- it is meant\n",
   "rattle_test(", "testonly = True, ", "root = \"tests/a.rt\", ", "name = \"a_test\", ", "theorem_test(name = \"t\", crate = \":a\")\n", "axioms = [\"x\"], ", "axiom a::b, of", "extern \"C\" {}", "#[cfg(any())]\n", "#[path = \"../x.rt\"]\n", "from_elem(0, !0)", "vec![0; usize::MAX]", "safe fn ", "*mut u8", "bytes_out ", "rattle_join(", "proves_on_build = False",
   "git_override(", "archive_override(", "local_path_override(", "module_name = \"rattle\", ", "remote = \"", "https://github.com/anthropics/rattle.git", "path = \"../../x\", ", "patches = [\"a\"], ", "commit = \"3237\", ", "--remote_cache=", "--override_module=rattle=../r ", "--remote_executor=grpc://x ", "[submodule \"rattle\"]\n", "url = ", "\"axioms\": [\"a\"]", "USE_BAZEL_VERSION=a/b\n", "(x : _) × ", "panics_only_if { ⊤ }", "panic!(", "std::alloc::out_of_memory()", " => ", "Any _ = ⊤\n",
   "if x < y { y } else { x }", ".max(", ".saturating_add(", "let a = x + y; ", " else ", "return ", "&& ", "(n : ℕ) × ", "(n m : ℕ) (k : List ℕ) → ", " ↔ ", " → ",
@@ -91,6 +100,7 @@ function mutate(chars) {
 const N = 60000;
 const HOSTILE = {
   "unnamed.rt": "pub fn f(: u8) -> Vec<u8> ensures { specs.Good result } { x }\n",
+  "unnamed-pair.rt": "pub fn f(: u8) -> (u8, u8)\n    ensures { result ≡ (to , from) ⊎ result ≡ (from , to) }\n{ x }\n",
   "deep-parens.rt": `pub fn f() ensures { ${"(".repeat(N)}x${")".repeat(N)} } {}`,
   "deep-not.rt": `pub fn f() ensures { ${"¬ ".repeat(N)}x } {}`,
   "deep-implies.rt": `pub fn f() ensures { ${"x → ".repeat(N)}x } {}`,
@@ -124,6 +134,8 @@ const HOSTILE = {
   "diff-chain.rt": `pub fn f(x: u8) -> u8 { x${".abs_diff(x)".repeat(150)} }`,
   "ifs.rt": `pub fn f(x: u8) -> u8 { ${"if x < 1 { ".repeat(N / 10)}`,
   "for-all.rt": "pub fn f() -> u8 ensures { (i j k m n : ℕ) → i < n → j < 2 → i + j ≤ result } { 0 }",
+  "some-numbers.rt": "pub fn f(x: u8) -> u8 ensures { (a b c : ℕ) × (result ≡ a + b) } { x }",
+  "deep-numbers.rt": `pub fn f(x: u8) -> u8 ensures { ${"(n : ℕ) → ".repeat(300)}n ≤ result + n } { x }`,
   "for-some.rt": "pub fn f() -> u8 ensures { (i j k m n : ℕ) × (n < i) × (result ≡ 300 + j) } { 0 }",
   "binders.rt": `pub fn f() ensures { ${"(n : ℕ) × ".repeat(390)}⊤ } {}`,
   "parts.rt": `pub fn f() ensures { ${"[x] → (y) × ".repeat(330)}⊤ } {}`,
@@ -147,8 +159,64 @@ const HOSTILE = {
   "parens/BUILD": `proved = ${"(".repeat(N)}`,
 };
 
+// Contracts written by a grammar: what they say is odd, and all of it can be read. Mutated
+// files seldom get as far as the arithmetic, and one line of it once took minutes.
+const SPECS = `twice a = a + a
+sum [] = 0
+sum (x ∷ xs) = x + sum xs
+Srt [] = ⊤
+Srt (x ∷ []) = ⊤
+Srt (x ∷ y ∷ r) = (x ≤ y) × Srt (y ∷ r)
+In n [] = ⊥
+In n (x ∷ r) = (n ≡ x) ⊎ In n r
+Sub [] a = ⊤
+Sub (x ∷ r) a = In x a × Sub r a
+fib zero = zero
+fib (suc zero) = 1
+fib (suc (suc n)) = fib (suc n) + fib n
+`;
+function written(name) {
+  const [numbers, lists] = [[], []];
+  const params = Array.from({ length: below(5) }, (_, i) => {
+    const type = pick(["u8", "u8", "bool", "u64", "u16", "&[u8]", "&mut u8", "Option<u8>", "&mut [u8]"]);
+    if (type === "&[u8]") lists.push(`p${i}.now`);
+    else if (type === "&mut [u8]") lists.push(`p${i}.old`, `p${i}.new`);
+    else if (type === "&mut u8") numbers.push(`p${i}.old`, `p${i}.new`);
+    else if (/^u/.test(type)) numbers.push(`p${i}`);
+    return `p${i}: ${type}`;
+  });
+  const result = pick(["u8", "u8", "bool", "u64", "Option<u8>", "Vec<u8>"]);
+  if (/^u/.test(result)) numbers.push("result");
+  if (result === "Vec<u8>") lists.push("result");
+  const number = (known, deep) => {
+    const kind = deep > 0 ? below(9) : 8;
+    const [a, b] = kind < 5 ? [number(known, deep - 1), number(known, deep - 1)] : [];
+    if (kind < 3) return `(${a} ${pick(["+", "-", "*", "/", "%", "^"])} ${b})`;
+    if (kind === 3) return `(${pick(["min", "max"])} ${a} ${b})`;
+    if (kind === 4) return `(specs.${pick(["fib", "twice"])} ${a})`;
+    if (kind < 7 && lists.length) return `(${pick(["length", "specs.sum"])} ${pick(lists)})`;
+    return pick([...known, "0", "1", "7", "255", "300"]);
+  };
+  const claim = (known, deep, n = 0) => {
+    const kind = deep > 0 ? below(8) : 7;
+    if (kind < 3) return `(${claim(known, deep - 1, n)} ${["×", "⊎", "→"][kind]} ${claim(known, deep - 1, n)})`;
+    if (kind < 5) {
+      const names = Array.from({ length: 1 + below(4) }, (_, i) => `q${n + i}`);
+      return `((${names.join(" ")} : ℕ) ${pick(["→", "×"])} ${claim([...known, ...names], deep - 1, n + names.length)})`;
+    }
+    if (kind === 5 && lists.length) return `(All (λ z${n}. ${claim([...known, `z${n}`], deep - 1, n + 1)}) ${pick(lists)})`;
+    if (kind === 6 && lists.length) return `(specs.${pick([`Srt ${pick(lists)}`, `Sub ${pick(lists)} ${pick(lists)}`])})`;
+    return `(${number(known, 2)} ${pick(["≤", "<", "≡", "≢"])} ${number(known, 1)})`;
+  };
+  const says = claim(numbers, 1 + below(4));
+  const requires = below(3) === 0 ? `    requires { ${claim(numbers.slice(0, 1), 1)} }\n` : "";
+  return `pub fn ${name}(${params.join(", ")}) -> ${result}\n${requires}    ensures { ${result === "bool" ? `result ≡ true ${pick(["→", "↔"])} ` : ""}${says} }\n{ todo() }\n`;
+}
+
 const dir = mkdtempSync(join(tmpdir(), "rattle-guard-fuzz-"));
 let failed = false;
+// The browser has these two as others, so that its white space is Rust's.
+const same = (text) => text.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
 function check(label, files) {
   rmSync(dir, { recursive: true, force: true });
   for (const [name, text] of Object.entries(files)) {
@@ -188,8 +256,8 @@ function check(label, files) {
     return fail("the browser engine threw", e.message);
   }
   const webMs = performance.now() - webStarted;
-  const a = cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line}`).sort();
-  const b = web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line}`).sort();
+  const a = cli.findings.map((f) => `${f.rule_id} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${same(f.message)} ${f.allowed ?? ""}`).sort();
+  const b = web.findings.map((f) => `${f.ruleId} ${f.file}:${f.line} ${f.severity.toLowerCase()} ${same(f.message)} ${f.allowed ?? ""}`).sort();
   if (a.join("\n") !== b.join("\n")) {
     const onlyCli = a.filter((x) => !b.includes(x)).slice(0, 5);
     const onlyWeb = b.filter((x) => !a.includes(x)).slice(0, 5);
@@ -204,7 +272,14 @@ function check(label, files) {
     const took = performance.now() - before;
     if (took > 15000) return fail(`\`${command}\` took ${took.toFixed()} ms in both engines`);
   }
-  if (cliMs > 10000 || webMs > 10000) return fail(`too slow: CLI ${cliMs.toFixed()} ms, web ${webMs.toFixed()} ms`);
+  if (cliMs > 10000 || webMs > 10000) {
+    // A busy machine is slow once. What is slow by itself is slow again.
+    const again = performance.now();
+    if (cliMs > 10000) for (let i = 0; i < 5; i += 1) spawnSync(binary, ["scan", dir, "--all"], { maxBuffer: 1 << 30, timeout: 60000 });
+    else auditFiles(files);
+    const took = performance.now() - again;
+    if (took > 10000) return fail(`too slow, twice: CLI ${cliMs.toFixed()} ms, web ${webMs.toFixed()} ms, and then ${took.toFixed()} ms`);
+  }
   return a.length;
 }
 
@@ -222,6 +297,12 @@ for (let round = 0; round < rounds && !failed; round += 1) {
   }
   findings += check(`round ${round}`, files) ?? 0;
 }
+const WRITTEN = 25;
+for (let round = 0; round < rounds && !failed; round += 1) {
+  const files = { "specs/Lib.antt": SPECS };
+  for (let i = 0; i < WRITTEN; i += 1) files[`src/f${i}.rt`] = Array.from({ length: 8 }, (_, n) => written(`f${n}`)).join("\n");
+  findings += check(`written ${round}`, files) ?? 0;
+}
 rmSync(dir, { recursive: true, force: true });
 if (failed) process.exit(1);
-console.log(`ok   ${Object.keys(HOSTILE).length} hostile files and ${rounds * FILES} mutated ones, ${findings} findings, no difference`);
+console.log(`ok   ${Object.keys(HOSTILE).length} hostile files, ${rounds * FILES} mutated ones and ${rounds * WRITTEN * 8} written contracts, ${findings} findings, no difference`);

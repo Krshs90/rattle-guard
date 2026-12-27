@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use crate::model::{AuditReport, Finding, Severity, SeverityCounts};
 
 /// Rules that say one thing of each function, so that a file can have hundreds.
-const GROUPED: [(&str, &str); 4] = [
+const GROUPED: [(&str, &str); 5] = [
     (
         "RG008",
         "This file has {n} uses of `unsafe`, on lines {list}.",
@@ -19,6 +19,10 @@ const GROUPED: [(&str, &str); 4] = [
     (
         "RG010",
         "{n} public functions here omit `#[total]`, so they may loop or panic: {list}.",
+    ),
+    (
+        "RG044",
+        "{n} contracts here say what some parts of an answer or a `&mut` are, and nothing of the rest: {list}.",
     ),
     (
         "RG036",
@@ -35,7 +39,8 @@ fn subject(f: &Finding) -> Option<String> {
         return Some(f.line.to_string());
     }
     // `main` has a message of its own.
-    let is_named = f.message.starts_with("Public function `") || f.rule_id == "RG036";
+    let is_named =
+        f.message.starts_with("Public function `") || matches!(f.rule_id, "RG036" | "RG044");
     let name = f.message.split('`').nth(1)?;
     is_named.then(|| format!("`{name}`"))
 }
@@ -58,7 +63,7 @@ pub fn group(report: &mut AuditReport) {
     for f in report.findings.drain(..) {
         let subject = GROUPED
             .iter()
-            .any(|(rule, _)| *rule == f.rule_id)
+            .any(|(rule, _)| *rule == f.rule_id && f.allowed.is_none())
             .then(|| subject(&f))
             .flatten();
         let key = (f.rule_id, f.severity, f.file.clone());
@@ -96,7 +101,7 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 42] = [
+const ORDER: [(&str, &str); 52] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
     ("RG015", "this change lets the function do more than before"),
@@ -111,6 +116,7 @@ const ORDER: [(&str, &str); 42] = [
     ("RG051", "a broken proof here would go unnoticed"),
     ("RG050", "no build asks for this proof any more"),
     ("RG045", "a verdict is worth what its compiler is worth"),
+    ("RG064", "someone else can change what checks these proofs"),
     (
         "RG019",
         "these modules aren't proved, so their contracts are only claims",
@@ -118,9 +124,13 @@ const ORDER: [(&str, &str); 42] = [
     ("RG006", "a proof or a body isn't finished"),
     ("RG032", "it never returns, so any contract holds"),
     ("RG001", "this contract is met by any code"),
+    ("RG059", "it gives no answer, so any contract holds"),
     ("RG002", "no call can meet this, so the proof says nothing"),
+    ("RG058", "nobody can call this, so the proof says nothing"),
     ("RG040", "no right answer meets this contract"),
     ("RG021", "this contract doesn't test what it seems to test"),
+    ("RG061", "this clause says something else than it seems to"),
+    ("RG060", "contracts can't tell one value from another here"),
     (
         "RG030",
         "this asks callers for something that they can't promise",
@@ -137,7 +147,9 @@ const ORDER: [(&str, &str); 42] = [
     ("RG047", "this change lets the function reach further"),
     ("RG037", "nothing checks this code"),
     ("RG035", "these proofs may never run"),
+    ("RG063", "nobody has read what is proved here"),
     ("RG046", "a proof here may never have been checked"),
+    ("RG062", "this can be something else tomorrow"),
     (
         "RG028",
         "contracts mean something else now, with no edit to them",
@@ -145,10 +157,13 @@ const ORDER: [(&str, &str); 42] = [
     ("RG027", "two different values count as equal here"),
     ("RG039", "this limit on `main` limits nothing"),
     ("RG016", "this contract only repeats the type"),
+    ("RG057", "code that does nothing keeps this promise too"),
+    ("RG044", "code that meets this can put anything there"),
     (
         "RG025",
         "the function can change this and nobody would know",
     ),
+    ("RG065", "the time that this takes tells what it shouldn't"),
     (
         "RG004",
         "one false contract on foreign code would undo every proof",
@@ -175,7 +190,8 @@ pub fn first(findings: &[Finding]) -> Vec<(&Finding, &'static str)> {
             };
             let mut of_rule = findings
                 .iter()
-                .filter(|f| f.rule_id == *rule && f.severity > Severity::Info);
+                .filter(|f| f.rule_id == *rule && f.severity > Severity::Info)
+                .filter(|f| f.allowed.is_none());
             let best = of_rule
                 .clone()
                 .find(|f| !is_test(f))

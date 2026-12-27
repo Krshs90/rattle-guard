@@ -8,14 +8,16 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::git;
 use crate::output::json::escape_json;
 use crate::output::map::{self, Node};
-use crate::output::text::visible;
+use crate::output::text::{markdown, markdown_code, visible};
 use crate::review::TRUST_RULES;
 use crate::scanner::{
-    is_test_path, read_text_lossy, scan_path_with_options, source_files, ScanOptions,
+    is_scanned, is_test_path, read_text_lossy, scan_path_with_options, source_files, ScanOptions,
     IS_UNPROVED_TEST,
 };
+use crate::verify::Temp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
@@ -1040,6 +1042,320 @@ impl Deps {
             outside.join(","),
             flags.join(","),
             missing.join(",")
+        )
+    }
+
+    /// The same as a bill of materials in the CycloneDX format, for the tools that collect those.
+    /// It has no date and no random number, so the same code gives the same file.
+    pub fn bom(&self) -> String {
+        let text = |s: &str| format!("\"{}\"", escape_json(s));
+        let property = |name: &str, value: &str| {
+            format!(
+                "        {{ \"name\": \"rattle-guard:{name}\", \"value\": {} }}",
+                text(value)
+            )
+        };
+        // A label can't start like this, so a module is never taken for a crate.
+        let module = |m: &Outside| format!("module:{}", m.name);
+        let mut parts: Vec<String> = Vec::new();
+        let mut links: Vec<String> = Vec::new();
+        for (id, t) in self.targets.iter().filter(|(_, t)| t.is_crate()) {
+            let mut has = vec![property("declared-at", &format!("{}:{}", t.file, t.line))];
+            let is_unproved = t.own.iter().any(|own| own.rule == "RG003");
+            has.push(property(
+                "skips-proofs",
+                if is_unproved { "yes" } else { "no" },
+            ));
+            let (below, _) = self.below(id);
+            for b in &below {
+                let what = phrase(&self.targets[b.target], b.trust);
+                let place = format!("{}:{}", b.trust.file, b.trust.line);
+                has.push(property(
+                    "trusts-without-proof",
+                    &format!("{} {what} ({}, {place})", label(b.target), b.trust.rule),
+                ));
+            }
+            parts.push(format!(
+                "    {{\n      \"type\": \"{}\",\n      \"bom-ref\": {},\n      \"name\": {},\n      \"properties\": [\n{}\n      ]\n    }}",
+                if t.kind == "rattle_binary" { "application" } else { "library" },
+                text(&label(id)),
+                text(&label(id)),
+                has.join(",\n")
+            ));
+            let mut uses: Vec<String> = t
+                .deps
+                .iter()
+                .filter(|d| self.targets.get(*d).is_some_and(Target::is_crate))
+                .map(|d| text(&label(d)))
+                .collect();
+            uses.sort();
+            uses.dedup();
+            links.push(format!(
+                "    {{ \"ref\": {}, \"dependsOn\": [{}] }}",
+                text(&label(id)),
+                uses.join(", ")
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for m in self.outside.iter().filter(|m| seen.insert(m.name.as_str())) {
+            parts.push(format!(
+                "    {{\n      \"type\": \"library\",\n      \"bom-ref\": {},\n      \"name\": {},\n      \"version\": {},\n      \"properties\": [\n{},\n{}\n      ]\n    }}",
+                text(&module(m)),
+                text(&m.module),
+                text(&m.source),
+                property("declared-at", &format!("{}:{}", m.file, m.line)),
+                property("content-is-fixed", if m.is_fixed { "yes" } else { "no" })
+            ));
+        }
+        format!(
+            "{{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"version\": 1,\n  \"metadata\": {{\n    \"tools\": {{ \"components\": [{{ \"type\": \"application\", \"name\": \"rattle-guard\", \"version\": \"{}\" }}] }}\n  }},\n  \"components\": [\n{}\n  ],\n  \"dependencies\": [\n{}\n  ]\n}}\n",
+            env!("CARGO_PKG_VERSION"),
+            parts.join(",\n"),
+            links.join(",\n")
+        )
+    }
+}
+
+/// The same crates at a commit, from a folder of our own that is gone afterwards.
+pub fn at(target: &Path, base_ref: &str, opts: &ScanOptions) -> Result<Deps, String> {
+    const MOST: usize = 20_000;
+    if !target.is_dir() {
+        return Err("--diff needs a folder here".to_string());
+    }
+    git::check_ref(base_ref)?;
+    let commit = git::merge_base(target, base_ref);
+    let wants = |path: &str| {
+        // What git has can be made by hand, so a path in it can lead anywhere.
+        let is_inside = Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        let name = file_name(path);
+        is_inside
+            && (is_scanned(Path::new(path))
+                || name.starts_with("WORKSPACE")
+                || name.starts_with("MODULE"))
+    };
+    let files = git::all_at(target, &commit, wants)?;
+    if files.len() > MOST {
+        return Err(format!("that commit has over {MOST} files to read"));
+    }
+    let failed = |e: io::Error| e.to_string();
+    let folder = Temp::new("deps").map_err(failed)?;
+    for (path, text) in &files {
+        let to = folder.0.join(path);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(failed)?;
+        }
+        fs::write(to, text).map_err(failed)?;
+    }
+    run(&folder.0, opts, None).map_err(failed)
+}
+
+/// What a change makes the crates trust that they didn't, and what it takes away.
+pub struct Change {
+    came: Vec<Rests>,
+    went: Vec<Rests>,
+    /// Modules from outside with another source, and settings that turn proofs off.
+    other: Vec<String>,
+}
+
+/// Something without proof, and the crates that rest on it.
+struct Rests {
+    on: String,
+    what: String,
+    rule: &'static str,
+    place: String,
+    crates: Vec<String>,
+}
+
+impl Deps {
+    /// For each thing without proof, the crates on it. What it is comes without its place, since
+    /// that moves with any edit.
+    fn rests(&self) -> BTreeMap<(String, String), Rests> {
+        let mut out: BTreeMap<(String, String), Rests> = BTreeMap::new();
+        for (id, _) in self.crates() {
+            for b in self.below(id).0 {
+                let on = label(b.target);
+                let what = phrase(&self.targets[b.target], b.trust);
+                let rests = out.entry((on.clone(), what.clone())).or_insert(Rests {
+                    on,
+                    what,
+                    rule: b.trust.rule,
+                    place: format!("{}:{}", b.trust.file, b.trust.line),
+                    crates: Vec::new(),
+                });
+                let user = label(id);
+                if !rests.crates.contains(&user) {
+                    rests.crates.push(user);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn since(&self, before: &Deps) -> Change {
+        // What is in `a`, for crates that it wasn't there for in `b`.
+        let more = |a: &Deps, b: &Deps| -> Vec<Rests> {
+            let old = b.rests();
+            a.rests()
+                .into_iter()
+                .filter_map(|(key, mut rests)| {
+                    if let Some(known) = old.get(&key) {
+                        rests.crates.retain(|c| !known.crates.contains(c));
+                    }
+                    (!rests.crates.is_empty()).then_some(rests)
+                })
+                .collect()
+        };
+        let mut other = Vec::new();
+        // Each MODULE.bazel has modules of its own, and names can repeat.
+        let known = |m: &Outside| {
+            before
+                .outside
+                .iter()
+                .find(|b| b.name == m.name && b.file == m.file)
+        };
+        for m in &self.outside {
+            let fixed = if m.is_fixed { "" } else { ", which can change" };
+            let place = format!("({}:{})", m.file, m.line);
+            match known(m) {
+                Some(b) if b.source != m.source => other.push(format!(
+                    "@{} comes from {}{fixed}, and came from {}  {place}",
+                    m.name, m.source, b.source
+                )),
+                Some(b) if b.is_fixed && !m.is_fixed => other.push(format!(
+                    "the content of @{} isn't fixed any more  {place}",
+                    m.name
+                )),
+                None => other.push(format!(
+                    "@{} is new, from {}{fixed}  {place}",
+                    m.name, m.source
+                )),
+                _ => {}
+            }
+        }
+        for (file, line) in &self.flags {
+            if !before.flags.iter().any(|(f, _)| f == file) {
+                other.push(format!("{file}:{line} turns proofs off"));
+            }
+        }
+        Change {
+            came: more(self, before),
+            went: more(before, self),
+            other,
+        }
+    }
+}
+
+impl Change {
+    /// Whether a crate rests on something that it didn't before.
+    pub fn is_more(&self) -> bool {
+        !self.came.is_empty() || !self.other.is_empty()
+    }
+
+    pub fn text(&self, base: &str) -> String {
+        let mut out = format!(
+            "\nWhat the crates trust without proof, compared with {}\n\n",
+            visible(base)
+        );
+        let mut part = |title: &str, all: &[Rests]| {
+            if all.is_empty() {
+                return;
+            }
+            let _ = writeln!(out, "  {title}");
+            for r in all {
+                let _ = writeln!(
+                    out,
+                    "    {} {}  {}  {}",
+                    visible(&r.on),
+                    r.what,
+                    r.rule,
+                    visible(&r.place)
+                );
+                let users: Vec<&String> = r.crates.iter().filter(|c| **c != r.on).collect();
+                if !users.is_empty() {
+                    let names: Vec<String> = users.iter().map(|c| visible(c)).collect();
+                    let _ = writeln!(
+                        out,
+                        "      and so does what rests on it: {}",
+                        list(&names, false)
+                    );
+                }
+            }
+            out.push('\n');
+        };
+        part("New", &self.came);
+        part("Gone", &self.went);
+        if !self.other.is_empty() {
+            out.push_str("  From outside, or in settings\n");
+            for line in &self.other {
+                let _ = writeln!(out, "    {}", visible(line));
+            }
+            out.push('\n');
+        }
+        if self.came.is_empty() && self.went.is_empty() && self.other.is_empty() {
+            out.push_str("  Nothing changed.\n\n");
+        }
+        out
+    }
+
+    /// How far what is new reaches, for the comment on a pull request: a finding shows where it
+    /// is, and this shows the crates that rest on it. Nothing if no other crate does.
+    pub fn reach(&self) -> String {
+        const SHOWN: usize = 10;
+        let far = |r: &&Rests| r.crates.iter().any(|c| *c != r.on);
+        let all: Vec<&Rests> = self.came.iter().filter(far).collect();
+        // A comment on GitHub has a limit, and names are as long as somebody likes.
+        let short = |s: &str| s.chars().take(200).collect::<String>();
+        let mut out = String::new();
+        for r in all.iter().take(SHOWN) {
+            let users = r.crates.iter().filter(|c| **c != r.on);
+            let users: Vec<String> = users.map(|c| short(c)).collect();
+            let _ = writeln!(
+                out,
+                "- {} {}. {} {} on it: {}",
+                markdown_code(&short(&r.on)),
+                markdown(&short(&r.what)),
+                users.len(),
+                if users.len() == 1 {
+                    "crate rests"
+                } else {
+                    "crates rest"
+                },
+                markdown(&list(&users, false))
+            );
+        }
+        if all.len() > SHOWN {
+            let _ = writeln!(out, "- and {} more", all.len() - SHOWN);
+        }
+        out
+    }
+
+    pub fn json(&self) -> String {
+        let text = |s: &str| format!("\"{}\"", escape_json(s));
+        let rests = |all: &[Rests]| {
+            let all: Vec<String> = all
+                .iter()
+                .map(|r| {
+                    let crates: Vec<String> = r.crates.iter().map(|c| text(c)).collect();
+                    format!(
+                        "{{\"target\":{},\"what\":{},\"rule\":\"{}\",\"place\":{},\"crates\":[{}]}}",
+                        text(&r.on),
+                        text(&r.what),
+                        r.rule,
+                        text(&r.place),
+                        crates.join(",")
+                    )
+                })
+                .collect();
+            all.join(",")
+        };
+        let other: Vec<String> = self.other.iter().map(|o| text(o)).collect();
+        format!(
+            "{{\"new\":[{}],\"gone\":[{}],\"other\":[{}]}}\n",
+            rests(&self.came),
+            rests(&self.went),
+            other.join(",")
         )
     }
 }

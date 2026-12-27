@@ -355,6 +355,9 @@ fn is_simple(e: &Expr) -> bool {
     }
 }
 
+/// The most work for one contract, going by the size of its claims.
+const MOST_WORK: usize = 100_000_000;
+
 /// The most inputs to try here for one contract.
 const MOST: usize = 70_000;
 
@@ -425,6 +428,11 @@ fn unmeetable(contract: &Contract) -> Option<&'static str> {
         return None;
     }
     let (all, is_all) = settling(contract, &contract.requires, MOST)?;
+    // A claim about many numbers takes seconds for each input of two bytes.
+    let size: usize = contract.requires.iter().map(Expr::size).sum();
+    if all.len().saturating_mul(size) > MOST_WORK / 10 {
+        return None;
+    }
     if all.iter().any(|row| contract.accepts(row)) {
         return None;
     }
@@ -452,6 +460,11 @@ fn empties(contract: &Contract) -> Option<String> {
         .collect();
     let (inputs, is_all) = settling(contract, &claims, 2_000)?;
     if !is_settled && !is_all {
+        return None;
+    }
+    // A claim about many numbers takes too long for that.
+    let size: usize = contract.ensures.iter().map(Expr::size).sum();
+    if !is_settled && inputs.len().saturating_mul(256).saturating_mul(size) > MOST_WORK {
         return None;
     }
     let constants = contract.constants();
@@ -643,6 +656,13 @@ pub fn check(
             if let Some(last) = findings.last_mut() {
                 last.severity = Severity::Low;
             }
+        } else if let Some(answer) = crate::always::answer(&decl).filter(|_| !is_said) {
+            let message = format!(
+                "Function `{}` can always answer {}`{answer}`, whatever it is given, and meet this contract.",
+                decl.name,
+                if answer == "Err" { "with an " } else { "" }
+            );
+            push_finding(findings, "RG057", file, line, 1, snippet, message);
         }
     }
     decided

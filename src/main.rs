@@ -1,7 +1,10 @@
+mod allow;
 mod allows;
+mod always;
 mod baseline;
 mod bazel;
 mod cdecl;
+mod chain;
 mod changed;
 mod changes;
 mod cheat;
@@ -9,6 +12,7 @@ mod ci;
 mod config;
 mod deps;
 mod digest;
+mod doctor;
 mod eval;
 mod expr;
 mod fields;
@@ -35,6 +39,7 @@ mod own;
 mod own_file;
 mod passes;
 mod prove;
+mod registry;
 mod review;
 mod rules;
 mod says;
@@ -50,6 +55,7 @@ mod supply;
 mod sure;
 mod tested;
 mod traps;
+mod tricks;
 mod verify;
 
 use std::env;
@@ -121,6 +127,12 @@ fn run() -> ExitCode {
         "label" => cmd_label(&args[1..]),
         "verify" => cmd_verify(&args[1..]),
         "scan" => cmd_scan(&args[1..]),
+        "doctor" => cmd_doctor(&args[1..]),
+        "allowed" => cmd_allowed(&args[1..]),
+        "registry" => registry::run(&args[1..]).unwrap_or_else(|e| {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }),
         other => {
             eprintln!("error: unknown command '{other}'\n");
             print_help();
@@ -274,7 +286,8 @@ impl ScanArgs {
                 "--" => only_paths = true,
                 "--format" | "-f" => {
                     let format = value(&format!("a value ({FORMATS})"))?.to_ascii_lowercase();
-                    if format != "md" && !FORMATS.split('|').any(|f| f == format) {
+                    let is_other = matches!(format.as_str(), "md" | "cyclonedx");
+                    if !is_other && !FORMATS.split('|').any(|f| f == format) {
                         return Err(format!(
                             "unknown format '{}'; expected {FORMATS}",
                             visible(&format)
@@ -442,6 +455,7 @@ impl ScanArgs {
             facts: None,
             own_rules: cfg.rules,
             reviewed: signoff::Reviewed::load(target)?,
+            is_from_stranger: false,
         })
     }
 }
@@ -544,6 +558,9 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
     if args.min_strength.is_some() {
         return Err("--min-strength is for `rattle-guard strength`".into());
     }
+    if args.format == "cyclonedx" {
+        return Err("--format cyclonedx is for `rattle-guard deps`".into());
+    }
     let mut opts = args.options()?;
     if args.prove || args.antt.is_some() {
         let prover = prove::Prover::find(args.antt.as_deref())?;
@@ -563,7 +580,14 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         ));
         return Ok(ExitCode::SUCCESS);
     }
-    let worst = report.findings.iter().map(|f| f.severity).max();
+    // What the code accepts with a reason is in the report, and stops no build.
+    let is_open = |f: &&model::Finding| f.allowed.is_none();
+    let worst = report
+        .findings
+        .iter()
+        .filter(is_open)
+        .map(|f| f.severity)
+        .max();
     if !args.all {
         digest::group(&mut report);
     }
@@ -1105,9 +1129,24 @@ fn cmd_deps(args: &[String]) -> ExitCode {
             print_help();
             return Ok(ExitCode::SUCCESS);
         }
+        // `--diff` compares the whole of it, and not only the files that changed.
+        let base = args.diff.take();
         let opts = args.options()?;
         let found = deps::run(Path::new(&args.target), &opts, args.outside.as_ref())
             .map_err(|e| visible(&e.to_string()))?;
+        if let Some(base) = &base {
+            if args.outside.is_some() || args.map.is_some() {
+                return Err("`deps --diff` goes without --outside and --map".into());
+            }
+            let old = deps::at(Path::new(&args.target), base, &opts).map_err(|e| visible(&e))?;
+            let change = found.since(&old);
+            emit(&match args.format.as_str() {
+                "json" => change.json(),
+                "pretty" => change.text(base),
+                _ => return Err("`deps --diff` prints pretty or json".into()),
+            });
+            return Ok(ExitCode::from(u8::from(args.strict && change.is_more())));
+        }
         if let Some(path) = &args.map {
             let name = fs::canonicalize(&args.target)
                 .ok()
@@ -1118,10 +1157,56 @@ fn cmd_deps(args: &[String]) -> ExitCode {
         }
         emit(&match args.format.as_str() {
             "json" => found.json(),
+            "cyclonedx" => found.bom(),
             "pretty" => found.text(&args.target, args.all),
-            _ => return Err("`deps` prints pretty or json".into()),
+            _ => return Err("`deps` prints pretty, json or cyclonedx".into()),
         });
         Ok(ExitCode::from(u8::from(args.strict && found.has_trust())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_allowed(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let all =
+            allow::list(Path::new(&args.target), &opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&match args.format.as_str() {
+            "json" => allow::json(&all),
+            "pretty" => allow::text(&all),
+            _ => return Err("`allowed` prints pretty or json".into()),
+        });
+        Ok(ExitCode::from(u8::from(
+            args.strict && allow::has_idle(&all),
+        )))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_doctor(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let target = args.target.clone();
+        // Settings that can't be read are one of the things to tell.
+        let opts = args.options();
+        let found = doctor::run(Path::new(&target), opts).map_err(|e| visible(&e.to_string()))?;
+        emit(&found.text());
+        Ok(ExitCode::from(u8::from(found.is_broken())))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -1146,6 +1231,18 @@ fn cmd_comment(args: &[String]) -> ExitCode {
         let mut report = scan_path_with_options(target, &opts).map_err(failed)?;
         digest::group(&mut report);
         let opened = passes::run(target, &opts).map_err(failed)?.opened;
+        // For all crates, and not only those that changed. A commit that can't be read is no reason
+        // to say nothing at all.
+        let all = ScanOptions {
+            ignore_prefixes: opts.ignore_prefixes.clone(),
+            disable_rules: opts.disable_rules.clone(),
+            ..ScanOptions::default()
+        };
+        let base = opts.diff_base.as_deref().unwrap_or_default();
+        let reach = match (deps::run(target, &all, None), deps::at(target, base, &all)) {
+            (Ok(now), Ok(old)) => now.since(&old).reach(),
+            _ => String::new(),
+        };
         let proofs = match &args.receipt {
             None => output::comment::Proofs::NotAsked,
             Some(file) => match fs::read_to_string(file) {
@@ -1165,6 +1262,7 @@ fn cmd_comment(args: &[String]) -> ExitCode {
             &report,
             &opened.unwrap_or_default(),
             &proofs,
+            &reach,
             args.links.as_deref(),
         ));
         Ok(())
@@ -1179,10 +1277,33 @@ fn cmd_comment(args: &[String]) -> ExitCode {
 }
 
 fn cmd_explain(args: &[String]) -> ExitCode {
-    let [id] = args else {
-        eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
-        return ExitCode::from(2);
+    let (id, is_json) = match args {
+        [id] => (id, false),
+        [id, f, json] | [f, json, id] if f == "--format" && json == "json" => (id, true),
+        _ => {
+            eprintln!("error: expected one rule, as in `rattle-guard explain RG001`");
+            return ExitCode::from(2);
+        }
     };
+    if is_json {
+        if let Some(r) = RULES.iter().find(|r| r.id.eq_ignore_ascii_case(id)) {
+            let field = |name: &str, value: &str| {
+                format!("\"{name}\":\"{}\"", output::json::escape_json(value))
+            };
+            let all = [
+                field("id", r.id),
+                field("title", r.title),
+                field("severity", r.severity.as_str()),
+                field("category", r.category.as_str()),
+                field("confidence", sure::of(r.id).as_str()),
+                field("summary", r.summary),
+                field("fix", r.remediation),
+                field("url", &format!("{RULES_URL}{}/", r.id.to_lowercase())),
+            ];
+            emit(&format!("{{{}}}\n", all.join(",")));
+            return ExitCode::SUCCESS;
+        }
+    }
     let Some(text) = explain(id) else {
         eprintln!(
             "error: no rule '{}'; `rattle-guard rules` lists them",
@@ -1404,12 +1525,16 @@ COMMANDS:
                      too, it only shows what it would build. --max N functions
                      (default 50), --bazel PATH, --minutes N, and options for
                      Bazel after --
-    explain <RULE>   Explain a rule and its fix
+    explain <RULE>   Explain a rule and its fix. With --format json, for scripts
     rules            List all rules
     mcp [PATH]       Serve these checks to a coding agent (MCP, over stdio)
     hook             Stop a coding agent whose edit makes a contract promise less.
-                     Claude Code runs it, with a message on stdin
+                     Claude Code, Codex or Gemini runs it, with a message on stdin
     lsp              Show findings and answers in your editor (language server)
+    doctor [PATH]    See what is set up here and what is missing: the tools, the
+                     settings, CI and the guard for agents. It runs nothing
+    allowed [PATH]   List what comments allow, with the reason, who and when.
+                     --strict exits 1 if one of them does nothing any more
     init [PATH]      Set up a project in one go: a workflow, today's findings as
                      known, and with --badge a badge. --dry-run only shows it
     prove [PATH]     Have AnTT prove what contracts say of every input. With
@@ -1430,10 +1555,15 @@ COMMANDS:
                      crates below it. --strict exits 1 if there is any.
                      --outside also follows modules outside the folder, from
                      local paths and what Bazel fetched (--external DIR).
-                     --map FILE draws it all as one page
+                     --diff REF shows only what a change adds or takes away.
+                     --map FILE draws it all as one page, and --format cyclonedx
+                     writes it as a bill of materials
     comment [PATH]   Print what a change does, as Markdown for its pull request.
                      Needs --diff REF. --links URL makes the places links,
                      and --receipt FILE adds what `verify` proved
+    registry [PATH]  One verdict in JSON on code that a stranger sent: pass, review or
+                     block. Its own settings and comments have no say, and an
+                     answer comes within --seconds N (default 30)
     badge [PATH]     Print a Markdown badge that links to a check of the
                      repository in the browser (or --svg)
     label [PATH]     The proof facts of a project on one card: contracts, axioms,

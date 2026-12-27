@@ -3,17 +3,21 @@
 
 use std::fmt::Write;
 
+/// Whether a terminal or a page would act on this character, or show nothing for it.
+pub fn acts(ch: char) -> bool {
+    ch.is_control()
+        || matches!(ch, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200F}'
+            | '\u{2028}' | '\u{2029}' | '\u{2060}' | '\u{061C}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
+}
+
 /// Shows control and text-direction characters instead of letting a terminal
 /// act on them.
 pub fn visible(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
-        let acts = ch.is_control()
-            || matches!(ch, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200F}'
-                | '\u{2028}' | '\u{2029}' | '\u{2060}' | '\u{061C}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}');
         if ch == '\t' {
             out.push(' ');
-        } else if acts {
+        } else if acts(ch) {
             let _ = write!(out, "\\u{{{:x}}}", ch as u32);
         } else {
             out.push(ch);

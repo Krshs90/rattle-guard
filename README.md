@@ -79,6 +79,10 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
 | Find the commit that weakened a contract | `rattle-guard history .` |
 | Write down which contracts you have read | `rattle-guard review . --approve` |
+| See what a change makes your crates trust | `rattle-guard deps . --diff main` |
+| List what comments accept, why, who and when | `rattle-guard allowed .` |
+| Judge code that a stranger sent, as a site or registry | `rattle-guard registry ./upload` |
+| See what is set up here, and what is missing | `rattle-guard doctor .` |
 | See what your crates trust through others | `rattle-guard deps . --map trust.html` |
 | Show what your proofs rest on, on one card | `rattle-guard label . --svg > proof-facts.svg` |
 | Find mistakes that your own build accepts | `rattle-guard mutate . -- bazel build //:my_crate` |
@@ -90,7 +94,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
 - **On other CI services:** [settings to copy](docs/ci.md) for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension, and Neovim and Emacs a plugin. JetBrains IDEs, Sublime Text, Helix and Zed use `rattle-guard lsp`. [Set it up](docs/editors.md).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code, Codex or Gemini when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
 ## Proof facts
@@ -111,12 +115,15 @@ You are a fox. A stone golem guards thirteen doors, and lets in whatever its con
 
 | Kind | Such as |
 | :--- | :--- |
-| **Contracts that say too little** | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value |
+| **Contracts that say too little** | `ensures { result ≡ true ⊎ ⊤ }`, a `requires` that nothing can meet, `Some LIMIT` in a pattern, which matches any value, `result.0` with no word of `result.1` |
+| **Proofs of nothing** | A function that never answers, a type that no value has, a model that shows the same of every value |
 | **Things that nothing proves** | `proved = False`, an axiom, an unfinished `?later`, foreign code with no contract or another one than its C file, code under a `cfg` that is never true |
-| **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache |
+| **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache, a workflow that strangers can use |
 | **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
-[Each of the 54 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+**We tried this on Rattle itself.** [87 pieces of wrong or empty code](docs/attacks.md) got a proof from its own compiler, and 13 builds passed with a proof that fails. The list says which rule finds each, and which ones nothing finds.
+
+[Each of the 63 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 <img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 
