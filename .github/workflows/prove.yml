@@ -74,6 +74,14 @@ jobs:
             exit 1
           fi
           grep -q "0 proved with one answer, 0 proved but weak, 0 proved and not worked out, 2 not proved" broken.txt
+      # Rattle proves code that empties the account, and has to refuse the control beside it.
+      - name: Have Rattle prove the wrong code that a contract lets through
+        run: |
+          cp -r examples/empties_the_account "$RUNNER_TEMP/account"
+          target/release/rattle-guard cheat "$RUNNER_TEMP/account" --rattle --run \
+            -- --override_module=rattle="$RATTLE_WORKSPACE" | tee cheat.txt
+          { echo '```text'; cat cheat.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -q "Rattle built this, with a proof that it meets the contract" cheat.txt
 
   # Rattle proves the wrong code of each golden case, and refuses it under the better contract.
   golden:

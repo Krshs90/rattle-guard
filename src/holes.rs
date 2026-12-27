@@ -263,18 +263,15 @@ fn ask(
         if left.is_empty() {
             return Ok(out);
         }
+        let count = match left.len() {
+            1 => "1 wrong function".to_string(),
+            n => format!("{n} wrong functions"),
+        };
+        let label = visible(&group.label);
         say(&if is_checked {
-            format!(
-                "Building {} with {} wrong functions that Rattle didn't refuse\n",
-                visible(&group.label),
-                left.len()
-            )
+            format!("Building {label} with {count} that Rattle didn't refuse\n")
         } else {
-            format!(
-                "Building {} with {} wrong functions, and as many that it must refuse\n",
-                visible(&group.label),
-                left.len()
-            )
+            format!("Building {label} with {count}, and as many that it must refuse\n")
         });
         let mut lines: BTreeMap<&str, Lines> = BTreeMap::new();
         let used: BTreeSet<&str> = group.added.values().map(|(file, _)| *file).collect();

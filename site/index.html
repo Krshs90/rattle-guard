@@ -337,6 +337,14 @@ rattle-guard scan .</code></pre>
             </figcaption>
           </figure>
           <figure class="more-card">
+            <img src="holes.gif" width="1080" height="370" loading="lazy" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." />
+            <figcaption>
+              <h3>have Rattle prove the wrong code.</h3>
+              <p>Is a contract really too weak? <code>rattle-guard cheat --rattle</code> writes wrong code that fits it, puts that into a copy of your project, and lets Rattle decide.</p>
+              <a class="pill-cta" href="guide/#wrong-code-that-a-contract-accepts">How it works &rarr;</a>
+            </figcaption>
+          </figure>
+          <figure class="more-card">
             <img src="guard.gif" width="1080" height="310" loading="lazy" alt="An agent changes the contract of larger, and hears that it no longer says what result equals. Later, rattle-guard history finds the commit." />
             <figcaption>
               <h3>catch the agent that cheats.</h3>

@@ -62,7 +62,7 @@ rattle-guard verify .        # have Rattle check the proofs, and see what each o
 rattle-guard init --badge    # check every pull request on GitHub, with a badge
 ```
 
-<img src="assets/cheat.gif" alt="A contract says that a sort's result is sorted. rattle-guard cheat shows that a function that returns an empty list meets it. With a full contract, it finds nothing." width="820" />
+<img src="assets/holes.gif" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." width="820" />
 
 `init` keeps a list of what is there today, so only new problems fail a build.
 

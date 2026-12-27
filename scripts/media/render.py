@@ -525,6 +525,21 @@ def verify(browser, tmp: Path) -> None:
     shutil.copy(assets / "verify.gif", ROOT / "site/verify.gif")
 
 
+def holes(browser, tmp: Path) -> None:
+    """Rattle proves code that empties an account. The answer is what a real run printed."""
+    assets, repo = ROOT / "assets", ROOT / "examples/empties_the_account"
+    said = (repo / "cheat.txt").read_text(encoding="utf-8")
+    for pattern, code in [("^    fn withdraw.*$", "31;1"), ("^    Rattle built this.*$", "33;1"), ("^Wrong code.*$", "1")]:
+        said = re.sub(pattern, lambda m, code=code: f"\x1b[{code}m{m[0]}\x1b[0m", said, flags=re.M)
+    show_code = "tail -6 src/lib.rt"
+    scenes = [
+        {"note": "This code is right, and proved. What else would Rattle prove?", "cmd": show_code, "out": show(repo, show_code), "pace": 0.05, "hold": 3.8},
+        {"note": "Code that empties the account", "cmd": "rattle-guard cheat . --rattle --run", "out": to_html("\n".join(said.splitlines()[:9])), "pace": 0.13, "hold": 7.0, "last": True},
+    ]
+    encode(film_terminal(browser, tmp / "holes-film", 370, scenes, "empties_the_account"), assets / "holes.gif", 64)
+    shutil.copy(assets / "holes.gif", ROOT / "site/holes.gif")
+
+
 def charts(browser) -> None:
     """The pictures of numbers. `python3 scripts/media/render.py charts` makes only these."""
     page = browser.new_page(viewport={"width": 1080, "height": 470}, device_scale_factor=2)
@@ -538,13 +553,15 @@ def charts(browser) -> None:
 
 
 def main() -> None:
-    if sys.argv[1:] in (["charts"], ["extras"], ["verify"]):
+    if sys.argv[1:] in (["charts"], ["extras"], ["verify"], ["holes"]):
         with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             browser = p.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"), args=["--no-sandbox"])
             if sys.argv[1] == "charts":
                 charts(browser)
             elif sys.argv[1] == "verify":
                 verify(browser, Path(tmp))
+            elif sys.argv[1] == "holes":
+                holes(browser, Path(tmp))
             else:
                 extras(browser, Path(tmp))
             browser.close()

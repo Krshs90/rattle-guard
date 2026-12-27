@@ -158,15 +158,9 @@ rattle-guard cheat . --rattle          # what it would build
 rattle-guard cheat . --rattle --run    # build it, in a copy of the project
 ```
 
-```text
-  src/lib.rt:3  capped
-    ensures { result ≤ 100 }
+<img src="../assets/holes.gif" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." width="820" />
 
-    fn capped(value: u8) -> u8 { 0 }
-
-    Rattle built this, with a proof that it meets the contract.
-    capped(1) gives 0. Your code gives 1.
-```
+[This example](https://github.com/Krshs90/rattle-guard/tree/main/examples/empties_the_account) is in the repository, with what it printed.
 
 Each wrong function goes right beside yours, so that it sees the same imports and definitions. Next to it goes a second one that breaks its contract. If Rattle doesn't refuse that one, nothing there is checked, and the answer doesn't count. On [the golden set](golden.md), it wrote wrong code for 26 of the 30 weak contracts, and Rattle proved all 26. "No proof" means that Rattle's own tactics didn't find one, so a longer proof by hand could still exist. It needs [what `verify` needs](verify.md#what-it-needs), and options for Bazel go after `--`. A copy builds everything again unless you share a cache, as in `-- --disk_cache=$HOME/.cache/bazel-disk`.
 
