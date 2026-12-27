@@ -32,6 +32,7 @@ Open a private advisory from the repository's **Security** tab. Please don't ope
 
 ## Fixed
 
+- **0.15.0: names that act in a pull request comment.** Up to 0.14.0, a name in a scanned file that had a backtick in it, such as a build target's, could end the code that we put it in. What followed counted as Markdown in the comment that the Action posts with `comment: "true"`, and in `--format markdown`. It could mention people, who then got a notification, and hold a live link. GitHub takes scripts out of comments, so it couldn't run or read anything. We found it while we attacked our own output.
 - **0.13.0: settings through a link.** Up to 0.12.0, `rattle-guard.toml` could be a symbolic link to a file outside of the project, and an error about a bad setting quoted a word or a value from it. So a project that someone else made could show an agent on `rattle-guard mcp`, or a CI log, a piece of a file that it shouldn't see. `rattle-guard.reviewed` was read through a link too, and its errors quoted nothing. It never wrote or ran anything this way. Found by [kantorcodes](https://github.com/kantorcodes) in a review for HOL Guard. Thank you!
 
 ## Rattle itself

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-28
+## [0.15.0] - 2026-12-27
 
 Fix it, and keep it fixed. A repaired contract now comes with the wrong answers that it has to keep refusing, a pull request gets its fixes as buttons, and you can lock what only a person may change.
 
@@ -35,6 +35,11 @@ Fix it, and keep it fixed. A repaired contract now comes with the wrong answers 
 
 ### Fixed
 - **Three false alarms that people found in 0.14.0,** in projects of theirs. RG065 no longer takes a switch such as `show_password: bool` for a secret. RG020 says nothing of a definition that is `⊤` on purpose, as one case of a family or by a name such as `Anywhere`. RG021 says nothing if the arm uses the name that its pattern binds.
+
+### Tests
+- The [1,064 changes that no release up to 0.11.0 had seen](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) come out as before: 600 of 602 caught, and 2 false alarms of 462.
+- `repair` ran over 1,223 public projects and offered 1,004 contracts, each of them tried before it is shown. All 1,004 edits land on the contract that they are for.
+- Both engines agree on 1,180 of 1,182 public projects. The other two differ by a symbolic link, which only the program sees, and by our own project, where the program leaves out the examples that are wrong on purpose.
 
 ### Not done
 - We measured if `cheat` and `passes` should look into structs. It would decide about 400 more of 42,577 public contracts, or 1%, so we left it. They work out 52% today.
