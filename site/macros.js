@@ -4,6 +4,8 @@
 
 const MOST = 200_000;
 const DEEPEST = 8;
+const NESTED = 32;
+const WORK = 5_000_000;
 const CLAUSES = ["ensures", "requires", "spec", "always", "limited_to", "total"];
 const isNameChar = (c) => c !== undefined && /[\p{Alphabetic}\p{N}_]/u.test(c);
 const isDigit = (c) => c >= "0" && c <= "9";
@@ -103,6 +105,16 @@ function tokensOf(chars) {
   return out;
 }
 
+// Whether each bracket has its pair. Without that, nobody knows where a macro ends.
+function isBalanced(all) {
+  const open = [];
+  for (const { text } of all) {
+    if (CLOSE[text]) open.push(CLOSE[text]);
+    else if (CLOSERS.includes(text) && open.pop() !== text) return false;
+  }
+  return !open.length;
+}
+
 // The place behind the group that starts here, or behind the one token.
 function past(all, at) {
   const open = [];
@@ -117,7 +129,8 @@ function past(all, at) {
 
 // The pieces of a macro's pattern, or of what it writes: `{ token }`,
 // `{ name, kind, at }` for `$name:kind`, and `{ many, sep, count }` for `$( .. ),*`.
-function piecesOf(all, isPattern) {
+function piecesOf(all, isPattern, depth = 0) {
+  if (depth > NESTED) return null;
   const out = [];
   let i = 0;
   while (i < all.length) {
@@ -128,7 +141,7 @@ function piecesOf(all, isPattern) {
       i += 1;
     } else if (next.text === "(") {
       const end = past(all, i + 1);
-      const inner = end === null ? null : piecesOf(all.slice(i + 2, end - 1), isPattern);
+      const inner = end === null ? null : piecesOf(all.slice(i + 2, end - 1), isPattern, depth + 1);
       const isCount = (x) => ["*", "+", "?"].includes(x?.text);
       if (!inner || !all[end]) return null;
       const sep = isCount(all[end]) ? null : all[end];
@@ -213,15 +226,21 @@ function fragment(all, at, kind) {
 const namesIn = (pieces) => pieces.flatMap((p) => (p.name !== undefined ? [p.name] : p.many ? namesIn(p.many) : []));
 
 // Fits the pieces from `at` on, and gives the place behind them, or null.
-function fits(pieces, all, from, found) {
+function fits(pieces, all, from, found, room) {
+  const spend = (n) => {
+    if (room.work < n) return false;
+    room.work -= n;
+    return true;
+  };
   let at = from;
   for (const [n, piece] of pieces.entries()) {
+    if (!spend(1)) return null;
     if (piece.token) {
       if (all[at]?.text !== piece.token.text) return null;
       at += 1;
     } else if (piece.name !== undefined) {
       const end = fragment(all, at, piece.kind);
-      if (end === null) return null;
+      if (end === null || !spend(end - at)) return null;
       found.set(piece.name, { one: all.slice(at, end) });
       at = end;
     } else {
@@ -230,6 +249,7 @@ function fits(pieces, all, from, found) {
       const after = pieces[n + 1]?.token;
       const isNext = (i) => Boolean(after) && all[i]?.text === after.text;
       for (;;) {
+        if (!spend(1)) return null;
         let start = at;
         if (piece.sep && rounds.length) {
           if (all[start]?.text !== piece.sep.text) break;
@@ -237,7 +257,7 @@ function fits(pieces, all, from, found) {
         }
         const round = new Map();
         const isOver = start >= all.length || (!rounds.length && isNext(start) && !piece.many[0]?.token);
-        const end = isOver ? null : fits(piece.many, all, start, round);
+        const end = isOver ? null : fits(piece.many, all, start, round, room);
         if (end === null || end <= at) break;
         at = end;
         rounds.push(round);
@@ -319,7 +339,7 @@ function expandUse(all, at, end, macros, depth, room) {
   let isDone = false;
   for (const [pattern, body] of macros.get(all[at].text).rules) {
     const found = new Map();
-    if (fits(pattern, given, 0, found) !== given.length) continue;
+    if (fits(pattern, given, 0, found, room) !== given.length) continue;
     isDone = write(body, found, all[at].line, out);
     break;
   }
@@ -352,11 +372,12 @@ function expanded(raw) {
   if (!raw.includes("macro_rules!") || !CLAUSES.some((c) => raw.includes(c))) return null;
   const chars = Array.from(raw);
   const all = tokensOf(chars);
+  if (!isBalanced(all)) return null;
   const macros = new Map();
   // Each definition that writes contracts, and whether each use worked.
   const homes = new Map();
   const edits = [];
-  const room = { left: MOST };
+  const room = { left: MOST, work: WORK };
   let i = 0;
   while (i < all.length) {
     if (all[i].text === "macro_rules" && all[i + 1]?.text === "!" && CLOSE[all[i + 3]?.text]) {
@@ -366,7 +387,7 @@ function expanded(raw) {
       const read = readMacro(all.slice(i + 4, end - 1));
       if (read) {
         // Or it uses one that does.
-        for (let k = i + 4; k < end - 1 && !read.isWanted; k += 1) read.isWanted = usedAt(all, k, macros) !== null;
+        for (let k = i + 4; k < end - 2 && !read.isWanted; k += 1) read.isWanted = all[k + 1].text === "!" && Boolean(macros.get(all[k].text)?.isWanted);
         if (read.isWanted) homes.set(name, { from: i + 4, to: end - 1, isUsed: false, isWhole: true });
         macros.set(name, read);
       } else macros.delete(name);
@@ -420,4 +441,10 @@ function expanded(raw) {
 }
 
 // The code of a file, with what its macros write.
-export const withMacros = (raw) => expanded(raw) ?? raw;
+let last = ["", ""];
+export function withMacros(raw) {
+  if (!raw.includes("macro_rules!")) return raw;
+  // Each check of a file asks for it.
+  if (last[0] !== raw) last = [raw, expanded(raw) ?? raw];
+  return last[1];
+}

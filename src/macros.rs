@@ -16,6 +16,9 @@ use crate::lexer::is_ident_char;
 const MOST: usize = 200_000;
 /// How deep a macro may use another one.
 const DEEPEST: u32 = 8;
+/// How deep `$( .. )` may nest in one, and how much work the uses in one file may be.
+const NESTED: u32 = 32;
+const WORK: usize = 5_000_000;
 /// A macro that writes no contract is of no use here.
 const CLAUSES: [&str; 6] = [
     "ensures",
@@ -194,6 +197,19 @@ fn closing(open: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether each bracket has its pair. Without that, nobody knows where a macro ends.
+fn is_balanced(all: &[Token]) -> bool {
+    let mut open = Vec::new();
+    for t in all {
+        if let Some(close) = closing(&t.text) {
+            open.push(close);
+        } else if matches!(&*t.text, ")" | "]" | "}") && open.pop() != Some(&*t.text) {
+            return false;
+        }
+    }
+    open.is_empty()
+}
+
 /// The place behind the group that starts here, or behind the one token.
 fn past(all: &[Token], at: usize) -> Option<usize> {
     let mut open = Vec::new();
@@ -220,7 +236,10 @@ enum Piece {
     Many(Vec<Piece>, Option<Token>, char),
 }
 
-fn pieces(all: &[Token], is_pattern: bool) -> Option<Vec<Piece>> {
+fn pieces(all: &[Token], is_pattern: bool, depth: u32) -> Option<Vec<Piece>> {
+    if depth > NESTED {
+        return None;
+    }
     let mut out = Vec::new();
     let mut i = 0;
     while i < all.len() {
@@ -234,7 +253,7 @@ fn pieces(all: &[Token], is_pattern: bool) -> Option<Vec<Piece>> {
         let next = next?;
         if next.is("(") {
             let end = past(all, i + 1)?;
-            let inner = pieces(&all[i + 2..end - 1], is_pattern)?;
+            let inner = pieces(&all[i + 2..end - 1], is_pattern, depth + 1)?;
             let is_count = |t: &Token| matches!(&*t.text, "*" | "+" | "?");
             let after = all.get(end)?;
             let (sep, count) = if is_count(after) {
@@ -272,7 +291,7 @@ fn pieces(all: &[Token], is_pattern: bool) -> Option<Vec<Piece>> {
 
 #[derive(Debug, Clone)]
 enum Bound {
-    One(Vec<Token>),
+    One(Rc<[Token]>),
     Many(Vec<BTreeMap<String, Bound>>),
 }
 type Bounds = BTreeMap<String, Bound>;
@@ -353,8 +372,15 @@ fn fragment(all: &[Token], at: usize, kind: &str) -> Option<usize> {
 }
 
 /// Fits the pieces from `at` on, and gives the place behind them.
-fn fits(pieces: &[Piece], all: &[Token], mut at: usize, found: &mut Bounds) -> Option<usize> {
+fn fits(
+    pieces: &[Piece],
+    all: &[Token],
+    mut at: usize,
+    found: &mut Bounds,
+    work: &mut usize,
+) -> Option<usize> {
     for (n, piece) in pieces.iter().enumerate() {
+        *work = work.checked_sub(1)?;
         match piece {
             Piece::Token(t) => {
                 if !all.get(at)?.is(&t.text) {
@@ -364,7 +390,8 @@ fn fits(pieces: &[Piece], all: &[Token], mut at: usize, found: &mut Bounds) -> O
             }
             Piece::Name(name, kind, _) => {
                 let end = fragment(all, at, kind)?;
-                found.insert(name.clone(), Bound::One(all[at..end].to_vec()));
+                *work = work.checked_sub(end - at)?;
+                found.insert(name.clone(), Bound::One(all[at..end].into()));
                 at = end;
             }
             Piece::Many(inner, sep, count) => {
@@ -375,6 +402,7 @@ fn fits(pieces: &[Piece], all: &[Token], mut at: usize, found: &mut Bounds) -> O
                     _ => false,
                 };
                 loop {
+                    *work = work.checked_sub(1)?;
                     let mut from = at;
                     if let (Some(sep), false) = (sep, rounds.is_empty()) {
                         if !all.get(from).is_some_and(|t| t.is(&sep.text)) {
@@ -388,7 +416,7 @@ fn fits(pieces: &[Piece], all: &[Token], mut at: usize, found: &mut Bounds) -> O
                     {
                         None
                     } else {
-                        fits(inner, all, from, &mut round)
+                        fits(inner, all, from, &mut round, work)
                     };
                     match end.filter(|end| *end > at) {
                         Some(end) => at = end,
@@ -525,8 +553,8 @@ impl Macro {
             }
             let last = past(all, end + 2).filter(|last| *last > end + 3)?;
             rules.push((
-                pieces(&all[i + 1..end - 1], true)?,
-                pieces(&all[end + 3..last - 1], false)?,
+                pieces(&all[i + 1..end - 1], true, 0)?,
+                pieces(&all[end + 3..last - 1], false, 0)?,
             ));
             i = last + usize::from(all.get(last).is_some_and(|t| t.is(";")));
         }
@@ -536,6 +564,12 @@ impl Macro {
             is_wanted: has("fn") && CLAUSES.iter().any(|c| has(c)),
         })
     }
+}
+
+/// What is left for the macros of one file: tokens to write, and steps to take.
+struct Room {
+    left: usize,
+    work: usize,
 }
 
 type Macros = BTreeMap<String, Rc<Macro>>;
@@ -557,7 +591,7 @@ fn expand_use(
     end: usize,
     macros: &Macros,
     depth: u32,
-    room: &mut usize,
+    room: &mut Room,
 ) -> Option<Vec<Token>> {
     let of = macros.get(&*all[at].text)?;
     let given = &all[at + 3..end - 1];
@@ -566,10 +600,11 @@ fn expand_use(
         .iter()
         .find_map(|(pattern, body)| {
             let mut found = Bounds::new();
-            (fits(pattern, given, 0, &mut found)? == given.len()).then_some((body, found))
+            (fits(pattern, given, 0, &mut found, &mut room.work)? == given.len())
+                .then_some((body, found))
         })
         .and_then(|(body, found)| write(body, &found, all[at].line, &mut out))?;
-    *room = room.checked_sub(out.len())?;
+    room.left = room.left.checked_sub(out.len())?;
     let mut done = Vec::new();
     let mut i = 0;
     while i < out.len() {
@@ -612,11 +647,17 @@ pub fn expanded(raw: &str) -> Option<String> {
     }
     let chars: Vec<char> = raw.chars().collect();
     let all = tokens(&chars);
+    if !is_balanced(&all) {
+        return None;
+    }
     let mut macros = Macros::new();
     // Each definition that writes contracts: its tokens, and whether each use worked.
     let mut homes: BTreeMap<String, (usize, usize, bool, bool)> = BTreeMap::new();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
-    let mut room = MOST;
+    let mut room = Room {
+        left: MOST,
+        work: WORK,
+    };
     let mut i = 0;
     while i < all.len() {
         let is_def = all[i].is("macro_rules")
@@ -628,10 +669,10 @@ pub fn expanded(raw: &str) -> Option<String> {
             match Macro::read(&all[i + 4..end - 1]) {
                 Some(mut read) => {
                     // Or it uses one that does.
-                    let inner = (i + 4..end - 1).filter_map(|at| used(&all, at));
-                    read.is_wanted |= inner
-                        .into_iter()
-                        .any(|(n, _)| macros.get(n).is_some_and(|m| m.is_wanted));
+                    let inner = &all[i + 4..end - 1];
+                    read.is_wanted |= inner.windows(2).any(|t| {
+                        t[1].is("!") && macros.get(&*t[0].text).is_some_and(|m| m.is_wanted)
+                    });
                     if read.is_wanted {
                         homes.insert(name.clone(), (i + 4, end - 1, false, true));
                     }

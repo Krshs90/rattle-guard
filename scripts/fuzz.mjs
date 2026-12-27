@@ -53,7 +53,7 @@ const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
   .filter((name) => isScannablePath(name))
   .map((name) => [name.replaceAll("\\", "/"), Array.from(readFileSync(join(root, "tests/passes", name), "utf8"))]);
 
-const TOKENS = [
+const TOKENS = ["macro_rules! m { ", "($x:ident) => { ", "$( ", " )* ", "$x", "m!(a);", 
   "specs.", "types.", "specs.larger x y", "specs.IsOk result", "\nfrom Rattle.passes.specs use ", "\nLIMIT = 3\n", " as min", "= ⊤\n",
   '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
   "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≢", "↔", "^", "≤", "min", "max", "/ 0", "% 1", "/-", "namespace ",
@@ -105,6 +105,10 @@ const HOSTILE = {
   "deep-minus.rt": `pub fn f() ensures { ${"- ".repeat(N)}1 ≡ 1 } {}`,
   "wide-and.rt": `pub fn f() ensures { ${"x ≡ x × ".repeat(N)}⊤ } {}`,
   "wide-plus.rt": `pub fn f(x: u8) ensures { ${"x + ".repeat(N)}1 ≡ 1 } {}`,
+  "deep-macro.rt": `macro_rules! m { ($($x:ident)*) => { ${"$(".repeat(N)}fn a() ensures { ⊤ } {} $x${")*".repeat(N)} } }\nm!(a);`,
+  "open-macros.rt": `macro_rules! m { ($x:ident) => { fn $x() ensures { ⊤ } {} } }\n${"m!(a ".repeat(N)}`,
+  "growing-macro.rt": "macro_rules! m { ($($x:tt)*) => { fn a() ensures { ⊤ } {} m!($($x)* $($x)*); } }\nm!(a b c d e f g h);",
+  "many-uses.rt": `macro_rules! m { ($x:ident, $n:literal) => { pub fn $x(a: u8) -> u8 ensures { result ≤ $n } { a } } }\n${"m!(a, 7);\n".repeat(N / 12)}`,
   "open-comments.rt": "/*".repeat(N),
   "open-raw.rt": "r#".repeat(N),
   "open-quotes.rt": "'\\".repeat(N),
