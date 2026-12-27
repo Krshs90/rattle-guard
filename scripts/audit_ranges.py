@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED, DRAWS, OTHERS = "audit-ranges-1", 20_000, 100
+INTERVAL = "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners"
 RECORD = ROOT / "accuracy/ranges.json"
 ROW = r"^\| *\d+ \|(?: (First|Second) \|)?(?: (Yes|No) \|)? RG\d+ \| ([\w.-]+)/[^|]*\| (True|False|Undecidable)"
 
@@ -86,10 +87,10 @@ def main() -> None:
         for row, parts in found.values():
             ends = [bootstrap(parts, f"other-{i}") for i in range(OTHERS)]
             row["by_owner_with_100_other_seeds"] = {what: [round(min(e[i] for e in ends) * 100, 1), round(max(e[i] for e in ends) * 100, 1)] for i, what in enumerate(("low_end", "high_end"))}
-        known = {"seed": SEED, "draws": DRAWS, "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
+        known = {"seed": SEED, "draws": DRAWS, "interval": INTERVAL, "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
                  "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8", "audits": {name: row for name, (row, _) in found.items()}}
         RECORD.write_text(json.dumps(known, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or known.get("seed") != SEED
+    bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or (known.get("seed"), known.get("draws"), known.get("interval")) != (SEED, DRAWS, INTERVAL)
     if "--check" in sys.argv and bad:
         sys.exit(f"these aren't as recorded in accuracy/ranges.json, on {platform.python_implementation()} {platform.python_version()}: {bad}")
     print(f"seed {SEED!r}, {DRAWS:,} draws, {platform.python_implementation()} {platform.python_version()}")

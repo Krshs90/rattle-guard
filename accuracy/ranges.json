@@ -1,6 +1,7 @@
 {
  "seed": "audit-ranges-1",
  "draws": 20000,
+ "interval": "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners",
  "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text",
  "python": "CPython 3.13.18",
  "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8",
