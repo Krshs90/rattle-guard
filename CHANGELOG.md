@@ -9,10 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.14.0] - 2026-12-27
 
-It finds the most common gap in real contracts, lets a person accept a finding in the open, and shows what a change makes your crates trust.
+We attacked Rattle with its own compiler, and turned what it let through into rules. It also finds the most common gap in real contracts, lets a person accept a finding in the open, and shows what a change makes your crates trust.
 
 ### Added
-- **RG057, a contract that one fixed answer always meets.** `ensures { result ≡ true → specs.Fits a b }` says what holds if the answer is `true`, and never when it has to be. A function that always answers `false` has the same proof. It goes by how the claim is built, so it works where the definitions are too hard to work out. On 1,238 public projects it finds 1,578, in 211 of them. We read 60, from 60 projects: all 60 contracts do accept the constant answer, and about 9 looked one-sided on purpose. That's why it is Low.
+- **[We attacked Rattle, and this is what it proved.](https://krshs90.github.io/rattle-guard/attacks/)** 87 pieces of wrong or empty code that Rattle's compiler accepts with a proof, and 13 builds that pass though a proof in them fails. The page says which rule finds each, and which ones nothing finds. Rattle also refused all 28 claims that are plainly false. `scripts/attacks.py` runs all of it again.
+- **RG058, a type that no value has.** An invariant, a law or a ghost that nothing can meet. Nobody can call such code, so Rattle proves whatever it promises.
+- **RG059, code that never answers.** It loops, calls itself or panics, and so it meets every contract.
+- **RG060, a model that hides the value,** so that any two of them count as equal.
+- **RG061, a clause that reads otherwise:** `type u32 = u8;`, `types.LIMIT` of another module, `^`, `0 ≤ a - b`, `a / b` with no word on 0, a constant that is another in a test build, and more.
+- **RG062, a dependency that can change,** and **RG063, a source that the build writes.** Nobody has read what is proved there.
+- **RG064, a workflow open to strangers,** who could change what checks the proofs.
+- **RG065, a secret compared with `==`,** which takes longer the more of a guess is right. No proof speaks of time.
+- **RG044 for answers:** `result.0` with no word of `result.1`, some public fields of a struct, and `Some i ↦ ⊤`.
+- **RG035 for what `bazel build //...` leaves out without a word:** the tag `manual`, `.bazelignore`, `--build_tag_filters`, `--deleted_packages` and `--build_tests_only`, also in a command in CI. And `--nobuild` and `--output_groups=none`.
+- **RG051 for `bazel build | tee log`,** where the pipe hides a proof that fails.
+- **RG045 for a copy of Rattle inside the project,** and for a `rattle_library` that isn't Rattle's.
+- **Contracts that take names with `ghost { from Rattle.pay.specs use IsSafe }`** are read like those that write `specs.IsSafe`.
+- RG001 reads "for all" and lengths, so it finds `(i : ℕ) → i < length x.new → i < 4` for a list of 4.
+- **RG057, a contract that one fixed answer always meets.** `ensures { result ≡ true → specs.Fits a b }` says what holds if the answer is `true`, and never when it has to be. A function that always answers `false` has the same proof. It goes by how the claim is built, so it works where the definitions are too hard to work out. On 1,238 public projects it finds 2,559, in 229 of them. We read 60 that answer `true`, `false`, `None` or `0`, from 60 projects: all 60 contracts do accept the constant answer, and about 9 looked one-sided on purpose. That's why it is Low.
 - **Allow a finding, with a reason:** `// rattle-guard: allow RG057 -- it may refuse too much, and the caller asks again`. It can end on a day. The finding stays in every report with the reason, stops no build, and counts in the score as before. One without a reason, past its day or with nothing left to allow does nothing, and the report says so. A change that adds one is told of it. Critical findings, hidden text and weaker contracts can't be allowed. [How it works](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#allow-a-finding-with-a-reason)
 - **`rattle-guard allowed`** lists them all: the reason, who committed it, when, and which ones do nothing any more.
 - **`deps --diff REF`** shows what a change makes your crates trust that they didn't before, and every crate that it reaches. The pull request comment says so too.
@@ -28,7 +42,8 @@ It finds the most common gap in real contracts, lets a person accept a finding i
 - **JSON, SARIF and HTML reports no longer pass on characters that act.** A file name or a line of code can hold characters that turn text around or that some terminals take as a command. The terminal report always showed them as text. The JSON formats let some through, and the HTML report did in file names. None could run anything. Every report is tested for it now.
 
 ### Tests
-- The [1,064 changes that no release up to 0.11.0 had seen](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) come out as with 0.13.0: 600 of 602 caught, and 2 false alarms of 462.
+- The [1,064 changes that no release up to 0.11.0 had seen](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) come out as with 0.13.0: 600 of 602 caught, and 2 false alarms of 462. A first run had a third false alarm, from a new rule that said the same thing in other words after two clauses changed places. We fixed that and ran it again.
+- Each new rule ran over 1,238 public projects, and we read what it found there. RG058 finds nothing in them, and RG059 two public functions. They are for what somebody might try.
 - For RG057, 15,080 example calls went through the part that works out contracts, each with the constant answer. It allowed every one.
 
 ## [0.13.1] - 2026-12-27

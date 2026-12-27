@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::expr::{eval_truth, split_conjuncts, Truth};
-use crate::fields::{close, first_name, starts, subject};
+use crate::fields::{close, first_name, heads, starts, subject};
 use crate::lexer::{find_word, is_ident_char, FnDecl};
 use crate::model::Severity;
 use crate::scanner::{split_top_level_commas, unsigned_type_max};
@@ -26,8 +26,8 @@ struct Block {
     end: usize,
 }
 
-fn blocks(chars: &[char], word: &str) -> Vec<Block> {
-    starts(chars, word)
+fn blocks(chars: &[char], heads: &[usize], word: &str) -> Vec<Block> {
+    starts(chars, heads, word)
         .into_iter()
         .filter_map(|at| {
             let len = chars[at..]
@@ -158,10 +158,11 @@ fn squeezed(text: &str) -> String {
 /// Everything of this kind in one file.
 pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
     let mut out = Vec::new();
-    let structs = blocks(chars, "struct");
-    let traits = blocks(chars, "trait");
-    let impls = blocks(chars, "impl");
-    let empty: HashSet<String> = blocks(chars, "enum")
+    let heads = heads(chars);
+    let structs = blocks(chars, &heads, "struct");
+    let traits = blocks(chars, &heads, "trait");
+    let impls = blocks(chars, &heads, "impl");
+    let empty: HashSet<String> = blocks(chars, &heads, "enum")
         .iter()
         .filter(|b| chars[b.open + 1..b.end].iter().all(|c| c.is_whitespace()))
         .map(|b| first_name(&b.head))
@@ -172,8 +173,8 @@ pub fn check(chars: &[char], decls: &[FnDecl], all_total: bool) -> Vec<Trick> {
     never_answers(chars, decls, &impls, &traits, all_total, &mut out);
     models(chars, &impls, &structs, &traits, &mut out);
     swapped(chars, decls, &impls, &traits, all_total, &mut out);
-    other_words(chars, decls, &structs, &mut out);
-    other_types(chars, &mut out);
+    other_words(chars, &heads, decls, &structs, &mut out);
+    other_types(chars, &heads, &mut out);
     left_open(chars, decls, &structs, &mut out);
     never_below(decls, &mut out);
     early_out(chars, decls, &mut out);
@@ -408,7 +409,12 @@ fn fields_left(
     }
     // A model or a ghost can stand for any of the fields.
     let is_part = |n: &String| parts.iter().any(|(_, p)| p == n);
-    let said = named.first().filter(|_| named.iter().all(is_part))?;
+    // In the order of the struct, so that the same is said however the clauses are laid out.
+    let said = parts
+        .iter()
+        .map(|(_, p)| p)
+        .find(|p| named.contains(p))
+        .filter(|_| named.iter().all(is_part))?;
     let left: Vec<String> = parts
         .iter()
         .filter(|(is_pub, p)| *is_pub && !named.contains(p))
@@ -533,13 +539,13 @@ fn never_below(decls: &[FnDecl], out: &mut Vec<Trick>) {
 }
 
 /// `type u32 = u8;`: a name that every reader takes for another type.
-fn other_types(chars: &[char], out: &mut Vec<Trick>) {
+fn other_types(chars: &[char], heads: &[usize], out: &mut Vec<Trick>) {
     const KNOWN: [&str; 17] = [
         "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
         "bool", "char", "str", "f32", "f64",
     ];
     for word in ["type", "struct", "enum"] {
-        for at in starts(chars, word) {
+        for at in starts(chars, heads, word) {
             let end = (at + 60).min(chars.len());
             let name = first_name(&chars[at..end].iter().collect::<String>());
             if KNOWN.contains(&name.as_str()) {
@@ -562,7 +568,11 @@ fn always_holds(body: &str, decl: &FnDecl) -> bool {
     }
     let mut vars: Vars = Vec::new();
     let mut counts: Vec<(String, String)> = Vec::new();
-    for (name, of) in params(decl) {
+    let answer = decl.return_type.as_deref().unwrap_or("").trim();
+    let answer = answer
+        .starts_with('[')
+        .then(|| ("result".to_string(), answer.to_string()));
+    for (name, of) in params(decl).into_iter().chain(answer) {
         let bare = of.trim_start_matches('&').trim_start();
         let bare = bare.strip_prefix("mut ").unwrap_or(bare).trim();
         if unsigned_type_max(bare).is_some() && bare == of {
@@ -1191,8 +1201,14 @@ fn swapped(
 }
 
 /// Clauses with words that mean something else there than in code.
-fn other_words(chars: &[char], decls: &[FnDecl], structs: &[Block], out: &mut Vec<Trick>) {
-    let consts: Vec<usize> = starts(chars, "const");
+fn other_words(
+    chars: &[char],
+    heads: &[usize],
+    decls: &[FnDecl],
+    structs: &[Block],
+    out: &mut Vec<Trick>,
+) {
+    let consts: Vec<usize> = starts(chars, heads, "const");
     let name_at = |at: usize| {
         first_name(
             &chars[at..(at + 200).min(chars.len())]
@@ -1200,7 +1216,7 @@ fn other_words(chars: &[char], decls: &[FnDecl], structs: &[Block], out: &mut Ve
                 .collect::<String>(),
         )
     };
-    let mods = blocks(chars, "mod");
+    let mods = blocks(chars, heads, "mod");
     // The innermost module of a place.
     let module = |at: usize| {
         mods.iter()

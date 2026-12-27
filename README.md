@@ -121,6 +121,8 @@ You are a fox. A stone golem guards thirteen doors, and lets in whatever its con
 | **A compiler or a cache that you didn't choose** | Rattle from a fork or with a patch, Bazel from somewhere else, a script in place of `bazel`, proofs taken from a shared cache, a workflow that strangers can use |
 | **Changes that weaken a promise** | A contract that says less than before, a definition that changed beneath one, a function that may make more system calls, a proof that CI no longer checks, a test that is gone |
 
+**We tried this on Rattle itself.** [87 pieces of wrong or empty code](docs/attacks.md) got a proof from its own compiler, and 13 builds passed with a proof that fails. The list says which rule finds each, and which ones nothing finds.
+
 [Each of the 63 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 <img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />

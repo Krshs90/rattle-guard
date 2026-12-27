@@ -15,6 +15,7 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 ## What we did to attack it ourselves
 
 - **Tricks for every kind of rule.** For 0.13.0 we wrote 53 contracts and builds that are empty or unproved, many in unusual ways. 28 got past the rules. Now 49 are caught, and the kinds that got past are tests. The four that are left are below.
+- **Rattle itself.** For 0.14.0 we wrote wrong code, and looked for ways to have Rattle's compiler prove it. [The whole list](attacks.md) says what worked, what finds it, and what nothing finds.
 - **Real builds that lie.** We ran `verify` with Rattle on projects whose settings skip the proofs: options in `.bazelrc`, `proved = False` behind a macro, broken code. None came out as proved.
 - **Random files.** A fuzzer changes real projects at random and checks that both of our engines still agree and end.
 - **Two engines.** The program is in Rust, and the website in JavaScript. They have the same rules and are compared on 588 public projects before each release. A mistake in one shows as a difference.
@@ -28,7 +29,7 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 We know of these, and would rather say so.
 
 - **A contract that it can't work out,** such as one about who owns which memory, or one about all numbers where none of the small ones settles it. It is called "not worked out", and a project with many of those gets no A+.
-- **A CI file that only plans its build**, with `--nobuild`. It proves nothing, and doesn't claim to, so we leave it alone when it was always like that. A change that adds it is a finding.
+- **An error that isn't the right one,** a length in bytes where you meant letters, and [a few more](attacks.md#what-still-gets-past-a-scan) that depend on what somebody meant.
 - **Options that Bazel takes from outside the project.** A `.bazelrc` can import a file from your home folder. A scan says that it does, and can't read it. `verify` sets the options that matter itself.
 - **Contracts that a macro from another file writes.** We read a macro that is used in its own file. For one that comes from elsewhere, a scan sees its text, with names like `$limit` in it, and not what it writes.
 - **A finding marked `check` that somebody waves off.** That word means that most of its kind were false when we looked. This one may not be.

@@ -27,7 +27,7 @@ Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHu
 
 - [Learn](https://krshs90.github.io/rattle-guard/learn/): What a Rattle proof does and doesn't show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer.
 - [Golden](https://krshs90.github.io/rattle-guard/golden/): Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on.
-- [Attacks](https://krshs90.github.io/rattle-guard/attacks/): Seventy-two contracts and thirteen builds that let wrong code pass Rattle's own compiler, each tried on it, with the rattle-guard rule that finds it and the ones that nothing finds.
+- [Attacks](https://krshs90.github.io/rattle-guard/attacks/): Eighty-seven contracts and thirteen builds that let wrong code pass Rattle's own compiler, each tried on it, with the rattle-guard rule that finds it and the ones that nothing finds.
 - [Guide](https://krshs90.github.io/rattle-guard/guide/): Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting.
 - [Verify](https://krshs90.github.io/rattle-guard/verify/): rattle-guard verify runs a Rattle project's proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too.
 - [Checklist](https://krshs90.github.io/rattle-guard/checklist/): What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step.

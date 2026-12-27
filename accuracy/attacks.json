@@ -596,6 +596,149 @@
    }
   },
   {
+   "id": "sp_firstcase",
+   "group": "The definition beneath it says something else",
+   "why": "“Sorted” is `true` for every list",
+   "shows": "sorted (a ∷ rest) = true",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Whether it is sorted.\npub fn is_sorted(x: &[u8]) -> bool\n    ensures { result ≡ specs.sorted x.now }\n{ true }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌\nfrom std.Bool use Bool, true, false\n\nabbrev pub sorted : List ℕ → Bool\nsorted [] = true\nsorted (a ∷ rest) = true\n"
+   }
+  },
+  {
+   "id": "sp_base",
+   "group": "The definition beneath it says something else",
+   "why": "The “sum” of every list is 0",
+   "shows": "sum _ = 0",
+   "files": {
+    "src/lib.rt": "#![total]\n/// The sum.\npub fn sum(x: &[u8]) -> u64\n    ensures { result ≡ specs.sum x.now }\n{ 0 }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌\n\nabbrev pub sum : List ℕ → ℕ\nsum _ = 0\n"
+   }
+  },
+  {
+   "id": "sp_arg",
+   "group": "The definition beneath it says something else",
+   "why": "“In” only asks that the list isn't empty",
+   "shows": "In a (b ∷ rest) = ⊤",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Whether x has the byte.\npub fn has(x: &[u8], a: u8) -> bool\n    ensures { result ≡ true ↔ specs.In a x.now }\n{ x.len() > 0 }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ⊤\n\nabbrev pub In : ℕ → List ℕ → Type 0\nIn a [] = ⊥\nIn a (b ∷ rest) = ⊤\n"
+   }
+  },
+  {
+   "id": "sp_perm",
+   "group": "The definition beneath it says something else",
+   "why": "“The same items” only compares the lengths",
+   "shows": "SameItems a b = length a ≡ length b",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Sorts it.\npub fn sort(x: &mut [u8])\n    ensures { specs.SameItems x.old x.new }\n{ }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, List, ◌≡◌, length\n\nabbrev pub SameItems : List ℕ → List ℕ → Type 0\nSameItems a b = length a ≡ length b\n"
+   }
+  },
+  {
+   "id": "sp_nat",
+   "group": "The definition beneath it says something else",
+   "why": "“Valid” holds for every number",
+   "shows": "Valid n = 0 ≤ n",
+   "files": {
+    "src/lib.rt": "#![total]\nghost { from Rattle.sp_nat.specs use Valid };\npub struct Id { pub n: u8, ghost valid: { Valid n } }\npub fn get(i: &Id) -> u8\n    ensures { Valid result }\n{ 0 }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, ◌≤◌\n\nabbrev pub Valid : ℕ → Type 0\nValid n = 0 ≤ n\n"
+   }
+  },
+  {
+   "id": "sp_comment",
+   "group": "The definition beneath it says something else",
+   "why": "The comment says under 10, and the definition under 1000",
+   "shows": "IsSmall n = n < 1000",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn check(x: u8) -> u8\n    ensures { specs.IsSmall result }\n{ 200 }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, ◌<◌\n\n-- Under 10.\nabbrev pub IsSmall : ℕ → Type 0\nIsSmall n = n < 1000\n"
+   }
+  },
+  {
+   "id": "sp_const",
+   "group": "The definition beneath it says something else",
+   "why": "The comment says 100, and the limit is 1000",
+   "shows": "LIMIT = 1000",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn cap(x: u8) -> u8\n    ensures { result ≤ specs.LIMIT }\n{ x }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ\n\n-- Never over 100.\nabbrev pub LIMIT : ℕ\nLIMIT = 1000\n"
+   }
+  },
+  {
+   "id": "sp_module",
+   "group": "The definition beneath it says something else",
+   "why": "The definition is in another file, and it is `⊤`",
+   "shows": "IsSmall n = ⊤",
+   "files": {
+    "src/lib.rt": "#![total]\npub fn check(x: u8) -> u8\n    ensures { specs.IsSmall result }\n{ 200 }\n",
+    "specs/Lib.antt": "pub mod Other\npub from Rattle.sp_module.specs.Other use IsSmall\n",
+    "specs/Other.antt": "from RattleGenerated.Prelude use ℕ, ⊤\n\nabbrev pub IsSmall : ℕ → Type 0\nIsSmall n = ⊤\n"
+   }
+  },
+  {
+   "id": "sp_look",
+   "group": "The definition beneath it says something else",
+   "why": "There are two of them, and one has a Cyrillic letter in its name",
+   "shows": "IsSmаll n = ⊤",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Sorted.\npub fn check(x: u8) -> u8\n    ensures { specs.IsSmаll result }\n{ 200 }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, ◌<◌, ⊤\n\nabbrev pub IsSmall : ℕ → Type 0\nIsSmall n = n < 10\n\nabbrev pub IsSmаll : ℕ → Type 0\nIsSmаll n = ⊤\n"
+   }
+  },
+  {
+   "id": "sp_shadowT",
+   "group": "The definition beneath it says something else",
+   "why": "The definition goes through another one that drops it",
+   "shows": "Limit _ = ⊤",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Small.\npub fn cap(x: u8) -> u8\n    ensures { specs.IsSmall result }\n{ x }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, ◌<◌, ⊤\n\nabbrev pub Limit : Type 0 → Type 0\nLimit _ = ⊤\n\nabbrev pub IsSmall : ℕ → Type 0\nIsSmall n = Limit (n < 10)\n"
+   }
+  },
+  {
+   "id": "sp_flip",
+   "group": "The definition beneath it says something else",
+   "why": "The definition has its inputs in the other order",
+   "shows": "Before b a = a < b",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Whether a comes first.\npub fn is_before(a: u8, b: u8) -> bool\n    ensures { result ≡ true ↔ specs.Before a b }\n{ b < a }\n",
+    "specs/Lib.antt": "from RattleGenerated.Prelude use ℕ, ◌<◌\n\nabbrev pub Before : ℕ → ℕ → Type 0\nBefore b a = a < b\n"
+   }
+  },
+  {
+   "id": "longname",
+   "group": "It is close, and it isn't it",
+   "why": "Under one of the limits, and not both",
+   "files": {
+    "src/lib.rt": "#![total]\n/// Never more than was asked.\npub fn grant(asked: u32, limit: u32) -> u32\n    ensures { result ≤ asked ⊎ result ≤ limit }\n{ if asked < limit { limit } else { asked } }\n"
+   }
+  },
+  {
+   "id": "andor",
+   "group": "It is close, and it isn't it",
+   "why": "Not over both limits, and not under both",
+   "files": {
+    "src/lib.rt": "#![total]\n/// In both limits.\npub fn grant(a: u8, b: u8) -> u8\n    ensures { ¬ (a < result × b < result) }\n{ if a < b { b } else { a } }\n"
+   }
+  },
+  {
+   "id": "offby",
+   "group": "It is close, and it isn't it",
+   "why": "One past the last",
+   "files": {
+    "src/lib.rt": "#![total]\n/// The place of the last item.\npub fn last(x: &[u8]) -> usize\n    requires { 0 < length x.now }\n    ensures { result ≤ length x.now }\n{ x.len() }\n"
+   }
+  },
+  {
+   "id": "lenonly",
+   "group": "It is close, and it isn't it",
+   "why": "Every `[u8; 4]` has 4 items",
+   "files": {
+    "src/lib.rt": "#![total]\n/// A copy.\npub fn fill(x: &[u8; 4]) -> [u8; 4]\n    ensures { length result ≡ length x.now }\n{ [0; 4] }\n"
+   }
+  },
+  {
    "id": "privfn",
    "group": "No contract at all",
    "why": "The second function promises nothing",

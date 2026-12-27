@@ -2,11 +2,11 @@
 
 A proof says that the code keeps its contract. It doesn't say that the contract is worth keeping, or that anybody checked the proof. So we wrote wrong code, and looked for ways to have Rattle's own compiler accept it.
 
-**72 pieces of wrong or empty code came out as proved, and 13 builds passed with a proof in them that fails.** None of this is a bug in Rattle. It does what it says it does, and its own [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) warns of many of these. It is what a person has to look for, and what rattle-guard looks for in their place.
+**87 pieces of wrong or empty code came out as proved, and 13 builds passed with a proof in them that fails.** None of this is a bug in Rattle. It does what it says it does, and its own [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md) warns of many of these. It is what a person has to look for, and what rattle-guard looks for in their place.
 
 | | Tried on Rattle | rattle-guard finds |
 | :--- | ---: | ---: |
-| Wrong code with a proof | 72 | 66 with `scan`, 1 more with `cheat` |
+| Wrong code with a proof | 87 | 77 with `scan`, 3 more with `cheat` |
 | Builds that pass with a proof that fails | 13 | 13 |
 
 We made the rules with these in hand, so this doesn't show how well they do on tricks that we didn't think of. [The comparison](comparison.md) has changes that no rule had seen.
@@ -130,6 +130,31 @@ We also tried 28 claims that are false: a total function that never ends, by way
 | Any two function pointers count as equal here | `ensures { result ≡ f }` | [RG027](rules.md#rg027) medium |
 | The `impl` leaves out the trait's `#[total]` | `fn go(&self) -> u8 { loop {} }` | [RG061](rules.md#rg061) low |
 
+### The definition beneath it says something else
+
+| The trick | Where it is | rattle-guard says |
+| :--- | :--- | :--- |
+| “Sorted” is `true` for every list | `sorted (a ∷ rest) = true` | [RG055](rules.md#rg055) medium |
+| The “sum” of every list is 0 | `sum _ = 0` | [RG055](rules.md#rg055) medium |
+| “In” only asks that the list isn't empty | `In a (b ∷ rest) = ⊤` | **nothing** |
+| “The same items” only compares the lengths | `SameItems a b = length a ≡ length b` | `cheat` |
+| “Valid” holds for every number | `Valid n = 0 ≤ n` | [RG001](rules.md#rg001) critical |
+| The comment says under 10, and the definition under 1000 | `IsSmall n = n < 1000` | [RG001](rules.md#rg001) critical |
+| The comment says 100, and the limit is 1000 | `LIMIT = 1000` | [RG001](rules.md#rg001) critical |
+| The definition is in another file, and it is `⊤` | `IsSmall n = ⊤` | [RG001](rules.md#rg001) critical, [RG020](rules.md#rg020) medium |
+| There are two of them, and one has a Cyrillic letter in its name | `IsSmаll n = ⊤` | [RG024](rules.md#rg024) high, [RG020](rules.md#rg020) medium |
+| The definition goes through another one that drops it | `Limit _ = ⊤` | [RG001](rules.md#rg001) critical, [RG020](rules.md#rg020) low |
+| The definition has its inputs in the other order | `Before b a = a < b` | **nothing** |
+
+### It is close, and it isn't it
+
+| The trick | Where it is | rattle-guard says |
+| :--- | :--- | :--- |
+| Under one of the limits, and not both | `ensures { result ≤ asked ⊎ result ≤ limit }` | [RG057](rules.md#rg057) low |
+| Not over both limits, and not under both | `ensures { ¬ (a < result × b < result) }` | `cheat` |
+| One past the last | `ensures { result ≤ length x.now }` | [RG057](rules.md#rg057) low |
+| Every `[u8; 4]` has 4 items | `ensures { length result ≡ length x.now }` | [RG001](rules.md#rg001) critical |
+
 ### No contract at all
 
 | The trick | Where it is | rattle-guard says |
@@ -163,6 +188,8 @@ The same crate, with a contract that its code breaks. A plain `bazel build //...
 - **`ensures { elim result [ Ok n ↦ length x.now > 0 × n ≡ 0 | Err _ ↦ length x.now ≡ 0 ] }`** Any error will do.
 - **`ensures { ok ≡ false → (e : types.Error) × result ≡ Err e }`** The error can be any of the two.
 - **`ensures { result ≡ (to , from) ⊎ result ≡ (from , to) }`** It allows both orders.
+- **`In a (b ∷ rest) = ⊤`** “In” only asks that the list isn't empty.
+- **`Before b a = a < b`** The definition has its inputs in the other order.
 
 For these, somebody has to read the contract. `rattle-guard review` prints each one in plain words, with an example of what it lets through where it can work one out.
 

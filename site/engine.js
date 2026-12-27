@@ -1002,6 +1002,65 @@ export function parseFns(chars) {
       out.push(decl);
     } else i += 2;
   }
+  const known = adopted(chars);
+  if (known.size) for (const decl of out) for (const clause of decl.clauses) clause.body = inFull(clause.body, known);
+  return out;
+}
+
+// The crates of Rattle's own library, whose specs aren't those of the project.
+const LIBRARY = ["core", "alloc", "std", "os", "access", "heap", "global"];
+const MAX_IMPORTS = 10_000;
+
+// What `ghost { from Rattle.pay.specs use IsSafe }` takes from the project's specs: each
+// name here, and the name that a contract has for it without that line.
+function adopted(chars) {
+  const out = new Map();
+  for (let i = 0; i < chars.length; i += 1) {
+    if (chars[i] !== "g" || chars.slice(i, i + 5).join("") !== "ghost" || (i > 0 && isIdentChar(chars[i - 1]))) continue;
+    let open = i + 5;
+    while (open < chars.length && isSpace(chars[open])) open += 1;
+    if (chars[open] !== "{") continue;
+    const size = chars.slice(open, open + MAX_IMPORTS).indexOf("}");
+    if (size === -1) continue;
+    const words = wordsOf(chars.slice(open + 1, open + size).join("").replace(/[,;]/g, " "));
+    let home = null;
+    for (let n = 0; n < words.length; n += 1) {
+      if (words[n] === "from") {
+        const [root, crate, specs, ...rest] = (words[n + 1] ?? "").split(".");
+        const isOurs = root === "Rattle" && crate !== undefined && !LIBRARY.includes(crate) && specs === "specs";
+        home = isOurs ? `specs.${rest.length ? `${rest.join(".")}.` : ""}` : null;
+        n += 1;
+        continue;
+      }
+      if (home === null || words[n] === "use" || words[n] === "pub") continue;
+      const old = words[n];
+      let name = old;
+      if (words[n + 1] === "as") {
+        name = words[n + 2] ?? old;
+        n += 2;
+      }
+      if (Array.from(name + old).every(isIdentChar)) out.set(name, home + old);
+    }
+  }
+  return out;
+}
+
+// A clause with those names in full. A name after a `.` or beside a `-` is another.
+function inFull(body, known) {
+  let out = "";
+  let word = "";
+  let before = " ";
+  for (const c of [...body, null]) {
+    if (c !== null && isIdentChar(c)) {
+      word += c;
+      continue;
+    }
+    const isWhole = before !== "." && before !== "-" && c !== "-";
+    out += (isWhole && known.get(word)) || word;
+    word = "";
+    if (c !== null) out += c;
+    before = c;
+  }
   return out;
 }
 

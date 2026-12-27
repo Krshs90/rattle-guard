@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 
 use crate::eval::{is_plain_name, parse, show, Expr, Op, Value};
-use crate::lexer::{clean_rt, is_ident_char, parse_fns, FnDecl, LineIndex};
+use crate::lexer::{clean_rt, is_ident_char, parse_fns_as_written, FnDecl, LineIndex};
 use crate::output::json::escape_json;
 use crate::output::text::{visible, wrap};
 use crate::passes::{self, specs_of};
@@ -513,7 +513,7 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Says> {
     let home = crate_of(file);
     let imports = imports(&clean, home);
     let mut out = Vec::new();
-    for decl in parse_fns(&chars) {
+    for decl in parse_fns_as_written(&chars) {
         if !(decl.is_pub || decl.name == "main") || decl.clauses.is_empty() {
             continue;
         }

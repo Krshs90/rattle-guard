@@ -28,7 +28,7 @@ SEVERITIES = {"CRITICAL": "crit", "HIGH": "high", "MEDIUM": "warn", "LOW": "clea
 DOCS = {
     "learn": ("Learn Rattle security: 8 short lessons", "What a Rattle proof does and doesn't show, taught from zero in eight short lessons: weak contracts, traps, trust, builds and changes. Each has code to break, and an answer."),
     "golden": ("The golden set: contracts that let wrong Rattle code through", "Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on."),
-    "attacks": ("We attacked Rattle: 72 ways to prove wrong code", "Seventy-two contracts and thirteen builds that let wrong code pass Rattle's own compiler, each tried on it, with the rattle-guard rule that finds it and the ones that nothing finds."),
+    "attacks": ("We attacked Rattle: 87 ways to prove wrong code", "Eighty-seven contracts and thirteen builds that let wrong code pass Rattle's own compiler, each tried on it, with the rattle-guard rule that finds it and the ones that nothing finds."),
     "guide": ("How to use rattle-guard: guide", "Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting."),
     "verify": ("Run Rattle proofs, and see what they prove", "rattle-guard verify runs a Rattle project's proofs with Bazel, checks that none was skipped, and says which proved functions have a contract that wrong code could keep too."),
     "checklist": ("Rattle security checklist", "What to check before you rely on a Rattle proof: is anything proved, by which compiler, what is taken on trust, and do the contracts say enough. With a rule for each step."),

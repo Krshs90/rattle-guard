@@ -473,7 +473,7 @@ It prints one line of JSON, and nothing else:
 - **`files_sha256` ties the verdict to the files.** It is the SHA-256 of a list with one line for each file, `HASH  PATH`, in the order of their paths.
 - **`in_tests` counts what only tests have.** A folder called `tests` or `violations` counts as tests, and whoever sends code picks its names. If the number isn't 0, have a look.
 
-On 1,238 public projects, 626 pass, 306 are for a person to look at, and 306 are blocked, 296 of those for a target that turns its proofs off. The slowest took 3.7 seconds.
+On 1,238 public projects, 625 pass, 300 are for a person to look at, and 313 are blocked, 296 of those for a target that turns its proofs off. The slowest took 3.7 seconds.
 
 **A pass is no proof.** This reads text. To know that the code is proved, build it with [`verify`](verify.md), and do that in a container, since a build runs what the sender wrote. Limit the memory there and here too, which a program can't do for itself.
 

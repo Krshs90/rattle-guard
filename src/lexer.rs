@@ -793,8 +793,21 @@ fn is_pub_prefix(prefix: &str) -> bool {
     false
 }
 
-/// Every named `fn` in cleaned `.rt` text, with its header parsed.
+/// Every named `fn` in cleaned `.rt` text, with its header parsed. Names that the file takes
+/// from the project's specs are in full, as in `specs.IsSafe`.
 pub fn parse_fns(chars: &[char]) -> Vec<FnDecl> {
+    let mut out = parse_fns_as_written(chars);
+    let known = adopted(chars);
+    if !known.is_empty() {
+        for clause in out.iter_mut().flat_map(|d| &mut d.clauses) {
+            clause.body = in_full(&clause.body, &known);
+        }
+    }
+    out
+}
+
+/// The same with each clause as it stands in the file, for showing it to a person.
+pub fn parse_fns_as_written(chars: &[char]) -> Vec<FnDecl> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
@@ -811,6 +824,91 @@ pub fn parse_fns(chars: &[char]) -> Vec<FnDecl> {
         }
     }
     out
+}
+
+/// The crates of Rattle's own library, whose specs aren't those of the project.
+const LIBRARY: [&str; 7] = ["core", "alloc", "std", "os", "access", "heap", "global"];
+
+/// What `ghost { from Rattle.pay.specs use IsSafe }` takes from the project's specs: each
+/// name here, and the name that a contract has for it without that line.
+fn adopted(chars: &[char]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut i = 0;
+    while let Some(len) = chars[i..]
+        .windows(5)
+        .position(|w| w == ['g', 'h', 'o', 's', 't'])
+    {
+        i += len + 5;
+        let open = skip_ws(chars, i);
+        if chars.get(open) != Some(&'{') || len > 0 && is_ident_char(chars[i - 6]) {
+            continue;
+        }
+        let limit = chars.len().min(open + MAX_LIST);
+        let Some(size) = chars[open..limit].iter().position(|c| *c == '}') else {
+            continue;
+        };
+        let text: String = chars[open + 1..open + size].iter().collect();
+        i = open + size;
+        let text = text.replace([',', ';'], " ");
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let mut home: Option<String> = None;
+        let mut n = 0;
+        while n < words.len() {
+            if words[n] == "from" {
+                let path = words.get(n + 1).copied().unwrap_or("");
+                let mut parts = path.splitn(4, '.');
+                let is_ours = parts.next() == Some("Rattle")
+                    && parts.next().is_some_and(|c| !LIBRARY.contains(&c))
+                    && parts.next() == Some("specs");
+                home = is_ours.then(|| match parts.next() {
+                    Some(module) => format!("specs.{module}."),
+                    None => "specs.".to_string(),
+                });
+                n += 2;
+                continue;
+            }
+            if let Some(home) = home
+                .as_ref()
+                .filter(|_| words[n] != "use" && words[n] != "pub")
+            {
+                let old = words[n];
+                let mut name = old;
+                if words.get(n + 1) == Some(&"as") {
+                    name = words.get(n + 2).copied().unwrap_or(old);
+                    n += 2;
+                }
+                if name.chars().chain(old.chars()).all(is_ident_char) {
+                    out.insert(name.to_string(), format!("{home}{old}"));
+                }
+            }
+            n += 1;
+        }
+    }
+    out
+}
+
+/// A clause with those names in full. A name after a `.` or beside a `-` is another.
+fn in_full(body: &str, known: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut word = String::new();
+    let mut before = ' ';
+    let mut chars = body.chars().peekable();
+    loop {
+        let next = chars.next();
+        if let Some(c) = next.filter(|c| is_ident_char(*c)) {
+            word.push(c);
+            continue;
+        }
+        let is_whole = !matches!(before, '.' | '-') && next != Some('-');
+        match known.get(&word).filter(|_| is_whole) {
+            Some(full) => out.push_str(full),
+            None => out.push_str(&word),
+        }
+        word.clear();
+        let Some(c) = next else { return out };
+        out.push(c);
+        before = c;
+    }
 }
 
 /// The longest generics or parameters to read, in characters. Without it, a

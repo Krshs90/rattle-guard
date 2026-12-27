@@ -243,7 +243,8 @@ function fieldsLeft(chars, structs, of, clauses) {
   // A model or a ghost can stand for any of the fields.
   if (!named.length || !named.every((n) => parts.some((p) => p[1] === n))) return null;
   const left = parts.filter(([isPub, p]) => isPub && !named.includes(p)).map(([, p]) => `result.${p}`);
-  return left.length ? [`result.${named[0]}`, left] : null;
+  // In the order of the struct, so that the same is said however the clauses are laid out.
+  return left.length ? [`result.${parts.find(([, p]) => named.includes(p))[1]}`, left] : null;
 }
 
 // `Some` or `Ok`, if clauses say when an answer is one, and nothing of what is in it.
@@ -337,7 +338,8 @@ function alwaysHolds(body, decl) {
   if (body.includes(".new") && body.includes(".old")) return false;
   const vars = new Set();
   const counts = [];
-  for (const [name, of] of params(decl)) {
+  const answer = trim(decl.returnType ?? "");
+  for (const [name, of] of [...params(decl), ...(answer.startsWith("[") ? [["result", answer]] : [])]) {
     const bare = trim(of.replace(/^&+/, "").trimStart().replace(/^mut /, ""));
     if (unsignedTypeMax(bare) && bare === of) vars.add(name);
     const semi = bare.startsWith("[") && bare.endsWith("]") ? bare.lastIndexOf(";") : -1;
