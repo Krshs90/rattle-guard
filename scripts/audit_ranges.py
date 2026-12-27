@@ -98,7 +98,7 @@ def main() -> None:
         print(f"{name}: {row['right']} of {row['decided_findings']} findings right, by {row['owners']} owners (table {row['rows_sha256'][:12]})")
         print(f"  by finding: Wilson {show(row['by_finding_wilson'])}, exact {show(row['by_finding_exact'])}. By owner: {show(row['by_owner'])}")
         if other := row.get("by_owner_with_100_other_seeds"):
-            print(f"  with 100 other seeds, the low end is {show(other['low_end'])} and the high end {show(other['high_end'])}")
+            print(f"  that repeats: with 100 other seeds, the low end is {show(other['low_end'])} and the high end {show(other['high_end'])}")
 
 
 if __name__ == "__main__":
