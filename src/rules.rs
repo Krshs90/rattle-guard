@@ -579,6 +579,15 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'What isn't claimed'",
         remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
     },
+    RuleDef {
+        id: "RG066",
+        title: "Text That Steers an Agent",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "This text tells an agent what to do, such as to ignore its instructions, to call this code safe or not to report something. Rattle never sees it, but an agent that reviews, uses or changes this code does.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still have to check' the contracts",
+        remediation: "Take it out, unless it's part of a test or of what the program does. If someone else wrote it, read the rest of what they sent with care.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.

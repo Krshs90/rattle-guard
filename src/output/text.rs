@@ -27,20 +27,35 @@ pub fn visible(s: &str) -> String {
 }
 
 /// Markdown in which nothing from `s` is markup, but `code` spans still are.
+///
+/// GitHub makes links and mentions after it has read `&#64;` as `@`, and only leaves out
+/// what is in code. So what could start one goes into code by itself.
 pub fn markdown(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 2);
+    let shown = visible(s);
+    let mut out = String::with_capacity(shown.len() * 2);
     let mut in_code = false;
-    for ch in visible(s).chars() {
+    let mut before = ' ';
+    for (at, ch) in shown.char_indices() {
+        let rest = &shown[at..];
         match ch {
             '`' => {
                 out.push_str(if in_code { "</code>" } else { "<code>" });
                 in_code = !in_code;
             }
+            // `@name`, `#12`, `GH-12` and `a://b`.
+            '@' | '#' if !in_code => {
+                let _ = write!(out, "<code>&#{};</code>", ch as u32);
+            }
+            ':' if !in_code && rest.starts_with("://") => out.push_str("<code>&#58;</code>"),
+            '-' if !in_code && matches!(before, 'h' | 'H') => out.push_str("<code>-</code>"),
+            // `www.a.b`, which is a link in code too.
+            '.' if matches!(before, 'w' | 'W') => out.push_str("&#46;"),
             c if c.is_ascii_punctuation() && !matches!(c, '.' | ',' | ';' | '\'' | '-' | '/') => {
                 let _ = write!(out, "&#{};", c as u32);
             }
             c => out.push(c),
         }
+        before = ch;
     }
     if in_code {
         out.push_str("</code>");
@@ -119,6 +134,13 @@ mod tests {
             assert!(!md.contains(bad), "{md}");
         }
         assert!(md.contains("<code>a&#124;b</code>") && md.ends_with("</code>"));
+        let md = markdown("a @b #1 GH-2 www.a.b http://c.d `@e www.f.g`");
+        for bad in [
+            " @", " &#64;", " #", " &#35;", "GH-", "www.", "p://", "p&#58;/",
+        ] {
+            assert!(!md.contains(bad), "{md}");
+        }
+        assert_eq!(markdown("a-b, c.d"), "a-b, c.d");
         assert_eq!(workflow_property("a,b:c%\n"), "a%2Cb%3Ac%25\\u{a}");
         assert_eq!(uri_path("a b/é#.rt"), "a%20b/%C3%A9%23.rt");
     }

@@ -32,6 +32,7 @@ use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
+use crate::speaks;
 use crate::specs::Specs;
 use crate::stack;
 use crate::supply;
@@ -919,6 +920,10 @@ fn analyze(
         SourceKind::Setup => supply::is_starlark(file),
         _ => true,
     };
+    // A script can have such text to test itself with.
+    if is_code || file.ends_with(".yml") || file.ends_with(".yaml") {
+        check_speaks(file, raw, findings);
+    }
     if is_code {
         check_hidden_text(kind, file, raw, findings);
         check_unread(kind, file, raw, findings);
@@ -1146,6 +1151,13 @@ fn is_cyrillic(ch: char) -> bool {
 
 /// What looks like the start of an AnTT comment, and starts none.
 const DASHES: [&str; 2] = ["\t-- ", "\u{a0}-- "];
+
+fn check_speaks(file: &str, raw: &str, findings: &mut Vec<Finding>) {
+    for (line, message) in speaks::check(raw) {
+        let shown = raw.lines().nth(line - 1).unwrap_or("");
+        push_finding(findings, "RG066", file, line, 1, shown, message);
+    }
+}
 
 fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);

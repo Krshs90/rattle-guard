@@ -47,6 +47,7 @@ mod scanner;
 mod scoring;
 mod setup;
 mod signoff;
+mod speaks;
 mod specs;
 mod stack;
 mod strength;

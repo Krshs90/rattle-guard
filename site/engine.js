@@ -2,6 +2,7 @@ import { applyAllows, readAllows } from "./allow.js";
 import { checkC } from "./cdecl.js";
 import { build } from "./chain.js";
 import { checkIntent } from "./intent.js";
+import { speaks } from "./speaks.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
 import { tricks } from "./tricks.js";
@@ -514,6 +515,14 @@ export const RULES = [
     category: "Unsafe Surface",
     summary: "This compares a secret with `==`, which stops at the first byte that differs. Rattle claims nothing about time, so a proof can't tell that somebody could guess the secret one byte after another.",
     remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
+  },
+  {
+    id: "RG066",
+    title: "Text That Steers an Agent",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "This text tells an agent what to do, such as to ignore its instructions, to call this code safe or not to report something. Rattle never sees it, but an agent that reviews, uses or changes this code does.",
+    remediation: "Take it out, unless it's part of a test or of what the program does. If someone else wrote it, read the rest of what they sent with care.",
   },
 ];
 
@@ -1847,6 +1856,11 @@ function hiddenChar(ch) {
 }
 
 const isCyrillic = (ch) => ch >= "\u0400" && ch <= "\u052f";
+
+function checkSpeaks(file, raw, findings) {
+  const lines = splitLines(raw);
+  for (const [line, message] of speaks(raw)) pushFinding(findings, "RG066", file, line, 1, lines[line - 1] ?? "", message);
+}
 
 function checkHiddenText(kind, file, text, findings) {
   const raw = text.startsWith("\ufeff") ? text.slice(1) : text;
@@ -3275,6 +3289,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
         checkUnread("bazel", file, content, findings);
       }
     }
+    // A script can have such text to test itself with.
+    if (!name.endsWith(".verdict.axioms") && (!setupKind(file) || setupKind(file) === "module" || /\.ya?ml$/.test(file))) checkSpeaks(file, content, findings);
     // A task for the reader has its holes on purpose.
     if (isTask(file)) for (const f of findings.slice(begin)) if (f.ruleId === "RG006") f.severity = "info";
     // Nobody relies on what a test promises, and a parser's tests are often
