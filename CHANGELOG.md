@@ -26,7 +26,7 @@ Fix it, and keep it fixed. A repaired contract now comes with the wrong answers 
 - **`verify` says which steps took longest**, with the time of each, such as the proofs of one crate. Bazel doesn't say it for single functions.
 - **Rules of your own can pick functions by name:** `functions = ["verify_*"]`. `except` leaves out folders, and `require = ["safety"]` wants a reason at each `unsafe`.
 - **`doctor` reads `CODEOWNERS`** and says if nobody has to review your settings or your workflows.
-- **Our ranges can be drawn again in any language.** `accuracy/ranges.json` says how the seed is made from the text and how a number is drawn, with the first outputs and picks to compare with. OBSIDIAN Studio asked for it.
+- **Our ranges can be drawn again in any language.** `accuracy/ranges.json` says how the seed is made from the text and how a number is drawn, with two short runs to compare with, for 13 and for 16 owners. OBSIDIAN Studio asked for it, and said which two.
 - **Editors say who last changed a contract**, and when, if you point at it.
 
 ### Changed
