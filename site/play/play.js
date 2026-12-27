@@ -3,6 +3,8 @@
 import { Game } from "./game.js";
 import { callText } from "./judge.js";
 import { LEVELS } from "./levels.js";
+import { maker } from "./maker.js";
+import { unpack } from "./own.js";
 import { plain } from "./plain.js";
 import { music, play, sound } from "./sound.js";
 import { el, save, state } from "./state.js";
@@ -16,6 +18,10 @@ const says = el("p", { className: "play-says", role: "status", "aria-live": "pol
 const after = el("div", { className: "play-after" });
 let index = 0;
 let isLeaving = false;
+// A room that somebody made and sent as a link, or null in the game itself.
+let own = null;
+let closeMaker = null;
+const levelNow = () => own?.level ?? LEVELS[index];
 
 const starsOf = (i) => state.stars.get(i) ?? 0;
 const count = (bits) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1);
@@ -27,6 +33,7 @@ const firstOpen = () => {
 function tell(news) {
   if (news.room !== undefined) {
     index = news.room;
+    own = news.own ?? null;
     isLeaving = false;
     showRoom();
   }
@@ -34,16 +41,16 @@ function tell(news) {
     says.dataset.state = news.state;
     says.textContent = news.says;
   }
-  if (news.tried) {
+  if (news.tried && !own) {
     state.tries += 1;
     save();
   }
-  if (news.coin !== undefined && news.isAll && news.isOpen) {
+  if (news.coin !== undefined && news.isAll && news.isOpen && !own) {
     state.stars.set(index, starsOf(index) | 2);
     save();
     after.querySelector(".game-stars")?.replaceWith(starLine());
   }
-  if (news.won !== undefined) won(news);
+  if (news.won !== undefined) (own ? wonOwn : won)(news);
   if (news.leave && !isLeaving) {
     isLeaving = true;
     next();
@@ -54,8 +61,10 @@ const game = new Game(canvas, tell);
 export { game };
 
 function next() {
+  if (own) return showOwnEnd();
   if (index + 1 < LEVELS.length) game.start(index + 1);
   else game.finish();
+  return undefined;
 }
 
 function starLine() {
@@ -109,7 +118,7 @@ function hint() {
 }
 
 function showRoom() {
-  const level = LEVELS[index];
+  const level = levelNow();
   const isFool = level.kind === "fool";
   const field = isFool
     ? el("input", { id: "game-own", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, className: "play-answer", placeholder: level.right.replace(/\d/g, "0") })
@@ -118,7 +127,7 @@ function showRoom() {
     el("label", { for: "game-own", textContent: isFool ? "Or bring one of your own:" : "Or write one of your own:" }),
     field,
     el("button", { type: "submit", className: "btn-secondary", textContent: "Pick it up" }),
-    hint(),
+    ...(own ? [] : [hint()]),
   ]);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -133,7 +142,7 @@ function showRoom() {
   after.replaceChildren();
   const tablets = isFool ? [] : [el("ol", { className: "game-tablets" }, game.room.tablets.map((text) => el("li", {}, [el("code", { textContent: text })])))];
   brief.replaceChildren(
-    el("p", { className: "tour-count", textContent: `Room ${index + 1} of ${LEVELS.length}` }),
+    el("p", { className: "tour-count", textContent: own ? "A room that a player made" : `Room ${index + 1} of ${LEVELS.length}` }),
     el("h2", { className: "play-title", textContent: level.title }),
     el("p", { className: "play-goal", textContent: level.goal }),
     el("pre", { className: "rule-code", tabIndex: 0 }, [el("code", { textContent: isFool ? level.contract : level.start.replace(/ensures \{[^]*\}/, "ensures { ? }") })]),
@@ -146,7 +155,71 @@ function showRoom() {
       ? ["Bring Verbatim a ", el("strong", { textContent: "wrong" }), " answer for ", el("code", { textContent: callText(level) }), " that the contract still lets in."]
       : ["Bring Verbatim the contract that lets only the right answers in."]),
   );
-  side.replaceChildren(says, after, form, rooms());
+  side.replaceChildren(says, after, form, ...(own ? [leaveOwn()] : [rooms()]));
+}
+
+// Rooms that players made.
+const makeButton = (textContent = "Make a room") => el("button", { type: "button", className: "btn-secondary", textContent, onClick: showMaker });
+const again = (room) => el("button", { type: "button", className: "btn-secondary", textContent: "Play it again", onClick: () => {
+  game.start(room);
+  canvas.focus({ preventScroll: true });
+} });
+const leaveOwn = () => el("div", { className: "tour-actions" }, [
+  makeButton("Change it or make one"),
+  el("button", { type: "button", className: "btn-secondary", textContent: "Play the game itself", onClick: toGame }),
+]);
+
+function toGame() {
+  own = null;
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  choose(false);
+}
+
+function wonOwn() {
+  side.querySelector(".game-own")?.remove();
+  brief.querySelector(".play-ask")?.remove();
+  after.replaceChildren(
+    ...(own.level.lesson ? [el("p", { className: "play-lesson", textContent: own.level.lesson })] : []),
+    el("button", { type: "button", className: "btn-primary", textContent: "Go through the door", onClick: next }),
+  );
+}
+
+function showOwnEnd() {
+  const room = own;
+  game.mode = "title";
+  brief.replaceChildren();
+  side.replaceChildren(
+    el("h2", { className: "play-title", textContent: "You got in." }),
+    el("p", { className: "play-goal", textContent: "The proof passed, and the answer was wrong. Now make a door that your friends have to think about." }),
+    el("div", { className: "tour-actions" }, [
+      el("button", { type: "button", className: "btn-primary", textContent: "Make a room", onClick: showMaker }),
+      again(room),
+      el("button", { type: "button", className: "btn-secondary", textContent: "Play the game itself", onClick: toGame }),
+    ]),
+  );
+}
+
+function showMaker() {
+  music(false);
+  game.keys.clear();
+  own = null;
+  const stage = canvas.parentElement;
+  closeMaker = maker(game, { canvas, brief, side, stage, onPlay: (room) => {
+    closeMaker = null;
+    stage.classList.remove("is-maker");
+    game.start(room);
+    canvas.focus({ preventScroll: true });
+  }, onClose: () => {
+    closeMaker = null;
+    toGame();
+  } });
+  brief.querySelector("h2").focus({ preventScroll: true });
+}
+
+// The room in the address, if there is one: null for none, and false for one that can't be read.
+function sent() {
+  const found = /^#room=(.*)$/s.exec(location.hash);
+  return found ? unpack(found[1]) ?? false : null;
 }
 
 function showEnd() {
@@ -170,6 +243,7 @@ function showEnd() {
       el("a", { className: "btn-primary", href: "../?tab=auditor", textContent: "Check a repository" }),
       el("a", { className: "btn-secondary", href: "../learn/", textContent: "Learn how to write them" }),
       share,
+      makeButton(),
     ]),
     rooms(),
   );
@@ -183,6 +257,12 @@ const keyOf = (event) => (event.key.length === 1 ? event.key.toLowerCase() : eve
 
 function begin() {
   if (game.mode !== "title") return;
+  const room = sent();
+  if (room) {
+    game.start(room);
+    canvas.focus({ preventScroll: true });
+    return;
+  }
   music(state.music);
   game.start(firstOpen());
   canvas.focus({ preventScroll: true });
@@ -199,7 +279,7 @@ function press(event) {
     begin();
     return;
   }
-  if (game.mode === "end") return;
+  if (game.mode === "end" || game.mode === "edit") return;
   if (KEYS[key]) game.keys.add(KEYS[key]);
   else if (isAct) { if (!event.repeat) game.use(); } else if (key === "Shift" || key === "x") { if (!event.repeat) game.dash(); } else return;
   event.preventDefault();
@@ -269,10 +349,25 @@ const keys = el("p", { className: "game-keys" }, [
 
 function intro() {
   brief.replaceChildren();
+  const room = sent();
+  if (room) {
+    side.replaceChildren(
+      el("p", { className: "tour-count", textContent: "Somebody made a room for you" }),
+      el("h2", { className: "play-title", textContent: room.level.title }),
+      el("p", { className: "play-goal", textContent: "Behind the door, a stone golem lets in whatever is proved. Its contract looks fine. Find the wrong answer that it lets in." }),
+      el("button", { type: "button", className: "btn-primary", textContent: "Play this room", onClick: begin }),
+      leaveOwn(),
+      el("p", { className: "game-note", textContent: "A player wrote this room, and nobody checked its words. All of it is in the link, and it runs in your browser." }),
+    );
+    return;
+  }
+  const lost = room === false ? [el("p", { className: "play-says", role: "status", textContent: "This link holds no room that can be played. It may have been cut off on its way." })] : [];
   side.replaceChildren(
+    ...lost,
     el("p", { className: "play-goal", textContent: "Verbatim is made of stone, guards thirteen doors, and lets in whatever is proved. It takes every contract at its word." }),
     el("p", { className: "play-goal", textContent: "You are a fox. You noticed that the words aren't always very good." }),
     el("button", { type: "button", className: "btn-primary", textContent: state.done.size && state.done.size < LEVELS.length ? `Go on in room ${firstOpen() + 1}` : "Play", onClick: begin }),
+    makeButton(),
     ...(state.done.size ? [rooms()] : []),
     el("p", { className: "game-note", textContent: "About 15 minutes. You need no Rattle to start. It runs in your browser and sends nothing." }),
   );
@@ -294,6 +389,8 @@ function frame(now) {
 }
 
 function choose(isPlain) {
+  closeMaker?.();
+  closeMaker = null;
   state.isPlain = isPlain;
   save();
   music(false);
@@ -301,7 +398,7 @@ function choose(isPlain) {
   if (isPlain) {
     const into = el("div");
     mount.replaceChildren(back, into);
-    plain(into);
+    plain(into, sent() || null);
     return;
   }
   game.mode = "title";
@@ -319,6 +416,7 @@ document.addEventListener("keydown", press);
 document.addEventListener("keyup", (event) => { const way = KEYS[keyOf(event)]; if (way) game.keys.delete(way); });
 globalThis.addEventListener("blur", () => game.keys.clear());
 canvas.addEventListener("pointerdown", (event) => {
+  if (game.mode === "edit") return;
   if (game.mode === "title") {
     begin();
     return;
@@ -326,4 +424,5 @@ canvas.addEventListener("pointerdown", (event) => {
   const box = canvas.getBoundingClientRect();
   game.tap((event.clientX - box.left) / box.width * canvas.width, (event.clientY - box.top) / box.height * canvas.height);
 });
+globalThis.addEventListener("hashchange", () => choose(state.isPlain));
 choose(state.isPlain);

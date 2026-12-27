@@ -141,10 +141,13 @@ export class Game {
     this.enter(0, true);
   }
 
-  enter(index, quiet = false) {
+  // `which` is a number, or a room that a player made.
+  enter(which, quiet = false) {
+    this.own = typeof which === "object" ? which : null;
+    const index = this.own ? 0 : which;
     this.index = index;
-    this.level = LEVELS[index];
-    this.room = ROOMS[index];
+    this.level = this.own?.level ?? LEVELS[index];
+    this.room = this.own?.room ?? ROOMS[index];
     const things = { crystals: [], coins: [], beasts: [], eyes: [] };
     this.room.map.forEach((row, y) => [...row].forEach((c, x) => {
       const spot = { x: x * 16 + 8, y: y * 16 + 8 };
@@ -160,13 +163,23 @@ export class Game {
     }));
     things.crystals.sort((a, b) => a.n - b.n);
     Object.assign(this, things, { hearts: HEARTS, shots: [], walkers: [], path: null, goal: null, isOpen: false, stamp: 0, wait: 0, floats: [], bits: [], hinted: false, stone: { lean: 0, sad: index >= 7 && index <= 9 } });
-    if (!this.backdrops.has(index)) this.backdrops.set(index, paintRoom(this.room));
+    if (this.own) this.backdrop = paintRoom(this.room);
+    else {
+      if (!this.backdrops.has(index)) this.backdrops.set(index, paintRoom(this.room));
+      this.backdrop = this.backdrops.get(index);
+    }
     this.iris = 0;
     if (!quiet) {
       this.mode = "walk";
       this.speak(this.room.says);
-      this.tell({ room: index });
+      this.tell({ room: index, own: this.own });
     }
+  }
+
+  // Shows a room to somebody who is making it. `spot` is the tile to mark.
+  edit(own, spot) {
+    this.enter(own, true);
+    Object.assign(this, { mode: "edit", iris: 1, words: { lines: linesOf(own.room.says), shown: Infinity, all: 0 }, spot });
   }
 
   speak(text) {
@@ -426,7 +439,7 @@ export class Game {
     if (this.hearts > 0) return;
     // Back to the start of the room, with the coins that were found.
     const [found, { hinted, isOpen }] = [this.coins, this];
-    this.enter(this.index);
+    this.enter(this.own ?? this.index);
     this.coins = found;
     this.hinted = hinted;
     this.isOpen = isOpen;
@@ -458,7 +471,7 @@ export class Game {
     this.floats = this.floats.filter((f) => (f.left -= dt) > 0);
     for (const f of this.floats) f.y -= 10 * dt;
     if (this.words) this.words.shown = Math.min(this.words.all, this.words.shown + dt * 42);
-    if (this.mode === "title" || this.mode === "end") return;
+    if (["title", "end", "edit"].includes(this.mode)) return;
     if (this.mode === "think" && (this.wait -= dt) <= 0) this.answer();
     else if (this.mode === "stamp") {
       const before = this.wait;
@@ -592,14 +605,29 @@ export class Game {
     ctx.rect(0, 0, WIDTH, FLOOR);
     ctx.clip();
     ctx.translate(Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
-    ctx.drawImage(this.backdrops.get(this.index), 0, 0);
+    ctx.drawImage(this.backdrop, 0, 0);
     this.paintGround();
     this.paintThings();
-    this.paintLight();
-    this.paintOver();
+    if (this.mode === "edit") this.paintTiles();
+    else {
+      this.paintLight();
+      this.paintOver();
+    }
     ctx.restore();
     this.paintWords();
     this.paintIris();
+  }
+
+  // The tiles of a room that is being made, with a letter on each stand.
+  paintTiles() {
+    const { ctx, spot } = this;
+    ctx.fillStyle = "rgba(255,255,255,.13)";
+    for (let x = 1; x < WIDE; x += 1) ctx.fillRect(x * 16, 0, 1, FLOOR);
+    for (let y = 1; y < HIGH; y += 1) ctx.fillRect(0, y * 16, WIDTH, 1);
+    for (const c of this.crystals) plate(ctx, "ABCD"[c.n], c.x, c.y + 1);
+    if (!spot) return;
+    ctx.strokeStyle = C.y;
+    ctx.strokeRect(spot.x * 16 + 0.5, spot.y * 16 + 0.5, 15, 15);
   }
 
   paintGround() {

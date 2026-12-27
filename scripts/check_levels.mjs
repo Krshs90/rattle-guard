@@ -6,7 +6,8 @@
 import { atTheGate, callText, tryAnswer, tryContract } from "../site/play/judge.js";
 import { linesOf } from "../site/play/game.js";
 import { LEVELS } from "../site/play/levels.js";
-import { HIGH, ROOMS, WIDE, isSolid } from "../site/play/rooms.js";
+import { example, mapProblems, pack, problems, unpack } from "../site/play/own.js";
+import { ROOMS } from "../site/play/rooms.js";
 
 let failed = false;
 const fail = (level, text) => {
@@ -33,21 +34,8 @@ for (const level of LEVELS) {
 if (ROOMS.length !== LEVELS.length) fail({ title: "The rooms" }, `${ROOMS.length} for ${LEVELS.length} levels`);
 ROOMS.forEach((room, i) => {
   const level = LEVELS[i];
-  if (room.map.length !== HIGH || room.map.some((row) => row.length !== WIDE)) return fail(level, "the map has another size");
-  const spots = [...room.map.join("")].map((c, n) => ({ c, x: n % WIDE, y: Math.floor(n / WIDE) }));
-  const start = spots.filter((s) => s.c === "@");
-  if (start.length !== 1) return fail(level, `${start.length} places to start`);
-  const seen = new Set([start[0]]);
-  const at = (x, y) => spots[y * WIDE + x];
-  for (const s of seen) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (!isSolid(at(s.x + dx, s.y + dy).c)) seen.add(at(s.x + dx, s.y + dy));
-  const isNear = (s) => [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx, dy]) => seen.has(at(s.x + dx, s.y + dy)));
   const things = room.values ?? room.tablets;
-  const stands = spots.filter((s) => /[A-D]/.test(s.c)).map((s) => s.c).sort().join("");
-  if (stands !== "ABCD".slice(0, things.length)) fail(level, `it has ${things.length} things and the stands ${stands}`);
-  for (const s of spots) {
-    if (/[A-DM]/.test(s.c) && !isNear(s)) fail(level, `nobody can reach ${s.c}`);
-    if (s.c === "o" && !seen.has(s)) fail(level, "nobody can reach a coin");
-  }
+  for (const why of mapProblems(room.map, things.length)) fail(level, why);
   const states = room.values
     ? room.values.map((v) => tryAnswer(level, v).state)
     : room.tablets.map((t) => {
@@ -66,4 +54,46 @@ ROOMS.forEach((room, i) => {
   console.log(`ok   room ${i + 1}: ${things.map((t, n) => `${t} ${states[n]}`).join(", ")}`);
   return undefined;
 });
+
+// A room that a player made comes from a link, so anything can be in there.
+const own = example();
+const title = "A room in a link";
+for (const why of problems(own).all) fail({ title }, why);
+const link = pack(own);
+if (JSON.stringify(unpack(link)) !== JSON.stringify(own)) fail({ title }, "it comes out another way than it went in");
+const wrong = (change) => {
+  const made = structuredClone(own);
+  change(made.level, made.room);
+  return pack(made);
+};
+const BAD = {
+  "cut off": link.slice(0, -9),
+  empty: "",
+  "not base64": "<img src=x>",
+  "too long": "A".repeat(20_000),
+  "no list": btoa('{"a":1}'),
+  "a contract that can't be read": wrong((level) => { level.contract = "pub fn"; }),
+  "a hidden character": wrong((level) => { level.goal = "a\u202eb"; }),
+  "a long title": wrong((level) => { level.title = "a".repeat(41); }),
+  "no way out": wrong((_, room) => { room.map[4] = "################"; }),
+  "a hole in the wall": wrong((_, room) => { room.map[5] = room.map[5].replace("#", "."); }),
+  "another golem": wrong((_, room) => { room.map[5] = room.map[5].replace("#.", "#G"); }),
+  "no fox": wrong((_, room) => { room.map[9] = room.map[9].replace("@", "."); }),
+  "no wrong answer": wrong((_, room) => { room.values = ["4", "5"]; }),
+  "a number as a title": wrong((level) => { level.title = 7; }),
+  "another place": wrong((_, room) => { room.theme = "moon"; }),
+  "a call that it can't take": wrong((level) => { level.call = ["900"]; }),
+};
+for (const [what, text] of Object.entries(BAD)) if (unpack(text) !== null) fail({ title }, `one with ${what} is read`);
+// Anything at all in a link gives a room that can be won, or none.
+const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+let seed = 7;
+const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+for (let i = 0; i < 4000; i += 1) {
+  const text = [...link];
+  for (let k = random(3); k >= 0; k -= 1) text[random(text.length)] = letters[random(64)];
+  const found = unpack(text.join(""));
+  if (found && problems(found).all.length) fail({ title }, `a changed link gives a room that can't be won: ${text.join("")}`);
+}
+console.log(`ok   a room in a link, ${Object.keys(BAD).length} broken links, and 4,000 changed ones`);
 process.exit(failed ? 1 : 0);

@@ -11,6 +11,18 @@ function contractOf(text, specs = "") {
   return found?.contract ?? null;
 }
 
+// The contract of a level, or null if the engine can't read it.
+export const readLevel = (level) => contractOf(level.means ?? level.contract, level.specs);
+
+// What is wrong with the call of a level, or "".
+export function atMost(level, contract) {
+  if (level.call.length !== contract.params.length) return `The function takes ${contract.params.length} value${contract.params.length === 1 ? "" : "s"}, and the call has ${level.call.length}.`;
+  const inputs = level.call.map(readValue);
+  const bad = inputs.findIndex((v, i) => !v || !fits(v, contract.params[i].type));
+  if (bad !== -1) return `For ${contract.params[bad].name.replace(/\.now$/, "")}, the call needs ${wanted(contract.params[bad].type)}.`;
+  return accepts(contract, inputs) ? "" : "The contract doesn't allow this call at all.";
+}
+
 // `true`, `7`, `None`, `Some(7)` or `[1, 2]`, or null.
 export function readValue(text) {
   const plain = text.trim();
@@ -51,7 +63,8 @@ export function tryAnswer(level, text) {
   const value = readValue(text);
   if (!value || !fits(value, contract.result)) return { state: "idle", says: `Give ${wanted(contract.result)}.` };
   const call = `${callOf(contract, inputs)} = ${show(value)}`;
-  if (show(value) === show(readValue(level.right))) {
+  const right = readValue(level.right);
+  if (right && show(value) === show(right)) {
     return { state: "idle", says: `${show(value)} is the right answer. You need a wrong one that the contract accepts.` };
   }
   const allowed = allowsFor(contract, inputs, value);

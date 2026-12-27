@@ -1801,6 +1801,31 @@ main { flex: 1; padding-bottom: 64px; min-inline-size: 0; }
   .is-touch .game { gap: 14px; }
 }
 
+/* Where a player makes a room. */
+.is-maker .game-pad, .is-maker .game-bar, .is-maker .game-keys { display: none !important; }
+.game-canvas.is-paper { cursor: crosshair; touch-action: none; }
+.maker-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.maker-tools .btn-secondary { min-block-size: 40px; padding: 4px 11px; font-size: 13.5px; }
+.maker-tools .btn-secondary[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.maker-field { margin: 0 0 14px; }
+.maker-field label, .maker-field summary { display: block; margin-bottom: 5px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.maker-field summary { cursor: pointer; color: var(--muted); font-weight: 500; }
+.maker-field .play-answer { inline-size: 100%; max-inline-size: none; }
+.maker-field .play-editor { padding: 9px 12px; }
+.maker-field .is-prose { font-family: inherit; font-size: 15px; }
+.maker-signs { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.maker-signs .btn-secondary { min-inline-size: 40px; min-block-size: 38px; padding: 0 8px; border-radius: 8px; font-size: 16px; }
+.maker-checks { margin: 0 0 14px; padding: 0; list-style: none; line-height: 1.75; }
+.maker-checks:empty { display: none; }
+.maker-checks .is-open::before { content: "○ "; color: var(--muted); }
+.maker-share { display: flex; flex-wrap: wrap; gap: 8px; }
+.maker-share .maker-link { flex: 1 1 100%; max-inline-size: none; }
+.maker-share .btn-primary, .maker-share .btn-secondary { min-block-size: 44px; font-size: 15px; }
+.game-rest .tour-actions { margin-top: 16px; }
+@media (min-width: 900px) {
+  .game:has(.is-maker) { grid-template: "stage brief" auto "rest brief" 1fr / minmax(0, 1.5fr) minmax(320px, 1fr); }
+}
+
 /* The proof facts of a report. */
 .facts-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 28px; margin-top: 18px; }
 .facts-card[hidden] { display: none; }
