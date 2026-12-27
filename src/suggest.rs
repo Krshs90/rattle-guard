@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::always;
 use crate::eval::{eval, parse, show, Expr, Op, Value};
 use crate::lexer::{clean_rt, find_clauses, is_ident_char, parse_fns, FnDecl, LineIndex};
+use crate::model::Finding;
 use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::passes::{self, judge, parameters, specs_of, Contract, Type, Verdict};
@@ -744,6 +745,69 @@ pub struct Fix {
     pub lines: (usize, usize),
     pub title: String,
     pub edit: Edit,
+}
+
+/// Where an edit goes, as lines and columns from 1. A column counts characters, and the end is
+/// the first one that stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub from: (usize, usize),
+    pub to: (usize, usize),
+}
+
+impl Span {
+    pub fn of(raw: &str, edit: &Edit) -> Span {
+        let lines = LineIndex::new(&raw.chars().collect::<Vec<_>>());
+        Span {
+            from: lines.locate(edit.start),
+            to: lines.locate(edit.end),
+        }
+    }
+
+    pub fn json(&self, text: &str) -> String {
+        format!(
+            "{{\"start_line\":{},\"start_column\":{},\"end_line\":{},\"end_column\":{},\"text\":\"{}\"}}",
+            self.from.0,
+            self.from.1,
+            self.to.0,
+            self.to.1,
+            escape_json(text)
+        )
+    }
+}
+
+/// The changes to offer for what a report says, by file.
+pub fn all_fixes(
+    target: &Path,
+    opts: &ScanOptions,
+    findings: &[Finding],
+) -> io::Result<BTreeMap<String, Vec<(Fix, Span)>>> {
+    let context = passes::context(target, opts)?;
+    let none = Specs::default();
+    let mut out = BTreeMap::new();
+    for f in findings {
+        let Some(raw) = context
+            .files
+            .get(&f.file)
+            .filter(|_| f.file.ends_with(".rt"))
+        else {
+            continue;
+        };
+        out.entry(f.file.clone()).or_insert_with(|| {
+            let specs = specs_of(&context.specs, &f.file).unwrap_or(&none);
+            let all = fixes(&f.file, raw, specs).into_iter();
+            all.map(|fix| (fix.clone(), Span::of(raw, &fix.edit)))
+                .collect()
+        });
+    }
+    Ok(out)
+}
+
+impl Fix {
+    /// Whether it is an answer to this finding.
+    pub fn is_for(&self, f: &Finding) -> bool {
+        self.rules.contains(&f.rule_id) && (self.lines.0..=self.lines.1).contains(&f.line)
+    }
 }
 
 const ANSWERED: [&str; 4] = ["RG001", "RG009", "RG014", "RG016"];

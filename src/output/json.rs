@@ -147,9 +147,20 @@ pub fn render(report: &AuditReport) -> String {
         let _ = writeln!(out, "      \"message\": \"{}\",", escape_json(&f.message));
         let _ = writeln!(
             out,
-            "      \"remediation\": \"{}\"",
+            "      \"remediation\": \"{}\",",
             escape_json(f.remediation)
         );
+        let fixes: Vec<String> = report
+            .fixes_for(f)
+            .map(|(fix, span)| {
+                format!(
+                    "{{\"title\":\"{}\",\"edit\":{}}}",
+                    escape_json(&fix.title),
+                    span.json(&fix.edit.text)
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "      \"fixes\": [{}]", fixes.join(", "));
         let _ = writeln!(out, "    }}{}", comma);
     }
     let _ = writeln!(out, "  ]");

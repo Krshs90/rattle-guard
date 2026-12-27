@@ -609,6 +609,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         metrics,
         findings,
         notes,
+        fixes: BTreeMap::new(),
         repo_prefix: if opts.is_from_stranger {
             String::new()
         } else {

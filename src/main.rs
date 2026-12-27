@@ -42,6 +42,7 @@ mod passes;
 mod prove;
 mod refused;
 mod registry;
+mod repair;
 mod review;
 mod rules;
 mod says;
@@ -126,6 +127,7 @@ fn run() -> ExitCode {
         "lsp" => ExitCode::from(u8::from(!lsp::serve())),
         "init" => cmd_init(&args[1..]),
         "refuse" => cmd_refuse(&args[1..]),
+        "repair" => cmd_repair(&args[1..]),
         "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "label" => cmd_label(&args[1..]),
@@ -593,6 +595,10 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
         ));
         return Ok(ExitCode::SUCCESS);
     }
+    if matches!(args.format.as_str(), "json" | "sarif") {
+        report.fixes = suggest::all_fixes(Path::new(&args.target), &opts, &report.findings)
+            .map_err(|e| visible(&e.to_string()))?;
+    }
     // What the code accepts with a reason is in the report, and stops no build.
     let is_open = |f: &&model::Finding| f.allowed.is_none();
     let worst = report
@@ -798,6 +804,29 @@ fn cmd_strength(args: &[String]) -> ExitCode {
             eprintln!("error: {too_weak} contract(s) refuse less than --min-strength asks for");
         }
         Ok(ExitCode::from(u8::from(too_weak > 0)))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_repair(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let found = repair::run(Path::new(&args.target), &opts, args.function.as_deref())
+            .map_err(|e| visible(&e.to_string()))?;
+        match args.format.as_str() {
+            "json" => emit(&repair::json(&found)),
+            "pretty" => emit(&repair::text(&found, &args.target)),
+            _ => return Err("`repair` prints pretty or json".into()),
+        }
+        Ok(ExitCode::from(u8::from(args.strict && !found.is_empty())))
     };
     run().unwrap_or_else(|e| {
         eprintln!("error: {e}");
@@ -1575,6 +1604,10 @@ COMMANDS:
                      the contract or --example \"larger(1, 2) = 2\"
     strength [PATH]  How much of what is wrong each contract refuses, as a number.
                      --min-strength N exits 1 if one refuses less than N of 100
+    repair [PATH]    All of that at once for each weak contract: wrong code that it
+                     accepts, a stronger one with the exact edit, and the wrong
+                     answers to keep. Made for agents. --function NAME, --format
+                     json, and --strict exits 1 if there is any
     fix [PATH]       Show the changes that need no judgement, as a patch: slips in
                      names, and characters that nobody can see. --write makes them.
                      With --contracts, also full contracts taken from the code.

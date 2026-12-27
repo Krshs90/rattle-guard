@@ -17,7 +17,7 @@ use crate::output::json::escape_json;
 use crate::output::text::visible;
 use crate::rules::RULES;
 use crate::scanner::{plain, scan_path_with_options, TOOL_VERSION};
-use crate::{allows, deps, history, passes, review, says, suggest, ScanArgs};
+use crate::{allows, deps, history, passes, repair, review, says, suggest, ScanArgs};
 
 /// The versions that this speaks. The messages it uses are the same in each.
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -51,7 +51,7 @@ const DIFF: (&str, &str) = (
     "A git ref, such as origin/main. Reports only what changed since then.",
 );
 
-const TOOLS: [Tool; 11] = [
+const TOOLS: [Tool; 12] = [
     Tool {
         name: "scan",
         title: "Scan Rattle contracts",
@@ -87,6 +87,12 @@ const TOOLS: [Tool; 11] = [
                 "Right answers, separated by semicolons, as in: larger(1, 2) = 2; larger(5, 3) = 5",
             ),
         ],
+    },
+    Tool {
+        name: "repair",
+        title: "Repair weak contracts",
+        description: "Start here to make contracts say enough. For each weak one it gives wrong code that it accepts, a stronger `ensures` with the exact edit, what was checked of it, and wrong answers to keep in rattle-guard.refused so that it stays strong. It changes no file. Ask the user when it says that more than one could be meant.",
+        arguments: &[PATH, DIFF, ("function", "Only this function.")],
     },
     Tool {
         name: "allows",
@@ -268,6 +274,10 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
                 &suggest::run(&target, &opts, &examples).map_err(failed)?,
                 argument("path").unwrap_or("the project"),
             )
+        }
+        "repair" => {
+            let found = repair::run(&target, &opts, argument("function")).map_err(failed)?;
+            repair::text(&found, argument("path").unwrap_or("the project"))
         }
         "allows" => {
             let asked: Result<Vec<_>, _> = argument("answers")

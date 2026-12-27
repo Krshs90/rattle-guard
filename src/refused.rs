@@ -184,7 +184,7 @@ fn lazy(contract: &Contract, inputs: &[Value]) -> Vec<Value> {
 }
 
 /// Calls with a wrong answer. With an older contract, only what that one let through.
-fn wrong(pair: &Pair, contract: &Contract) -> Vec<String> {
+pub fn wrong(pair: &Pair, contract: &Contract) -> Vec<String> {
     let constants: BTreeSet<u128> = pair
         .before
         .iter()

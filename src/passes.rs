@@ -1300,6 +1300,28 @@ impl Pair {
     }
 }
 
+/// One function before and after a change to its file, if it is the only one of its name.
+pub fn pair_of(file: &str, old: &str, new: &str, specs: &Specs, name: &str) -> Option<Pair> {
+    let only = |raw: &str| {
+        let mut same = functions(raw, specs)
+            .into_iter()
+            .filter(|f| f.decl.name == name);
+        same.next().filter(|_| same.next().is_none())
+    };
+    let now = only(new)?;
+    let verdict = now.contract.as_ref().map_or(Verdict::Unknown, judge);
+    Some(Pair {
+        name: now.decl.name,
+        file: file.to_string(),
+        line: now.line,
+        before: only(old).and_then(|f| f.contract),
+        now: now.contract,
+        verdict,
+        is_pinned: now.pinned.is_some(),
+        example: None,
+    })
+}
+
 /// The public contracts, or with a base, the ones that say something else now.
 pub fn pairs(target: &Path, opts: &ScanOptions) -> io::Result<Vec<Pair>> {
     let context = context(target, opts)?;
