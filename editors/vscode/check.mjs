@@ -5,6 +5,7 @@ import { passes } from "./engine/passes.js";
 import { linesOf, says } from "./engine/says.js";
 import { crateOf, readSpecs } from "./engine/specs.js";
 import { fixesFor } from "./engine/suggest.js";
+export { allowComment } from "./engine/allow.js";
 
 export { crateOf };
 export const isScannablePath = (path) => isRead(path) && !isC(path);

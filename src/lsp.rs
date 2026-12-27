@@ -363,6 +363,21 @@ impl Server {
                     quoted(&f.edit.text)
                 )
             })
+            .chain(found.iter().filter_map(|d| {
+                let rule = d.get("code").and_then(Json::as_str).filter(|r| allow::can(r))?;
+                let line = d.get("range")?.get("start")?.get("line")?.render().parse::<usize>().ok()?;
+                let text = document.text.lines().nth(line)?;
+                let indent = &text[..text.len() - text.trim_start().len()];
+                let path = document.path.as_ref()?.to_string_lossy().into_owned();
+                Some(format!(
+                    "{{\"title\":{},\"kind\":\"quickfix\",\"diagnostics\":[{}],\"edit\":{{\"changes\":{{{}:[{{\"range\":{},\"newText\":{}}}]}}}}}}",
+                    quoted(&format!("Allow {rule} here, and write why")),
+                    d.render(),
+                    quoted(uri),
+                    range(line, 0, 0),
+                    quoted(&format!("{indent}{}\n", allow::start(&path, rule)))
+                ))
+            }))
             .collect();
         format!("[{}]", items.join(","))
     }

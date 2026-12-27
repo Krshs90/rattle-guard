@@ -8,6 +8,14 @@ const MARK = "rattle-guard: allow ";
 const MOST_REASON = 300;
 const NEVER = ["RG012", "RG015", "RG022", "RG024", "RG028", "RG029", "RG038", "RG041", "RG043", "RG047", "RG048", "RG049"];
 
+// The comment for an editor to put above a line, up to where the reason goes, or null if
+// a comment can't allow this rule. Without a reason it allows nothing.
+export function allowComment(file, rule) {
+  const def = RULES.find((r) => r.id === rule);
+  if (!def || def.severity === "critical" || NEVER.includes(rule)) return null;
+  return `${file.endsWith(".rt") ? "//" : file.endsWith(".antt") ? "--" : "#"} ${MARK}${rule} -- `;
+}
+
 // Every such comment in a file.
 export function readAllows(file, raw) {
   if (!raw.includes(MARK)) return [];

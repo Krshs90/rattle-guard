@@ -175,6 +175,19 @@ test("follows the editor", async () => {
   const [fix] = on.actions(lib, { start: { line: 0 }, end: { line: 0 } }, { diagnostics: shown.get("/w/src/lib.rt").map((d) => ({ ...d, source: "rattle-guard" })) });
   assert.deepEqual([fix.title, fix.edit.text, fix.diagnostics.length], ["Say `ensures { result ≡ x }`, as the body does", "{ result ≡ x }", 1]);
 
+  // A comment that allows a finding, with the cursor where the reason goes.
+  settings.minimumSeverity = "low";
+  const oneWay = open("/x/b.rt", "#[total]\npub fn f(x: u8) -> bool\n    ensures { result ≡ true → x < 9 }\n{ x < 5 }\n");
+  on.open(oneWay);
+  await settle();
+  const at = { start: { line: 1 }, end: { line: 1 } };
+  const mine = shown.get("/x/b.rt").filter((d) => d.code.value === "RG057").map((d) => ({ ...d, source: "rattle-guard", range: at }));
+  const offered = on.actions(oneWay, at, { diagnostics: mine });
+  assert.deepEqual(offered.map((a) => a.title), ["Say `ensures { result ≡ ltb x 5 }`, as the body does", "Say it both ways: `result ≡ true ↔ x < 9`", "Allow RG057 here, and write why"]);
+  assert.equal(offered[1].diagnostics.length, 1);
+  assert.equal(offered[2].command.arguments[2], "// rattle-guard: allow RG057 -- ");
+  delete settings.minimumSeverity;
+
   // A program runs only in a trusted folder, and never one from the folder.
   await on["rattleGuard.prove"]();
   assert.equal(ran.length, 0);

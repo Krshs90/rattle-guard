@@ -1,7 +1,8 @@
 // A contract that says all of what a function returns, where the one it has
 // leaves several answers, and the changes that an editor can make. The same code
 // as `src/suggest.rs`; `scripts/check_parity.mjs` compares the two.
-import { cleanRt, findClauses, isSpace, lineIndex, parseFns, splitTopLevelCommas, trim, wrongConstructor } from "./engine.js";
+import { bothWays } from "./always.js";
+import { cleanRt, findClauses, isSpace, lineIndex, normalizeWs, parseFns, splitTopLevelCommas, trim, wrongConstructor } from "./engine.js";
 import { evaluate, num, bool, parse, showExpr, sizeOf, U128 } from "./eval.js";
 import {
   accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsIn, inputsOf, isPlainType, judge, mostTried, readParams, readType, scopeOf, show,
@@ -423,6 +424,15 @@ export function fixesFor(file, raw, specs) {
       const why = s.source === "body" ? "as the body does" : "if that is what you meant";
       out.push({ rules: ANSWERED, lines: [s.line, last], title: `Say \`ensures { ${clause} }\`, ${why}`, edit });
     }
+  }
+  const rawChars = Array.from(raw);
+  for (const decl of decls.filter((d) => d.isPub)) {
+    const clause = bothWays(decl);
+    if (clause === null) continue;
+    const edit = place(chars, decl, clause);
+    // A comment in there would be gone.
+    if (rawChars.slice(edit.start, edit.end).join("") !== chars.slice(edit.start, edit.end).join("")) continue;
+    out.push({ rules: ["RG057"], lines: [locate(decl.offset)[0], locate(decl.headerEnd)[0]], title: `Say it both ways: \`${normalizeWs(clause)}\``, edit });
   }
   for (const clause of findClauses(chars)) {
     const { wrong, missing } = wrongConstructor(clause.body) ?? {};

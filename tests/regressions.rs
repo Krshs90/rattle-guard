@@ -1865,6 +1865,25 @@ fn lsp_shows_findings_and_answers() {
         "{actions}"
     );
 
+    // The other half of a contract, and a comment that allows the finding.
+    let text = "pub fn h(x: u8) -> bool\\n    ensures { result ≡ true → specs.Fits x }\\n{ x < y }";
+    send(open("d/src/lib.rt", text));
+    send(format!(
+        r#"{{"jsonrpc":"2.0","id":8,"method":"textDocument/codeAction","params":{{"textDocument":{{"uri":"{root}/d/src/lib.rt"}},"range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":0}}}},"context":{{"diagnostics":[{{"code":"RG057","range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":9}}}}}},{{"code":"RG001","range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":9}}}}}}]}}}}}}"#
+    ));
+    let actions = loop {
+        let message = receive();
+        if message.contains(r#""id":8"#) {
+            break message;
+        }
+    };
+    assert!(
+        actions.contains(r#""newText":"{ result ≡ true ↔ specs.Fits x }""#)
+            && actions.contains(r#""newText":"// rattle-guard: allow RG057 -- \n""#)
+            && !actions.contains("allow RG001"),
+        "{actions}"
+    );
+
     send(open("old/x.rt", "pub fn g() -> u8 ensures { true } { 0 }"));
     send(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown"}"#.to_string());
     send(r#"{"jsonrpc":"2.0","method":"exit"}"#.to_string());

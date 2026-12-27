@@ -39,6 +39,27 @@ impl Allow {
     }
 }
 
+/// Whether a comment can allow findings of this rule at all.
+pub fn can(rule: &str) -> bool {
+    !NEVER.contains(&rule)
+        && RULES
+            .iter()
+            .any(|r| r.id == rule && r.severity < Severity::Critical)
+}
+
+/// The comment for an editor to put above a line, up to where the reason goes. Without
+/// a reason it allows nothing.
+pub fn start(file: &str, rule: &str) -> String {
+    let sign = if file.ends_with(".rt") {
+        "//"
+    } else if file.ends_with(".antt") {
+        "--"
+    } else {
+        "#"
+    };
+    format!("{sign} {MARK}{rule} -- ")
+}
+
 /// Every such comment in a file.
 pub fn read(file: &str, raw: &str) -> Vec<Allow> {
     if !raw.contains(MARK) {

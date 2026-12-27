@@ -28,6 +28,18 @@ export function alwaysFits(decl) {
   return found === undefined || claims.some((c) => splitAll(unwrapped(c), "×").some(isAsked)) ? null : found;
 }
 
+// The same contract with the other half too: `result ≡ true ↔ P` for `result ≡ true → P`.
+export function bothWays(decl) {
+  if (!["true", "false"].includes(alwaysFits(decl))) return null;
+  const claims = decl.clauses.filter((c) => c.keyword === "ensures");
+  const parts = claims.length === 1 ? splitFirst(unwrapped(claims[0].body), "→") : null;
+  if (!parts) return null;
+  const [left, right] = parts.map(unwrapped);
+  const [sign, other] = compared(left) ?? [];
+  if (sign !== "≡" || !["true", "false"].includes(other) || findWord(right, "result") !== -1) return null;
+  return /[→↔⊎×¬λ[|\n]/u.test(right) ? `${left} ↔ (${right})` : `${left} ↔ ${right}`;
+}
+
 // Whether a claim holds with this as the result, whatever else is in it.
 function fits(text, value, depth) {
   const claim = unwrapped(text);

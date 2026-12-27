@@ -52,6 +52,31 @@ pub fn answer(decl: &FnDecl) -> Option<&'static str> {
     (!claims.iter().any(is_asked)).then_some(found)
 }
 
+/// The same contract with the other half too: `result ≡ true ↔ P` for `result ≡ true → P`.
+/// Whether the code keeps that is for Rattle to say.
+pub fn both_ways(decl: &FnDecl) -> Option<String> {
+    if !matches!(answer(decl)?, "true" | "false") {
+        return None;
+    }
+    let mut claims = decl.clauses.iter().filter(|c| c.keyword == "ensures");
+    let (claim, None) = (unwrapped(&claims.next()?.body), claims.next()) else {
+        return None;
+    };
+    let (left, right) = split_first(claim, "→")?;
+    let (left, right) = (unwrapped(left), unwrapped(right));
+    if !matches!(compared(left), Some(("≡", "true" | "false")))
+        || find_word(right, "result").is_some()
+    {
+        return None;
+    }
+    let is_simple = right.chars().all(|c| !"→↔⊎×¬λ[|\n".contains(c));
+    Some(if is_simple {
+        format!("{left} ↔ {right}")
+    } else {
+        format!("{left} ↔ ({right})")
+    })
+}
+
 /// Whether it takes anything that the answer could depend on.
 fn has_input(decl: &FnDecl) -> bool {
     decl.params.split(',').any(|p| !p.trim().is_empty())
