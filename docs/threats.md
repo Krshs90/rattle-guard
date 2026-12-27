@@ -17,6 +17,7 @@ rattle-guard checks what other people rely on, so it has to say what it guards a
 - **Real builds that lie.** We ran `verify` with Rattle on projects whose settings skip the proofs: options in `.bazelrc`, `proved = False` behind a macro, broken code. None came out as proved.
 - **Random files.** A fuzzer changes real projects at random and checks that both of our engines still agree and end.
 - **Two engines.** The program is in Rust, and the website in JavaScript. They have the same rules and are compared on 588 public projects before each release. A mistake in one shows as a difference.
+- **Other people's eyes.** kantorcodes found what we had missed: settings could be a link to a file outside of the project, and an error quoted a piece of it. We fixed that, and then looked at every other file that we read by a fixed name. [What it was](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md#fixed).
 - **AnTT as the judge.** What we work out about contracts is compared with Rattle's own proof checker, on [random contracts](https://github.com/Krshs90/rattle-guard/blob/main/accuracy/antt-disagreements.md).
 - **Rattle's compiler as the judge.** It accepts 1,919 crates from public projects without their dependencies. We read the 53,387 functions there that are written in their files, and missed none.
 

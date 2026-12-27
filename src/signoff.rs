@@ -6,12 +6,12 @@
 //! and each definition and constant that it cites, however deep.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::model::Finding;
 use crate::output::text::visible;
+use crate::own_file;
 use crate::review::{contracts, Contract};
 use crate::scanner::{push_finding, ScanOptions};
 
@@ -88,11 +88,9 @@ impl Reviewed {
 
     /// Where a scan of `target` finds it.
     pub fn load(target: &Path) -> Result<Option<Reviewed>, String> {
-        let path = folder(target).join(FILE);
-        if !path.is_file() {
+        let Some(text) = own_file::read(&folder(target), FILE)? else {
             return Ok(None);
-        }
-        let text = fs::read_to_string(&path).map_err(|e| format!("can't read {FILE}: {e}"))?;
+        };
         Reviewed::parse(&text)
             .map(Some)
             .map_err(|e| format!("{FILE}, {e}"))

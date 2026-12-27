@@ -219,10 +219,7 @@ fn call(root: &Path, name: &str, arguments: &Json) -> Result<String, String> {
     args.diff = argument("diff").map(str::to_string);
     args.new_only = args.diff.is_some();
     // The project's own settings count, wherever in it the scan starts.
-    let settings = plain(root.to_path_buf()).join("rattle-guard.toml");
-    if settings.is_file() {
-        args.config = Some(settings.to_string_lossy().into_owned());
-    }
+    args.project = Some(plain(root.to_path_buf()));
     let opts = args.options()?;
     let failed = |e: io::Error| visible(&e.to_string());
     let mut out = match name {

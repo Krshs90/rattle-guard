@@ -1173,6 +1173,72 @@ fn call(tool: &str, arguments: &str) -> String {
     )
 }
 
+/// A project could have its settings be a link to a file elsewhere, and the error quoted that file.
+#[cfg(unix)]
+#[test]
+fn settings_are_read_from_the_project_only_and_never_quoted() {
+    use std::os::unix::fs::symlink;
+    let away = Dir::new(
+        "settings_away",
+        &[
+            ("key", "hunter2key = 1\n"),
+            ("value", "min_score = hunter2value\n"),
+            ("text", "hunter2 is all there is\n"),
+            ("list", "ignore = hunter2list\n"),
+            ("rule", "[[rule]]\nid = \"A\"\nseverity = \"hunter2rule\"\n"),
+            ("fine", "disable_rules = [\"RG009\"]\n"),
+            ("folder/rattle-guard.toml", "min_score = hunter2folder\n"),
+        ],
+    );
+    let tools = [
+        "scan", "passes", "says", "cheat", "deps", "suggest", "history", "review",
+    ];
+    for name in ["key", "value", "text", "list", "rule", "fine"] {
+        for file in ["rattle-guard.toml", "rattle-guard.reviewed"] {
+            let dir = Dir::new("settings_link", &[("src/lib.rt", WEAK)]);
+            symlink(away.0.join(name), dir.0.join(file)).unwrap();
+            let root = dir.0.to_str().unwrap();
+            let (code, out, err) = run(&["scan", root]);
+            assert_eq!(code, 2, "{name} {file}\n{out}{err}");
+            assert!(err.contains("symbolic link"), "{err}");
+            assert!(!format!("{out}{err}").contains("hunter2"), "{out}{err}");
+            let asked: String = tools.iter().map(|t| call(t, "{}")).collect();
+            let said = mcp(root, asked.as_bytes());
+            assert_eq!(said.len(), tools.len());
+            for line in said {
+                assert!(line.contains("symbolic link"), "{line}");
+                assert!(!line.contains("hunter2"), "{line}");
+            }
+        }
+        // As a plain file it is read, and an error still doesn't quote it.
+        let text = fs::read_to_string(away.0.join(name)).unwrap();
+        let dir = Dir::new(
+            "settings_plain",
+            &[("src/lib.rt", WEAK), ("rattle-guard.toml", &text)],
+        );
+        let (code, out, err) = run(&["scan", dir.0.to_str().unwrap()]);
+        assert_eq!(code == 2, name != "fine", "{name}\n{out}{err}");
+        assert!(!err.contains("hunter2"), "{err}");
+    }
+    // A scan that starts in a linked folder of the project is outside of it for an agent.
+    let dir = Dir::new("settings_folder", &[("src/lib.rt", WEAK)]);
+    symlink(away.0.join("folder"), dir.0.join("in")).unwrap();
+    let said = mcp(
+        dir.0.to_str().unwrap(),
+        call("scan", "{\"path\":\"in\"}").as_bytes(),
+    );
+    assert!(said[0].contains("outside the project") && !said[0].contains("hunter2"));
+    // Nothing waits for what never ends.
+    let ok = Command::new("mkfifo")
+        .arg(dir.0.join("rattle-guard.toml"))
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        let (code, _, err) = run(&["scan", dir.0.to_str().unwrap()]);
+        assert!(code == 2 && err.contains("isn't a plain file"), "{err}");
+    }
+}
+
 #[test]
 fn the_mcp_server_speaks_the_protocol() {
     let dir = weakened("mcp");

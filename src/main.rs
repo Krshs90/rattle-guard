@@ -29,6 +29,7 @@ mod model;
 mod mutate;
 mod output;
 mod own;
+mod own_file;
 mod passes;
 mod prove;
 mod review;
@@ -189,6 +190,8 @@ struct ScanArgs {
     function: Option<String>,
     examples: Vec<suggest::Example>,
     outside: Option<deps::Follow>,
+    /// The project that an agent works in.
+    project: Option<PathBuf>,
     baseline: Option<String>,
     write_baseline: Option<String>,
     min_score: Option<u32>,
@@ -226,6 +229,7 @@ impl ScanArgs {
             function: None,
             examples: Vec::new(),
             outside: None,
+            project: None,
             baseline: None,
             write_baseline: None,
             min_score: None,
@@ -392,11 +396,14 @@ impl ScanArgs {
                 } else {
                     target.parent().unwrap_or_else(|| Path::new("."))
                 };
-                let auto = dir.join("rattle-guard.toml");
-                if auto.is_file() {
-                    Config::load_file(&auto)?
-                } else {
-                    Config::default()
+                // The top of the project comes first, wherever in it the scan starts.
+                let top = match &self.project {
+                    Some(top) => Config::of_project(top)?,
+                    None => None,
+                };
+                match top {
+                    Some(found) => found,
+                    None => Config::of_project(dir)?.unwrap_or_default(),
                 }
             }
         };

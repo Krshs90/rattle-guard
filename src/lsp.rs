@@ -124,7 +124,7 @@ impl Server {
 
     fn settings(root: &Path) -> ScanOptions {
         // One that can't be read is the command line's to complain about.
-        let config = Config::load_file(&root.join("rattle-guard.toml")).unwrap_or_default();
+        let config = Config::of_project(root).ok().flatten().unwrap_or_default();
         ScanOptions {
             ignore_prefixes: config.ignore,
             disable_rules: config.disable_rules,

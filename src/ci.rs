@@ -4,14 +4,12 @@
 //! This reads settings as lines of text. It looks only at lines that run a proof
 //! or rattle-guard, and at what decides if those can fail.
 
-use std::fs;
 use std::path::Path;
 
 use crate::git;
 use crate::model::{Finding, Severity};
+use crate::own_file;
 use crate::scanner::{push_finding, ScanOptions};
-
-const MAX_BYTES: u64 = 1 << 20;
 
 /// Whether this is a file with CI settings, going by its path from the folder of the scan.
 fn is_ci(path: &str) -> bool {
@@ -554,14 +552,6 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
     out
 }
 
-fn read(path: &Path) -> Option<String> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_BYTES {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&fs::read(path).ok()?).into_owned())
-}
-
 pub fn check(dir: &Path, base: &str, opts: &ScanOptions) -> Vec<Finding> {
     let wants = |path: &str| is_ci(path) && !opts.is_ignored(path);
     let lines = |text: &str| -> Vec<String> { text.lines().map(plain).collect() };
@@ -573,7 +563,7 @@ pub fn check(dir: &Path, base: &str, opts: &ScanOptions) -> Vec<Finding> {
             new: Vec::new(),
         })
         .collect();
-    let mut there: Vec<String> = fs::read_dir(dir.join(".github/workflows"))
+    let mut there: Vec<String> = own_file::folder(dir, ".github/workflows")
         .into_iter()
         .flatten()
         .flatten()
@@ -591,7 +581,7 @@ pub fn check(dir: &Path, base: &str, opts: &ScanOptions) -> Vec<Finding> {
         there.push(name.to_string());
     }
     for path in there.into_iter().filter(|p| wants(p)) {
-        let Some(new) = read(&dir.join(&path)) else {
+        let Some(new) = own_file::read_lossy(dir, &path).ok().flatten() else {
             continue;
         };
         let old = git::file_at(dir, base, &path).unwrap_or_default();

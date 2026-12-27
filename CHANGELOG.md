@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 It runs the proofs, and asks whether they are about what you meant.
 
+### Security
+- **Settings are no longer read through a link.** `rattle-guard.toml` could be a symbolic link to a file outside of the project, and an error could quote a word or a value from it, also to an agent on the MCP server. Now `rattle-guard.toml` and `rattle-guard.reviewed` have to be plain files in the project, and no error quotes them. Thanks to [kantorcodes](https://github.com/kantorcodes), who found it. If yours is a link on purpose, use `--config`. [More](https://github.com/Krshs90/rattle-guard/blob/main/SECURITY.md#fixed)
+
 ### Added
 - **`rattle-guard verify`** runs Rattle's own proofs with Bazel and says for each function what that proved: one answer, a promise that wrong code could keep too, or nothing. It overrides settings that skip a proof, checks which compiler ran, and writes a receipt with the SHA-256 of every file it read. Without `--run` it only shows what it would do.
 - **RG055, a contract against the name or comment.** A proved `max` that may return 3 for `max(1, 2)`, an `is_even` that is always true, a sort that may lose items, and an example in a comment that the contract refuses.

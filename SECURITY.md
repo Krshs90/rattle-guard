@@ -16,7 +16,7 @@
 - The VS Code extension reads files through the editor. It starts a program only for its three commands, `prove`, `mutate` and `verify`, and only in a folder that you trust. It takes `rattle-guard` from your own settings or an absolute folder on your PATH, never from the open folder, and uses no shell. The rest also works in folders that you haven't trusted.
 - `deps` reads outside the scanned folder only with `--outside` or `--external`. Then it reads the folders that `MODULE.bazel` names and what Bazel fetched.
 
-A settings file, `rattle-guard.toml`, is read from the scanned folder. It can turn rules off and leave files out, and each report says so. With `--diff`, a change to it is a finding.
+A settings file, `rattle-guard.toml`, is read from the scanned folder, and so is `rattle-guard.reviewed`. Neither may be a link, and no error quotes what is in them. To use settings from somewhere else, name the file with `--config`. It can turn rules off and leave files out, and each report says so. With `--diff`, a change to it is a finding.
 
 ## What counts as a vulnerability
 
@@ -29,6 +29,10 @@ A contract that gets past a rule is a missed case, not a vulnerability. Please o
 ## Reporting
 
 Open a private advisory from the repository's **Security** tab. Please don't open a public issue first.
+
+## Fixed
+
+- **0.13.0: settings through a link.** Up to 0.12.0, `rattle-guard.toml` could be a symbolic link to a file outside of the project, and an error about a bad setting quoted a word or a value from it. So a project that someone else made could show an agent on `rattle-guard mcp`, or a CI log, a piece of a file that it shouldn't see. `rattle-guard.reviewed` was read through a link too, and its errors quoted nothing. It never wrote or ran anything this way. Found by [kantorcodes](https://github.com/kantorcodes) in a review for HOL Guard. Thank you!
 
 ## Rattle itself
 
