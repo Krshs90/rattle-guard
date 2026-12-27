@@ -59,6 +59,8 @@ impl Config {
                     message: String::new(),
                     severity: Severity::Medium,
                     files: Vec::new(),
+                    except: Vec::new(),
+                    functions: Vec::new(),
                     forbid: Vec::new(),
                     place: Place::Code,
                     require: Vec::new(),
@@ -167,6 +169,14 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
                 .ok_or_else(|| format!("line {line_no}: severity is info, low, medium, high or critical"))?;
         }
         "files" => rule.files = list(val)?,
+        "except" => rule.except = list(val)?,
+        "functions" => {
+            rule.functions = list(val)?;
+            let is_odd = |f: &String| f.len() > 100 || f.matches('*').count() > 4;
+            if rule.functions.iter().any(is_odd) {
+                return Err(format!("line {line_no}: a name in `functions` can have up to 4 `*`"));
+            }
+        }
         "forbid" => {
             rule.forbid = list(val)?;
             if rule
@@ -201,7 +211,7 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
             rule.min_strength =
                 Some(n.ok_or_else(|| format!("line {line_no}: min_strength must be in 1..=100"))?);
         }
-        _ => return Err(format!("line {line_no}: a rule has id, message, severity, files, in, forbid, require and min_strength")),
+        _ => return Err(format!("line {line_no}: a rule has id, message, severity, files, except, functions, in, forbid, require and min_strength")),
     }
     Ok(())
 }

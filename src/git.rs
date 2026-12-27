@@ -335,6 +335,48 @@ pub fn who(dir: &Path, rel_path: &str, line: &str) -> Option<(String, String)> {
     Some((field("author ")?.to_string(), day))
 }
 
+/// Who last changed one of these lines that follow each other, and on which day. Nothing if the
+/// last commit doesn't have them like this, or has them twice.
+pub fn who_last(dir: &Path, rel_path: &str, lines: &[&str]) -> Option<(String, String)> {
+    let text = file_at(dir, "HEAD", rel_path)?;
+    let all: Vec<&str> = text.lines().map(str::trim).collect();
+    let wanted: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
+    let mut same = all
+        .windows(wanted.len().max(1))
+        .enumerate()
+        .filter(|(_, w)| *w == wanted);
+    let (Some((at, _)), None) = (same.next(), same.next()) else {
+        return None;
+    };
+    let range = format!("{},{}", at + 1, at + wanted.len());
+    let args = [
+        "blame",
+        "--line-porcelain",
+        "--no-textconv",
+        "-L",
+        &range,
+        "HEAD",
+        "--",
+        rel_path,
+    ];
+    let text = output(git(dir).args(args))?;
+    let text = String::from_utf8_lossy(&text);
+    let mut newest: Option<(u64, String)> = None;
+    let mut author = "";
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("author ") {
+            author = name;
+        } else if let Some(time) = line.strip_prefix("author-time ") {
+            let time: u64 = time.trim().parse().ok()?;
+            if newest.as_ref().is_none_or(|(t, _)| *t < time) {
+                newest = Some((time, author.to_string()));
+            }
+        }
+    }
+    let (time, author) = newest?;
+    Some((author, crate::output::markdown::day_of(time / 86_400)))
+}
+
 /// Where `dir` is inside its repository, such as `crates/json/`.
 pub fn prefix(dir: &Path) -> String {
     line(git(dir).args(["rev-parse", "--show-prefix"])).unwrap_or_default()

@@ -4,10 +4,14 @@
 
 // Rules that say one thing of each function, so that a file can have hundreds.
 const GROUPED = {
-  RG008: (n, list) => `This file has ${n} uses of \`unsafe\`, on lines ${list}.`,
+  RG008: (n, list) => `This file has ${n} uses of \`unsafe\` that no \`SAFETY:\` comment explains, on lines ${list}.`,
   RG009: (n, list) => `${n} public functions here have no \`ensures\`: ${list}.`,
   RG010: (n, list) => `${n} public functions here omit \`#[total]\`, so they may loop or panic: ${list}.`,
   RG044: (n, list) => `${n} contracts here say what some parts of an answer or a \`&mut\` are, and nothing of the rest: ${list}.`,
+  RG057: (n, list) => `${n} contracts here are met by one fixed answer, whatever the input: ${list}.`,
+  RG031: (n, list) => `${n} contracts here describe \`result\` without a word about the input: ${list}.`,
+  RG025: (n, list) => `${n} public functions here can change something that no \`ensures\` speaks of: ${list}.`,
+  RG042: (n, list) => `${n} functions here run under other rules, such as \`asm fn\`, and only the contract ties what runs to the body: ${list}.`,
   RG036: (n, list) => `${n} foreign functions here say too little about what Rattle has to assume: ${list}.`,
 };
 const SHOWN = 5;
@@ -16,7 +20,8 @@ const SHOWN = 5;
 function subjectOf(f) {
   if (f.ruleId === "RG008") return String(f.line);
   // `main` has a message of its own.
-  const isNamed = f.message.startsWith("Public function `") || ["RG036", "RG044"].includes(f.ruleId);
+  const isNamed = f.message.startsWith("Public function `") || ["RG031", "RG036", "RG044", "RG057"].includes(f.ruleId)
+    || (f.ruleId === "RG042" && f.message.startsWith("`"));
   return isNamed ? `\`${f.message.split("`")[1]}\`` : null;
 }
 
@@ -41,7 +46,11 @@ export function groupFindings(findings) {
     if (n < 2) continue;
     const more = n > SHOWN ? ` and ${n - SHOWN} more` : "";
     first.count = n;
-    first.message = GROUPED[first.ruleId](n, subjects.slice(0, SHOWN).join(", ") + more);
+    const list = subjects.slice(0, SHOWN).join(", ") + more;
+    // The ones with a reason are a group of their own.
+    first.message = first.message.includes("with a reason in a comment")
+      ? `This file has ${n} uses of \`unsafe\` with a reason in a comment, on lines ${list}.`
+      : GROUPED[first.ruleId](n, list);
   }
   return out;
 }

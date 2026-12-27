@@ -2174,10 +2174,36 @@ function trap(line, lines, at0) {
       return [start, "A name such as `__test_0` is what the compiler gives a test, so this one can take the place of a real test."];
     }
   }
+  for (const of of ["str", "Path"]) {
+    const path = `<&${of}>::`;
+    const at = line.indexOf(path);
+    // After a name or `::` it's an argument, as in `Vec::<&str>::new()`.
+    if (at !== -1 && !/[\p{L}\p{N}_:]\s*$/u.test(line.slice(0, at))) {
+      return [at, `\`${path}\` runs the method that \`${of}\` has, in place of the one that a trait gives the reference. Name the trait, as in \`<&${of} as Trait>::name\`.`];
+    }
+  }
+  const marked = /^\s*impl dyn ([^{]*?) \+ (?:Send|Sync|Send \+ Sync)\s*\{/u.exec(line);
+  if (marked && !marked[1].includes(" + ") && !marked[1].includes(" for ")) {
+    return [start, `Rattle takes \`dyn ${marked[1]}\` with and without \`Send\` or \`Sync\` for one type, so a method here can run on one that has neither.`];
+  }
   const at = line.indexOf("macro_rules!");
   if (at === -1) return null;
   const name = /^[\p{L}\p{N}_]*/u.exec(trimStart(line.slice(at + 12)))[0];
   return CHECKS.includes(name) && !stops(name, lines, at0) ? [at, `This is another \`${name}!\` than the library's, for all code that it reaches. One that does less makes a check there say nothing.`] : null;
+}
+
+// Whether a comment on this line, right above it or right below it says why something is safe.
+function saysWhy(lines, at) {
+  const has = (l) => {
+    let c = l.indexOf("//");
+    if (c === -1) c = l.indexOf("/*");
+    if (c === -1 && trimStart(l).startsWith("*")) c = 0;
+    return c !== -1 && /safety:|# safety/i.test(l.slice(c));
+  };
+  const isAbove = (l) => ["//", "/*", "*", "#["].some((s) => trimStart(l).startsWith(s));
+  if (has(lines[at] ?? "") || (isAbove(lines[at + 1] ?? "") && has(lines[at + 1]))) return true;
+  for (let i = at - 1; i >= 0 && isAbove(lines[i]); i -= 1) if (has(lines[i])) return true;
+  return false;
 }
 
 const LARGE_ARRAY = 2 ** 20;
@@ -2673,7 +2699,11 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const unsafeCol = findWord(line, "unsafe");
     if (unsafeCol !== -1) {
       metrics.unsafeCount += 1;
-      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual verification against memory model invariants.");
+      const hasReason = saysWhy(rawLines, i);
+      push("RG008", i + 1, unsafeCol + 1, hasReason
+        ? "Uses `unsafe`, with a reason in a comment. Nothing checks that reason, so read it."
+        : "Uses `unsafe`, and no `SAFETY:` comment says why it is fine. Somebody has to check it against the memory model.");
+      if (hasReason) lower(findings);
     }
     const extCol = findWord(line, "extern");
     if (extCol !== -1) {

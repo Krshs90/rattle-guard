@@ -630,7 +630,8 @@ fn check_strengths(
     };
     let found = passes::run(target, &now)?;
     for (entry, refuses) in crate::strength::of(&found).numbers() {
-        for rule in opts.own_rules.iter().filter(|r| r.is_about(&entry.file)) {
+        let mine = |r: &&OwnRule| r.is_about(&entry.file) && r.has_function(&entry.name);
+        for rule in opts.own_rules.iter().filter(mine) {
             let Some(least) = rule.min_strength.filter(|least| refuses < *least) else {
                 continue;
             };
@@ -2634,6 +2635,7 @@ fn analyze_rt(
         let line_no = i + 1;
         if let Some(col) = find_word(line, "unsafe") {
             metrics.unsafe_count += 1;
+            let has_reason = says_why(&raw_lines, i);
             push_finding(
                 findings,
                 "RG008",
@@ -2641,8 +2643,15 @@ fn analyze_rt(
                 line_no,
                 line[..col].chars().count() + 1,
                 raw_line(line_no),
-                "Uses `unsafe` surface in Rattle source; requires manual verification against memory model invariants.".to_string(),
+                if has_reason {
+                    "Uses `unsafe`, with a reason in a comment. Nothing checks that reason, so read it.".to_string()
+                } else {
+                    "Uses `unsafe`, and no `SAFETY:` comment says why it is fine. Somebody has to check it against the memory model.".to_string()
+                },
             );
+            if has_reason {
+                lower(findings);
+            }
         }
         // A foreign block. `extern "C" fn f() { .. }` has a proved body.
         if let Some(col) = find_word(line, "extern") {
@@ -3060,6 +3069,35 @@ fn analyze_rt(
             }
         }
     }
+}
+
+/// Whether a comment on this line, right above it or right below it says why something is safe.
+pub fn says_why(lines: &[&str], at: usize) -> bool {
+    let has = |l: &str| {
+        let said = l.find("//").or_else(|| {
+            l.find("/*")
+                .or(l.trim_start().starts_with('*').then_some(0))
+        });
+        said.is_some_and(|c| {
+            let l = l[c..].to_ascii_lowercase();
+            l.contains("safety:") || l.contains("# safety")
+        })
+    };
+    let is_above = |l: &&&str| {
+        let l = l.trim_start();
+        ["//", "/*", "*", "#["].iter().any(|s| l.starts_with(s))
+    };
+    let below = lines.get(at + 1).filter(is_above);
+    let above = lines[..at.min(lines.len())]
+        .iter()
+        .rev()
+        .take_while(is_above);
+    lines
+        .get(at)
+        .into_iter()
+        .chain(below)
+        .chain(above)
+        .any(|l| has(l))
 }
 
 fn analyze_antt(
