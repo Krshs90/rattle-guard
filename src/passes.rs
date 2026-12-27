@@ -919,13 +919,21 @@ fn functions(raw: &str, specs: &Specs) -> Vec<Function> {
 
 /// The functions that a caller outside of the crate can see.
 pub fn all_functions(raw: &str, specs: &Specs) -> Vec<Function> {
-    let mut all = every_function(raw, specs);
+    public(every_function(raw, specs))
+}
+
+pub fn public(mut all: Vec<Function>) -> Vec<Function> {
     all.retain(|f| f.decl.is_pub || f.decl.name == "main");
     all
 }
 
 /// The private ones too.
 pub fn every_function(raw: &str, specs: &Specs) -> Vec<Function> {
+    functions_in(&crate::macros::text(raw), specs)
+}
+
+/// The ones that the text has, without what a macro writes.
+pub fn functions_in(raw: &str, specs: &Specs) -> Vec<Function> {
     let clean = clean_rt(raw);
     let odd = renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();

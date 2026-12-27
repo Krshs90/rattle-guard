@@ -21,6 +21,7 @@ use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
+use crate::macros;
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::own::{self, OwnRule};
 use crate::passes::{self, specs_of};
@@ -2289,7 +2290,7 @@ fn analyze_rt(
         }
     }
 
-    let clean = clean_rt(raw);
+    let clean = clean_rt(&macros::text(raw));
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     let all_total = file_is_total(&clean) || specs.is_some_and(|s| s.is_total);

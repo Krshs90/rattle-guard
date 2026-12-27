@@ -306,7 +306,11 @@ pub fn facts(target: &Path, opts: &ScanOptions, prover: &Prover) -> Result<Vec<F
             Some(old) if opts.new_only => of(&context.old_specs, old),
             _ => Vec::new(),
         };
-        let lines = LineIndex::new(&clean_rt(raw).chars().collect::<Vec<_>>());
+        let lines = LineIndex::new(
+            &clean_rt(&crate::macros::text(raw))
+                .chars()
+                .collect::<Vec<_>>(),
+        );
         for f in of(&context.specs, raw) {
             let Some(c) = &f.contract else { continue };
             let is_old = old.iter().filter_map(|o| o.contract.as_ref());

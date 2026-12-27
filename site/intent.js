@@ -1,6 +1,7 @@
 // Compares a contract with what a reader takes a function to do: by its name, and
 // by the examples and promises in its comment. The same code as `src/intent.rs`;
 // `scripts/check_parity.mjs` compares the two.
+import { withMacros } from "./macros.js";
 import { cleanRt, findWord, isIdentChar, lineIndex, neverPanics, splitLines, splitTopLevelCommas, trim } from "./engine.js";
 import { NOTHING, U128, bool, list, minus1, num, plus1, some } from "./eval.js";
 import { accepts, allowsFor, answersTried, callOf, constantsOf, functionsOf, inputsOf, isKnown, isPlainType, readContract, show } from "./passes.js";
@@ -323,7 +324,7 @@ function docOf(lines, line) {
 export function checkIntent(raw, specs, findings) {
   const lines = splitLines(raw);
   const found = [];
-  const locate = lineIndex(Array.from(cleanRt(raw)));
+  const locate = lineIndex(Array.from(cleanRt(withMacros(raw))));
   let promised = 0;
   let decided = 0;
   const isTotal = neverPanics(raw) || Boolean(specs?.neverPanics);

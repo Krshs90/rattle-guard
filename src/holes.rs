@@ -437,6 +437,7 @@ pub fn run(
         };
         if !files.contains_key(&cheat.file) {
             let raw = read_text_lossy(&root.join(&cheat.file)).map_err(shown)?;
+            let raw = crate::macros::text(&raw);
             files.insert(cheat.file.clone(), raw.chars().collect());
         }
         let raw = &files[&cheat.file];

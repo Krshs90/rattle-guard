@@ -26,6 +26,7 @@ mod label;
 mod left_out;
 mod lexer;
 mod lsp;
+mod macros;
 mod mcp;
 mod model;
 mod mutate;

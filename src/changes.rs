@@ -24,7 +24,7 @@ struct Claim {
 }
 
 pub fn shared_contracts(raw: &str) -> Vec<Shared> {
-    let clean = clean_rt(raw);
+    let clean = clean_rt(&crate::macros::text(raw));
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     let all_total = file_is_total(&clean);

@@ -5,6 +5,7 @@ import {
 } from "./engine.js";
 import { NOTHING, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
 import { openOuts, outsOf, pinnedOuts, readChanged, verdictOfChanged } from "./changed.js";
+import { withMacros } from "./macros.js";
 import { citesOwn, crateOf, expand, readSpecs } from "./specs.js";
 
 const U32 = (1n << 32n) - 1n;
@@ -378,7 +379,9 @@ function alwaysFits(decl) {
   return null;
 }
 
-export function functionsOf(raw, specs) {
+export const functionsOf = (raw, specs) => functionsIn(withMacros(raw), specs);
+// The ones that the text has, without what a macro writes.
+export function functionsIn(raw, specs) {
   const chars = Array.from(cleanRt(raw));
   const clean = chars.join("");
   const locate = lineIndex(chars);

@@ -183,7 +183,7 @@ pub fn check(file: &str, raw: &str, rules: &[OwnRule], in_total: bool) -> Vec<Fi
             }
         }
         if !rule.require.is_empty() && is_rt {
-            let clean = clean_rt(raw);
+            let clean = clean_rt(&crate::macros::text(raw));
             let chars: Vec<char> = clean.chars().collect();
             let lines = LineIndex::new(&chars);
             let all_total = in_total || file_is_total(&clean);

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use crate::eval::{Expr, List, Op, Value};
 use crate::lexer::{clean_rt, find_word, is_ident_char, FnDecl, LineIndex};
 use crate::model::{Finding, Severity};
-use crate::passes::{all_functions, contract, show, Contract, Function, Type};
+use crate::passes::{contract, functions_in, public, show, Contract, Function, Type};
 use crate::scanner::{push_finding, split_top_level_commas};
 use crate::specs::Specs;
 
@@ -571,7 +571,8 @@ pub fn check(
     findings: &mut Vec<Finding>,
 ) -> Decided {
     let lines: Vec<&str> = raw.lines().collect();
-    let clean: Vec<char> = clean_rt(raw).chars().collect();
+    let code = crate::macros::text(raw);
+    let clean: Vec<char> = clean_rt(&code).chars().collect();
     let places = LineIndex::new(&clean);
     let mut decided = Decided::default();
     for Function {
@@ -581,7 +582,7 @@ pub fn check(
         pinned,
         outs,
         changed,
-    } in all_functions(raw, specs)
+    } in public(functions_in(&code, specs))
     {
         if !decl.has("ensures") && !decl.has("spec") {
             continue;

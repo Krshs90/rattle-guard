@@ -1,6 +1,7 @@
 // What each contract promises, in plain words, with every name that it cites
 // looked up. The same code as `src/says.rs`; `scripts/check_parity.mjs` compares
 // the two.
+import { withMacros } from "./macros.js";
 import { cleanRt, lineIndex, normalizeWs, parseFns, splitTopLevelCommas, trim } from "./engine.js";
 import { hasCases, isPlainName, parse, showExpr } from "./eval.js";
 import { citesOwn, crateOf, expand, readSpecs, textOf } from "./specs.js";
@@ -315,7 +316,7 @@ export function says(filesMap) {
   const contracts = [];
   const all = readSpecs(filesMap);
   for (const file of Object.keys(filesMap).filter((f) => f.endsWith(".rt")).sort()) {
-    const chars = Array.from(cleanRt(filesMap[file]));
+    const chars = Array.from(cleanRt(withMacros(filesMap[file])));
     const clean = chars.join("");
     const odd = /ghost m(in|ax)[ :]/.test(clean);
     const locate = lineIndex(chars);

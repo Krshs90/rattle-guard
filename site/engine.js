@@ -2,6 +2,7 @@ import { checkC } from "./cdecl.js";
 import { checkIntent } from "./intent.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
+import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 
 export const TOOL_VERSION = "0.13.0";
@@ -2433,7 +2434,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     }
   });
 
-  const chars = cleanRt(raw);
+  const chars = cleanRt(withMacros(raw));
   const cleanLines = splitLines(chars.join(""));
   const constants = constantNames(chars.join(""));
   const locate = lineIndex(chars);

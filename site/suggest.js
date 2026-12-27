@@ -4,7 +4,7 @@
 import { cleanRt, findClauses, isSpace, lineIndex, parseFns, splitTopLevelCommas, trim, wrongConstructor } from "./engine.js";
 import { evaluate, num, bool, parse, showExpr, sizeOf, U128 } from "./eval.js";
 import {
-  accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsOf, inputsOf, isPlainType, judge, mostTried, readParams, readType, scopeOf, show,
+  accepts, allowsFor, answersTried, blankContract, callOf, constantsOf, functionsIn, inputsOf, isPlainType, judge, mostTried, readParams, readType, scopeOf, show,
 } from "./passes.js";
 import { tidy } from "./says.js";
 import { crateOf, readSpecs } from "./specs.js";
@@ -384,7 +384,8 @@ function suggestFor(chars, f, examples) {
 export function suggestIn(file, raw, specs, examples = []) {
   const chars = Array.from(cleanRt(raw));
   if (/ghost m(in|ax)[ :]/.test(chars.join(""))) return [];
-  return functionsOf(raw, specs).flatMap((f) => {
+  // An edit needs a place in the text.
+  return functionsIn(raw, specs).flatMap((f) => {
     const found = suggestFor(chars, f, examples);
     return found ? [{ name: f.decl.name, file, line: f.line, ...found }] : [];
   });

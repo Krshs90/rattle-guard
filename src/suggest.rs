@@ -718,7 +718,8 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs, examples: &[Example]) ->
         return Vec::new();
     }
     let chars: Vec<char> = clean.chars().collect();
-    passes::all_functions(raw, specs)
+    // An edit needs a place in the text.
+    passes::public(passes::functions_in(raw, specs))
         .iter()
         .filter_map(|f| {
             let (now, found) = suggest(&chars, f, examples)?;

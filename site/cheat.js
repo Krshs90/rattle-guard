@@ -1,6 +1,7 @@
 // Writes the laziest wrong function that still meets a contract. If one exists,
 // a proof of the contract doesn't tell it from yours. The same code as
 // `src/cheat.rs`; `scripts/check_parity.mjs` compares the two.
+import { withMacros } from "./macros.js";
 import { cleanRt, normalizeWs } from "./engine.js";
 import { NOTHING, bool, evaluate, list, num } from "./eval.js";
 import {
@@ -110,7 +111,7 @@ function find(contract, body) {
 
 // The cheats for the public contracts of one file.
 export function cheatsIn(file, raw, specs) {
-  const chars = Array.from(cleanRt(raw));
+  const chars = Array.from(cleanRt(withMacros(raw)));
   const out = [];
   for (const f of functionsOf(raw, specs)) {
     if (f.changed) {

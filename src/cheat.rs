@@ -229,6 +229,7 @@ fn place(decl: &FnDecl, body: String) -> Place {
 }
 
 fn look(file: &str, raw: &str, specs: &Specs) -> (Vec<Cheat>, usize) {
+    let raw = &*crate::macros::text(raw);
     let chars: Vec<char> = clean_rt(raw).chars().collect();
     let mut out = Vec::new();
     let mut tried = 0;

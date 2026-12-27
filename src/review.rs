@@ -81,7 +81,7 @@ fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
                 .or_default()
                 .push((format!("{rel}:{line}"), text));
         }
-        let clean = clean_rt(&raw);
+        let clean = clean_rt(&crate::macros::text(&raw));
         let chars: Vec<char> = clean.chars().collect();
         let lines = LineIndex::new(&chars);
         let raw_lines: Vec<&str> = raw.lines().collect();
