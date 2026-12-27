@@ -94,7 +94,8 @@ def main() -> None:
             row["by_owner_with_100_other_seeds"] = {what: [round(min(e[i] for e in ends) * 100, 1), round(max(e[i] for e in ends) * 100, 1)] for i, what in enumerate(("low_end", "high_end"))}
         known = {"seed": SEED, "draws": DRAWS, "interval": INTERVAL, "quantiles": QUANTILES, "draw": DRAW, "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]", "rounding": "percent, to one decimal place. --check compares that and not the floats", "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text", "python": f"{platform.python_implementation()} {platform.python_version()}",
                  "hashed": "the rows of the table in docs/audit.md, joined by line feeds, in UTF-8", "audits": {name: row for name, (row, _) in found.items()}}
-        RECORD.write_text(json.dumps(known, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        text = re.sub(r'\[\s+("[^"]*"),\s+(\d+),\s+(\d+)\s+\]', r"[\1, \2, \3]", json.dumps(known, indent=1, ensure_ascii=False))
+        RECORD.write_text(text + "\n", encoding="utf-8")
     bad = [name for name, (row, _) in found.items() if any(known.get("audits", {}).get(name, {}).get(key) != value for key, value in row.items())] or [known.get(key) for key in ("seed", "draws", "interval", "quantiles", "draw")] != [SEED, DRAWS, INTERVAL, QUANTILES, DRAW]
     if "--check" in sys.argv and bad:
         sys.exit(f"these aren't as recorded in accuracy/ranges.json, on {platform.python_implementation()} {platform.python_version()}: {bad}")
