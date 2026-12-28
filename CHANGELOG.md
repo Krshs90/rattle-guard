@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-27
+## [0.15.0] - 2026-12-28
 
 Fix it, and keep it fixed. A repaired contract now comes with the wrong answers that it has to keep refusing, a pull request gets its fixes as buttons, and you can lock what only a person may change. Before this release, somebody outside of the project audited 0.14.0 and wrote down about 40 problems. Most of the fixes below come from that.
 
