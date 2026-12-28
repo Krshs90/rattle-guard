@@ -36,7 +36,7 @@ use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
 use crate::signoff::{self, Reviewed};
 use crate::speaks;
-use crate::specs::Specs;
+use crate::specs::{crate_of, Specs};
 use crate::stack;
 use crate::supply;
 use crate::tested;
@@ -288,6 +288,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         check_moved(&strays, &context.files, &context.opened, &mut findings);
     }
 
+    findings.retain(|f| f.rule_id != "RG039" || !limits_main(&context.files, crate_of(&f.file)));
     if let Some(base) = &merge_base {
         let locked = lock::of_project(&opts.locked, &base_dir, base);
         let mut edits: Vec<(&str, String, String)> = Vec::new();
@@ -3069,6 +3070,32 @@ fn analyze_rt(
             }
         }
     }
+}
+
+/// Whether each `main` of a crate says itself which calls the program may make. Then an entry for
+/// it in the table is only a second copy.
+fn limits_main(files: &BTreeMap<String, String>, home: &str) -> bool {
+    let mut found = files
+        .iter()
+        .filter(|(file, text)| {
+            file.ends_with(".rt")
+                && crate_of(file) == home
+                && !is_test_path(file)
+                && text.contains("fn main")
+        })
+        .flat_map(|(_, text)| {
+            let clean: Vec<char> = clean_rt(text).chars().collect();
+            parse_fns(&clean).into_iter().filter(|d| d.name == "main")
+        })
+        .map(|main| {
+            main.clauses.iter().any(|c| match c.keyword {
+                "always" => c.io && c.body.contains("io.log"),
+                "spec" => c.body.contains("limited_to"),
+                _ => false,
+            })
+        })
+        .peekable();
+    found.peek().is_some() && found.all(|limits| limits)
 }
 
 /// Whether a comment on this line, right above it or right below it says why something is safe.

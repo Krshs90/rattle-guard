@@ -37,7 +37,7 @@
       <p class="eyebrow">RG039 <span class="rule-sev is-warn">medium</span></p>
       <h1>Limit That Doesn't Bind</h1>
       <div class="rule-body">
-        <p>Flags an entry of <code>specs/Allows.antt</code> that names <code>main</code>. The table limits what other functions may do, and Rattle doesn't apply it to <code>main</code>. The entry looks like a limit on the program, and the program may still do more than it says.</p>
+        <p>Flags an entry of <code>specs/Allows.antt</code> that names <code>main</code>. The table limits what other functions may do, and Rattle doesn't apply it to <code>main</code>. The entry looks like a limit on the program, and the program may still do more than it says. It says nothing if each <code>main</code> of the crate has its own limit: an <code>always io</code> about <code>io.log</code>, or a <code>spec</code> with <code>limited_to</code>. Whether that one allows too much is for you to read.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>-- specs/Allows.antt
 allowances = [ (&quot;main&quot;, calls_named [ &quot;read&quot; ]) ]</code></pre>

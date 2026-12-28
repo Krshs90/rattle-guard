@@ -34,6 +34,7 @@ Fix it, and keep it fixed. A repaired contract now comes with the wrong answers 
 - **Shorter reports.** RG025, RG031, RG042 and RG057 now have one line for each file, with the names of the functions, as some others had. `--all` still shows each.
 
 ### Fixed
+- **RG039 took no notice of a limit in `main`'s own contract.** It said that the program may make other calls, though `always io { .. io.log }` limits them. Found by [hikashop-nicolas](https://github.com/hikashop-nicolas), who ran it on all of rattle-web.
 - **Three false alarms that people found in 0.14.0,** in projects of theirs. RG065 no longer takes a switch such as `show_password: bool` for a secret. RG020 says nothing of a definition that is `⊤` on purpose, as one case of a family or by a name such as `Anywhere`. RG021 says nothing if the arm uses the name that its pattern binds.
 
 ### Tests

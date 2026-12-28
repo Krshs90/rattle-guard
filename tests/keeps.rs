@@ -405,6 +405,37 @@ fn doctor_reads_who_owns_the_settings() {
         .contains("names who has to review"));
 }
 
+/// An entry for `main` limits nothing, and that is no matter if `main` says it itself.
+#[test]
+fn a_limit_in_the_contract_of_main_counts() {
+    let table = "allowances = [\n  (\"main\", calls_named [ \"read\" ])\n ]\n";
+    let dir = Dir::new("main", &[("a/specs/Allows.antt", table)]);
+    let main = |crate_name: &str, contract: &str| {
+        let code = format!("fn main() -> u8\n{contract}{{ 0 }}\n");
+        dir.write(&format!("{crate_name}/src/main.rt"), &code);
+    };
+    let is_found = || dir.run(&["scan", "."]).1.contains("RG039");
+    // Another crate's limit is no limit here.
+    main("b", "    always io { specs.Legal io.log }\n");
+    assert!(is_found());
+    for (contract, is) in [
+        ("", true),
+        ("    ensures { result ≡ 0 }\n", true),
+        ("    ensures io { specs.Legal io.log }\n", true),
+        ("    // always io { specs.Legal io.log }\n", true),
+        ("    always io { specs.Own specs.Legal io.log }\n", false),
+        (
+            "    spec { λ run. limited_to (λ _. no_more) this-clauses run }\n",
+            false,
+        ),
+    ] {
+        main("a", contract);
+        assert_eq!(is_found(), is, "{contract}");
+    }
+    dir.write("a/src/bin/other.rt", "fn main() { }\n");
+    assert!(is_found(), "the other program has no limit");
+}
+
 /// The Action's script, with a stand-in for `gh` that keeps what it is asked.
 #[cfg(unix)]
 #[test]

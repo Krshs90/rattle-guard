@@ -537,7 +537,7 @@ In [a test's path](rules.md#tests) it is INFO, and the rest of the project still
 
 ## `RG039` — Limit That Doesn't Bind (**MEDIUM**)
 
-Flags an entry of `specs/Allows.antt` that names `main`. The table limits what other functions may do, and Rattle doesn't apply it to `main`. The entry looks like a limit on the program, and the program may still do more than it says.
+Flags an entry of `specs/Allows.antt` that names `main`. The table limits what other functions may do, and Rattle doesn't apply it to `main`. The entry looks like a limit on the program, and the program may still do more than it says. It says nothing if each `main` of the crate has its own limit: an `always io` about `io.log`, or a `spec` with `limited_to`. Whether that one allows too much is for you to read.
 
 **Bad:**
 ```text

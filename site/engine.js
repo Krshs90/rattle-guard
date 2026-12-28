@@ -3277,6 +3277,16 @@ export const isLeftOut = (settings, path) =>
 const isForeign = (raw) =>
   /^[ \t\r\n]*(\/-|--|@\[|<[A-Za-z!?]|(abbrev|axiom|def|import|inductive|instance|lemma|namespace|noncomputable|open|private|section|set_option|structure|theorem|universe|variable)[ \r\n])/.test(raw);
 
+// Whether each `main` of a crate says itself which calls the program may make. Then an entry for
+// it in the table is only a second copy.
+function limitsMain(files, home) {
+  const mains = files
+    .filter(([file, text]) => file.endsWith(".rt") && crateOf(file) === home && !isTestPath(file) && text.includes("fn main"))
+    .flatMap(([, text]) => parseFns(cleanRt(text)).filter((d) => d.name === "main"));
+  return mains.length > 0 && mains.every((main) =>
+    main.clauses.some((c) => (c.keyword === "always" ? c.io && c.body.includes("io.log") : c.keyword === "spec" && c.body.includes("limited_to"))));
+}
+
 export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSettings("")) {
   const metrics = {
     rtFiles: 0,
@@ -3363,6 +3373,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   }
 
   const rattle = entries.map(([path, text]) => [path.replace(/\\/g, "/"), text]);
+  findings = findings.filter((f) => f.ruleId !== "RG039" || !limitsMain(rattle, crateOf(f.file)));
   for (const m of checkC(rattle.filter(([path]) => path.endsWith(".rt") && !isTestPath(path)), rattle.filter(([path]) => isC(path) && !isTestPath(path) && !path.split("/").includes("target")))) {
     pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
   }
