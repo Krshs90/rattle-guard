@@ -38,7 +38,7 @@
       <h1>Known Compiler Trap</h1>
       <div class="rule-body">
         <p>Rattle publishes <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end">a list of what its front end gets wrong</a>. A verdict is about the code that runs, so such a line can be proved and do something else than it says. Few of them show in a line of source. This flags those that do:</p>
-        <ul><li>a derive that is imported under another's name, as in <code>use std::clone::Clone as Debug</code></li><li>an <code>impl DerefMove</code> outside of Rattle's library</li><li>a function or constant called <code>__test_0</code> or the like, which can take the place of a test</li></ul>
+        <ul><li>a derive that is imported under another's name, as in <code>use std::clone::Clone as Debug</code></li><li>an <code>impl DerefMove</code> outside of Rattle's library</li><li>a function or constant called <code>__test_0</code> or the like, which can take the place of a test</li><li>a path such as <code>&lt;&amp;str&gt;::name</code>, which runs the target's own method in place of the one that a trait gives the reference</li><li><code>impl dyn Shape + Send</code>, since that type is the same as <code>dyn Shape</code> to Rattle, so a method there can run on one that isn't <code>Send</code></li></ul>
         <p>It also flags a macro of your own that is named <code>assert</code>, <code>panic</code>, <code>prove</code> or another that stops a program, since one that does less makes each check that uses it say nothing.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>macro_rules! assert_eq { ($($t:tt)*) =&gt; {} }</code></pre>

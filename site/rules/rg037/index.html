@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG037: Code That Isn&#x27;t Checked in Rattle</title>
-  <meta name="description" content="Flags an item under a cfg that is never true, such as #[cfg(any())], whose contract then covers nothing, and a #[path] that takes a module from outside…" />
+  <meta name="description" content="Flags an item under a cfg that is never true, such as #[cfg(any())] or #[cfg(all(unix, not(unix)))], whose contract then covers nothing, and a #[path]…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg037/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG037: Code That Isn&#x27;t Checked in Rattle" />
-  <meta property="og:description" content="Flags an item under a cfg that is never true, such as #[cfg(any())], whose contract then covers nothing, and a #[path] that takes a module from outside…" />
+  <meta property="og:description" content="Flags an item under a cfg that is never true, such as #[cfg(any())] or #[cfg(all(unix, not(unix)))], whose contract then covers nothing, and a #[path]…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg037/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,7 @@
       <p class="eyebrow">RG037 <span class="rule-sev is-warn">medium</span></p>
       <h1>Code That Isn't Checked</h1>
       <div class="rule-body">
-        <p>Flags an item under a <code>cfg</code> that is never true, such as <code>#[cfg(any())]</code>, whose contract then covers nothing, and a <code>#[path]</code> that takes a module from outside the crate's folder, where neither this scan nor a reviewer may look.</p>
+        <p>Flags an item under a <code>cfg</code> that is never true, such as <code>#[cfg(any())]</code> or <code>#[cfg(all(unix, not(unix)))]</code>, whose contract then covers nothing, and a <code>#[path]</code> that takes a module from outside the crate's folder, where neither this scan nor a reviewer may look.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>#[cfg(any())]
 pub fn larger(x: u8, y: u8) -&gt; u8

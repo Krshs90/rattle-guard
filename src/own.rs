@@ -5,10 +5,10 @@
 
 use crate::expr::split_conjuncts;
 use crate::lexer::{
-    clean_antt, clean_bazel, clean_rt, find_clauses, is_ident_char, parse_fns, LineIndex,
+    clean_antt, clean_bazel, clean_rt, find_clauses, is_ident_char, parse_fns, FnDecl, LineIndex,
 };
 use crate::model::{Category, Finding, Severity};
-use crate::scanner::file_is_total;
+use crate::scanner::{file_is_total, says_why};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Place {
@@ -36,7 +36,8 @@ impl Place {
 }
 
 /// What `require` may ask of each public function.
-pub const REQUIRED: [&str; 6] = [
+pub const REQUIRED: [&str; 7] = [
+    "safety",
     "ensures",
     "requires",
     "always",
@@ -52,6 +53,10 @@ pub struct OwnRule {
     pub severity: Severity,
     /// Only these files and folders. Empty for all.
     pub files: Vec<String>,
+    /// Files and folders in those that this isn't about.
+    pub except: Vec<String>,
+    /// Only functions of these names, where `*` is any text. Empty for all.
+    pub functions: Vec<String>,
     /// Text that mustn't be there. `*` is any text on the same line.
     pub forbid: Vec<String>,
     pub place: Place,
@@ -61,16 +66,25 @@ pub struct OwnRule {
     pub min_strength: Option<u32>,
 }
 
+/// Whether one of these files and folders is or holds `file`.
+pub fn is_in(places: &[String], file: &str) -> bool {
+    places.iter().any(|f| {
+        let f = f.trim_start_matches("./").trim_end_matches('/');
+        let rest = file.strip_prefix(f);
+        rest.is_some_and(|rest| {
+            f.is_empty() || f == "." || rest.is_empty() || rest.starts_with('/')
+        })
+    })
+}
+
 impl OwnRule {
     pub fn is_about(&self, file: &str) -> bool {
-        self.files.is_empty()
-            || self.files.iter().any(|f| {
-                let f = f.trim_start_matches("./").trim_end_matches('/');
-                file == f
-                    || file
-                        .strip_prefix(f)
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
+        (self.files.is_empty() || is_in(&self.files, file)) && !is_in(&self.except, file)
+    }
+
+    /// Whether this is about a function of this name.
+    pub fn has_function(&self, name: &str) -> bool {
+        self.functions.is_empty() || self.functions.iter().any(|f| fits(f, name))
     }
 
     pub fn finding(
@@ -101,6 +115,19 @@ impl OwnRule {
             allowed: None,
         }
     }
+}
+
+/// Whether a name is what a pattern says from start to end.
+fn fits(pattern: &str, name: &str) -> bool {
+    let Some((first, rest)) = pattern.split_once('*') else {
+        return pattern == name;
+    };
+    let Some(name) = name.strip_prefix(first) else {
+        return false;
+    };
+    // Each place where the rest could go on.
+    let mut ends = name.char_indices().map(|(at, _)| at).chain([name.len()]);
+    ends.any(|at| fits(rest, &name[at..]))
 }
 
 /// Where a pattern fits in a line, in bytes. A word in it has to be a whole one.
@@ -191,7 +218,18 @@ pub fn check(file: &str, raw: &str, rules: &[OwnRule], in_total: bool) -> Vec<Fi
             let chars: Vec<char> = clean.chars().collect();
             let lines = LineIndex::new(&chars);
             let all_total = in_total || file_is_total(&clean);
-            for decl in parse_fns(&chars).iter().filter(|d| d.is_pub) {
+            if rule.require.iter().any(|r| r == "safety") {
+                for (i, line) in clean.lines().enumerate() {
+                    let at = crate::lexer::find_word(line, "unsafe");
+                    if let Some(at) = at.filter(|_| !says_why(&raw_lines, i)) {
+                        let why = "No `SAFETY:` comment says why this `unsafe` is fine.";
+                        let column = line[..at].chars().count() + 1;
+                        out.push(rule.finding(file, i + 1, column, shown(i + 1), why));
+                    }
+                }
+            }
+            let asked = |d: &&FnDecl| d.is_pub && rule.has_function(&d.name);
+            for decl in parse_fns(&chars).iter().filter(asked) {
                 let is_total = decl.is_total || (all_total && !decl.is_partial());
                 let has = |what: &str| match what {
                     "total" => is_total,
@@ -204,6 +242,7 @@ pub fn check(file: &str, raw: &str, rules: &[OwnRule], in_total: bool) -> Vec<Fi
                                     .any(|c| crate::lexer::find_word(c, "result").is_some())
                             })
                     }
+                    "safety" => true,
                     clause => decl.has(clause),
                 };
                 for what in rule.require.iter().filter(|w| !has(w)) {
@@ -239,6 +278,21 @@ fn numbered(text: &str) -> Vec<(usize, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_fit_from_start_to_end() {
+        for (pattern, name, is) in [
+            ("verify_*", "verify_tag", true),
+            ("verify_*", "reverify_tag", false),
+            ("*_eq", "ct_eq", true),
+            ("*_eq", "ct_eq_all", false),
+            ("a*b*c", "aXbYbc", true),
+            ("open", "open", true),
+            ("open", "opened", false),
+        ] {
+            assert_eq!(fits(pattern, name), is, "{pattern} {name}");
+        }
+    }
 
     #[test]
     fn finds_whole_words_and_stars() {

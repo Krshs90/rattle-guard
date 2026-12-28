@@ -164,7 +164,7 @@ fn judge(target: &Path, started: Instant) -> (Decision, String) {
     let c = &report.counts;
     let or_null = |n: Option<u32>| n.map_or("null".to_string(), |n| n.to_string());
     // Set aside, and worth a look: nobody needs them for code that is fine.
-    let settings: Vec<String> = [crate::config::FILE, signoff::FILE]
+    let settings: Vec<String> = [crate::config::FILE, signoff::FILE, crate::refused::FILE]
         .iter()
         .filter(|name| fs::symlink_metadata(target.join(name)).is_ok())
         .map(|name| format!("\"{name}\""))

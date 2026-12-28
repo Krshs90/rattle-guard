@@ -21,9 +21,9 @@ const MARK: &str = "rattle-guard: allow ";
 const MOST_REASON: usize = 300;
 /// These are about a change, about what a file hides or about the audit, so a comment in the
 /// same change is no answer to them.
-const NEVER: [&str; 12] = [
-    "RG012", "RG015", "RG022", "RG024", "RG028", "RG029", "RG038", "RG041", "RG043", "RG047",
-    "RG048", "RG049",
+const NEVER: [&str; 14] = [
+    "RG067", "RG068", "RG012", "RG015", "RG022", "RG024", "RG028", "RG029", "RG038", "RG041",
+    "RG043", "RG047", "RG048", "RG049",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

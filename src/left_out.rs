@@ -1,7 +1,7 @@
 //! What a change hides from `bazel build //...`. A target that the build skips
 //! has no failed proof, since nobody asks for it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use crate::bazel;
@@ -164,6 +164,52 @@ pub fn check_gone(edits: &[(&str, &str, &str)], files: &[&str], findings: &mut V
                 new,
                 line,
                 format!("This change takes out the target `{name}`, {what}."),
+            );
+        }
+    }
+}
+
+/// The crates whose proofs no target checks since a change, though their code is still there.
+/// Each edit is a build file with its text before and after, and `now` has all of them.
+pub fn check_crates(
+    edits: &[(&str, &str, &str)],
+    now: &[(&str, &str)],
+    files: &BTreeMap<String, String>,
+    findings: &mut Vec<Finding>,
+) {
+    let built: HashSet<String> = now
+        .iter()
+        .flat_map(|(file, text)| bazel::roots(file, text))
+        .map(|(root, _)| root)
+        .collect();
+    for (file, old, new) in edits {
+        for (root, name) in bazel::roots(file, old) {
+            let Some(text) = files.get(&root) else {
+                continue;
+            };
+            if built.contains(&root) || text.trim().is_empty() {
+                continue;
+            }
+            // It may be a module of another crate now.
+            let stem = root.rsplit('/').next().unwrap_or(&root);
+            let stem = stem.strip_suffix(".rt").unwrap_or(stem);
+            let is_module = files.iter().any(|(path, text)| {
+                *path != root && text.contains(&format!("mod {stem};")) && path.ends_with(".rt")
+            });
+            let is_elsewhere = now.iter().any(|(_, t)| bazel::may_build(t, &name, &root));
+            if is_module || is_elsewhere {
+                continue;
+            }
+            let line = new
+                .lines()
+                .position(|l| l.contains(&format!("\"{name}\"")))
+                .unwrap_or(0);
+            push(
+                findings,
+                file,
+                new,
+                line + 1,
+                format!("Since this change, no target builds `{root}`, which `{name}` did, so nothing checks its proofs."),
             );
         }
     }

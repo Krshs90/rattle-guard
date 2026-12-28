@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::allow;
 use crate::cheat::{self, Cheat};
 use crate::config::Config;
+use crate::git;
 use crate::json::Json;
 use crate::model::Severity;
 use crate::output::json::escape_json;
@@ -309,12 +310,26 @@ impl Server {
                 cheat.code, cheat.call, cheat.returns
             ));
         }
+        if let Some(blame) = says.and_then(|s| self.blame(uri, s.line, s.last)) {
+            parts.push(blame);
+        }
         (!parts.is_empty()).then(|| {
             format!(
                 "{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{}}}}}",
                 quoted(&visible_lines(&parts.join("\n\n")))
             )
         })
+    }
+
+    /// Who last changed the contract on these lines. Asked only when somebody looks at one.
+    fn blame(&self, uri: &str, from: usize, to: usize) -> Option<String> {
+        let document = self.documents.get(uri)?;
+        let path = document.path.as_deref()?;
+        let name = path.file_name()?.to_str()?;
+        let lines: Vec<&str> = document.text.lines().collect();
+        let lines = lines.get(from - 1..to)?;
+        let (who, day) = git::who_last(path.parent()?, name, lines)?;
+        Some(format!("{who} last changed this contract, on {day}."))
     }
 
     /// Where a character of a document is, as a position in it.

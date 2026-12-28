@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use crate::model::{AuditReport, Finding, Severity, SeverityCounts};
 
 /// Rules that say one thing of each function, so that a file can have hundreds.
-const GROUPED: [(&str, &str); 5] = [
+const GROUPED: [(&str, &str); 9] = [
     (
         "RG008",
-        "This file has {n} uses of `unsafe`, on lines {list}.",
+        "This file has {n} uses of `unsafe` that no `SAFETY:` comment explains, on lines {list}.",
     ),
     (
         "RG009",
@@ -23,6 +23,22 @@ const GROUPED: [(&str, &str); 5] = [
     (
         "RG044",
         "{n} contracts here say what some parts of an answer or a `&mut` are, and nothing of the rest: {list}.",
+    ),
+    (
+        "RG057",
+        "{n} contracts here are met by one fixed answer, whatever the input: {list}.",
+    ),
+    (
+        "RG031",
+        "{n} contracts here describe `result` without a word about the input: {list}.",
+    ),
+    (
+        "RG025",
+        "{n} public functions here can change something that no `ensures` speaks of: {list}.",
+    ),
+    (
+        "RG042",
+        "{n} functions here run under other rules, such as `asm fn`, and only the contract ties what runs to the body: {list}.",
     ),
     (
         "RG036",
@@ -39,8 +55,9 @@ fn subject(f: &Finding) -> Option<String> {
         return Some(f.line.to_string());
     }
     // `main` has a message of its own.
-    let is_named =
-        f.message.starts_with("Public function `") || matches!(f.rule_id, "RG036" | "RG044");
+    let is_named = f.message.starts_with("Public function `")
+        || matches!(f.rule_id, "RG031" | "RG036" | "RG044" | "RG057")
+        || f.rule_id == "RG042" && f.message.starts_with('`');
     let name = f.message.split('`').nth(1)?;
     is_named.then(|| format!("`{name}`"))
 }
@@ -91,6 +108,12 @@ pub fn group(report: &mut AuditReport) {
             list.push_str(&format!(" and {} more", all.len() - SHOWN));
         }
         f.count = all.len();
+        // The ones with a reason are a group of their own.
+        let text = if f.message.contains("with a reason in a comment") {
+            "This file has {n} uses of `unsafe` with a reason in a comment, on lines {list}."
+        } else {
+            text
+        };
         f.message = text
             .replace("{n}", &all.len().to_string())
             .replace("{list}", &list);
@@ -101,9 +124,12 @@ pub fn group(report: &mut AuditReport) {
 
 /// What to read first, and why it comes before the rest. A build that skips its
 /// proofs makes every contract below it only a claim, so that is first.
-const ORDER: [(&str, &str); 52] = [
+const ORDER: [(&str, &str); 55] = [
     ("RG038", "nobody knows what the rest of this file holds"),
     ("RG029", "this change edits what the audit looks at"),
+    ("RG068", "only a person may change this"),
+    ("RG067", "a wrong answer that was fixed once passes again"),
+    ("RG066", "this text is written to steer who reads it"),
     ("RG015", "this change lets the function do more than before"),
     ("RG041", "nobody has approved this contract as it is now"),
     ("RG043", "this change lets CI pass without the check"),

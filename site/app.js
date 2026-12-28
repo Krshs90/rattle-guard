@@ -90,7 +90,7 @@ function buildGauge(score, grade, statusClass) {
 
   svg.append(track, ring);
 
-  return el("div", { className: "gauge", "aria-label": score === null ? "Not scored" : `Score ${score} out of 100, ${grade === "N/A" ? "for the part with contracts" : `grade ${grade}`}` }, [
+  return el("div", { className: "gauge", "aria-label": score === null ? "Not scored" : `Score ${score} out of 100, ${grade === "N/A" ? "for a part of it" : `grade ${grade}`}` }, [
     svg,
     el("div", { className: "gauge-center" }, [
       el("span", { className: `gauge-num ${statusClass}`, textContent: score === null ? "–" : String(score) }),
@@ -369,7 +369,9 @@ function renderReport(mount, fullReport, state) {
     card.append(
       el("div", {
         className: "clean-banner",
-        textContent: "Clean — no TCB gaps, vacuous specs, axioms, or unproved targets found.",
+        textContent: report.isPartial
+          ? "Nothing found in the files that were read. Some weren't, so this doesn't say that the project is clean."
+          : "Clean — no TCB gaps, vacuous specs, axioms, or unproved targets found.",
       })
     );
   } else if (visible.length === 0) {
@@ -517,6 +519,22 @@ async function auditGithub(slug, say) {
   // Mode 120000 is a symbolic link, whose content is only a path.
   const files = (treeData.tree || []).filter((item) => item.type === "blob" && item.mode !== "120000");
   const readable = files.filter((item) => isScannablePath(item.path));
+  // Code that is in another repository, or behind a link, isn't read here.
+  const elsewhere = (treeData.tree || []).filter((item) => item.type === "commit").map((item) => item.path);
+  const known = new Set((treeData.tree || []).map((item) => item.path));
+  const links = (treeData.tree || []).filter((item) => item.mode === "120000");
+  const mayHide = links.filter(({ path }) => isScannablePath(path) || !/\.[^/.]+$/.test(path));
+  await Promise.all(mayHide.slice(0, 40).map(async ({ path }) => {
+    const target = await download(path);
+    const parts = path.split("/").slice(0, -1);
+    for (const part of (target ?? "/").trim().split("/")) {
+      if (part === "..") parts.pop();
+      else if (part !== "." && part !== "") parts.push(part);
+    }
+    // What it leads to is in this list too, under its own name.
+    if (target === null || target.startsWith("/") || !known.has(parts.join("/"))) elsewhere.push(path);
+  }));
+  elsewhere.push(...mayHide.slice(40).map((item) => item.path));
   if (readable.length === 0) {
     throw new Error(`${slug} has no Rattle code. This only checks Rattle (.rt), AnTT (.antt) and their Bazel files, so there is nothing to score.`);
   }
@@ -560,8 +578,9 @@ async function auditGithub(slug, say) {
 
   const report = audit(filesMap, slug, settings);
   // A score for some of the files must not pass for the repository's.
-  const isPartial = read < sources.length || treeData.truncated;
+  const isPartial = read < sources.length || treeData.truncated || elsewhere.length > 0;
   report.isPartial = isPartial;
+  if (isPartial) report.grade = "N/A";
   report.isLess = skipped > 0 || settings.disableRules.length > 0;
   const readme = files.find((item) => /^readme\.md$/i.test(item.path));
   if (!isPartial && readme) {
@@ -570,7 +589,7 @@ async function auditGithub(slug, say) {
   const total = treeData.truncated ? `more than ${sources.length}` : sources.length;
   say((
     isPartial
-      ? `Partial audit: ${read} of ${total} files, so this isn't the whole repository's score. For that, run: rattle-guard scan .`
+      ? `Partial audit: ${read} of ${total} files${elsewhere.length > 0 ? `, and nothing of ${elsewhere.slice(0, 3).join(", ")}${elsewhere.length > 3 ? ` and ${elsewhere.length - 3} more` : ""}, which ${elsewhere.length === 1 ? "is a submodule or a link" : "are submodules or links"} to somewhere else` : ""}. So this isn't the whole repository's score. For that, run: rattle-guard scan .`
       : read === 1 ? "Audited the only file." : `Audited all ${read} files.`
   ) + settingsNote);
   return report;
@@ -709,7 +728,7 @@ badgeForm.addEventListener("submit", async (e) => {
   try {
     const report = await auditGithub(slug, say);
     // A score for some of the files must not pass for the repository's.
-    if (report.isPartial) throw new Error("This repository is too large to check here. Run: rattle-guard badge .");
+    if (report.isPartial) throw new Error("This page can't read all of this repository, so it gives no badge. Run: rattle-guard badge .");
     renderBadge(report);
   } catch (err) {
     say(err.message || "The check failed.", true);

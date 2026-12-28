@@ -42,7 +42,8 @@
         <pre class="rule-code" tabindex="0"><code>- run: bazel build //... || true</code></pre>
         <p><strong>Good:</strong></p>
         <pre class="rule-code" tabindex="0"><code>- run: bazel build //...</code></pre>
-        <p>It reads the settings as text, so it doesn't see a check that a script or another workflow takes away.</p>
+        <p>In a GitHub workflow, it also says when a check runs less often than before: a new <code>if:</code> on its step or its job, which is LOW, and new <code>paths</code>, <code>branches</code> or <code>types</code> that leave out pull requests. Those are LOW if another workflow still checks every pull request. <code>if: 1 == 2</code> counts as <code>if: false</code>.</p>
+        <p>It doesn't see a check that a script or another workflow takes away, and it knows <code>if:</code> and <code>paths</code> only for GitHub.</p>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

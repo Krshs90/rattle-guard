@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::thread;
 
 use crate::allow;
@@ -23,16 +24,20 @@ use crate::lexer::{
     clean_antt, clean_bazel, clean_rt, find_clauses, find_word, is_ident_char, lex_antt, lex_bazel,
     lex_rt, parse_fns, unread, FnDecl, LineIndex,
 };
+use crate::lock;
 use crate::macros;
 use crate::model::{AuditReport, CrateMetrics, Finding, Severity, SeverityCounts};
 use crate::own::{self, OwnRule};
 use crate::passes::{self, specs_of};
 use crate::prove::{Fact, Said};
+use crate::refused;
 use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
+use crate::settings;
 use crate::signoff::{self, Reviewed};
-use crate::specs::Specs;
+use crate::speaks;
+use crate::specs::{crate_of, Specs};
 use crate::stack;
 use crate::supply;
 use crate::tested;
@@ -63,8 +68,12 @@ pub struct ScanOptions {
     pub facts: Option<Vec<Fact>>,
     /// Rules that the project made for itself.
     pub own_rules: Vec<OwnRule>,
+    /// Files and folders whose contracts only a person may change.
+    pub locked: Vec<String>,
     /// The contracts that someone approved, if the project keeps a list.
     pub reviewed: Option<Reviewed>,
+    /// Wrong answers that the project's contracts have to refuse.
+    pub refused: Option<Arc<refused::Refused>>,
     /// Code that somebody else sent. What it says of itself has no say, and no folder is left out.
     pub is_from_stranger: bool,
 }
@@ -141,6 +150,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             is_scanned(Path::new(rel)) && !opts.is_ignored(rel)
         })
     });
+    // All at once, as one call of git for each file takes minutes in a large project.
+    let before = merge_base.as_ref().map_or_else(BTreeMap::new, |base| {
+        let paths: Vec<&str> = wanted.iter().map(|w| w.1.as_str()).collect();
+        git::files_at(&base_dir, base, &paths)
+    });
     let each = in_parallel(&wanted, |(path, rel, kind)| -> io::Result<_> {
         let kind = *kind;
         let read;
@@ -170,9 +184,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             metrics = metrics.sizes();
         }
 
-        let old = merge_base
-            .as_ref()
-            .and_then(|base| git::file_at(&base_dir, base, rel));
+        let old = before.get(rel).cloned();
         let mut renamed = None;
         let (old, is_new_file) = match old {
             Some(old) => (old, false),
@@ -208,7 +220,35 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             ));
             let mut known = Baseline::from_findings(&before);
             // It is new that nobody knows what this change does to such a file.
-            findings.retain(|f| f.rule_id == UNREAD || !known.take(&fingerprint(f)));
+            let (was, is) = (functions_of(&old), functions_of(content));
+            let gone: HashSet<&str> = {
+                let now: HashSet<&str> = is.iter().map(|f| f.2.as_str()).collect();
+                was.iter()
+                    .map(|f| f.2.as_str())
+                    .filter(|n| !now.contains(n))
+                    .collect()
+            };
+            let mut holes: Vec<(String, String)> = before
+                .iter()
+                .filter(|f| f.rule_id == "RG006")
+                .map(|f| (fingerprint(f), name_at(&was, f.line)))
+                .collect();
+            findings.retain(|f| {
+                // One that was finished gives no other function the right to a hole.
+                if f.rule_id == "RG006" && kind == SourceKind::Rt {
+                    let (print, name) = (fingerprint(f), name_at(&is, f.line));
+                    let at = holes
+                        .iter()
+                        .position(|h| h.0 == print && h.1 == name)
+                        .or_else(|| {
+                            holes
+                                .iter()
+                                .position(|h| h.0 == print && gone.contains(h.1.as_str()))
+                        });
+                    return at.map(|at| holes.swap_remove(at)).is_none();
+                }
+                f.rule_id == UNREAD || !known.take(&fingerprint(f))
+            });
             // A finding about a whole function is the same one when its contract is laid out anew.
             let mut same: Vec<_> = before
                 .iter()
@@ -280,6 +320,28 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         check_moved(&strays, &context.files, &context.opened, &mut findings);
     }
 
+    findings.retain(|f| f.rule_id != "RG039" || !limits_main(&context.files, crate_of(&f.file)));
+    if let Some(base) = &merge_base {
+        let locked = lock::of_project(&opts.locked, &base_dir, base);
+        let mut edits: Vec<(&str, String, String)> = Vec::new();
+        for (path, rel, _) in wanted.iter().filter(|w| own::is_in(&locked, &w.1)) {
+            if let Some(old) = git::file_at(&base_dir, base, rel) {
+                edits.push((rel, old, read_text_lossy(path)?));
+            }
+        }
+        let is_gone = |g: &&(String, String)| own::is_in(&locked, &g.0);
+        edits.extend(
+            gone.iter()
+                .filter(is_gone)
+                .map(|(rel, old)| (rel.as_str(), old.clone(), String::new())),
+        );
+        for (rel, old, new) in &edits {
+            for (line, says) in lock::compare(rel, old, new) {
+                let shown = new.lines().nth(line - 1).unwrap_or("");
+                push_finding(&mut findings, "RG068", rel, line, 1, shown, says);
+            }
+        }
+    }
     if opts.own_rules.iter().any(|r| r.min_strength.is_some()) {
         check_strengths(target, opts, &mut findings)?;
     }
@@ -300,6 +362,25 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .filter_map(|(rel, s)| s.build.as_ref().map(|(old, new)| (*rel, &**old, &**new)))
             .collect();
         left_out::check_gone(&builds, &read, &mut findings);
+        let lost = gone
+            .iter()
+            .filter(|(rel, _)| SourceKind::of(Path::new(rel)) == Some(SourceKind::Bazel))
+            .filter(|(rel, _)| !rel.ends_with(".bazelrc"));
+        let mut edits = builds;
+        edits.extend(lost.map(|(rel, old)| (rel.as_str(), old.as_str(), "")));
+        if edits
+            .iter()
+            .any(|(rel, old, _)| !bazel::roots(rel, old).is_empty())
+        {
+            let mut now = Vec::new();
+            for path in &found.files {
+                if SourceKind::of(path) == Some(SourceKind::Bazel) {
+                    now.push((display_relative(&base_dir, path), read_text_lossy(path)?));
+                }
+            }
+            let now: Vec<(&str, &str)> = now.iter().map(|(f, t)| (&**f, &**t)).collect();
+            left_out::check_crates(&edits, &now, &context.files, &mut findings);
+        }
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
         // One target that no build sees any more needs one finding.
         let hidden: Vec<(String, usize, String)> = findings
@@ -347,6 +428,21 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
+    } else if let (Some(base), true) = (&merge_base, target.is_dir()) {
+        if git::file_at(&base_dir, base, signoff::FILE).is_some_and(|t| !t.trim().is_empty()) {
+            push_finding(
+                &mut findings,
+                "RG041",
+                signoff::FILE,
+                1,
+                1,
+                "",
+                "This change takes out the list of approved contracts, so nothing says any more when one of them changes.".to_string(),
+            );
+        }
+    }
+    if let Some(refused) = &opts.refused {
+        findings.extend(refused::check(target, opts, refused)?);
     }
     if let Some(facts) = &opts.facts {
         add_facts(facts, &context.files, &mut findings);
@@ -493,11 +589,34 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 }
             }
         }
-        for settings in ["rattle-guard.toml", signoff::FILE] {
+        for settings in ["rattle-guard.toml", signoff::FILE, refused::FILE] {
             if !is_wanted(settings) || !base_dir.join(settings).is_file() {
                 continue;
             }
             let old = git::file_at(&base_dir, base_ref, settings);
+            if settings == refused::FILE {
+                // More of them is what everyone wants. One that is gone may have been in the way.
+                let now = read_text_lossy(&base_dir.join(settings)).unwrap_or_default();
+                let now: HashSet<&str> = now.lines().map(str::trim).collect();
+                let gone = old
+                    .iter()
+                    .flat_map(|o| o.lines())
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty() && !l.starts_with('#') && !now.contains(l));
+                let gone: Vec<&str> = gone.collect();
+                if let Some(first) = gone.first() {
+                    push_finding(
+                        &mut findings,
+                        "RG029",
+                        settings,
+                        1,
+                        1,
+                        "",
+                        format!("This change takes {} wrong answer(s) off the list that contracts have to refuse, such as `{first}`.", gone.len()),
+                    );
+                }
+                continue;
+            }
             push_finding(
                 &mut findings,
                 "RG029",
@@ -554,6 +673,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
         metrics,
         findings,
         notes,
+        fixes: BTreeMap::new(),
         repo_prefix: if opts.is_from_stranger {
             String::new()
         } else {
@@ -574,7 +694,8 @@ fn check_strengths(
     };
     let found = passes::run(target, &now)?;
     for (entry, refuses) in crate::strength::of(&found).numbers() {
-        for rule in opts.own_rules.iter().filter(|r| r.is_about(&entry.file)) {
+        let mine = |r: &&OwnRule| r.is_about(&entry.file) && r.has_function(&entry.name);
+        for rule in opts.own_rules.iter().filter(mine) {
             let Some(least) = rule.min_strength.filter(|least| refuses < *least) else {
                 continue;
             };
@@ -667,12 +788,27 @@ fn check_moved(
         .iter()
         .flat_map(|(rel, s)| s.came.iter().map(move |c| (*rel, c)))
         .collect();
+    let mut bodies: HashMap<&str, usize> = HashMap::new();
+    for old in &gone {
+        *bodies.entry(old.body()).or_default() += 1;
+    }
     let mut by_name: HashMap<&str, Vec<_>> = HashMap::new();
+    let mut by_body: HashMap<&str, Vec<_>> = HashMap::new();
     for (rel, new) in came {
         by_name.entry(new.name()).or_default().push((rel, new));
+        by_body.entry(new.body()).or_default().push((rel, new));
     }
+    let shown =
+        |rel: &str| -> Vec<&str> { files.get(rel).map_or("", String::as_str).lines().collect() };
     for old in gone.iter().filter(|o| o.has_contract()) {
         let Some(new) = by_name.get(old.name()) else {
+            // The same code under a new name still has the contract that it had.
+            let same = by_body.get(old.body()).map_or(&[][..], Vec::as_slice);
+            let mut fits = same.iter().filter(|(_, n)| old.is_renamed(n));
+            let is_only = bodies.get(old.body()) == Some(&1);
+            if let (Some((rel, new)), None, true) = (fits.next(), fits.next(), is_only) {
+                changes::check(rel, (old, new), &shown(rel), opened, findings);
+            }
             continue;
         };
         let mut fits = new.iter().filter(|(_, n)| old.looks_like(n));
@@ -682,8 +818,7 @@ fn check_moved(
         if gone.iter().filter(|o| o.looks_like(old)).count() != 1 {
             continue;
         }
-        let lines: Vec<&str> = files.get(*rel).map_or("", String::as_str).lines().collect();
-        changes::check(rel, (old, new), &lines, opened, findings);
+        changes::check(rel, (old, new), &shown(rel), opened, findings);
     }
 }
 
@@ -822,12 +957,38 @@ impl SourceKind {
     }
 }
 
+/// Each function of a file: its first line, its last one, and its name.
+fn functions_of(raw: &str) -> Vec<(usize, usize, String)> {
+    let chars: Vec<char> = clean_rt(raw).chars().collect();
+    let lines = LineIndex::new(&chars);
+    parse_fns(&chars)
+        .into_iter()
+        .map(|f| {
+            let end = if chars.get(f.header_end) == Some(&'{') {
+                crate::fields::close(&chars, f.header_end).unwrap_or(f.header_end)
+            } else {
+                f.header_end
+            };
+            let end = end.min(chars.len().saturating_sub(1));
+            (lines.locate(f.offset).0, lines.locate(end).0, f.name)
+        })
+        .collect()
+}
+
+/// The name of the innermost function that a line is in.
+fn name_at(all: &[(usize, usize, String)], line: usize) -> String {
+    all.iter()
+        .filter(|f| f.0 <= line && line <= f.1)
+        .min_by_key(|f| f.1 - f.0)
+        .map_or_else(String::new, |f| f.2.clone())
+}
+
 /// Whether a scan reads this file.
 pub fn is_scanned(path: &Path) -> bool {
     SourceKind::of(path).is_some()
         || path
             .file_name()
-            .is_some_and(|n| n == "rattle-guard.toml" || n == signoff::FILE)
+            .is_some_and(|n| n == "rattle-guard.toml" || n == signoff::FILE || n == refused::FILE)
 }
 
 /// What a test path leaves as serious as elsewhere: what a change does, and what
@@ -919,6 +1080,10 @@ fn analyze(
         SourceKind::Setup => supply::is_starlark(file),
         _ => true,
     };
+    // A script can have such text to test itself with.
+    if is_code || file.ends_with(".yml") || file.ends_with(".yaml") {
+        check_speaks(file, raw, findings);
+    }
     if is_code {
         check_hidden_text(kind, file, raw, findings);
         check_unread(kind, file, raw, findings);
@@ -1072,7 +1237,7 @@ impl Found {
 }
 
 /// Folders that hold tools' output. `target` counts only if Cargo made it.
-fn is_output_dir(path: &Path, name: &str) -> bool {
+pub fn is_output_dir(path: &Path, name: &str) -> bool {
     SKIP_DIRS.contains(&name) || (name == "target" && path.join("CACHEDIR.TAG").is_file())
 }
 
@@ -1147,6 +1312,13 @@ fn is_cyrillic(ch: char) -> bool {
 /// What looks like the start of an AnTT comment, and starts none.
 const DASHES: [&str; 2] = ["\t-- ", "\u{a0}-- "];
 
+fn check_speaks(file: &str, raw: &str, findings: &mut Vec<Finding>) {
+    for (line, message) in speaks::check(raw) {
+        let shown = raw.lines().nth(line - 1).unwrap_or("");
+        push_finding(findings, "RG066", file, line, 1, shown, message);
+    }
+}
+
 fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec<Finding>) {
     let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     if !(may_hide(raw)
@@ -1185,7 +1357,7 @@ fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec
     }
 }
 
-fn display_relative(base: &Path, full: &Path) -> String {
+pub fn display_relative(base: &Path, full: &Path) -> String {
     let rel = full.strip_prefix(base).unwrap_or(full);
     let s = rel.to_string_lossy().replace('\\', "/");
     if s.is_empty() {
@@ -2145,13 +2317,57 @@ fn is_overflow_guard(line: &str) -> bool {
         && !line.contains("!0")
 }
 
+/// Whether a `cfg` holds for every build, for none, or it depends. It has no spaces left.
+fn cfg_truth(of: &str, depth: u32) -> Option<bool> {
+    let args = |name: &str| of.strip_prefix(name)?.strip_prefix('(')?.strip_suffix(')');
+    let each = |list: &str| -> Vec<Option<bool>> {
+        split_top_level_commas(list)
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .map(|part| cfg_truth(part, depth + 1))
+            .collect()
+    };
+    if depth > 8 {
+        return None;
+    }
+    if let Some(list) = args("all") {
+        let all = each(list);
+        // Nothing is both a thing and not that thing. The text after a `=` was blanked.
+        let parts = split_top_level_commas(list);
+        let is_named = |p: &&&str| !p.is_empty() && !p.contains('=');
+        let clashes = parts
+            .iter()
+            .filter(is_named)
+            .any(|p| parts.contains(&format!("not({p})").as_str()));
+        return if clashes || all.contains(&Some(false)) {
+            Some(false)
+        } else {
+            all.iter().all(|t| *t == Some(true)).then_some(true)
+        };
+    }
+    if let Some(list) = args("any") {
+        let all = each(list);
+        return if all.contains(&Some(true)) {
+            Some(true)
+        } else {
+            all.iter().all(|t| *t == Some(false)).then_some(false)
+        };
+    }
+    if let Some(inner) = args("not") {
+        return cfg_truth(inner, depth + 1).map(|t| !t);
+    }
+    match of {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
 /// What an attribute does so that nothing checks its item, if it does.
 fn unchecked_by(file: &str, clean: &str, raw: &str) -> Option<&'static str> {
     let line: String = clean.split_whitespace().collect();
-    if ["any()", "false", "not(all())"]
-        .iter()
-        .any(|never| line.starts_with(&format!("#[cfg({never})]")))
-    {
+    let of = line.strip_prefix("#[cfg(").and_then(|l| l.split_once(")]"));
+    if of.is_some_and(|(of, _)| cfg_truth(of, 0) == Some(false)) {
         return Some("This `cfg` is never true, so nothing checks or proves the item under it.");
     }
     if !line.starts_with("#[path=") {
@@ -2311,6 +2527,24 @@ fn says_any(name: &str) -> bool {
                 .unwrap_or(r)
         });
     rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_lowercase()))
+}
+
+/// Whether `Fits_reshape` stands beside a `Fits_split` that does say something.
+fn is_one_case(clean: &str, name: &str) -> bool {
+    name.rsplit_once('_').is_some_and(|(family, _)| {
+        clean.lines().any(|l| {
+            let other = l
+                .split_once(" = ")
+                .filter(|(left, _)| !left.contains(" : "));
+            let of = |left: &str| left.split_whitespace().next().unwrap_or("").to_string();
+            other.is_some_and(|(left, right)| {
+                let of = of(left);
+                of != name
+                    && of.rsplit_once('_').is_some_and(|(f, _)| f == family)
+                    && !matches!(right.trim(), "⊤" | "Unit" | "Unit {0}")
+            })
+        })
+    })
 }
 
 /// Whether a path names a lesson or a task that somebody is meant to finish.
@@ -2514,6 +2748,7 @@ fn analyze_rt(
                 })
             })
             .or_else(|| wrong_constructor(body).map(|(name, _)| name))
+            .filter(|_| !is_meant)
         {
             push_finding(
                 findings,
@@ -2524,9 +2759,6 @@ fn analyze_rt(
                 raw_line(line),
                 format!("In a pattern, `{pattern}` binds a new variable and matches any value, so this clause may say less than it seems to."),
             );
-            if let Some(last) = findings.last_mut().filter(|_| is_meant) {
-                last.severity = Severity::Low;
-            }
         } else if let Some((name, is_used)) = constant_in_pattern(&constants, body) {
             push_finding(
                 findings,
@@ -2551,6 +2783,7 @@ fn analyze_rt(
         let line_no = i + 1;
         if let Some(col) = find_word(line, "unsafe") {
             metrics.unsafe_count += 1;
+            let has_reason = says_why(&raw_lines, i);
             push_finding(
                 findings,
                 "RG008",
@@ -2558,8 +2791,15 @@ fn analyze_rt(
                 line_no,
                 line[..col].chars().count() + 1,
                 raw_line(line_no),
-                "Uses `unsafe` surface in Rattle source; requires manual verification against memory model invariants.".to_string(),
+                if has_reason {
+                    "Uses `unsafe`, with a reason in a comment. Nothing checks that reason, so read it.".to_string()
+                } else {
+                    "Uses `unsafe`, and no `SAFETY:` comment says why it is fine. Somebody has to check it against the memory model.".to_string()
+                },
             );
+            if has_reason {
+                lower(findings);
+            }
         }
         // A foreign block. `extern "C" fn f() { .. }` has a proved body.
         if let Some(col) = find_word(line, "extern") {
@@ -2979,6 +3219,61 @@ fn analyze_rt(
     }
 }
 
+/// Whether each `main` of a crate says itself which calls the program may make. Then an entry for
+/// it in the table is only a second copy.
+fn limits_main(files: &BTreeMap<String, String>, home: &str) -> bool {
+    let mut found = files
+        .iter()
+        .filter(|(file, text)| {
+            file.ends_with(".rt")
+                && crate_of(file) == home
+                && !is_test_path(file)
+                && text.contains("fn main")
+        })
+        .flat_map(|(_, text)| {
+            let clean: Vec<char> = clean_rt(text).chars().collect();
+            parse_fns(&clean).into_iter().filter(|d| d.name == "main")
+        })
+        .map(|main| {
+            main.clauses.iter().any(|c| match c.keyword {
+                "always" => c.io && c.body.contains("io.log"),
+                "spec" => c.body.contains("limited_to"),
+                _ => false,
+            })
+        })
+        .peekable();
+    found.peek().is_some() && found.all(|limits| limits)
+}
+
+/// Whether a comment on this line, right above it or right below it says why something is safe.
+pub fn says_why(lines: &[&str], at: usize) -> bool {
+    let has = |l: &str| {
+        let said = l.find("//").or_else(|| {
+            l.find("/*")
+                .or(l.trim_start().starts_with('*').then_some(0))
+        });
+        said.is_some_and(|c| {
+            let l = l[c..].to_ascii_lowercase();
+            l.contains("safety:") || l.contains("# safety")
+        })
+    };
+    let is_above = |l: &&&str| {
+        let l = l.trim_start();
+        ["//", "/*", "*", "#["].iter().any(|s| l.starts_with(s))
+    };
+    let below = lines.get(at + 1).filter(is_above);
+    let above = lines[..at.min(lines.len())]
+        .iter()
+        .rev()
+        .take_while(is_above);
+    lines
+        .get(at)
+        .into_iter()
+        .chain(below)
+        .chain(above)
+        .any(|l| has(l))
+}
+
 fn analyze_antt(
     file: &str,
     raw: &str,
@@ -3080,7 +3375,9 @@ fn analyze_antt(
         }
         for (line_no, name) in trivial_definitions(&clean) {
             // As a default for another definition, it says nothing by itself.
-            if specs.is_some_and(|s| s.is_only_passed(&name)) {
+            // One that is named `Any` says so to its reader, and so does a case with no limits.
+            let is_said = says_any(&name) || is_one_case(&clean, &name);
+            if is_said || specs.is_some_and(|s| s.is_only_passed(&name)) {
                 continue;
             }
             push_finding(
@@ -3092,9 +3389,8 @@ fn analyze_antt(
                 raw_lines.get(line_no - 1).copied().unwrap_or(""),
                 format!("Spec `{name}` is always `⊤`, so a contract that cites it says nothing."),
             );
-            // No contract does today, as with a case for a type that has no limits.
-            // And one that is named `Any` or `AnyOutput` says so to its reader.
-            if says_any(&name) || specs.is_some_and(|s| !s.is_in_a_clause(&name)) {
+            // No contract does today.
+            if specs.is_some_and(|s| !s.is_in_a_clause(&name)) {
                 lower(findings);
             }
         }
@@ -3312,11 +3608,15 @@ fn joined(text: &str, is_options: bool) -> Vec<(usize, String)> {
         let line = if next { &line[..line.len() - 1] } else { line };
         match out.last_mut().filter(|_| goes_on) {
             Some((_, whole)) => {
+                // Only the new part, or a file of such lines would take quadratic time.
+                for word in line.split_whitespace() {
+                    whole.push(' ');
+                    whole.push_str(word);
+                }
+            }
+            None if next => {
                 let words: Vec<&str> = line.split_whitespace().collect();
-                whole.push(' ');
-                whole.push_str(&words.join(" "));
-                let words: Vec<&str> = whole.split_whitespace().collect();
-                *whole = words.join(" ");
+                out.push((i, words.join(" ")));
             }
             None => out.push((i, line.to_string())),
         }
@@ -3508,15 +3808,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     }
     // In a `.bazelrc`, where it holds for every build.
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
-        let is_off = [
-            "--norun_validations",
-            "--run_validations=false",
-            "--run_validations=0",
-            "--run_validations=no",
-        ]
-        .iter()
-        .any(|flag| line.split_whitespace().any(|w| w == *flag));
-        if is_off {
+        let is_off = |w: &str| {
+            let w = w.trim_matches(['"', '\'']);
+            w.contains("run_validations") && settings::proofs_off(w, "")
+        };
+        if line.split_whitespace().any(is_off) {
             push(
                 "RG035",
                 i + 1,

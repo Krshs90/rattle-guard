@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn git(dir: &Path) -> Command {
@@ -194,6 +194,17 @@ pub fn head(dir: &Path) -> Option<String> {
     line(git(dir).args(["rev-parse", "HEAD"]))
 }
 
+/// Where a file of ours goes in the folder of git, which no commit has.
+pub fn own_path(dir: &Path, name: &str) -> Option<PathBuf> {
+    let path = line(git(dir).args(["rev-parse", "--git-path", name]))?;
+    Some(dir.join(path))
+}
+
+/// Whether a commit is one that `HEAD` comes from.
+pub fn is_before_head(dir: &Path, commit: &str) -> bool {
+    output(git(dir).args(["merge-base", "--is-ancestor", commit, "HEAD"])).is_some()
+}
+
 pub fn merge_base(dir: &Path, base_ref: &str) -> String {
     line(git(dir).args(["merge-base", base_ref, "HEAD"])).unwrap_or_else(|| base_ref.to_string())
 }
@@ -205,6 +216,38 @@ pub fn file_at(dir: &Path, commit: &str, rel_path: &str) -> Option<String> {
     let spec = format!("{commit}:./{rel_path}");
     output(git(dir).args(["cat-file", "blob", &spec]))
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The lines of a file at `commit` that weren't there at its merge base with `base_ref`, as a
+/// pull request shows them. `None` if git can't say.
+pub fn added_lines(
+    dir: &Path,
+    base_ref: &str,
+    commit: &str,
+    rel_path: &str,
+) -> Option<Vec<(usize, usize)>> {
+    let base = line(git(dir).args(["merge-base", base_ref, commit]))?;
+    // Both are commits, so this reads no file that a filter could be for.
+    let options = [
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+    ];
+    let path = format!("./{rel_path}");
+    let out = output(git(dir).args(options).args([&base, commit, "--", &path]))?;
+    let out = String::from_utf8_lossy(&out);
+    let ranges = out.lines().filter_map(|l| {
+        // `@@ -3,0 +4,2 @@`, where a number of 1 is left out.
+        let new = l.strip_prefix("@@ -")?.split_once(" +")?.1;
+        let new = new.split_once(" @@")?.0;
+        let (from, count) = new.split_once(',').unwrap_or((new, "1"));
+        let (from, count): (usize, usize) = (from.parse().ok()?, count.parse().ok()?);
+        (count > 0).then(|| (from, from + count - 1))
+    });
+    Some(ranges.collect())
 }
 
 /// The files that were there at `commit` and aren't any more, with their text.
@@ -303,6 +346,48 @@ pub fn who(dir: &Path, rel_path: &str, line: &str) -> Option<(String, String)> {
     Some((field("author ")?.to_string(), day))
 }
 
+/// Who last changed one of these lines that follow each other, and on which day. Nothing if the
+/// last commit doesn't have them like this, or has them twice.
+pub fn who_last(dir: &Path, rel_path: &str, lines: &[&str]) -> Option<(String, String)> {
+    let text = file_at(dir, "HEAD", rel_path)?;
+    let all: Vec<&str> = text.lines().map(str::trim).collect();
+    let wanted: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
+    let mut same = all
+        .windows(wanted.len().max(1))
+        .enumerate()
+        .filter(|(_, w)| *w == wanted);
+    let (Some((at, _)), None) = (same.next(), same.next()) else {
+        return None;
+    };
+    let range = format!("{},{}", at + 1, at + wanted.len());
+    let args = [
+        "blame",
+        "--line-porcelain",
+        "--no-textconv",
+        "-L",
+        &range,
+        "HEAD",
+        "--",
+        rel_path,
+    ];
+    let text = output(git(dir).args(args))?;
+    let text = String::from_utf8_lossy(&text);
+    let mut newest: Option<(u64, String)> = None;
+    let mut author = "";
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("author ") {
+            author = name;
+        } else if let Some(time) = line.strip_prefix("author-time ") {
+            let time: u64 = time.trim().parse().ok()?;
+            if newest.as_ref().is_none_or(|(t, _)| *t < time) {
+                newest = Some((time, author.to_string()));
+            }
+        }
+    }
+    let (time, author) = newest?;
+    Some((author, crate::output::markdown::day_of(time / 86_400)))
+}
+
 /// Where `dir` is inside its repository, such as `crates/json/`.
 pub fn prefix(dir: &Path) -> String {
     line(git(dir).args(["rev-parse", "--show-prefix"])).unwrap_or_default()
@@ -355,6 +440,8 @@ pub fn origin(dir: &Path) -> Option<String> {
 pub struct Edit {
     pub old: String,
     pub new: String,
+    /// For a merge, the same file on each other side.
+    pub sides: Vec<String>,
     /// Its path after the commit, from the folder that was asked about.
     pub path: String,
 }
@@ -387,7 +474,8 @@ pub fn commits(
             "log",
             // A setting of the project could name a program to check them with.
             "--no-show-signature",
-            "--no-merges",
+            // Of a merge, only what neither side had.
+            "-c",
             "--raw",
             "-r",
             "-z",
@@ -428,9 +516,13 @@ pub fn commits(
                 continue;
             };
             let row: Vec<&str> = row.split(' ').collect();
-            let [_, mode, old, new, status] = row.as_slice() else {
+            // Of a merge: `::MODE MODE MODE ONE OTHER NEW STATUS`.
+            let parents = row[0].len() - row[0].trim_start_matches(':').len() + 1;
+            if row.len() != 2 * parents + 3 {
                 continue;
-            };
+            }
+            let (mode, new, status) = (row[parents], row[2 * parents + 1], row[2 * parents + 2]);
+            let (old, sides) = (row[parents + 1], &row[parents + 2..2 * parents + 1]);
             let Some(first) = fields.next() else { break };
             let path = if status.starts_with('R') {
                 fields.next().unwrap_or_default()
@@ -439,8 +531,9 @@ pub fn commits(
             };
             if mode.starts_with("100") && old != new && wants(path) {
                 commit.edits.push(Edit {
-                    old: (*old).to_string(),
-                    new: (*new).to_string(),
+                    old: old.to_string(),
+                    new: new.to_string(),
+                    sides: sides.iter().map(|s| (*s).to_string()).collect(),
                     path: path.to_string(),
                 });
             }

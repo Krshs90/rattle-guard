@@ -15,12 +15,12 @@
   </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG008: Unsafe Block or Impl Surface in Rattle</title>
-  <meta name="description" content="Flags unsafe blocks, unsafe fn, and unsafe impl in .rt files so reviewers can inspect separation-logic invariants." />
+  <meta name="description" content="Flags unsafe blocks, unsafe fn, and unsafe impl in .rt files so reviewers can inspect separation-logic invariants. With a comment that starts with…" />
   <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg008/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG008: Unsafe Block or Impl Surface in Rattle" />
-  <meta property="og:description" content="Flags unsafe blocks, unsafe fn, and unsafe impl in .rt files so reviewers can inspect separation-logic invariants." />
+  <meta property="og:description" content="Flags unsafe blocks, unsafe fn, and unsafe impl in .rt files so reviewers can inspect separation-logic invariants. With a comment that starts with…" />
   <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg008/" />
   <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,7 +37,12 @@
       <p class="eyebrow">RG008 <span class="rule-sev is-warn">medium</span></p>
       <h1>Unsafe Block or Impl Surface</h1>
       <div class="rule-body">
-        <p>Flags <code>unsafe</code> blocks, <code>unsafe fn</code>, and <code>unsafe impl</code> in <code>.rt</code> files so reviewers can inspect separation-logic invariants.</p>
+        <p>Flags <code>unsafe</code> blocks, <code>unsafe fn</code>, and <code>unsafe impl</code> in <code>.rt</code> files so reviewers can inspect separation-logic invariants. With a comment that starts with <code>SAFETY:</code> beside or above it, or a <code># Safety</code> part in its docs, the finding is Low and says that there is a reason. Nothing checks if the reason is right, so read it.</p>
+        <p><strong>Bad:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>unsafe { buffer.set_len(n) };</code></pre>
+        <p><strong>Good:</strong></p>
+        <pre class="rule-code" tabindex="0"><code>// SAFETY: the loop above wrote all n bytes, and n ≤ capacity.
+unsafe { buffer.set_len(n) };</code></pre>
       </div>
       <aside class="rule-try">
         <h2>Check your code for it</h2>

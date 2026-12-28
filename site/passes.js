@@ -3,7 +3,7 @@
 import {
   cleanRt, findWord, lineIndex, normalizeWs, opaqueType, parseFns, splitConjuncts, splitTopLevelCommas, trim,
 } from "./engine.js";
-import { NOTHING, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
+import { NOTHING, U128, bool, evaluate, isPlainName, list, minus1, num, parse, plus1, sizeOf, some } from "./eval.js";
 import { openOuts, outsOf, pinnedOuts, readChanged, verdictOfChanged } from "./changed.js";
 import { withMacros } from "./macros.js";
 import { citesOwn, crateOf, expand, readSpecs } from "./specs.js";
@@ -99,6 +99,8 @@ export function readContract(decl, line, specs) {
     if (!io && (keyword === "ensures" || keyword === "requires")) {
       let expr = parse(body);
       expr &&= withParams(expr, params);
+      // Alone, `true` is a claim.
+      if (expr?.is?.t === "bool") expr = { is: { t: "prop", v: expr.is.v } };
       if (expr && citesOwn(expr)) expr = specs ? expand(specs, expr) : null;
       if (!expr) return null;
       (keyword === "ensures" ? ensures : requires).push(expr);
@@ -127,7 +129,17 @@ export function scopeOf(contract, inputs) {
 
 export function constantsOf(contract) {
   const out = new Set();
+  // The number that a claim divides by, as in `result % 997 ≡ 0`.
+  const divisor = (e) => (e.op === "%" && e.right.is?.t === "num" ? e.right.is.v : null);
+  const top = (n) => (n < U128 ? n : U128 - 1n);
   const walk = (e) => {
+    // Every so many numbers there is another that such a claim takes.
+    if (e.op === "≡") {
+      for (const [of, rest] of [[e.left, e.right], [e.right, e.left]]) {
+        const n = divisor(of);
+        if (n !== null && rest.is?.t === "num") for (const k of [1n, 2n, 3n]) out.add(top(top(n * k) + rest.is.v));
+      }
+    }
     if (e.is?.t === "num") [minus1(e.is.v), e.is.v, plus1(e.is.v)].forEach((v) => out.add(v));
     else if (e.elim) [e.elim, ...e.cases.map(([, body]) => body)].forEach(walk);
     else if (e.args) e.args.forEach(walk);

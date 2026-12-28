@@ -172,10 +172,15 @@ fn check_module(file: &str, raw: &str) -> Vec<Said> {
         "single_version_override",
     ] {
         for (at, call) in calls(&code, rule) {
-            if given(&names, call, "module_name") != ["rattle"] {
+            let line = line_of(at);
+            if call.contains("**") {
+                out.push((line, Some(Severity::Low), format!("The arguments of this `{rule}` are elsewhere, so this can't say if it replaces Rattle's compiler.")));
                 continue;
             }
-            let line = line_of(at);
+            // `"rat" + "tle"` is the same name.
+            if given(&names, call, "module_name").concat() != "rattle" {
+                continue;
+            }
             let of = |argument: &str| given(&names, call, argument);
             let has = |argument: &str| !bazel_settings(call, argument).is_empty();
             let mut say = |level, message: String| out.push((line, level, message));

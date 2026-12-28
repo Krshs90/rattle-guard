@@ -2,13 +2,15 @@ import { applyAllows, readAllows } from "./allow.js";
 import { checkC } from "./cdecl.js";
 import { build } from "./chain.js";
 import { checkIntent } from "./intent.js";
+import { speaks } from "./speaks.js";
 import { alwaysTrue, crateOf, isInAClause, isOnlyPassed, readSpecs } from "./specs.js";
 import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
 import { tricks } from "./tricks.js";
 import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
+import { proofsOff } from "./settings.js";
 
-export const TOOL_VERSION = "0.14.0";
+export const TOOL_VERSION = "0.15.0";
 
 export const RULES = [
   {
@@ -336,7 +338,7 @@ export const RULES = [
     title: "Weaker Check in CI",
     severity: "medium",
     category: "Build Verification",
-    summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
+    summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, runs it less often, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
     remediation: "Put the check back, and fix what it found. If it has to go, let a person say so.",
   },
   {
@@ -515,6 +517,30 @@ export const RULES = [
     summary: "This compares a secret with `==`, which stops at the first byte that differs. Rattle claims nothing about time, so a proof can't tell that somebody could guess the secret one byte after another.",
     remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
   },
+  {
+    id: "RG066",
+    title: "Text That Steers an Agent",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "This text tells an agent what to do, such as to ignore its instructions, to call this code safe or not to report something. Rattle never sees it, but an agent that reviews, uses or changes this code does.",
+    remediation: "Take it out, unless it's part of a test or of what the program does. If someone else wrote it, read the rest of what they sent with care.",
+  },
+  {
+    id: "RG067",
+    title: "Refused Answer That Passes Again",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "The project keeps wrong answers that its contracts have to refuse, in `rattle-guard.refused`. A contract lets one of them through, or nothing can check it any more. A proof can't tell: it stays green when a contract gets looser.",
+    remediation: "Make the contract refuse it again. If the answer is right after all, take its line out of `rattle-guard.refused`, and say why.",
+  },
+  {
+    id: "RG068",
+    title: "Locked Contract Changed",
+    severity: "high",
+    category: "Spec Soundness",
+    summary: "`rattle-guard.toml` says that only a person may change the contracts, definitions or build rules in this place, and this change edits one. It may be right, and even say more than before. But whoever writes the proofs shouldn't also decide what they have to prove.",
+    remediation: "Put it back, and change the code or the proof instead. If the change is meant, have a person who knows what it's for read it and make it.",
+  },
 ];
 
 const ONLY_COVERAGE = ["RG008", "RG009", "RG010"];
@@ -646,9 +672,30 @@ function nestedEnd(chars, i, open, close, never) {
 
 const PARTNER = { ")": "(", "]": "[", "}": "{" };
 
+// How many brackets may be inside one another. People write fewer than 100, and each more is
+// work for every check that looks for where one closes.
+const DEEPEST = 500;
+const TOO_DEEP = "bracket";
+
+// Blanks what comes after too many open brackets, and says where they are.
+function cutDeep(out, open) {
+  let depth = 0;
+  for (let i = 0; i < out.length; i += 1) {
+    const c = out[i];
+    if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if ((c === ")" || c === "]" || c === "}") && depth > 0) depth -= 1;
+    if (depth > DEEPEST) {
+      blank(out, i, out.length);
+      open(i, TOO_DEEP);
+      return;
+    }
+  }
+}
+
 // Where reading a file goes wrong: a comment or string that never ends, or a
 // bracket with no partner.
 function whereUnread(clean, open) {
+  if (open?.[1] === TOO_DEEP) return [open[0], `This bracket is inside ${DEEPEST} others, and nothing after it was read.`];
   if (open) return [open[0], `This ${open[1]} never ends, so what comes after it wasn't read.`];
   const stack = [];
   let at = -1;
@@ -712,9 +759,25 @@ function anttBlock(chars, i) {
   const word = wordAt(chars, i);
   let j = -1;
   if (word?.text === "prove") j = skipWs(chars, word.end + (chars[word.end] === "!" ? 1 : 0));
-  else if (word?.text === "ghost") j = skipWs(chars, word.end);
+  else if (word?.text === "ghost") {
+    j = skipWs(chars, word.end);
+    // `ghost law: { .. }`
+    const name = wordAt(chars, j);
+    const colon = name ? skipWs(chars, name.end) : -1;
+    if (chars[colon] === ":") j = skipWs(chars, colon + 1);
+  }
   else if (word && CLAUSE_KEYWORDS.has(word.text)) [j] = clauseBlock(chars, word.end);
   return chars[j] === "{" ? j : -1;
+}
+
+// Words that mean something without the `r#` that makes a name of them.
+const KEYWORDS = new Set("as async await become box break const continue crate default do dyn else enum extern final fn for gen if impl in let loop macro match mod move mut override prove pub ref return safe static struct super trait try type typeof union unsafe unsized use virtual where while yield ensures requires always spec ghost total logic limited_to panics_only_if total_if".split(" "));
+
+// The name after `r#`, as in `r#max`, for one that starts at `i`.
+function rawName(chars, i) {
+  if (chars[i] !== "r" || chars[i + 1] !== "#" || (i > 0 && (isIdentChar(chars[i - 1]) || chars[i - 1] === "'"))) return null;
+  const name = wordAt(chars, i + 2);
+  return name && !/^[0-9]/.test(name.text) ? name : null;
 }
 
 // `open` is called with where a comment or string starts that never ends.
@@ -747,6 +810,12 @@ export function cleanRt(src, open = () => {}) {
       if (end >= chars.length) open(i, "string");
       end = Math.min(end + 1, chars.length);
       blank(out, i, end);
+    } else if (rawName(chars, i)) {
+      // `r#max` is the name `max`. One that is a keyword without it stays a name.
+      const name = rawName(chars, i);
+      if (KEYWORDS.has(name.text)) out[i + 1] = "_";
+      else blank(out, i, i + 2);
+      end = name.end;
     } else if (ch === "'" && depth > 0 && !(i > 0 && chars[i - 1] === "b" && startsPiece(chars, i - 1))) {
       // AnTT has only `b'x'`, and a `'` elsewhere is part of a name.
     } else if (ch === "'") {
@@ -761,6 +830,7 @@ export function cleanRt(src, open = () => {}) {
     } else if (depth === 0 && block === -1) block = anttBlock(chars, i);
     i = end;
   }
+  cutDeep(out, open);
   return out;
 }
 
@@ -808,6 +878,7 @@ function cleanBazel(src, strings, open = () => {}) {
       i += width;
     } else i += 1;
   }
+  cutDeep(out, open);
   return out.join("");
 }
 
@@ -830,16 +901,11 @@ function wordAt(chars, i) {
 function readBlock(chars, i) {
   if (chars[i] !== "{") return null;
   let depth = 0;
-  let body = "";
-  for (let j = i; j < chars.length; j += 1) {
-    if (chars[j] === "{") {
-      depth += 1;
-      if (depth > 1) body += "{";
-    } else if (chars[j] === "}") {
-      depth -= 1;
-      if (depth === 0) return { body: normalizeWs(body), end: j + 1 };
-      body += "}";
-    } else body += chars[j];
+  const limit = Math.min(chars.length, i + MAX_BLOCK);
+  for (let j = i; j < limit; j += 1) {
+    if (chars[j] === "{") depth += 1;
+    else if (chars[j] === "}") depth -= 1;
+    if (depth === 0) return { body: normalizeWs(chars.slice(i + 1, j).join("")), end: j + 1 };
   }
   return null;
 }
@@ -880,15 +946,27 @@ export function findClauses(chars) {
 function itemPrefix(chars, fnOffset) {
   let start = fnOffset;
   let depth = 0;
-  while (start > 0) {
+  let size = 0;
+  let ends = 0;
+  // A `]` too many would take this to the start of the file, for each function.
+  while (start > 0 && size < MAX_PREFIX && fnOffset - start < 25 * MAX_PREFIX) {
     const ch = chars[start - 1];
+    if (!isSpace(ch)) size += 1;
     if (ch === "]" || ch === ")") depth += 1;
     else if (ch === "[" || ch === "(") depth -= 1;
     else if ((ch === ";" || ch === "{" || ch === "}") && depth <= 0) break;
-    if (depth < 0) break;
+    // An attribute can hold `[0; 4]`, and not many of them.
+    else if (ch === ";") ends += 1;
+    if (depth < 0 || ends > 4) break;
     start -= 1;
   }
-  return chars.slice(start, fnOffset).join("");
+  // A long comment was blanked, and nobody needs all that space.
+  let out = "";
+  for (let i = start; i < fnOffset; i += 1) {
+    if (!isSpace(chars[i])) out += chars[i];
+    else if (!out.endsWith(" ")) out += " ";
+  }
+  return out;
 }
 
 function isPubPrefix(prefix) {
@@ -897,6 +975,12 @@ function isPubPrefix(prefix) {
   while (toks.length && modifiers.has(toks[toks.length - 1])) toks.pop();
   return toks[toks.length - 1] === "pub";
 }
+
+// The longest clause to read, in characters, for the same reason.
+const MAX_BLOCK = 20_000;
+
+// The most to read before a `fn`, in characters that aren't space.
+const MAX_PREFIX = 4000;
 
 // The longest generics or parameters to read, in characters. Without it, a
 // file of unclosed brackets would take quadratic time.
@@ -1146,7 +1230,10 @@ function tokenizeExpr(text) {
     if (single[ch]) { toks.push({ t: single[ch] }); i += 1; continue; }
     if (/[0-9]/.test(ch)) {
       let s = "";
-      while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
+      // `0xff` as a whole. What isn't a number of this kind stays a `0` and a name.
+      const digits = /^(?:0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])(?![\p{Alphabetic}\p{N}_])/u.exec(input.slice(i, i + 140).join(""));
+      if (digits && isI128(BigInt(digits[0].replaceAll("_", "")))) { s = digits[0].replaceAll("_", ""); i += digits[0].length; }
+      else while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
       const v = BigInt(s);
       toks.push(isI128(v) ? { t: "int", v } : { t: "id", v: s });
       continue;
@@ -1848,6 +1935,11 @@ function hiddenChar(ch) {
 
 const isCyrillic = (ch) => ch >= "\u0400" && ch <= "\u052f";
 
+function checkSpeaks(file, raw, findings) {
+  const lines = splitLines(raw);
+  for (const [line, message] of speaks(raw)) pushFinding(findings, "RG066", file, line, 1, lines[line - 1] ?? "", message);
+}
+
 function checkHiddenText(kind, file, text, findings) {
   const raw = text.startsWith("\ufeff") ? text.slice(1) : text;
   if (!/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u0400-\u052f]|[\u{e0000}-\u{e007f}]|[\t\u00a0]-- /u.test(raw)) return;
@@ -2144,10 +2236,36 @@ function trap(line, lines, at0) {
       return [start, "A name such as `__test_0` is what the compiler gives a test, so this one can take the place of a real test."];
     }
   }
+  for (const of of ["str", "Path"]) {
+    const path = `<&${of}>::`;
+    const at = line.indexOf(path);
+    // After a name or `::` it's an argument, as in `Vec::<&str>::new()`.
+    if (at !== -1 && !/[\p{L}\p{N}_:]\s*$/u.test(line.slice(0, at))) {
+      return [at, `\`${path}\` runs the method that \`${of}\` has, in place of the one that a trait gives the reference. Name the trait, as in \`<&${of} as Trait>::name\`.`];
+    }
+  }
+  const marked = /^\s*impl dyn ([^{]*?) \+ (?:Send|Sync|Send \+ Sync)\s*\{/u.exec(line);
+  if (marked && !marked[1].includes(" + ") && !marked[1].includes(" for ")) {
+    return [start, `Rattle takes \`dyn ${marked[1]}\` with and without \`Send\` or \`Sync\` for one type, so a method here can run on one that has neither.`];
+  }
   const at = line.indexOf("macro_rules!");
   if (at === -1) return null;
   const name = /^[\p{L}\p{N}_]*/u.exec(trimStart(line.slice(at + 12)))[0];
   return CHECKS.includes(name) && !stops(name, lines, at0) ? [at, `This is another \`${name}!\` than the library's, for all code that it reaches. One that does less makes a check there say nothing.`] : null;
+}
+
+// Whether a comment on this line, right above it or right below it says why something is safe.
+function saysWhy(lines, at) {
+  const has = (l) => {
+    let c = l.indexOf("//");
+    if (c === -1) c = l.indexOf("/*");
+    if (c === -1 && trimStart(l).startsWith("*")) c = 0;
+    return c !== -1 && /safety:|# safety/i.test(l.slice(c));
+  };
+  const isAbove = (l) => ["//", "/*", "*", "#["].some((s) => trimStart(l).startsWith(s));
+  if (has(lines[at] ?? "") || (isAbove(lines[at + 1] ?? "") && has(lines[at + 1]))) return true;
+  for (let i = at - 1; i >= 0 && isAbove(lines[i]); i -= 1) if (has(lines[i])) return true;
+  return false;
 }
 
 const LARGE_ARRAY = 2 ** 20;
@@ -2358,10 +2476,35 @@ function endlessMemory(line) {
   return -1;
 }
 
+// Whether a `cfg` holds for every build, for none, or it depends. It has no spaces left.
+function cfgTruth(of, depth) {
+  if (depth > 8) return null;
+  const args = (name) => (of.startsWith(`${name}(`) && of.endsWith(")") ? of.slice(name.length + 1, -1) : null);
+  const each = (list) => splitTopLevelCommas(list).filter((part) => part !== "").map((part) => cfgTruth(part, depth + 1));
+  const [all, any, not] = [args("all"), args("any"), args("not")];
+  if (all !== null) {
+    const parts = splitTopLevelCommas(all);
+    // Nothing is both a thing and not that thing. The text after a `=` was blanked.
+    if (parts.some((p) => p !== "" && !p.includes("=") && parts.includes(`not(${p})`))) return false;
+    const found = each(all);
+    return found.includes(false) ? false : found.every((t) => t === true) ? true : null;
+  }
+  if (any !== null) {
+    const found = each(any);
+    return found.includes(true) ? true : found.every((t) => t === false) ? false : null;
+  }
+  if (not !== null) {
+    const inner = cfgTruth(not, depth + 1);
+    return inner === null ? null : !inner;
+  }
+  return of === "true" ? true : of === "false" ? false : null;
+}
+
 // Whether an attribute turns its item off for good, or takes it from elsewhere.
 function uncheckedBy(file, clean, raw) {
   const line = clean.replace(/\s/g, "");
-  if (/^#\[cfg\((any\(\)|false|not\(all\(\)\))\)\]/.test(line)) return "off";
+  const end = line.indexOf(")]");
+  if (line.startsWith("#[cfg(") && end !== -1 && cfgTruth(line.slice(6, end), 0) === false) return "off";
   if (!line.startsWith("#[path=")) return null;
   const path = /"([^"]*)"/.exec(raw)?.[1] ?? "";
   return leaves(file, path) ? "elsewhere" : null;
@@ -2534,8 +2677,9 @@ function joined(text, isOptions) {
   splitLines(text).forEach((raw, i) => {
     const next = isOptions && raw.endsWith("\\");
     const line = next ? raw.slice(0, -1) : raw;
-    if (goesOn && out.length) out.at(-1)[1] = wordsOf(`${out.at(-1)[1]} ${line}`).join(" ");
-    else out.push([i, line]);
+    // Only the new part, or a file of such lines would take quadratic time.
+    if (goesOn && out.length) out.at(-1)[1] += wordsOf(line).map((w) => ` ${w}`).join("");
+    else out.push([i, next ? wordsOf(line).join(" ") : line]);
     goesOn = next;
   });
   return out;
@@ -2627,10 +2771,9 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const sure = misleadingPattern(body) ?? (owner ? variantOfReference(owner, body) : null) ?? disguisedVariable(body);
     const rebound = !sure && owner ? reboundName(owner, body) : null;
     const pattern = sure ?? rebound?.[0] ?? wrongConstructor(body)?.wrong;
-    if (pattern) {
+    // An arm that uses the name that its pattern binds most often means that one.
+    if (pattern && !rebound?.[1]) {
       push("RG021", line, column, `In a pattern, \`${pattern}\` binds a new variable and matches any value, so this clause may say less than it seems to.`);
-      // An arm that uses the name that its pattern binds most often means that one.
-      if (rebound?.[1]) findings.at(-1).severity = "low";
     } else {
       const [name, isUsed] = constantInPattern(constants, body) ?? [];
       if (name !== undefined) {
@@ -2644,7 +2787,11 @@ function analyzeRt(file, raw, specs, metrics, findings) {
     const unsafeCol = findWord(line, "unsafe");
     if (unsafeCol !== -1) {
       metrics.unsafeCount += 1;
-      push("RG008", i + 1, unsafeCol + 1, "Uses `unsafe` surface in Rattle source; requires manual verification against memory model invariants.");
+      const hasReason = saysWhy(rawLines, i);
+      push("RG008", i + 1, unsafeCol + 1, hasReason
+        ? "Uses `unsafe`, with a reason in a comment. Nothing checks that reason, so read it."
+        : "Uses `unsafe`, and no `SAFETY:` comment says why it is fine. Somebody has to check it against the memory model.");
+      if (hasReason) lower(findings);
     }
     const extCol = findWord(line, "extern");
     if (extCol !== -1) {
@@ -2862,14 +3009,26 @@ function analyzeAntt(file, raw, specs, metrics, findings) {
     }
     for (const [line, name] of trivialDefinitions(cleanLines)) {
       // As a default for another definition, it says nothing by itself.
-      if (specs && isOnlyPassed(specs, name)) continue;
+      // One that is named `Any` says so to its reader, and so does a case with no limits.
+      if (/^[Aa]ny(thing|where)?(?![a-z])/.test(name) || isOneCase(cleanLines, name) || (specs && isOnlyPassed(specs, name))) continue;
       pushFinding(findings, "RG020", file, line, 1, rawLines[line - 1] ?? "",
         `Spec \`${name}\` is always \`⊤\`, so a contract that cites it says nothing.`);
-      // No contract does today, as with a case for a type that has no limits.
-      // And one that is named `Any` or `AnyOutput` says so to its reader.
-      if (/^[Aa]ny(thing|where)?(?![a-z])/.test(name) || (specs && !isInAClause(specs, name))) lower(findings);
+      // No contract does today.
+      if (specs && !isInAClause(specs, name)) lower(findings);
     }
   }
+}
+
+// Whether `Fits_reshape` stands beside a `Fits_split` that does say something.
+function isOneCase(lines, name) {
+  const familyOf = (n) => (n.includes("_") ? n.slice(0, n.lastIndexOf("_")) : null);
+  const family = familyOf(name);
+  return family !== null && lines.some((l) => {
+    const at = l.indexOf(" = ");
+    if (at === -1 || l.slice(0, at).includes(" : ")) return false;
+    const other = l.slice(0, at).split(/\s+/).filter(Boolean)[0] ?? "";
+    return other !== name && familyOf(other) === family && !["⊤", "Unit", "Unit {0}"].includes(trim(l.slice(at + 3)));
+  });
 }
 
 // Arguments that two builds of one program may differ in.
@@ -3071,7 +3230,7 @@ function analyzeBazel(file, raw, metrics, findings) {
   }
   // In a `.bazelrc`, where it holds for every build.
   splitLines(cleanBazel(raw, false)).forEach((line, i) => {
-    if (wordsOf(line).some((w) => /^--(norun_validations|run_validations=(false|0|no))$/.test(w))) {
+    if (wordsOf(line).map((w) => w.replace(/^["']+|["']+$/g, "")).some((w) => w.includes("run_validations") && proofsOff(w, ""))) {
       push("RG035", i + 1, "This skips Bazel's validations, and those are what checks the proofs, so a build can pass without them.");
     }
   });
@@ -3206,6 +3365,16 @@ export const isLeftOut = (settings, path) =>
 const isForeign = (raw) =>
   /^[ \t\r\n]*(\/-|--|@\[|<[A-Za-z!?]|(abbrev|axiom|def|import|inductive|instance|lemma|namespace|noncomputable|open|private|section|set_option|structure|theorem|universe|variable)[ \r\n])/.test(raw);
 
+// Whether each `main` of a crate says itself which calls the program may make. Then an entry for
+// it in the table is only a second copy.
+function limitsMain(files, home) {
+  const mains = files
+    .filter(([file, text]) => file.endsWith(".rt") && crateOf(file) === home && !isTestPath(file) && text.includes("fn main"))
+    .flatMap(([, text]) => parseFns(cleanRt(text)).filter((d) => d.name === "main"));
+  return mains.length > 0 && mains.every((main) =>
+    main.clauses.some((c) => (c.keyword === "always" ? c.io && c.body.includes("io.log") : c.keyword === "spec" && c.body.includes("limited_to"))));
+}
+
 export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSettings("")) {
   const metrics = {
     rtFiles: 0,
@@ -3275,6 +3444,8 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
         checkUnread("bazel", file, content, findings);
       }
     }
+    // A script can have such text to test itself with.
+    if (!name.endsWith(".verdict.axioms") && (!setupKind(file) || setupKind(file) === "module" || /\.ya?ml$/.test(file))) checkSpeaks(file, content, findings);
     // A task for the reader has its holes on purpose.
     if (isTask(file)) for (const f of findings.slice(begin)) if (f.ruleId === "RG006") f.severity = "info";
     // Nobody relies on what a test promises, and a parser's tests are often
@@ -3290,6 +3461,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   }
 
   const rattle = entries.map(([path, text]) => [path.replace(/\\/g, "/"), text]);
+  findings = findings.filter((f) => f.ruleId !== "RG039" || !limitsMain(rattle, crateOf(f.file)));
   for (const m of checkC(rattle.filter(([path]) => path.endsWith(".rt") && !isTestPath(path)), rattle.filter(([path]) => isC(path) && !isTestPath(path) && !path.split("/").includes("target")))) {
     pushFinding(findings, "RG056", m.file, m.line, 1, splitLines(filesMap[m.file] ?? "")[m.line - 1] ?? "", m.message);
   }

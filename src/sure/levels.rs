@@ -2,7 +2,7 @@
 // findings from our hand checks that it still reports, how many are right.
 use super::Sure::{Check, Likely, Sure};
 
-pub const LEVELS: [(&str, super::Sure, u32, u32); 63] = [
+pub const LEVELS: [(&str, super::Sure, u32, u32); 66] = [
     ("RG001", Likely, 2, 3),
     ("RG002", Likely, 0, 1),
     ("RG003", Sure, 22, 26),
@@ -66,4 +66,7 @@ pub const LEVELS: [(&str, super::Sure, u32, u32); 63] = [
     ("RG063", Sure, 0, 0),
     ("RG064", Sure, 0, 0),
     ("RG065", Check, 0, 0),
+    ("RG066", Check, 0, 0),
+    ("RG067", Sure, 0, 0),
+    ("RG068", Sure, 0, 0),
 ];

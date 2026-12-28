@@ -101,6 +101,7 @@ impl Parser<'_> {
                 Json::Array(items)
             }
             b'{' => {
+                let mut seen = std::collections::HashSet::new();
                 let mut items: Vec<(String, Json)> = Vec::new();
                 self.list(b'}', |p| {
                     p.space();
@@ -109,7 +110,7 @@ impl Parser<'_> {
                     p.eat(":")?;
                     let value = p.value(depth + 1)?;
                     // Two readers could disagree on which of two equal keys counts.
-                    if items.iter().any(|(k, _)| *k == key) {
+                    if !seen.insert(key.clone()) {
                         return None;
                     }
                     items.push((key, value));
