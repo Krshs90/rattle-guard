@@ -96,6 +96,18 @@ enum ArithOp {
     Max,
 }
 
+/// The number of `0xff` or `0b11` at the start of this, and how long it is.
+fn based_number(chars: &[char]) -> Option<(i128, usize)> {
+    let len = chars
+        .iter()
+        .take(140)
+        .take_while(|c| c.is_alphanumeric() || **c == '_')
+        .count();
+    let word: String = chars[..len].iter().collect();
+    let value = crate::eval::number(&word)?;
+    Some((i128::try_from(value).ok()?, len))
+}
+
 fn tokenize(input: &str) -> Vec<Tok> {
     let chars: Vec<char> = input.chars().collect();
     let mut i = 0;
@@ -227,6 +239,12 @@ fn tokenize(input: &str) -> Vec<Tok> {
             ('>', _) => {
                 toks.push(Tok::Gt);
                 i += 1;
+            }
+            // What isn't a number of this kind stays a `0` and a name.
+            ('0', Some('x' | 'b')) if based_number(&chars[i..]).is_some() => {
+                let (value, len) = based_number(&chars[i..]).unwrap_or((0, 1));
+                toks.push(Tok::Int(value));
+                i += len;
             }
             _ if ch.is_ascii_digit() => {
                 let start = i;

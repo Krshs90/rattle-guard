@@ -8,6 +8,7 @@ import { checkOptions, checkSetup, leaves, setupKind } from "./supply.js";
 import { tricks } from "./tricks.js";
 import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
+import { proofsOff } from "./settings.js";
 
 export const TOOL_VERSION = "0.15.0";
 
@@ -337,7 +338,7 @@ export const RULES = [
     title: "Weaker Check in CI",
     severity: "medium",
     category: "Build Verification",
-    summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
+    summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, runs it less often, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
     remediation: "Put the check back, and fix what it found. If it has to go, let a person say so.",
   },
   {
@@ -671,9 +672,30 @@ function nestedEnd(chars, i, open, close, never) {
 
 const PARTNER = { ")": "(", "]": "[", "}": "{" };
 
+// How many brackets may be inside one another. People write fewer than 100, and each more is
+// work for every check that looks for where one closes.
+const DEEPEST = 500;
+const TOO_DEEP = "bracket";
+
+// Blanks what comes after too many open brackets, and says where they are.
+function cutDeep(out, open) {
+  let depth = 0;
+  for (let i = 0; i < out.length; i += 1) {
+    const c = out[i];
+    if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if ((c === ")" || c === "]" || c === "}") && depth > 0) depth -= 1;
+    if (depth > DEEPEST) {
+      blank(out, i, out.length);
+      open(i, TOO_DEEP);
+      return;
+    }
+  }
+}
+
 // Where reading a file goes wrong: a comment or string that never ends, or a
 // bracket with no partner.
 function whereUnread(clean, open) {
+  if (open?.[1] === TOO_DEEP) return [open[0], `This bracket is inside ${DEEPEST} others, and nothing after it was read.`];
   if (open) return [open[0], `This ${open[1]} never ends, so what comes after it wasn't read.`];
   const stack = [];
   let at = -1;
@@ -737,9 +759,25 @@ function anttBlock(chars, i) {
   const word = wordAt(chars, i);
   let j = -1;
   if (word?.text === "prove") j = skipWs(chars, word.end + (chars[word.end] === "!" ? 1 : 0));
-  else if (word?.text === "ghost") j = skipWs(chars, word.end);
+  else if (word?.text === "ghost") {
+    j = skipWs(chars, word.end);
+    // `ghost law: { .. }`
+    const name = wordAt(chars, j);
+    const colon = name ? skipWs(chars, name.end) : -1;
+    if (chars[colon] === ":") j = skipWs(chars, colon + 1);
+  }
   else if (word && CLAUSE_KEYWORDS.has(word.text)) [j] = clauseBlock(chars, word.end);
   return chars[j] === "{" ? j : -1;
+}
+
+// Words that mean something without the `r#` that makes a name of them.
+const KEYWORDS = new Set("as async await become box break const continue crate default do dyn else enum extern final fn for gen if impl in let loop macro match mod move mut override prove pub ref return safe static struct super trait try type typeof union unsafe unsized use virtual where while yield ensures requires always spec ghost total logic limited_to panics_only_if total_if".split(" "));
+
+// The name after `r#`, as in `r#max`, for one that starts at `i`.
+function rawName(chars, i) {
+  if (chars[i] !== "r" || chars[i + 1] !== "#" || (i > 0 && (isIdentChar(chars[i - 1]) || chars[i - 1] === "'"))) return null;
+  const name = wordAt(chars, i + 2);
+  return name && !/^[0-9]/.test(name.text) ? name : null;
 }
 
 // `open` is called with where a comment or string starts that never ends.
@@ -772,6 +810,12 @@ export function cleanRt(src, open = () => {}) {
       if (end >= chars.length) open(i, "string");
       end = Math.min(end + 1, chars.length);
       blank(out, i, end);
+    } else if (rawName(chars, i)) {
+      // `r#max` is the name `max`. One that is a keyword without it stays a name.
+      const name = rawName(chars, i);
+      if (KEYWORDS.has(name.text)) out[i + 1] = "_";
+      else blank(out, i, i + 2);
+      end = name.end;
     } else if (ch === "'" && depth > 0 && !(i > 0 && chars[i - 1] === "b" && startsPiece(chars, i - 1))) {
       // AnTT has only `b'x'`, and a `'` elsewhere is part of a name.
     } else if (ch === "'") {
@@ -786,6 +830,7 @@ export function cleanRt(src, open = () => {}) {
     } else if (depth === 0 && block === -1) block = anttBlock(chars, i);
     i = end;
   }
+  cutDeep(out, open);
   return out;
 }
 
@@ -833,6 +878,7 @@ function cleanBazel(src, strings, open = () => {}) {
       i += width;
     } else i += 1;
   }
+  cutDeep(out, open);
   return out.join("");
 }
 
@@ -855,16 +901,11 @@ function wordAt(chars, i) {
 function readBlock(chars, i) {
   if (chars[i] !== "{") return null;
   let depth = 0;
-  let body = "";
-  for (let j = i; j < chars.length; j += 1) {
-    if (chars[j] === "{") {
-      depth += 1;
-      if (depth > 1) body += "{";
-    } else if (chars[j] === "}") {
-      depth -= 1;
-      if (depth === 0) return { body: normalizeWs(body), end: j + 1 };
-      body += "}";
-    } else body += chars[j];
+  const limit = Math.min(chars.length, i + MAX_BLOCK);
+  for (let j = i; j < limit; j += 1) {
+    if (chars[j] === "{") depth += 1;
+    else if (chars[j] === "}") depth -= 1;
+    if (depth === 0) return { body: normalizeWs(chars.slice(i + 1, j).join("")), end: j + 1 };
   }
   return null;
 }
@@ -905,15 +946,27 @@ export function findClauses(chars) {
 function itemPrefix(chars, fnOffset) {
   let start = fnOffset;
   let depth = 0;
-  while (start > 0) {
+  let size = 0;
+  let ends = 0;
+  // A `]` too many would take this to the start of the file, for each function.
+  while (start > 0 && size < MAX_PREFIX && fnOffset - start < 25 * MAX_PREFIX) {
     const ch = chars[start - 1];
+    if (!isSpace(ch)) size += 1;
     if (ch === "]" || ch === ")") depth += 1;
     else if (ch === "[" || ch === "(") depth -= 1;
     else if ((ch === ";" || ch === "{" || ch === "}") && depth <= 0) break;
-    if (depth < 0) break;
+    // An attribute can hold `[0; 4]`, and not many of them.
+    else if (ch === ";") ends += 1;
+    if (depth < 0 || ends > 4) break;
     start -= 1;
   }
-  return chars.slice(start, fnOffset).join("");
+  // A long comment was blanked, and nobody needs all that space.
+  let out = "";
+  for (let i = start; i < fnOffset; i += 1) {
+    if (!isSpace(chars[i])) out += chars[i];
+    else if (!out.endsWith(" ")) out += " ";
+  }
+  return out;
 }
 
 function isPubPrefix(prefix) {
@@ -922,6 +975,12 @@ function isPubPrefix(prefix) {
   while (toks.length && modifiers.has(toks[toks.length - 1])) toks.pop();
   return toks[toks.length - 1] === "pub";
 }
+
+// The longest clause to read, in characters, for the same reason.
+const MAX_BLOCK = 20_000;
+
+// The most to read before a `fn`, in characters that aren't space.
+const MAX_PREFIX = 4000;
 
 // The longest generics or parameters to read, in characters. Without it, a
 // file of unclosed brackets would take quadratic time.
@@ -1171,7 +1230,10 @@ function tokenizeExpr(text) {
     if (single[ch]) { toks.push({ t: single[ch] }); i += 1; continue; }
     if (/[0-9]/.test(ch)) {
       let s = "";
-      while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
+      // `0xff` as a whole. What isn't a number of this kind stays a `0` and a name.
+      const digits = /^(?:0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])(?![\p{Alphabetic}\p{N}_])/u.exec(input.slice(i, i + 140).join(""));
+      if (digits && isI128(BigInt(digits[0].replaceAll("_", "")))) { s = digits[0].replaceAll("_", ""); i += digits[0].length; }
+      else while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
       const v = BigInt(s);
       toks.push(isI128(v) ? { t: "int", v } : { t: "id", v: s });
       continue;
@@ -2414,10 +2476,35 @@ function endlessMemory(line) {
   return -1;
 }
 
+// Whether a `cfg` holds for every build, for none, or it depends. It has no spaces left.
+function cfgTruth(of, depth) {
+  if (depth > 8) return null;
+  const args = (name) => (of.startsWith(`${name}(`) && of.endsWith(")") ? of.slice(name.length + 1, -1) : null);
+  const each = (list) => splitTopLevelCommas(list).filter((part) => part !== "").map((part) => cfgTruth(part, depth + 1));
+  const [all, any, not] = [args("all"), args("any"), args("not")];
+  if (all !== null) {
+    const parts = splitTopLevelCommas(all);
+    // Nothing is both a thing and not that thing. The text after a `=` was blanked.
+    if (parts.some((p) => p !== "" && !p.includes("=") && parts.includes(`not(${p})`))) return false;
+    const found = each(all);
+    return found.includes(false) ? false : found.every((t) => t === true) ? true : null;
+  }
+  if (any !== null) {
+    const found = each(any);
+    return found.includes(true) ? true : found.every((t) => t === false) ? false : null;
+  }
+  if (not !== null) {
+    const inner = cfgTruth(not, depth + 1);
+    return inner === null ? null : !inner;
+  }
+  return of === "true" ? true : of === "false" ? false : null;
+}
+
 // Whether an attribute turns its item off for good, or takes it from elsewhere.
 function uncheckedBy(file, clean, raw) {
   const line = clean.replace(/\s/g, "");
-  if (/^#\[cfg\((any\(\)|false|not\(all\(\)\))\)\]/.test(line)) return "off";
+  const end = line.indexOf(")]");
+  if (line.startsWith("#[cfg(") && end !== -1 && cfgTruth(line.slice(6, end), 0) === false) return "off";
   if (!line.startsWith("#[path=")) return null;
   const path = /"([^"]*)"/.exec(raw)?.[1] ?? "";
   return leaves(file, path) ? "elsewhere" : null;
@@ -2590,8 +2677,9 @@ function joined(text, isOptions) {
   splitLines(text).forEach((raw, i) => {
     const next = isOptions && raw.endsWith("\\");
     const line = next ? raw.slice(0, -1) : raw;
-    if (goesOn && out.length) out.at(-1)[1] = wordsOf(`${out.at(-1)[1]} ${line}`).join(" ");
-    else out.push([i, line]);
+    // Only the new part, or a file of such lines would take quadratic time.
+    if (goesOn && out.length) out.at(-1)[1] += wordsOf(line).map((w) => ` ${w}`).join("");
+    else out.push([i, next ? wordsOf(line).join(" ") : line]);
     goesOn = next;
   });
   return out;
@@ -3142,7 +3230,7 @@ function analyzeBazel(file, raw, metrics, findings) {
   }
   // In a `.bazelrc`, where it holds for every build.
   splitLines(cleanBazel(raw, false)).forEach((line, i) => {
-    if (wordsOf(line).some((w) => /^--(norun_validations|run_validations=(false|0|no))$/.test(w))) {
+    if (wordsOf(line).map((w) => w.replace(/^["']+|["']+$/g, "")).some((w) => w.includes("run_validations") && proofsOff(w, ""))) {
       push("RG035", i + 1, "This skips Bazel's validations, and those are what checks the proofs, so a build can pass without them.");
     }
   });

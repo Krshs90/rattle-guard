@@ -899,7 +899,8 @@ fn always_calls<'a>(body: &'a str, names: &BTreeSet<&str>) -> Option<&'a str> {
         }
         if let Some(start) = from.take() {
             let word = &body[start..i];
-            if word == "return" {
+            // `return f(x);` at the top calls `f` too.
+            if word == "return" && depth != 0 {
                 return None;
             }
             let is_plain = !body[..start].ends_with(['.', ':', '!']) && before != "fn";
@@ -910,6 +911,10 @@ fn always_calls<'a>(body: &'a str, names: &BTreeSet<&str>) -> Option<&'a str> {
             {
                 return Some(word);
             }
+            // What comes after an answer doesn't run.
+            if before == "return" && !names.contains(word) {
+                return None;
+            }
             before = word;
         }
         // Whatever comes after one of these may not run.
@@ -919,6 +924,51 @@ fn always_calls<'a>(body: &'a str, names: &BTreeSet<&str>) -> Option<&'a str> {
         depth += i32::from(c == '{') - i32::from(c == '}');
     }
     None
+}
+
+/// Whether code loops forever whatever happens, and if so, whether the loop does nothing.
+fn never_ends(body: &str, depth: u32) -> Option<bool> {
+    if depth > 8 {
+        return None;
+    }
+    let inside = |text: &str| -> Option<(String, String)> {
+        let text: Vec<char> = text.trim_start().chars().collect();
+        if text.first() != Some(&'{') {
+            return None;
+        }
+        let end = close(&text, 0)?;
+        Some((
+            text[1..end].iter().collect(),
+            text[end + 1..].iter().collect(),
+        ))
+    };
+    let found = ["loop", "while true", "while !false"].iter().find_map(|w| {
+        at_top(body, w).into_iter().find_map(|at| {
+            let (inner, _) = inside(&body[at + w.len()..])?;
+            let leaves = ["break", "return"]
+                .iter()
+                .any(|w| find_word(&inner, w).is_some())
+                || inner.contains('?');
+            (!leaves && !may_leave(&body[..at])).then(|| inner.trim().is_empty())
+        })
+    });
+    if found.is_some() {
+        return found;
+    }
+    // `{ loop {} }`, and an `if` whose branches both loop.
+    let body = body.trim();
+    if let Some((inner, _)) = inside(body) {
+        return never_ends(&inner, depth + 1);
+    }
+    let test = body.strip_prefix("if ").filter(|_| !may_leave(body))?;
+    let (yes, rest) = inside(&test[test.find('{')?..])?;
+    let no = rest.trim_start().strip_prefix("else")?.trim_start();
+    let other = if no.starts_with("if ") {
+        never_ends(no, depth + 1)
+    } else {
+        never_ends(&inside(no)?.0, depth + 1)
+    };
+    Some(never_ends(&yes, depth + 1)? && other?)
 }
 
 /// Code that gives no answer, whatever it gets. A contract is about the answers.
@@ -972,23 +1022,7 @@ fn never_answers(
             continue;
         }
         let returns = decl.return_type.as_deref().is_some_and(|t| t != "()");
-        let endless = ["loop", "while true"].iter().find_map(|w| {
-            at_top(&body, w).into_iter().find_map(|at| {
-                let after = &body[at + w.len()..];
-                let open = after.trim_start();
-                if !open.starts_with('{') || may_leave(&body[..at]) {
-                    return None;
-                }
-                let inner: Vec<char> = open.chars().collect();
-                let end = close(&inner, 0)?;
-                let inner: String = inner[1..end].iter().collect();
-                let leaves = ["break", "return"]
-                    .iter()
-                    .any(|w| find_word(&inner, w).is_some())
-                    || inner.contains('?');
-                (!leaves).then(|| inner.trim().is_empty())
-            })
-        });
+        let endless = never_ends(&body, 0);
         if let Some(is_bare) = endless {
             // A server's loop does its work until someone stops it.
             if returns || is_bare {
@@ -1248,8 +1282,12 @@ fn other_words(
         .map(|s| first_name(&s.head))
         .collect();
     for decl in decls {
-        let code: String = close(chars, decl.header_end)
-            .filter(|_| chars.get(decl.header_end) == Some(&'{'))
+        if decl.clauses.is_empty() {
+            continue;
+        }
+        let code: String = Some(decl.header_end)
+            .filter(|at| chars.get(*at) == Some(&'{'))
+            .and_then(|at| close(chars, at))
             .map_or(String::new(), |end| {
                 chars[decl.header_end..end].iter().collect()
             });

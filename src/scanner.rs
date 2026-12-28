@@ -34,6 +34,7 @@ use crate::refused;
 use crate::review::TRUST_RULES;
 use crate::rules::rule_by_id;
 use crate::scoring::compute_score;
+use crate::settings;
 use crate::signoff::{self, Reviewed};
 use crate::speaks;
 use crate::specs::{crate_of, Specs};
@@ -149,6 +150,11 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             is_scanned(Path::new(rel)) && !opts.is_ignored(rel)
         })
     });
+    // All at once, as one call of git for each file takes minutes in a large project.
+    let before = merge_base.as_ref().map_or_else(BTreeMap::new, |base| {
+        let paths: Vec<&str> = wanted.iter().map(|w| w.1.as_str()).collect();
+        git::files_at(&base_dir, base, &paths)
+    });
     let each = in_parallel(&wanted, |(path, rel, kind)| -> io::Result<_> {
         let kind = *kind;
         let read;
@@ -178,9 +184,7 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             metrics = metrics.sizes();
         }
 
-        let old = merge_base
-            .as_ref()
-            .and_then(|base| git::file_at(&base_dir, base, rel));
+        let old = before.get(rel).cloned();
         let mut renamed = None;
         let (old, is_new_file) = match old {
             Some(old) => (old, false),
@@ -216,7 +220,35 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             ));
             let mut known = Baseline::from_findings(&before);
             // It is new that nobody knows what this change does to such a file.
-            findings.retain(|f| f.rule_id == UNREAD || !known.take(&fingerprint(f)));
+            let (was, is) = (functions_of(&old), functions_of(content));
+            let gone: HashSet<&str> = {
+                let now: HashSet<&str> = is.iter().map(|f| f.2.as_str()).collect();
+                was.iter()
+                    .map(|f| f.2.as_str())
+                    .filter(|n| !now.contains(n))
+                    .collect()
+            };
+            let mut holes: Vec<(String, String)> = before
+                .iter()
+                .filter(|f| f.rule_id == "RG006")
+                .map(|f| (fingerprint(f), name_at(&was, f.line)))
+                .collect();
+            findings.retain(|f| {
+                // One that was finished gives no other function the right to a hole.
+                if f.rule_id == "RG006" && kind == SourceKind::Rt {
+                    let (print, name) = (fingerprint(f), name_at(&is, f.line));
+                    let at = holes
+                        .iter()
+                        .position(|h| h.0 == print && h.1 == name)
+                        .or_else(|| {
+                            holes
+                                .iter()
+                                .position(|h| h.0 == print && gone.contains(h.1.as_str()))
+                        });
+                    return at.map(|at| holes.swap_remove(at)).is_none();
+                }
+                f.rule_id == UNREAD || !known.take(&fingerprint(f))
+            });
             // A finding about a whole function is the same one when its contract is laid out anew.
             let mut same: Vec<_> = before
                 .iter()
@@ -330,6 +362,25 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             .filter_map(|(rel, s)| s.build.as_ref().map(|(old, new)| (*rel, &**old, &**new)))
             .collect();
         left_out::check_gone(&builds, &read, &mut findings);
+        let lost = gone
+            .iter()
+            .filter(|(rel, _)| SourceKind::of(Path::new(rel)) == Some(SourceKind::Bazel))
+            .filter(|(rel, _)| !rel.ends_with(".bazelrc"));
+        let mut edits = builds;
+        edits.extend(lost.map(|(rel, old)| (rel.as_str(), old.as_str(), "")));
+        if edits
+            .iter()
+            .any(|(rel, old, _)| !bazel::roots(rel, old).is_empty())
+        {
+            let mut now = Vec::new();
+            for path in &found.files {
+                if SourceKind::of(path) == Some(SourceKind::Bazel) {
+                    now.push((display_relative(&base_dir, path), read_text_lossy(path)?));
+                }
+            }
+            let now: Vec<(&str, &str)> = now.iter().map(|(f, t)| (&**f, &**t)).collect();
+            left_out::check_crates(&edits, &now, &context.files, &mut findings);
+        }
         tested::check(&edits_of(&context, &gone, is_wanted), &mut findings);
         // One target that no build sees any more needs one finding.
         let hidden: Vec<(String, usize, String)> = findings
@@ -377,6 +428,18 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
     }
     if let Some(reviewed) = &opts.reviewed {
         findings.extend(signoff::check(target, opts, reviewed)?);
+    } else if let (Some(base), true) = (&merge_base, target.is_dir()) {
+        if git::file_at(&base_dir, base, signoff::FILE).is_some_and(|t| !t.trim().is_empty()) {
+            push_finding(
+                &mut findings,
+                "RG041",
+                signoff::FILE,
+                1,
+                1,
+                "",
+                "This change takes out the list of approved contracts, so nothing says any more when one of them changes.".to_string(),
+            );
+        }
     }
     if let Some(refused) = &opts.refused {
         findings.extend(refused::check(target, opts, refused)?);
@@ -725,12 +788,27 @@ fn check_moved(
         .iter()
         .flat_map(|(rel, s)| s.came.iter().map(move |c| (*rel, c)))
         .collect();
+    let mut bodies: HashMap<&str, usize> = HashMap::new();
+    for old in &gone {
+        *bodies.entry(old.body()).or_default() += 1;
+    }
     let mut by_name: HashMap<&str, Vec<_>> = HashMap::new();
+    let mut by_body: HashMap<&str, Vec<_>> = HashMap::new();
     for (rel, new) in came {
         by_name.entry(new.name()).or_default().push((rel, new));
+        by_body.entry(new.body()).or_default().push((rel, new));
     }
+    let shown =
+        |rel: &str| -> Vec<&str> { files.get(rel).map_or("", String::as_str).lines().collect() };
     for old in gone.iter().filter(|o| o.has_contract()) {
         let Some(new) = by_name.get(old.name()) else {
+            // The same code under a new name still has the contract that it had.
+            let same = by_body.get(old.body()).map_or(&[][..], Vec::as_slice);
+            let mut fits = same.iter().filter(|(_, n)| old.is_renamed(n));
+            let is_only = bodies.get(old.body()) == Some(&1);
+            if let (Some((rel, new)), None, true) = (fits.next(), fits.next(), is_only) {
+                changes::check(rel, (old, new), &shown(rel), opened, findings);
+            }
             continue;
         };
         let mut fits = new.iter().filter(|(_, n)| old.looks_like(n));
@@ -740,8 +818,7 @@ fn check_moved(
         if gone.iter().filter(|o| o.looks_like(old)).count() != 1 {
             continue;
         }
-        let lines: Vec<&str> = files.get(*rel).map_or("", String::as_str).lines().collect();
-        changes::check(rel, (old, new), &lines, opened, findings);
+        changes::check(rel, (old, new), &shown(rel), opened, findings);
     }
 }
 
@@ -878,6 +955,32 @@ impl SourceKind {
             _ => None,
         }
     }
+}
+
+/// Each function of a file: its first line, its last one, and its name.
+fn functions_of(raw: &str) -> Vec<(usize, usize, String)> {
+    let chars: Vec<char> = clean_rt(raw).chars().collect();
+    let lines = LineIndex::new(&chars);
+    parse_fns(&chars)
+        .into_iter()
+        .map(|f| {
+            let end = if chars.get(f.header_end) == Some(&'{') {
+                crate::fields::close(&chars, f.header_end).unwrap_or(f.header_end)
+            } else {
+                f.header_end
+            };
+            let end = end.min(chars.len().saturating_sub(1));
+            (lines.locate(f.offset).0, lines.locate(end).0, f.name)
+        })
+        .collect()
+}
+
+/// The name of the innermost function that a line is in.
+fn name_at(all: &[(usize, usize, String)], line: usize) -> String {
+    all.iter()
+        .filter(|f| f.0 <= line && line <= f.1)
+        .min_by_key(|f| f.1 - f.0)
+        .map_or_else(String::new, |f| f.2.clone())
 }
 
 /// Whether a scan reads this file.
@@ -1134,7 +1237,7 @@ impl Found {
 }
 
 /// Folders that hold tools' output. `target` counts only if Cargo made it.
-fn is_output_dir(path: &Path, name: &str) -> bool {
+pub fn is_output_dir(path: &Path, name: &str) -> bool {
     SKIP_DIRS.contains(&name) || (name == "target" && path.join("CACHEDIR.TAG").is_file())
 }
 
@@ -1254,7 +1357,7 @@ fn check_hidden_text(kind: SourceKind, file: &str, raw: &str, findings: &mut Vec
     }
 }
 
-fn display_relative(base: &Path, full: &Path) -> String {
+pub fn display_relative(base: &Path, full: &Path) -> String {
     let rel = full.strip_prefix(base).unwrap_or(full);
     let s = rel.to_string_lossy().replace('\\', "/");
     if s.is_empty() {
@@ -2214,13 +2317,57 @@ fn is_overflow_guard(line: &str) -> bool {
         && !line.contains("!0")
 }
 
+/// Whether a `cfg` holds for every build, for none, or it depends. It has no spaces left.
+fn cfg_truth(of: &str, depth: u32) -> Option<bool> {
+    let args = |name: &str| of.strip_prefix(name)?.strip_prefix('(')?.strip_suffix(')');
+    let each = |list: &str| -> Vec<Option<bool>> {
+        split_top_level_commas(list)
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .map(|part| cfg_truth(part, depth + 1))
+            .collect()
+    };
+    if depth > 8 {
+        return None;
+    }
+    if let Some(list) = args("all") {
+        let all = each(list);
+        // Nothing is both a thing and not that thing. The text after a `=` was blanked.
+        let parts = split_top_level_commas(list);
+        let is_named = |p: &&&str| !p.is_empty() && !p.contains('=');
+        let clashes = parts
+            .iter()
+            .filter(is_named)
+            .any(|p| parts.contains(&format!("not({p})").as_str()));
+        return if clashes || all.contains(&Some(false)) {
+            Some(false)
+        } else {
+            all.iter().all(|t| *t == Some(true)).then_some(true)
+        };
+    }
+    if let Some(list) = args("any") {
+        let all = each(list);
+        return if all.contains(&Some(true)) {
+            Some(true)
+        } else {
+            all.iter().all(|t| *t == Some(false)).then_some(false)
+        };
+    }
+    if let Some(inner) = args("not") {
+        return cfg_truth(inner, depth + 1).map(|t| !t);
+    }
+    match of {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
 /// What an attribute does so that nothing checks its item, if it does.
 fn unchecked_by(file: &str, clean: &str, raw: &str) -> Option<&'static str> {
     let line: String = clean.split_whitespace().collect();
-    if ["any()", "false", "not(all())"]
-        .iter()
-        .any(|never| line.starts_with(&format!("#[cfg({never})]")))
-    {
+    let of = line.strip_prefix("#[cfg(").and_then(|l| l.split_once(")]"));
+    if of.is_some_and(|(of, _)| cfg_truth(of, 0) == Some(false)) {
         return Some("This `cfg` is never true, so nothing checks or proves the item under it.");
     }
     if !line.starts_with("#[path=") {
@@ -3461,11 +3608,15 @@ fn joined(text: &str, is_options: bool) -> Vec<(usize, String)> {
         let line = if next { &line[..line.len() - 1] } else { line };
         match out.last_mut().filter(|_| goes_on) {
             Some((_, whole)) => {
+                // Only the new part, or a file of such lines would take quadratic time.
+                for word in line.split_whitespace() {
+                    whole.push(' ');
+                    whole.push_str(word);
+                }
+            }
+            None if next => {
                 let words: Vec<&str> = line.split_whitespace().collect();
-                whole.push(' ');
-                whole.push_str(&words.join(" "));
-                let words: Vec<&str> = whole.split_whitespace().collect();
-                *whole = words.join(" ");
+                out.push((i, words.join(" ")));
             }
             None => out.push((i, line.to_string())),
         }
@@ -3657,15 +3808,11 @@ fn analyze_bazel(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &m
     }
     // In a `.bazelrc`, where it holds for every build.
     for (i, line) in clean_bazel(raw, false).lines().enumerate() {
-        let is_off = [
-            "--norun_validations",
-            "--run_validations=false",
-            "--run_validations=0",
-            "--run_validations=no",
-        ]
-        .iter()
-        .any(|flag| line.split_whitespace().any(|w| w == *flag));
-        if is_off {
+        let is_off = |w: &str| {
+            let w = w.trim_matches(['"', '\'']);
+            w.contains("run_validations") && settings::proofs_off(w, "")
+        };
+        if line.split_whitespace().any(is_off) {
             push(
                 "RG035",
                 i + 1,

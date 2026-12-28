@@ -39,6 +39,7 @@
       <div class="rule-body">
         <p>Only for a project that has a <code>rattle-guard.reviewed</code>, which <code>rattle-guard review --approve</code> writes. Flags a public contract that isn't in it, or that says something else than when it was approved. A change to a definition or a constant that the contract cites counts too, however deep it is.</p>
         <p><strong>Good:</strong> Read the contract with <code>rattle-guard review</code>, and approve it with <code>rattle-guard review --approve --function NAME</code>.</p>
+        <p>With <code>--diff</code>, a change that takes out the whole list is a finding too.</p>
         <p>It never changes the score. <a href="../../guide/#approve-the-contracts-that-you-have-read">The guide</a> says how to keep an agent from approving its own work.</p>
       </div>
       <aside class="rule-try">

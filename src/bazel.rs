@@ -256,7 +256,16 @@ fn target(
                 let has = |what: &str| value.split(['"', '\'']).any(|word| word == what);
                 let why = if key == "tags" && has("manual") {
                     Some("it has the tag `manual`")
-                } else if key != "tags" && has("@platforms//:incompatible") {
+                } else if key != "tags"
+                    && !value.contains("select")
+                    && crate::chain::fits_nothing(
+                        &value
+                            .split(['"', '\''])
+                            .skip(1)
+                            .step_by(2)
+                            .collect::<Vec<_>>(),
+                    )
+                {
                     Some("it says that it fits no platform")
                 } else {
                     None
@@ -325,6 +334,61 @@ pub fn checking_targets(raw: &str) -> Vec<(String, String, usize, String)> {
             let rule = t.same[0].rsplit('.').next().unwrap_or_default().to_string();
             let is_ours = matches!(rule.as_str(), "rattle_test" | "theorem_test");
             is_ours.then(|| (rule, t.name.clone(), t.lines.0, about(&t)))
+        })
+        .collect()
+}
+
+/// Whether a target of a build file may be this crate in a way that can't be read here, as
+/// with a macro of the project, or has a finding of its own that says it isn't proved.
+pub fn may_build(raw: &str, name: &str, root: &str) -> bool {
+    let root = root.rsplit('/').next().unwrap_or(root);
+    targets(raw).into_iter().any(|t| {
+        let rule = t.same[0].rsplit('.').next().unwrap_or_default();
+        let has_root = t.same.iter().any(|s| has_file(s, root));
+        if matches!(rule, "rattle_library" | "rattle_binary") {
+            // `root = NAME` or `root = name + ".rt"`
+            let is_unread = t.same.iter().any(|s| {
+                s.split_once('=').is_some_and(|(key, value)| {
+                    let quotes = value.matches(['"', '\'']).count();
+                    matches!(key, "root" | "crate_root")
+                        && (quotes != 2 || value.contains(['+', '%']))
+                })
+            });
+            return t.name == name && (is_unread || t.is_unproved || t.hidden.is_some());
+        }
+        let is_known = matches!(
+            rule,
+            "filegroup" | "exports_files" | "genrule" | "alias" | "test_suite" | "sh_test"
+        ) || rule.starts_with("rattle_");
+        !is_known && (t.name == name || has_root)
+    })
+}
+
+fn has_file(text: &str, file: &str) -> bool {
+    text.split(['"', '\'', '/', ':']).any(|part| part == file)
+}
+
+/// The file that each proved crate of a build file starts at, with the crate's name.
+pub fn roots(file: &str, raw: &str) -> Vec<(String, String)> {
+    let folder = file.rfind('/').map_or("", |i| &file[..=i]);
+    targets(raw)
+        .into_iter()
+        .filter(|t| !t.is_test && !t.is_unproved && t.hidden.is_none())
+        .filter(|t| {
+            let rule = t.same[0].rsplit('.').next().unwrap_or_default();
+            matches!(rule, "rattle_library" | "rattle_binary")
+        })
+        .filter_map(|t| {
+            let root = ["root=", "crate_root="]
+                .iter()
+                .find_map(|key| t.same.iter().find_map(|s| s.strip_prefix(key)))?;
+            let bare = root.trim_matches(['"', '\'']).trim_start_matches("./");
+            let is_plain = bare.len() + 2 == root.len() && !bare.contains(['"', '\'', '+']);
+            let path = match bare.strip_prefix("//") {
+                Some(label) => label.replacen(':', "/", 1),
+                None => format!("{folder}{}", bare.trim_start_matches(':')),
+            };
+            is_plain.then_some((path, t.name))
         })
         .collect()
 }

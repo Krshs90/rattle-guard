@@ -166,6 +166,8 @@ pub struct Verified {
     bazel: String,
     options: Vec<String>,
     files: BTreeMap<String, String>,
+    /// What else the build may have used.
+    others: BTreeMap<String, String>,
     /// A file that changed while the build ran.
     moved: Vec<String>,
     crates: Vec<Crate>,
@@ -654,6 +656,38 @@ fn hashes(root: &Path, opts: &ScanOptions) -> io::Result<BTreeMap<String, String
         .collect()
 }
 
+/// The hash of what else a build may use and no scan reads: patches, C, headers and `.rs`.
+fn other_inputs(root: &Path, opts: &ScanOptions) -> io::Result<BTreeMap<String, String>> {
+    const ENDS: [&str; 14] = [
+        "c", "h", "cc", "cpp", "cxx", "hpp", "s", "S", "ld", "patch", "diff", "rs", "bzl", "sh",
+    ];
+    const MOST: usize = 20_000;
+    let mut out = BTreeMap::new();
+    let mut folders = vec![(root.to_path_buf(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            let (kind, path) = (entry.file_type()?, entry.path());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if kind.is_dir() && depth < 40 && !crate::scanner::is_output_dir(&path, &name) {
+                folders.push((path, depth + 1));
+            } else if kind.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| ENDS.contains(&e))
+                && out.len() < MOST
+            {
+                let rel = crate::scanner::display_relative(root, &path);
+                if !opts.is_ignored(&rel) && !crate::scanner::is_scanned(&path) {
+                    out.insert(rel, hash::sha256_file(&path)?);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verified, String> {
     let shown = |e: io::Error| visible(&e.to_string());
     let root = find_workspace(path, opts)?;
@@ -682,6 +716,7 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
     }
 
     let files = hashes(&root, opts).map_err(shown)?;
+    let others = other_inputs(&root, opts).map_err(shown)?;
     let temp = Temp::new("verify").map_err(shown)?;
     let events_file = temp.0.join("events.json");
     let mut flags: Vec<OsString> = settings.options.iter().map(OsString::from).collect();
@@ -842,6 +877,7 @@ pub fn run(path: &Path, opts: &ScanOptions, settings: &Settings) -> Result<Verif
         bazel: version,
         options: settings.options.clone(),
         files,
+        others,
         moved,
         crates,
         functions,
@@ -1213,6 +1249,15 @@ impl Verified {
                         .collect(),
                 ),
             ),
+            (
+                "other_inputs",
+                Json::Object(
+                    self.others
+                        .iter()
+                        .map(|(file, hash)| (file.clone(), text(hash)))
+                        .collect(),
+                ),
+            ),
         ])
     }
 
@@ -1304,14 +1349,23 @@ pub fn check(receipt: &str, path: &Path, opts: &ScanOptions) -> Result<Checked, 
         return Err("this isn't a receipt that this version can read".to_string());
     }
     let root = find_workspace(path, opts)?;
-    let now = hashes(&root, opts).map_err(|e| visible(&e.to_string()))?;
+    let mut now = hashes(&root, opts).map_err(|e| visible(&e.to_string()))?;
     let Some(Json::Object(then)) = json.get("files") else {
         return Err("the receipt has no files".to_string());
     };
-    let then: BTreeMap<&str, &str> = then
+    let mut then: BTreeMap<&str, &str> = then
         .iter()
         .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?)))
         .collect();
+    // A receipt from before 0.15.0 doesn't have them.
+    if let Some(Json::Object(others)) = json.get("other_inputs") {
+        then.extend(
+            others
+                .iter()
+                .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))),
+        );
+        now.extend(other_inputs(&root, opts).map_err(|e| visible(&e.to_string()))?);
+    }
     let mut changed: Vec<String> = then
         .iter()
         .filter(|(file, hash)| now.get(**file).map(String::as_str) != Some(**hash))

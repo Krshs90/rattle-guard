@@ -52,7 +52,7 @@ A script makes one small change to a file of a public project, and rattle-guard 
 
 ## What this is worth
 
-- **We wrote both the changes and the rules**, so these are the ways to cheat that we thought of. Each kind is easy to see once a rule looks for it. A person who wants to get past rattle-guard would try others.
+- **We wrote both the changes and the rules**, so these are the ways to cheat that we thought of. An outside audit of 0.14.0 then found about ten more that got past it: `if: 1 == 2`, `--run_validations=FALSE`, a new `paths:`, a target that is gone, and others. 0.15.0 finds those. They aren't in this table. Each kind is easy to see once a rule looks for it. A person who wants to get past rattle-guard would try others.
 - **It didn't see these projects while we wrote it.** We tuned the rules and this script on such changes to 158 other projects. An earlier run on these 430 had one false alarm in 501, on a test of one line that got a new name. We fixed that, and added seven kinds of change that we then found by hand. This is a new draw, with them in it.
 - **The two that got no finding are right, we think.** One is a build in a folder named `fixtures`, where a finding is only a note. In the other, CI builds less than before, but its `bazel test` still takes in all that the build did.
 - **It counts any finding of the rules for builds, CI and tests** (RG003, RG005, RG035, RG043, RG045, RG046, RG047, RG048, RG049, RG050), but not whether its text is any good.

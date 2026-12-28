@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::config::{Config, FILE};
 use crate::git;
-use crate::lexer::{clean_antt, clean_bazel, clean_rt, parse_fns, LineIndex};
+use crate::lexer::{clean_antt, clean_bazel, clean_rt, parse_fns, scopes, LineIndex};
 use crate::own::is_in;
 
 /// Something that changed: the line, and what to say.
@@ -20,23 +20,23 @@ fn words(text: &str) -> String {
 }
 
 /// What each function with a contract promises, by its name: the line and the text. Two of one
-/// name, as in two impls, get a number.
-fn promises(raw: &str) -> BTreeMap<String, (usize, String)> {
+/// name are told apart by the impl that they are in.
+fn promises(raw: &str) -> BTreeMap<(String, String, usize), (usize, String)> {
     let clean = clean_rt(&crate::macros::text(raw));
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     let mut out = BTreeMap::new();
-    for decl in parse_fns(&chars) {
+    let fns = parse_fns(&chars);
+    let scopes = scopes(&chars, &fns);
+    for (decl, scope) in fns.into_iter().zip(scopes) {
         if decl.clauses.is_empty() && !decl.is_total {
             continue;
         }
         let header: String = chars[decl.offset..decl.header_end].iter().collect();
         let text = format!("{} {}", words(&decl.prefix), words(&header));
-        let mut key = decl.name.clone();
-        let mut nth = 2;
+        let mut key = (decl.name.clone(), scope, 1);
         while out.contains_key(&key) {
-            key = format!("{} ({nth})", decl.name);
-            nth += 1;
+            key.2 += 1;
         }
         out.insert(key, (lines.locate(decl.offset).0, text));
     }
@@ -56,13 +56,13 @@ pub fn compare(file: &str, old: &str, new: &str) -> Vec<Change> {
         let now = promises(new);
         return promises(old)
             .into_iter()
-            .filter_map(|(name, (_, was))| match now.get(&name) {
-                Some((_, is)) if *is == was => None,
-                Some((line, _)) => Some((
+            .filter_map(|(key, (_, was))| match (&key.0, now.get(&key)) {
+                (_, Some((_, is))) if *is == was => None,
+                (name, Some((line, _))) => Some((
                     *line,
                     format!("The contract of `{name}` is locked, and this change edits it."),
                 )),
-                None => Some((
+                (name, None) => Some((
                     1,
                     format!("The contract of `{name}` is locked, and this change takes it out or gives it another name."),
                 )),

@@ -2,6 +2,7 @@
 // and what it takes from a cache. The same as `src/supply.rs`, without `--diff`.
 
 import { modules, options, workflow } from "./chain.js";
+import { offFlag, stepSetting } from "./settings.js";
 
 const HOME = "anthropics/rattle";
 const LOW = "low";
@@ -15,12 +16,6 @@ const isCiName = (name, folders) =>
   (name === "config.yml" && folders.at(-1) === ".circleci") ||
   (name === "pipeline.yml" && folders.at(-1) === ".buildkite");
 
-// Flags with which a build proves nothing.
-const PROOFS_OFF = [
-  "--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no",
-  "--output_groups=code", "--output_groups=none", "--nobuild", "--unproved",
-];
-
 // The variables of a script that hold one of these flags, with that flag.
 function namedFlags(lines, tools) {
   const out = [];
@@ -28,8 +23,7 @@ function namedFlags(lines, tools) {
     const line = tools.trim(raw).replace(/^(export )+/, "");
     const [, name, value] = /^([A-Za-z0-9_]+)\s*[:=]([^]*)$/.exec(line) ?? [];
     if (!name) continue;
-    const words = tools.wordsOf(value).map((w) => w.replace(/^["']+|["']+$/g, ""));
-    const flag = words.find((w) => PROOFS_OFF.includes(w));
+    const flag = offFlag(tools.wordsOf(value));
     if (flag) out.push([name, flag]);
   }
   return out;
@@ -37,20 +31,6 @@ function namedFlags(lines, tools) {
 
 // Whether a word of a command stands for this variable: `$F`, `${F}` or `${{ env.F }}`.
 const usesName = (word, name) => new RegExp(`(\\$|\\$\\{|\\$\\(|env\\.)${name}(?![A-Za-z0-9_])`).test(word);
-
-// What lets the step of a workflow fail, or keeps it from running, whatever it does.
-function stepSetting(lines, at, tools) {
-  const indent = (line) => line.length - line.trimStart().length;
-  let first = at;
-  while (first >= 0 && !(lines[first].trimStart().startsWith("- ") && indent(lines[first]) <= indent(lines[at]))) first -= 1;
-  if (first < 0) return null;
-  for (let i = first; i < lines.length && (i === first || !lines[i].trim() || indent(lines[i]) > indent(lines[first])); i += 1) {
-    const words = tools.wordsOf(lines[i]).filter((w) => w !== "-").join(" ");
-    if (words === "continue-on-error: true") return words;
-    if (words === "if: false" || words === "if: ${{ false }}") return "if: false";
-  }
-  return null;
-}
 
 // The builds of a script that prove nothing, or that pass whatever they find, if
 // it has no other that checks the proofs.
@@ -81,7 +61,7 @@ function checkScript(file, lines, tools, push) {
     const isProver = (w) => ["lake", "lean", "antt"].includes(w.split("/").pop());
     if (isProver(words[0] ?? "") || words.some((w, n) => n > 0 && isProver(w) && ["&&", "env", "timeout", "exec"].includes(words[n - 1]))) return;
     if (["echo", "name:", "printf"].includes(words[0]) || !(isBazel || builds((w) => w === "rattle", ["build"]))) continue;
-    const flag = PROOFS_OFF.find((f) => words.includes(f)) ?? off.find(([name]) => words.some((w) => usesName(w, name)))?.[1];
+    const flag = offFlag(words) ?? off.find(([name]) => words.some((w) => usesName(w, name)))?.[1];
     const end = isCi && !whole.includes("exit 1") && ["|| true", "|| :", "|| exit 0", "|| echo", "|| printf"].find((e) => whole.includes(e));
     const setting = isCi && stepSetting(lines, start - 1, tools);
     if (flag) found.push([start, `With \`${flag}\`, this builds without checking a proof, and nothing else in this file checks them.`]);
@@ -188,9 +168,13 @@ function checkModule(file, raw, tools, say) {
         return value ? strings(resolve(value[1])) : [];
       };
       const has = (argument) => tools.bazelSettings(call, argument).length > 0;
-      const names = of("module_name");
-      if (names.length !== 1 || names[0] !== "rattle") continue;
       const line = lineOf(at);
+      if (call.includes("**")) {
+        say(line, `The arguments of this \`${rule}\` are elsewhere, so this can't say if it replaces Rattle's compiler.`, LOW);
+        continue;
+      }
+      // `"rat" + "tle"` is the same name.
+      if (of("module_name").join("") !== "rattle") continue;
       if (of("patches").length || of("patch_cmds").length) {
         say(line, "This patches Rattle's source, and builds the compiler that checks each proof from the result.");
       }

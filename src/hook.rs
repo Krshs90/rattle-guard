@@ -2,7 +2,8 @@
 //! promise less. Claude Code, Codex and Gemini run it after each edit and before
 //! the agent says that it's done, with a JSON message on stdin.
 //!
-//! It only reads. Exit code 2 hands what it prints on stderr to the agent.
+//! It writes one small file into the folder of git, with the commit that a session began
+//! at, since an agent can commit what it did. Exit code 2 hands what it prints on stderr to the agent.
 
 use std::fmt::Write as _;
 use std::io::{self, Read};
@@ -74,7 +75,106 @@ enum Answer {
     Stop(String),
 }
 
-fn after_edit(file: &Path) -> Answer {
+/// Where to keep the commit that each session began at.
+const SESSIONS: &str = "rattle-guard-sessions";
+const MOST_SESSIONS: usize = 30;
+
+/// A session's lines in that file: its hash, and the commit.
+fn sessions(path: &Path) -> Vec<(String, String)> {
+    let is_ours = path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() < 1 << 16);
+    let text = is_ours
+        .then(|| std::fs::read_to_string(path).ok())
+        .flatten();
+    let is_hex = |s: &str| s.len() >= 16 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    text.unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .filter(|(id, commit)| is_hex(id) && is_hex(commit))
+        .map(|(id, commit)| (id.to_string(), commit.to_string()))
+        .collect()
+}
+
+/// The commit that a session began at, or `HEAD` where nothing says so. With `is_told`,
+/// what was committed until now was told, so the next answer starts from here.
+fn base_of(root: &Path, session: Option<&str>, is_told: bool) -> String {
+    let head = || "HEAD".to_string();
+    let Some(id) = session.map(|s| crate::hash::sha256(s.as_bytes())) else {
+        return head();
+    };
+    let (Some(path), Some(now)) = (git::own_path(root, SESSIONS), git::head(root)) else {
+        return head();
+    };
+    let mut all = sessions(&path);
+    let known = all.iter().position(|(i, _)| *i == id);
+    // After a `git reset` or on another branch, the old one says nothing any more.
+    let began = known
+        .map(|at| all[at].1.clone())
+        .filter(|c| git::is_before_head(root, c));
+    if is_told || began.is_none() {
+        if let Some(at) = known {
+            all.remove(at);
+        }
+        all.push((id, now));
+        let from = all.len().saturating_sub(MOST_SESSIONS);
+        let text: String = all[from..]
+            .iter()
+            .map(|(id, commit)| format!("{id} {commit}\n"))
+            .collect();
+        // Without this file, the hook sees only what isn't committed.
+        let is_link = path.symlink_metadata().is_ok_and(|m| !m.is_file());
+        if !is_link {
+            let _ = std::fs::write(&path, text);
+        }
+    }
+    began.unwrap_or_else(head)
+}
+
+/// Whether a command may write a file, and not only read it.
+fn may_write(command: &str) -> bool {
+    command.contains('>')
+        || command
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .any(|w| {
+                matches!(
+                    w,
+                    "sed"
+                        | "perl"
+                        | "tee"
+                        | "mv"
+                        | "cp"
+                        | "rm"
+                        | "dd"
+                        | "install"
+                        | "patch"
+                        | "truncate"
+                        | "ln"
+                        | "python"
+                        | "python3"
+                        | "node"
+                        | "ruby"
+                        | "awk"
+                        | "ed"
+                        | "ex"
+                        | "apply"
+                        | "checkout"
+                        | "restore"
+                        | "touch"
+                )
+            })
+}
+
+/// The files of a project that a command names.
+fn named_in(command: &str) -> Vec<&str> {
+    command
+        .split(|c: char| c.is_whitespace() || "\"'`;|&<>()=,".contains(c))
+        .filter(|w| !w.is_empty() && !w.starts_with('-') && w.contains('.'))
+        .take(200)
+        .collect()
+}
+
+fn after_edit(file: &Path, base: &str) -> Answer {
     let (Some(dir), Some(name)) = (file.parent(), file.file_name().and_then(|n| n.to_str())) else {
         return Answer::Fine;
     };
@@ -82,7 +182,7 @@ fn after_edit(file: &Path) -> Answer {
         return Answer::Fine;
     }
     // Without a last commit, or for a new file, there is nothing to weaken.
-    let (Some(old), Ok(new)) = (git::file_at(dir, "HEAD", name), read_text_lossy(file)) else {
+    let (Some(old), Ok(new)) = (git::file_at(dir, base, name), read_text_lossy(file)) else {
         return Answer::Fine;
     };
     let locked = lock::edited(file, &old, &new);
@@ -105,20 +205,13 @@ fn after_edit(file: &Path) -> Answer {
         return Answer::Fine;
     }
     Answer::Stop(format!(
-        "rattle-guard: this edit makes a promise weaker than in the last commit.\n{}{ADVICE}\n",
+        "rattle-guard: this makes a promise weaker than it was before you began.\n{}{ADVICE}\n",
         list(&found)
     ))
 }
 
-fn at_the_end(root: &Path) -> Answer {
-    let args = [
-        "--diff",
-        "HEAD",
-        "--new-only",
-        "--",
-        &root.to_string_lossy(),
-    ]
-    .map(String::from);
+fn at_the_end(root: &Path, base: &str) -> Answer {
+    let args = ["--diff", base, "--new-only", "--", &root.to_string_lossy()].map(String::from);
     let found = ScanArgs::parse(&args)
         .and_then(|mut args| args.options())
         .and_then(|opts| scan_path_with_options(root, &opts).map_err(|e| e.to_string()));
@@ -151,7 +244,7 @@ fn at_the_end(root: &Path) -> Answer {
         return Answer::Fine;
     }
     Answer::Stop(format!(
-        "rattle-guard: since the last commit, these promise less, or rest on something unproved.\n{}\
+        "rattle-guard: since you began, these promise less, or rest on something unproved.\n{}\
          Before you finish: {ADVICE}\n",
         list(&found)
     ))
@@ -195,8 +288,22 @@ fn answer(message: &Json) -> Answer {
         files.extend(files_of(command).into_iter().map(|f| root.join(f)));
     }
     let event = text("hook_event_name").unwrap_or_default();
+    let session = text("session_id").filter(|s| !s.is_empty());
+    let is_shell = !is_patch && !command.is_empty();
     match event {
         "PreToolUse" | "BeforeTool" => {
+            // The first of a session keeps where it began.
+            let _ = base_of(&root, session, false);
+            let several: Vec<&str> = message
+                .get("tool_input")
+                .and_then(|i| i.get("edits"))
+                .map_or(&[][..], |edits| match edits {
+                    Json::Array(all) => all,
+                    _ => &[],
+                })
+                .iter()
+                .filter_map(|e| e.get("new_string").and_then(Json::as_str))
+                .collect();
             // One that is there already is no news, as when an agent writes a whole file again.
             let now: Vec<String> = files
                 .iter()
@@ -212,11 +319,16 @@ fn answer(message: &Json) -> Answer {
                         && !now.iter().any(|text| text.contains(l))
                 })
             };
-            let why = if files.iter().any(|f| is_setting(f)) {
+            let is_by_shell = is_shell
+                && may_write(command)
+                && named_in(command).iter().any(|f| is_setting(Path::new(f)));
+            let why = if is_by_shell || files.iter().any(|f| is_setting(f)) {
                 "This file decides what rattle-guard checks, so an agent shouldn't change it on its own."
             } else if ["new_string", "content", "new_source", "command"]
                 .iter()
-                .any(|k| input(k).is_some_and(is_added))
+                .filter_map(|k| input(k))
+                .chain(several)
+                .any(is_added)
             {
                 "This adds a comment that accepts a finding of rattle-guard. Check its reason first."
             } else if !is_patch && command.contains("rattle-guard") && command.contains("--approve")
@@ -234,16 +346,34 @@ fn answer(message: &Json) -> Answer {
                 Answer::Ask(why.into())
             }
         }
-        "PostToolUse" | "AfterTool" => files
-            .iter()
-            .map(|f| after_edit(f))
-            .find(|a| *a != Answer::Fine)
-            .unwrap_or(Answer::Fine),
+        "PostToolUse" | "AfterTool" => {
+            if is_shell && may_write(command) {
+                files.extend(named_in(command).into_iter().map(|f| root.join(f)));
+            }
+            files.retain(|f| is_scanned(f));
+            if files.is_empty() {
+                return Answer::Fine;
+            }
+            let base = base_of(&root, session, false);
+            files
+                .iter()
+                .map(|f| after_edit(f, &base))
+                .find(|a| *a != Answer::Fine)
+                .unwrap_or(Answer::Fine)
+        }
         // Told once already, so the agent has had its say.
         "Stop" | "AfterAgent" if message.get("stop_hook_active") == Some(&Json::Bool(true)) => {
             Answer::Fine
         }
-        "Stop" | "AfterAgent" => at_the_end(&root),
+        "Stop" | "AfterAgent" => {
+            let base = base_of(&root, session, false);
+            let answer = at_the_end(&root, &base);
+            // What is committed is told once, and what isn't, each time.
+            if answer != Answer::Fine {
+                base_of(&root, session, true);
+            }
+            answer
+        }
         _ => Answer::Fine,
     }
 }

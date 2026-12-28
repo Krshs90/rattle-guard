@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::lexer::{clean_rt, is_ident_char, parse_fns, LineIndex};
+use crate::lexer::{clean_rt, is_ident_char, parse_fns, scopes, LineIndex};
 use crate::output::text::visible;
 use crate::scanner::{
     constants, file_is_total, foreign_blocks, read_text_lossy, scan_path_with_options,
@@ -43,6 +43,8 @@ pub struct Contract {
     pub says: String,
     /// Whether it is about code in another language, which no proof covers.
     pub is_foreign: bool,
+    /// What it is in, such as `impl Account`, if its file has another of its name.
+    pub scope: Option<String>,
 }
 
 /// The contracts of a folder, the definitions that they may cite, and the
@@ -87,7 +89,10 @@ fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
         let raw_lines: Vec<&str> = raw.lines().collect();
         let all_total = file_is_total(&clean);
         let foreign = foreign_blocks(&chars, &raw);
-        for decl in parse_fns(&chars) {
+        let decls = parse_fns(&chars);
+        let scopes = scopes(&chars, &decls);
+        let from = out.contracts.len();
+        for (decl, scope) in decls.into_iter().zip(scopes) {
             let is_foreign = foreign
                 .iter()
                 .any(|(a, b)| *a < decl.offset && decl.offset < *b);
@@ -129,7 +134,18 @@ fn find(target: &Path, opts: &ScanOptions) -> io::Result<Found> {
                 name: decl.name,
                 clauses,
                 is_foreign,
+                scope: Some(scope),
             });
+        }
+        // Alone, a name says enough, and then a move into another module changes nothing.
+        let mut count: BTreeMap<String, usize> = BTreeMap::new();
+        for c in &out.contracts[from..] {
+            *count.entry(c.name.clone()).or_default() += 1;
+        }
+        for c in &mut out.contracts[from..] {
+            if count[&c.name] == 1 {
+                c.scope = None;
+            }
         }
     }
     Ok(out)

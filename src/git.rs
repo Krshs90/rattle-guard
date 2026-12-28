@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn git(dir: &Path) -> Command {
@@ -192,6 +192,17 @@ fn blobs(dir: &Path, ids: &[&str], mut use_blob: impl FnMut(&[u8])) -> Option<()
 /// The commit that is checked out.
 pub fn head(dir: &Path) -> Option<String> {
     line(git(dir).args(["rev-parse", "HEAD"]))
+}
+
+/// Where a file of ours goes in the folder of git, which no commit has.
+pub fn own_path(dir: &Path, name: &str) -> Option<PathBuf> {
+    let path = line(git(dir).args(["rev-parse", "--git-path", name]))?;
+    Some(dir.join(path))
+}
+
+/// Whether a commit is one that `HEAD` comes from.
+pub fn is_before_head(dir: &Path, commit: &str) -> bool {
+    output(git(dir).args(["merge-base", "--is-ancestor", commit, "HEAD"])).is_some()
 }
 
 pub fn merge_base(dir: &Path, base_ref: &str) -> String {
@@ -429,6 +440,8 @@ pub fn origin(dir: &Path) -> Option<String> {
 pub struct Edit {
     pub old: String,
     pub new: String,
+    /// For a merge, the same file on each other side.
+    pub sides: Vec<String>,
     /// Its path after the commit, from the folder that was asked about.
     pub path: String,
 }
@@ -461,7 +474,8 @@ pub fn commits(
             "log",
             // A setting of the project could name a program to check them with.
             "--no-show-signature",
-            "--no-merges",
+            // Of a merge, only what neither side had.
+            "-c",
             "--raw",
             "-r",
             "-z",
@@ -502,9 +516,13 @@ pub fn commits(
                 continue;
             };
             let row: Vec<&str> = row.split(' ').collect();
-            let [_, mode, old, new, status] = row.as_slice() else {
+            // Of a merge: `::MODE MODE MODE ONE OTHER NEW STATUS`.
+            let parents = row[0].len() - row[0].trim_start_matches(':').len() + 1;
+            if row.len() != 2 * parents + 3 {
                 continue;
-            };
+            }
+            let (mode, new, status) = (row[parents], row[2 * parents + 1], row[2 * parents + 2]);
+            let (old, sides) = (row[parents + 1], &row[parents + 2..2 * parents + 1]);
             let Some(first) = fields.next() else { break };
             let path = if status.starts_with('R') {
                 fields.next().unwrap_or_default()
@@ -513,8 +531,9 @@ pub fn commits(
             };
             if mode.starts_with("100") && old != new && wants(path) {
                 commit.edits.push(Edit {
-                    old: (*old).to_string(),
-                    new: (*new).to_string(),
+                    old: old.to_string(),
+                    new: new.to_string(),
+                    sides: sides.iter().map(|s| (*s).to_string()).collect(),
                     path: path.to_string(),
                 });
             }

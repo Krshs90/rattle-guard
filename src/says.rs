@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 
 use crate::eval::{is_plain_name, parse, show, Expr, Op, Value};
-use crate::lexer::{clean_rt, is_ident_char, parse_fns_as_written, FnDecl, LineIndex};
+use crate::lexer::{clean_rt, find_word, is_ident_char, parse_fns_as_written, FnDecl, LineIndex};
 use crate::output::json::escape_json;
 use crate::output::text::{visible, wrap};
 use crate::passes::{self, specs_of};
@@ -452,6 +452,7 @@ fn imports(clean: &str, home: &str) -> HashMap<String, String> {
     out
 }
 
+const SIGNED: &str = "On numbers that can't be negative, `-` stops at 0: `3 - 5` is 0.";
 const SUB: &str = "`-` stops at 0: `3 - 5` is 0.";
 const DIV: &str = "`a / 0` is 0, and `a % 0` is `a`.";
 
@@ -540,9 +541,18 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Says> {
                 .iter()
                 .any(|c| c.body.split(' ').any(|w| signs.contains(&w)))
         };
+        // On `i32` and the like, a contract is about whole numbers below 0 too.
+        let types = format!(
+            " {} {} ",
+            decl.params,
+            decl.return_type.as_deref().unwrap_or("")
+        );
+        let is_signed = ["i8", "i16", "i32", "i64", "i128", "isize"]
+            .iter()
+            .any(|t| find_word(&types, t).is_some());
         let mut notes = Vec::new();
         if has(&["-"]) {
-            notes.push(SUB);
+            notes.push(if is_signed { SIGNED } else { SUB });
         }
         if has(&["/", "%"]) {
             notes.push(DIV);

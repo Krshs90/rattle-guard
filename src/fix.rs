@@ -10,7 +10,7 @@ use crate::git;
 use crate::hash::sha256;
 use crate::lexer::{clean_antt, clean_rt, find_word, parse_fns, FnDecl, LineIndex};
 use crate::output::json::escape_json;
-use crate::output::text::{markdown, visible};
+use crate::output::text::{acts, markdown, visible};
 use crate::passes::{self, specs_of};
 use crate::review::write_file;
 use crate::scanner::{check_text, hidden_char, is_test_path, source_files, ScanOptions};
@@ -341,10 +341,19 @@ impl Fixes {
     }
 
     /// The patch alone, for `git apply` or, with `is_safe`, for a terminal.
-    pub fn patch(&self, prefix: &str, is_safe: bool, use_color: bool) -> String {
+    pub fn patch(&self, prefix: &str, is_safe: bool, use_color: bool, is_exact: bool) -> String {
         self.files
             .iter()
-            .map(|f| patch(f, prefix, is_safe, use_color))
+            .map(|f| {
+                let exact = patch(f, prefix, is_safe, use_color);
+                let is_odd = |c: char| acts(c) && !matches!(c, '\n' | '\r' | '\t');
+                if is_safe || is_exact || !exact.contains(is_odd) {
+                    return exact;
+                }
+                // A log or a terminal that gets this later would act on them.
+                let shown = patch(f, prefix, true, false);
+                format!("# {} has hidden characters, shown here as \\u{{..}}, so git can't apply this part. Use --write, or --exact for a patch with the characters themselves.\n{shown}", visible(&f.name))
+            })
             .collect()
     }
 

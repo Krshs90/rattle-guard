@@ -365,7 +365,10 @@ function suggestFor(chars, f, examples) {
         tooBig ??= callOf(contract, i);
         continue;
       }
-      if (allowsFor(contract, i, answer) !== true) {
+      const allowed = allowsFor(contract, i, answer);
+      // A number got too big on the way, so this input says nothing.
+      if (allowed === null) continue;
+      if (allowed !== true) {
         // `x - y` stops at 0 here, and in the code it panics.
         return hasSub(term) ? null : { now, source: "body", clauses: [], disagrees: { call: callOf(contract, i), answer: show(answer) } };
       }

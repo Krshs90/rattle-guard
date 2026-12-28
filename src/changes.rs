@@ -1,8 +1,11 @@
 //! What a change does to a contract: whether it still says all that it did.
 
+use std::collections::HashMap;
+
 use crate::expr::{claims, eval_truth, Truth};
+use crate::fields::close;
 use crate::implies::{follows, read, Term};
-use crate::lexer::{clean_rt, find_word, parse_fns, FnDecl, LineIndex};
+use crate::lexer::{clean_rt, find_word, parse_fns, scopes, FnDecl, LineIndex};
 use crate::model::Finding;
 use crate::passes::Opened;
 use crate::scanner::{
@@ -15,6 +18,10 @@ pub struct Shared {
     line: usize,
     is_total: bool,
     who: &'static str,
+    /// What it is in, such as `impl Account`.
+    scope: String,
+    /// Its code, without the spaces and its own name.
+    body: String,
 }
 
 /// One claim of a clause: its meaning, and how it is written.
@@ -28,18 +35,37 @@ pub fn shared_contracts(raw: &str) -> Vec<Shared> {
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     let all_total = file_is_total(&clean);
-    parse_fns(&chars)
-        .into_iter()
-        .filter(FnDecl::is_shared)
-        .map(|decl| Shared {
+    let fns = parse_fns(&chars);
+    let scopes = scopes(&chars, &fns);
+    // A trait's method says what each type that has the trait has to do.
+    let is_method = |scope: &str| scope.rsplit(" / ").any(|s| s.starts_with("trait "));
+    fns.into_iter()
+        .zip(scopes)
+        .filter(|(decl, scope)| decl.is_shared() || is_method(scope))
+        .map(|(decl, scope)| Shared {
             who: if decl.is_pub {
                 "Public function"
+            } else if is_method(&scope) {
+                "Trait method"
             } else {
                 "Function"
             },
             line: lines.locate(decl.offset).0,
             is_total: decl.is_total || (all_total && !decl.is_partial()),
+            body: {
+                let from = decl.header_end.min(chars.len());
+                let end = if chars.get(from) == Some(&'{') {
+                    close(&chars, from).unwrap_or(from)
+                } else {
+                    from
+                };
+                chars[from..end]
+                    .iter()
+                    .filter(|c| !c.is_whitespace())
+                    .collect()
+            },
             decl,
+            scope,
         })
         .collect()
 }
@@ -130,7 +156,7 @@ fn claims_of(decl: &FnDecl, keyword: &str, names: &[(String, String)]) -> Vec<Cl
         out.extend(found.into_iter().map(|(term, shown)| Claim {
             // A claim about IO isn't one about the result.
             term: if clause.io {
-                Term::If(Box::new(Term::Word("io".into())), Box::new(term))
+                Term::If(Term::Word("io".into()).into(), term.into())
             } else {
                 term
             },
@@ -184,27 +210,39 @@ fn is_own_word(conjunct: &str) -> bool {
 }
 
 /// Pairs the contracts of two versions of a file. A file may have several
-/// `new`s, one for each impl, so those are paired in order. The last two are
-/// the places of those that have no partner.
+/// `new`s, one for each impl, so those are paired by what they are in, and then in order. The
+/// last two are the places of those that have no partner.
 pub fn pair(old: &[Shared], new: &[Shared]) -> (Vec<(usize, usize)>, Vec<usize>, Vec<usize>) {
-    let mut pairs = Vec::new();
-    let mut gone = Vec::new();
-    for (i, before) in old.iter().enumerate() {
-        let name = &before.decl.name;
-        let nth = old[..i].iter().filter(|f| f.decl.name == *name).count();
-        let partner = new
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| n.decl.name == *name)
-            .nth(nth);
-        match partner {
-            Some((j, _)) => pairs.push((i, j)),
-            None => gone.push(i),
+    let mut partners: Vec<Option<usize>> = vec![None; old.len()];
+    let mut is_taken = vec![false; new.len()];
+    for is_exact in [true, false] {
+        // The ones that are still free, by what they have to share. The last is the next in line.
+        let key = |f: &Shared| {
+            let scope = if is_exact {
+                f.scope.clone()
+            } else {
+                String::new()
+            };
+            (f.decl.name.clone(), scope)
+        };
+        let mut free: HashMap<_, Vec<usize>> = HashMap::new();
+        for (j, f) in new.iter().enumerate().rev().filter(|(j, _)| !is_taken[*j]) {
+            free.entry(key(f)).or_default().push(j);
+        }
+        for (i, f) in old.iter().enumerate() {
+            if partners[i].is_some() {
+                continue;
+            }
+            if let Some(j) = free.get_mut(&key(f)).and_then(Vec::pop) {
+                partners[i] = Some(j);
+                is_taken[j] = true;
+            }
         }
     }
-    let came = (0..new.len())
-        .filter(|j| !pairs.iter().any(|(_, p)| p == j))
-        .collect();
+    let of = |i: &usize| partners[*i].map(|j| (*i, j));
+    let pairs = (0..old.len()).filter_map(|i| of(&i)).collect();
+    let gone = (0..old.len()).filter(|i| partners[*i].is_none()).collect();
+    let came = (0..new.len()).filter(|j| !is_taken[*j]).collect();
     (pairs, gone, came)
 }
 
@@ -224,6 +262,19 @@ impl Shared {
         self.decl.name == other.decl.name
             && types(self) == types(other)
             && self.decl.return_type == other.decl.return_type
+    }
+
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+
+    /// Whether this is another function with the same code under a new name.
+    pub fn is_renamed(&self, other: &Shared) -> bool {
+        let shape = |s: &Shared| (s.decl.return_type.clone(), parameters(&s.decl).len());
+        self.decl.name != other.decl.name
+            && self.body.len() > 2
+            && self.body == other.body
+            && shape(self) == shape(other)
     }
 
     pub fn has_contract(&self) -> bool {

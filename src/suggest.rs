@@ -665,7 +665,12 @@ fn suggest(chars: &[char], f: &passes::Function, examples: &[Example]) -> Option
                 _ => return None,
             }
             let answer = answer?;
-            if contract.allows(&i, answer) != Some(true) {
+            let allowed = contract.allows(&i, answer);
+            // A number got too big on the way, so this input says nothing.
+            if allowed.is_none() {
+                continue;
+            }
+            if allowed == Some(false) {
                 // `x - y` stops at 0 here, and in the code it panics.
                 if has_sub(&term) {
                     return None;

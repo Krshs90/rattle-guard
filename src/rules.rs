@@ -377,7 +377,7 @@ pub const RULES: &[RuleDef] = &[
         title: "Weaker Check in CI",
         severity: Severity::Medium,
         category: Category::BuildVerification,
-        summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
+        summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, runs it less often, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
         threat_model_ref: "THREAT_MODEL.md — 'Given a correct trusted base, Rattle is designed so that you can trust a program without reading its proofs'",
         remediation: "Put the check back, and fix what it found. If it has to go, let a person say so.",
     },

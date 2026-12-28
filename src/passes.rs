@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 
 use crate::changed::{self, Changed, Out};
-use crate::eval::{eval, is_plain_name, parse, Expr, List, Scope, Value};
+use crate::eval::{eval, is_plain_name, parse, Expr, List, Op, Scope, Value};
 use crate::expr::split_conjuncts;
 use crate::git;
 use crate::lexer::{clean_rt, find_word, parse_fns, FnDecl, LineIndex};
@@ -223,7 +223,11 @@ pub fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
     let result = Type::read(decl.return_type.as_deref()?)?;
     let params = parameters(decl)?;
     let read = |text: &str| {
-        let expr = with_params(parse(text)?, &params);
+        let mut expr = with_params(parse(text)?, &params);
+        // Alone, `true` is a claim.
+        if let Expr::Is(Value::Bool(b)) = expr {
+            expr = Expr::Is(Value::Prop(b));
+        }
         if cites_own(&expr) {
             specs.expand(&expr)
         } else {
@@ -435,7 +439,25 @@ impl Contract {
 
     /// The numbers that its clauses name, and the ones beside them.
     pub fn constants(&self) -> BTreeSet<u128> {
+        /// The number that a claim divides by, as in `result % 997 ≡ 0`.
+        fn divisor(expr: &Expr) -> Option<u128> {
+            match expr {
+                Expr::Bin(Op::Rem, _, by) => match **by {
+                    Expr::Is(Value::Num(n)) => Some(n),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
         fn walk(expr: &Expr, out: &mut BTreeSet<u128>) {
+            // Every so many numbers there is another that such a claim takes.
+            if let Expr::Bin(Op::Same, a, b) = expr {
+                for (of, rest) in [(a, b), (b, a)] {
+                    if let (Some(n), Expr::Is(Value::Num(rest))) = (divisor(of), &**rest) {
+                        out.extend((1..4).map(|k| n.saturating_mul(k).saturating_add(*rest)));
+                    }
+                }
+            }
             match expr {
                 Expr::Is(Value::Num(n)) => {
                     out.extend([n.saturating_sub(1), *n, n.saturating_add(1)]);

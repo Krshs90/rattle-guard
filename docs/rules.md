@@ -448,7 +448,7 @@ pub fn log(fd: i32) -> i32
 
 ## `RG035` — Proofs That the Build Skips (**MEDIUM**)
 
-Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, `rattle_join`, which never checks a proof, and `--norun_validations` in a `.bazelrc`, which skips the check of every proof, as `--nobuild`, `--output_groups=none` and a target that is `incompatible` with every machine do. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
+Flags `proves_on_build = False`, where a build passes with no word on the proofs, a non-empty `unproved_tests`, `rattle_join`, which never checks a proof, and `--norun_validations` in a `.bazelrc`, which skips the check of every proof, as `--nobuild`, `--output_groups=none` `--build=false` and a target that fits no machine do, in any spelling that Bazel takes. It is INFO for a test, for `unproved_tests`, which leaves out tests alone, and where a `theorem_test` in the same file checks the target.
 
 **Bad:**
 ```python
@@ -495,7 +495,7 @@ unsafe extern "C" {
 
 ## `RG037` — Code That Isn't Checked (**MEDIUM**)
 
-Flags an item under a `cfg` that is never true, such as `#[cfg(any())]`, whose contract then covers nothing, and a `#[path]` that takes a module from outside the crate's folder, where neither this scan nor a reviewer may look.
+Flags an item under a `cfg` that is never true, such as `#[cfg(any())]` or `#[cfg(all(unix, not(unix)))]`, whose contract then covers nothing, and a `#[path]` that takes a module from outside the crate's folder, where neither this scan nor a reviewer may look.
 
 **Bad:**
 ```rust
@@ -578,6 +578,8 @@ Only for a project that has a `rattle-guard.reviewed`, which `rattle-guard revie
 
 **Good:** Read the contract with `rattle-guard review`, and approve it with `rattle-guard review --approve --function NAME`.
 
+With `--diff`, a change that takes out the whole list is a finding too.
+
 It never changes the score. [The guide](guide.md#approve-the-contracts-that-you-have-read) says how to keep an agent from approving its own work.
 
 ---
@@ -617,7 +619,9 @@ Only with `--diff`. Flags a change to the CI settings of GitHub, GitLab, CircleC
 - run: bazel build //...
 ```
 
-It reads the settings as text, so it doesn't see a check that a script or another workflow takes away.
+In a GitHub workflow, it also says when a check runs less often than before: a new `if:` on its step or its job, which is LOW, and new `paths`, `branches` or `types` that leave out pull requests. Those are LOW if another workflow still checks every pull request. `if: 1 == 2` counts as `if: false`.
+
+It doesn't see a check that a script or another workflow takes away, and it knows `if:` and `paths` only for GitHub.
 
 ---
 
@@ -775,6 +779,7 @@ Only with `--diff`. `bazel build //...` skips some targets without a word, and a
 - the tag `manual`, or `target_compatible_with = ["@platforms//:incompatible"]`
 - a folder with Rattle code in `.bazelignore`
 - a `rattle_test` or a `theorem_test` that is gone, while what it was about is still there
+- a `rattle_library` or a `rattle_binary` that is gone, or that starts at another file now, while its old one is still there and nothing else builds it
 - `--build_tag_filters`, `--test_tag_filters`, `--deleted_packages` or `--build_tests_only` in a `.bazelrc`
 
 **Bad:**
@@ -1086,7 +1091,7 @@ genrule(name = "g", outs = ["lib.rt"], cmd = "$(location //tools:gen) > $@", too
 
 ## `RG064` — Workflow Open to Strangers (**HIGH**)
 
-Flags a GitHub workflow that lets somebody else run code with your project's rights: one on `pull_request_target` or `workflow_run` that checks out the pull request's code, and a command with the title of an issue, the name of a branch or another text that anyone can write. They could change what checks the proofs, or publish something in your name. `curl .. | sh` is LOW.
+Flags a GitHub workflow that lets somebody else run code with your project's rights: one on `pull_request_target` or `workflow_run` that checks out the pull request's code in any way, such as `gh pr checkout`, and a command with the title of an issue, the name of a branch or another text that anyone can write. They could change what checks the proofs, or publish something in your name. `curl .. | sh` is LOW.
 
 **Bad:**
 ```yaml

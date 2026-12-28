@@ -49,6 +49,7 @@ mod rules;
 mod says;
 mod scanner;
 mod scoring;
+mod settings;
 mod setup;
 mod signoff;
 mod speaks;
@@ -229,6 +230,8 @@ struct ScanArgs {
     approve: bool,
     allow_dirty: bool,
     contracts: bool,
+    /// Whether `fix` prints hidden characters as they are.
+    exact: bool,
     strict: bool,
     no_color: bool,
     all: bool,
@@ -270,6 +273,7 @@ impl ScanArgs {
             approve: false,
             allow_dirty: false,
             contracts: false,
+            exact: false,
             strict: false,
             no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
             all: false,
@@ -399,6 +403,7 @@ impl ScanArgs {
                 "--approve" => out.approve = true,
                 "--allow-dirty" => out.allow_dirty = true,
                 "--contracts" => out.contracts = true,
+                "--exact" => out.exact = true,
                 "--strict" => out.strict = true,
                 "--no-color" => out.no_color = true,
                 "--all" => out.all = true,
@@ -763,7 +768,7 @@ fn cmd_fix(args: &[String]) -> ExitCode {
                         target.parent().unwrap_or(target)
                     };
                     let is_terminal = std::io::stdout().is_terminal();
-                    emit(&found.patch(&git::prefix(dir), is_terminal, !args.no_color));
+                    emit(&found.patch(&git::prefix(dir), is_terminal, !args.no_color, args.exact));
                 }
                 eprint!("{}", found.summary(args.write));
             }
@@ -1611,6 +1616,7 @@ COMMANDS:
                      json, and --strict exits 1 if there is any
     fix [PATH]       Show the changes that need no judgement, as a patch: slips in
                      names, and characters that nobody can see. --write makes them.
+                     A patch shows hidden characters as \\u{{..}} unless --exact.
                      With --contracts, also full contracts taken from the code.
                      --strict exits 1 if there is anything to fix. --format
                      review, with --diff REF and --at COMMIT, writes them as

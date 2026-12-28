@@ -518,9 +518,12 @@ function alwaysCalls(body, names) {
     }
     if (start !== -1) {
       const word = body.slice(start, i);
-      if (word === "return") return null;
+      // `return f(x);` at the top calls `f` too.
+      if (word === "return" && depth !== 0) return null;
       const isPlain = !".:!".includes(body[start - 1] ?? " ") && before !== "fn";
       if (depth === 0 && isPlain && /^\s*\(/.test(body.slice(i, i + 200)) && names.has(word)) return word;
+      // What comes after an answer doesn't run.
+      if (before === "return" && !names.has(word)) return null;
       before = word;
       start = -1;
     }
@@ -530,6 +533,33 @@ function alwaysCalls(body, names) {
     i += c.length;
   }
   return null;
+}
+
+// Whether code loops forever whatever happens, and if so, whether the loop does nothing.
+function neverEnds(body, depth) {
+  if (depth > 8) return null;
+  const inside = (from) => {
+    const inner = Array.from(from.trimStart());
+    const close = inner[0] === "{" ? closingBrace(inner, 0) : -1;
+    return close === -1 ? null : [text(inner, 1, close), text(inner, close + 1, inner.length)];
+  };
+  for (const w of ["loop", "while true", "while !false"]) {
+    for (const at of atTop(body, w)) {
+      const found = inside(body.slice(at + w.length));
+      if (found && !mayLeave(body.slice(0, at)) && !has(found[0], "break") && !has(found[0], "return") && !found[0].includes("?")) return trim(found[0]) === "";
+    }
+  }
+  // `{ loop {} }`, and an `if` whose branches both loop.
+  const all = trim(body);
+  const block = inside(all);
+  if (block) return neverEnds(block[0], depth + 1);
+  if (!all.startsWith("if ") || mayLeave(all) || !all.includes("{")) return null;
+  const yes = inside(all.slice(all.indexOf("{")));
+  if (!yes || !yes[1].trimStart().startsWith("else")) return null;
+  const no = yes[1].trimStart().slice(4).trimStart();
+  const first = neverEnds(yes[0], depth + 1);
+  const other = no.startsWith("if ") ? neverEnds(no, depth + 1) : inside(no) && neverEnds(inside(no)[0], depth + 1);
+  return first === null || other === null ? null : first && other;
 }
 
 // Code that gives no answer, whatever it gets. A contract is about the answers.
@@ -555,19 +585,7 @@ function neverAnswers(chars, decls, impls, traits, allTotal, say) {
     }
     if (!isPromised(decl)) continue;
     const returns = decl.returnType !== null && decl.returnType !== undefined && decl.returnType !== "()";
-    let endless = null;
-    for (const w of ["loop", "while true"]) {
-      for (const at of atTop(body, w)) {
-        if (endless !== null) break;
-        const open = body.slice(at + w.length).trimStart();
-        if (!open.startsWith("{") || mayLeave(body.slice(0, at))) continue;
-        const inner = Array.from(open);
-        const close = closingBrace(inner, 0);
-        if (close === -1) continue;
-        const inside = text(inner, 1, close);
-        if (!has(inside, "break") && !has(inside, "return") && !inside.includes("?")) endless = trim(inside) === "";
-      }
-    }
+    const endless = neverEnds(body, 0);
     // A server's loop does its work until someone stops it.
     if (endless !== null && (returns || endless)) {
       told.push([decl, "loops forever"]);

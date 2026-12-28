@@ -42,6 +42,8 @@ impl Config {
     }
 
     pub fn parse_toml(src: &str) -> Result<Self, String> {
+        // Some editors put a mark at the start of each file.
+        let src = src.strip_prefix('\u{FEFF}').unwrap_or(src);
         let mut cfg = Config::default();
         // The line of the rule that this is in.
         let mut in_rule: Option<usize> = None;

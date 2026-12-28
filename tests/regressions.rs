@@ -2139,7 +2139,13 @@ fn fix_adds_and_never_takes_away() {
     git_in(&dir.0, &["commit", "-qm", "a"]);
 
     assert_eq!(fix(&["--strict"]).status.code(), Some(1));
-    let patch = fix(&["--contracts"]);
+    // A log that gets a patch can act on what is hidden in it.
+    let shown = String::from_utf8(fix(&["--contracts"]).stdout).unwrap();
+    assert!(
+        shown.contains("\\u{202e}") && !shown.contains('\u{202e}'),
+        "{shown}"
+    );
+    let patch = fix(&["--contracts", "--exact"]);
     assert_eq!(read(), code);
     std::fs::write(dir.0.join("p.patch"), &patch.stdout).unwrap();
     git_in(&dir.0, &["apply", "p.patch"]);

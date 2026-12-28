@@ -79,7 +79,7 @@ rattle-guard verify . --check proof.json            # are these still the same f
 rattle-guard label . --receipt proof.json --svg     # put it on the card of proof facts
 ```
 
-The receipt has the commit, the compiler's SHA-256, each target with its result and axioms, each function with a hash of its contract, and the SHA-256 of each file. Checking it takes a moment and builds nothing.
+The receipt has the commit, the compiler's SHA-256, each target with its result and axioms, each function with a hash of its contract, and the SHA-256 of each file, with the C code, headers and patches that a build may use. Checking it takes a moment and builds nothing.
 
 **It is a claim and not a proof.** Anyone can write such a file. It says what somebody ran, so that you can run the same and compare.
 

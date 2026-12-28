@@ -217,7 +217,7 @@ On its own, it only makes changes that need no judgement: a slip in a constructo
 - **Build after it.** A contract that says more can need more of a proof, and rattle-guard doesn't run that.
 - **You can undo it.** `--write` refuses to touch a file with changes that git doesn't have yet, unless you add `--allow-dirty`. It leaves out tests, and never follows a link.
 
-`rattle-guard fix . --contracts > contracts.patch` saves the patch for `git apply`. `--strict` exits with 1 if there is anything to fix.
+`rattle-guard fix . --contracts > contracts.patch` saves the patch for `git apply`. Where a file has hidden characters, the patch shows them as `\u{..}` and git can't apply that part; `--exact` keeps them as they are, so don't print that one to a terminal or a log. `--strict` exits with 1 if there is anything to fix.
 
 Of 243 public projects, it had something to write in 37, and 163 changes in all. Where there was a contract before, AnTT proved for 100 of 101 that the new contract says all that the old one did. It found no proof for the last, where the old clause is still there.
 
@@ -459,14 +459,14 @@ For another MCP client, add this to its settings:
 
 The plugin for Claude Code also has hooks (for others, see [Codex and Gemini](#codex-and-gemini)), which run `rattle-guard hook`:
 
-- **After each edit,** it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
+- **After each edit,** also one by a command such as `sed -i`, it compares the file with the commit that the session began at. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
 - **With [`locked`](#lock-the-contracts-that-only-a-person-may-change)** in your settings, it stops any edit to those contracts, better or worse.
-- **Before it says that it's done,** it looks at all that changed. The agent is stopped once for this, and not again and again.
+- **Before it says that it's done,** it looks at all that changed since the session began, committed or not. The agent is stopped once for this, and not again and again.
 - **Before it edits** `rattle-guard.toml`, a baseline or the list of approved contracts, runs `review --approve`, or writes a comment that [allows a finding](#allow-a-finding-with-a-reason), you are asked.
 
 <img src="../assets/guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." width="820" />
 
-It only speaks up about what is surely weaker. It changes no file, and an agent can still leave the change and tell you why, since a promise can be wrong. So keep the check on your pull requests too.
+It only speaks up about what is surely weaker. It changes none of your files, and keeps one of its own in `.git` with the commit that each session began at. An agent can still leave the change and tell you why, since a promise can be wrong, and one that sets out to can get around a hook. So keep the check on your pull requests too.
 
 Without the plugin, copy the `hooks` part of [`hooks/hooks.json`](../hooks/hooks.json) into `.claude/settings.json`.
 
@@ -481,7 +481,7 @@ They run the same hook. For Codex, put this into `.codex/hooks.json`, and look a
 ```json
 { "hooks": {
   "PreToolUse":  [{ "matcher": "Edit|Write|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 20 }] }],
-  "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }],
+  "PostToolUse": [{ "matcher": "Edit|Write|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }],
   "Stop":        [{ "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 60 }] }]
 } }
 ```

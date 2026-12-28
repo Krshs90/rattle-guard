@@ -92,7 +92,10 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        cargo build --release --locked --manifest-path "$ACTION_PATH/Cargo.toml"
+        # Not in the project's folder: Cargo and rustup read settings from where they run, and a
+        # pull request can bring some that run code of its own.
+        cd "$ACTION_PATH"
+        cargo build --release --locked
 
     - name: Run audit & generate summary
       shell: bash
@@ -175,7 +178,11 @@ runs:
           rm -f -- "$INPUT_RECEIPT"
           read -ra OPTIONS <<< "$INPUT_VERIFY_OPTIONS"
           "$BIN" verify "$INPUT_PATH" --run --receipt "$INPUT_RECEIPT" -- "${OPTIONS[@]}" > "$RUNNER_TEMP/verify.txt" || PROVED="$?"
+          # What a build prints can start with `::`, and the runner takes that as a command.
+          STOP="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "::stop-commands::$STOP"
           cat "$RUNNER_TEMP/verify.txt"
+          echo "::$STOP::"
           { echo '```text'; sed 's/```/` ` `/g' "$RUNNER_TEMP/verify.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         fi
         if [ "$INPUT_COMMENT" = "true" ] && [ -n "$PR_NUMBER" ]; then
@@ -187,5 +194,10 @@ runs:
         if [ "$INPUT_BADGE" = "true" ] && [ "$IS_DEFAULT_PUSH" = "true" ]; then
           BIN="$BIN" bash "$ACTION_PATH/scripts/publish_badge.sh"
         fi
-        "$BIN" scan "${COMMON[@]}" "${GATE[@]}" -- "$INPUT_PATH"
+        STOP="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        echo "::stop-commands::$STOP"
+        CODE=0
+        "$BIN" scan "${COMMON[@]}" "${GATE[@]}" -- "$INPUT_PATH" || CODE="$?"
+        echo "::$STOP::"
+        [ "$CODE" -eq 0 ] || exit "$CODE"
         exit "$PROVED"
