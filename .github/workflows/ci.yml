@@ -59,6 +59,7 @@ jobs:
           python3 scripts/accuracy.py --check
           python3 scripts/audit_ranges.py --check
           python3 scripts/ranges_from_file.py accuracy/ranges.json
+          python3 scripts/ranges_from_file.py accuracy/ranges.json --try-mistakes
           python3 scripts/sureness.py --check
 
       - name: Check that the rule pages are up to date

@@ -30,19 +30,23 @@ SEEDING = "the UTF-8 bytes of the text, followed by their SHA-512, are read as o
 # To compare another generator with before it runs all of it. `ranges_from_file.py` reads these from the file and tries them.
 # The generator makes 624 outputs at a time, so number 625 is the first one that needs its state brought up to date.
 VECTOR_NOTE = "the generator starts from the seed again for each n. Outputs are counted from 1"
-VECTOR_WHY = "13 needs 4 bits, and two of its picks draw again. 16 is a power of two and needs 5 bits, though its largest pick has 4. A mask made for 15 draws nothing again there and gives picks that look fine. One of our audits has 16 owners, and with that mistake its range is 24.1 to 70.0 in place of 23.5 to 70.4"
+VECTOR_WHY = "13 needs 4 bits. 16 is a power of two and needs 5 bits, though its largest pick has 4. A mask made for 15 draws nothing again there and gives picks that look fine. Eight picks, since the first five never draw n itself, and a limit that is one too high would pass. One of our audits has 16 owners, and with that mistake its range is 24.1 to 70.0 in place of 23.5 to 70.4"
+
+VECTOR_BATCH = "625 is the first output of the second batch. A generator that never makes a second batch has the first output again there, and one that starts it an output early is wrong at 624"
+# What that mistake gives for the audit with 16 owners, so that a test can tell the two apart.
+MISTAKE = {"audit": "Seventh, first draw", "bits": 4, "by_owner": [24.1, 70.0]}
 
 
 def vectors() -> dict:
     out = []
     for n in (13, 16):
         picks, outputs, raw, bits = random.Random(SEED), random.Random(SEED), [], n.bit_length()
-        five = [picks.randrange(n) for _ in range(5)]
-        while sum(x >> (32 - bits) < n for x in raw) < 5:
+        first = [picks.randrange(n) for _ in range(8)]
+        while sum(x >> (32 - bits) < n for x in raw) < 8:
             raw.append(outputs.getrandbits(32))
-        out.append({"seed": SEED, "seed_version": 2, "n": n, "bits": bits, "outputs_used": len(raw), "32_bit_outputs": raw, "their_top_bits": [x >> (32 - bits) for x in raw], "five_picks": five, "next_two_outputs": [picks.getrandbits(32) for _ in range(2)]})
+        out.append({"seed": SEED, "seed_version": 2, "n": n, "bits": bits, "outputs_used": len(raw), "32_bit_outputs": raw, "their_top_bits": [x >> (32 - bits) for x in raw], "picks": first, "next_two_outputs": [picks.getrandbits(32) for _ in range(2)]})
     long = random.Random(SEED)
-    return {"note": VECTOR_NOTE, "why_13_and_16": VECTOR_WHY, "vectors": out, "outputs_624_to_626": [long.getrandbits(32) for _ in range(626)][623:]}
+    return {"note": VECTOR_NOTE, "why_13_and_16": VECTOR_WHY, "vectors": out, "outputs_624_to_626": [long.getrandbits(32) for _ in range(626)][623:], "about_625": VECTOR_BATCH, "wrong_on_purpose": MISTAKE}
 
 
 RECORD = ROOT / "accuracy/ranges.json"
