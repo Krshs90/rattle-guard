@@ -144,6 +144,7 @@ Under 50% covered there is no letter, so that a high score on a few contracts do
 
 - **[FangEngine](https://github.com/Amir-BK/FangEngine/issues/11):** the contract of the function that shortens players' secrets for saving also allowed an empty result. Its author fixed the contract, and found a bug in the server while looking into it.
 - **[rjaq](https://github.com/Constantine3/rjaq/issues/161):** the contract of the function that decodes `%2f` promised nothing for lowercase digits. Fixed the same day.
+- - **[rattle-web](https://github.com/hikashop-nicolas/rattle-web/issues/1):** the contracts of two functions that decide when the server stops also allowed a time limit that is already over, and a door that is always shut. Its author made both exact, fixed the same gap in the functions around them, and has the proofs refuse both wrong versions from now on.
 
 Did it find something in your project? [Tell us](https://github.com/Krshs90/rattle-guard/issues), and it can go here.
 
