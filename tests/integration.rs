@@ -998,8 +998,9 @@ fn csv_format_outputs_header_and_quotes_special_chars() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    // Include both a comma and double quotes in the scanned file name and snippet.
-    let file_name = "a,b\"c.bazelrc";
+    // Use a comma in the filename (Windows forbids double quotes in paths)
+    // and both a comma and double quotes in the snippet.
+    let file_name = "a,b.bazelrc";
     fs::write(
         dir.join(file_name),
         "build --unproved --define=msg=\"hi,there\"\n",
@@ -1024,7 +1025,7 @@ fn csv_format_outputs_header_and_quotes_special_chars() {
         "expected at least one CSV row, got:\n{csv}"
     );
     assert!(
-        rows.iter().all(|row| row.contains("\"a,b\"\"c.bazelrc\"")),
+        rows.iter().all(|row| row.contains("\"a,b.bazelrc\"")),
         "expected RFC 4180-quoted filename in every row, got:\n{csv}"
     );
     assert!(
