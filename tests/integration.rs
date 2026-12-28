@@ -991,3 +991,45 @@ fn every_file_has_the_same_version() {
         }
     }
 }
+
+#[test]
+fn csv_format_outputs_header_and_quotes_special_chars() {
+    let dir = std::env::temp_dir().join("rattle_guard_csv_format_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // Include both a comma and double quotes in the scanned file name and snippet.
+    let file_name = "a,b\"c.bazelrc";
+    fs::write(
+        dir.join(file_name),
+        "build --unproved --define=msg=\"hi,there\"\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "csv"])
+        .output()
+        .expect("run csv scan");
+    let _ = fs::remove_dir_all(&dir);
+
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(
+        lines.next(),
+        Some("rule_id,severity,category,file,line,column,message,snippet")
+    );
+    let rows: Vec<&str> = lines.collect();
+    assert!(
+        !rows.is_empty(),
+        "expected at least one CSV row, got:\n{csv}"
+    );
+    assert!(
+        rows.iter().all(|row| row.contains("\"a,b\"\"c.bazelrc\"")),
+        "expected RFC 4180-quoted filename in every row, got:\n{csv}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("\"build --unproved --define=msg=\"\"hi,there\"\"\"")),
+        "expected RFC 4180-quoted snippet with commas and quotes, got:\n{csv}"
+    );
+}

@@ -1,4 +1,5 @@
 pub mod comment;
+pub mod csv;
 pub mod github;
 pub mod gitlab;
 pub mod html;
