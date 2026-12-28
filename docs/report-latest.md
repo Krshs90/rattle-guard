@@ -1,6 +1,6 @@
-# Rattle Ecosystem TCB Report — 2026-12-26 (v0.12.0)
+# Rattle Ecosystem TCB Report — 2026-12-28 (v0.15.0)
 
-> Static TCB, specification, and contract audit of **200 public community Rattle repositories** (`25,973` files, `5,995,954` lines, `75,359` findings) plus **8 official `anthropics/rattle` crates** (`524` files) scanned with `rattle-guard v0.12.0` (48 rules, `RG001`–`RG050`).
+> Static TCB, specification, and contract audit of **100 public community Rattle repositories** (`6,174` files, `722,314` lines, `9,580` findings) plus **8 official `anthropics/rattle` crates** (`524` files) scanned with `rattle-guard v0.15.0` (66 rules, `RG001`–`RG068`).
 
 Explore the interactive version (with verdict filters, repo search, rule breakdown bars, and live GitHub re-audit) in the **[04 Reports tab](https://krshs90.github.io/rattle-guard/?tab=reports)**.
 
@@ -8,85 +8,103 @@ Explore the interactive version (with verdict filters, repo search, rule breakdo
 
 | Metric | Value |
 | :--- | :--- |
-| Community repos audited (`attempted`) | **200** (`202`) |
-| Total files scanned | **25,973** (`.rt`: 10,357, specs: 3,903, proofs: 8,783, Bazel: 2,926, verdict axioms: 4) |
-| Total `.rt` / `.antt` lines | **5,995,954** |
-| Total findings detected | **75,359** (Crit: 335, High: 218, Med: 34,302, Low: 39,061, Info: 1,443) |
-| Mean / Median Trust Score, of those with a score | **81.1 / 98.0** |
-| Weighted `ensures` coverage (`pub fn`) | **36.2%** (17,769 / 49,018) |
-| Weighted `#[total]` coverage (`pub fn`) | **23.1%** (11,307 / 49,018) |
-| Total `unsafe` / axiom occurrences | **2,338** / **112** |
-| Contracts that let several answers through | **183** of 9,587 that `passes` can decide |
-| Functions that `suggest` has a full contract for | **91** |
-| Total scan time (`rattle-guard` release) | **16.18 s** (1,605.3 files/s, 370,597 lines/s) |
+| Community repos audited (`attempted`) | **100** (`100`) |
+| Total files scanned | **6,174** (`.rt`: 2,267, specs: 755, proofs: 1,950, Bazel: 1,202, verdict axioms: 0) |
+| Total `.rt` / `.antt` lines | **722,314** |
+| Total findings detected | **9,580** (Crit: 4, High: 63, Med: 4,781, Low: 4,427, Info: 305) |
+| Mean / Median Trust Score, of those with a score | **95.5 / 98.0** |
+| Weighted `ensures` coverage (`pub fn`) | **38.0%** (2,509 / 6,597) |
+| Weighted `#[total]` coverage (`pub fn`) | **37.3%** (2,459 / 6,597) |
+| Total `unsafe` / axiom occurrences | **501** / **0** |
+| Contracts that let several answers through | **47** of 1,420 that `passes` can decide |
+| Functions that `suggest` has a full contract for | **28** |
+| Total scan time (`rattle-guard` release) | **2.60 s** (2,379.0 files/s, 278,321 lines/s) |
 
 ## Verdict & Grade Distribution
 
 | Verdict | Repos | % of Corpus |
 | :--- | :---: | :---: |
-| `NO_FINDINGS` | **3** | 1.5% |
-| `MINOR_FINDINGS` | **111** | 55.5% |
-| `REVIEW_REQUIRED` | **22** | 11.0% |
-| `UNVERIFIED_OR_COMPROMISED` | **24** | 12.0% |
-| `NOT_ENOUGH_DATA` | **39** | 19.5% |
-| `NOT_PARSED` | **1** | 0.5% |
+| `NO_FINDINGS` | **12** | 12.0% |
+| `MINOR_FINDINGS` | **81** | 81.0% |
+| `REVIEW_REQUIRED` | **5** | 5.0% |
+| `UNVERIFIED_OR_COMPROMISED` | **1** | 1.0% |
+| `NOT_ENOUGH_DATA` | **0** | 0.0% |
+| `NOT_PARSED` | **1** | 1.0% |
 
 | Grade | `A+` | `A` | `B` | `C` | `D` | `F` | `N/A` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Repos | 54 | 20 | 1 | 0 | 2 | 20 | 103 |
+| Repos | 9 | 51 | 0 | 0 | 0 | 0 | 40 |
 
-## Findings by Rule (`RG001`–`RG050`)
+## Findings by Rule (`RG001`–`RG068`)
 
 | Rule | Severity | Title | Repos Triggering | % of Repos | Total Findings |
 | :--- | :---: | :--- | :---: | :---: | :---: |
-| **`RG001`** | `CRITICAL` | Vacuous Postcondition | 3 / 200 | 1.5% | 7 |
-| **`RG002`** | `CRITICAL` | Contradictory Precondition | 3 / 200 | 1.5% | 3 |
-| **`RG003`** | `CRITICAL` | Unproved Build Target | 16 / 200 | 8.0% | 232 |
-| **`RG004`** | `CRITICAL` | Foreign FFI Axiom Boundary | 16 / 200 | 8.0% | 116 |
-| **`RG005`** | `HIGH` | Opted-In Proof Axiom | 13 / 200 | 6.5% | 77 |
-| **`RG006`** | `HIGH` | Incomplete Proof Hole | 4 / 200 | 2.0% | 38 |
-| **`RG007`** | `HIGH` | Active Verdict Axioms Artifact | 2 / 200 | 1.0% | 37 |
-| **`RG008`** | `MEDIUM` | Unsafe Block or Impl Surface | 49 / 200 | 24.5% | 2,505 |
-| **`RG009`** | `MEDIUM` | Public Function Missing Contract | 161 / 200 | 80.5% | 32,251 |
-| **`RG010`** | `LOW` | Public Function Missing `#[total]` | 155 / 200 | 77.5% | 38,064 |
-| **`RG011`** | `MEDIUM` | Prechecked Proof Trust | 0 / 200 | 0.0% | 0 |
-| **`RG012`** | `INFO` | Commented-Out Contract or Suppression | 27 / 200 | 13.5% | 460 |
-| **`RG013`** | `HIGH` | Vacuous `panics_only_if` Clause | 6 / 200 | 3.0% | 30 |
-| **`RG014`** | `HIGH` | Result-Disconnected Postcondition | 1 / 200 | 0.5% | 3 |
-| **`RG015`** | `HIGH` | Weakened Contract in Diff | 0 / 200 | 0.0% | 0 |
-| **`RG016`** | `MEDIUM` | Redundant Unsigned Type Bound | 3 / 200 | 1.5% | 16 |
-| **`RG019`** | `HIGH` | Unproved Library Modules | 1 / 200 | 0.5% | 2 |
-| **`RG020`** | `MEDIUM` | Trivial Spec Definition | 7 / 200 | 3.5% | 17 |
-| **`RG021`** | `HIGH` | Misleading Constructor Pattern | 8 / 200 | 4.0% | 13 |
-| **`RG022`** | `MEDIUM` | Rewritten Contract in Diff | 0 / 200 | 0.0% | 0 |
-| **`RG023`** | `MEDIUM` | Unscanned Source | 1 / 200 | 0.5% | 1 |
-| **`RG024`** | `HIGH` | Hidden or Look-alike Text | 2 / 200 | 1.0% | 3 |
-| **`RG025`** | `LOW` | Unspecified Mutation | 24 / 200 | 12.0% | 295 |
-| **`RG026`** | `MEDIUM` | Unlimited IO | 7 / 200 | 3.5% | 42 |
-| **`RG027`** | `MEDIUM` | Equality on an Opaque Type | 1 / 200 | 0.5% | 1 |
-| **`RG028`** | `MEDIUM` | Meaning Changed Beneath a Contract | 0 / 200 | 0.0% | 0 |
-| **`RG029`** | `HIGH` | Audit Settings Changed | 0 / 200 | 0.0% | 0 |
-| **`RG030`** | `HIGH` | Precondition on a Later Value | 2 / 200 | 1.0% | 2 |
-| **`RG031`** | `LOW` | Postcondition Ignores the Input | 27 / 200 | 13.5% | 105 |
-| **`RG032`** | `HIGH` | Code That Runs Out of Memory | 1 / 200 | 0.5% | 2 |
-| **`RG033`** | `INFO` | Precondition on a const fn | 2 / 200 | 1.0% | 4 |
-| **`RG034`** | `LOW` | Byte Count That Misses Calls | 3 / 200 | 1.5% | 36 |
-| **`RG035`** | `MEDIUM` | Proofs That the Build Skips | 7 / 200 | 3.5% | 10 |
-| **`RG036`** | `HIGH` | Foreign Function That Says Too Little | 9 / 200 | 4.5% | 211 |
-| **`RG037`** | `MEDIUM` | Code That Isn't Checked | 1 / 200 | 0.5% | 1 |
-| **`RG038`** | `HIGH` | File Not Read to Its End | 5 / 200 | 2.5% | 66 |
-| **`RG039`** | `MEDIUM` | Limit That Doesn't Bind | 1 / 200 | 0.5% | 3 |
-| **`RG040`** | `HIGH` | Contract No Answer Meets | 0 / 200 | 0.0% | 0 |
-| **`RG041`** | `MEDIUM` | Contract Nobody Approved | 0 / 200 | 0.0% | 0 |
-| **`RG042`** | `LOW` | Code Under Other Rules | 27 / 200 | 13.5% | 374 |
-| **`RG043`** | `MEDIUM` | Weaker Check in CI | 0 / 200 | 0.0% | 0 |
-| **`RG044`** | `LOW` | Field That Nothing Describes | 19 / 200 | 9.5% | 250 |
-| **`RG045`** | `HIGH` | Compiler From Elsewhere | 78 / 200 | 39.0% | 82 |
-| **`RG046`** | `MEDIUM` | Proofs From a Shared Cache | 0 / 200 | 0.0% | 0 |
-| **`RG047`** | `MEDIUM` | Function May Do More | 0 / 200 | 0.0% | 0 |
-| **`RG048`** | `LOW` | New Code That No Proof Covers | 0 / 200 | 0.0% | 0 |
-| **`RG049`** | `LOW` | Weaker Test in Diff | 0 / 200 | 0.0% | 0 |
-| **`RG050`** | `MEDIUM` | Target Hidden From the Build | 0 / 200 | 0.0% | 0 |
+| **`RG001`** | `CRITICAL` | Vacuous Postcondition | 1 / 100 | 1.0% | 1 |
+| **`RG002`** | `CRITICAL` | Contradictory Precondition | 1 / 100 | 1.0% | 1 |
+| **`RG003`** | `CRITICAL` | Unproved Build Target | 2 / 100 | 2.0% | 5 |
+| **`RG004`** | `CRITICAL` | Foreign FFI Axiom Boundary | 0 / 100 | 0.0% | 0 |
+| **`RG005`** | `HIGH` | Opted-In Proof Axiom | 1 / 100 | 1.0% | 2 |
+| **`RG006`** | `HIGH` | Incomplete Proof Hole | 1 / 100 | 1.0% | 2 |
+| **`RG007`** | `HIGH` | Active Verdict Axioms Artifact | 0 / 100 | 0.0% | 0 |
+| **`RG008`** | `MEDIUM` | Unsafe Block or Impl Surface | 16 / 100 | 16.0% | 541 |
+| **`RG009`** | `MEDIUM` | Public Function Missing Contract | 77 / 100 | 77.0% | 4,398 |
+| **`RG010`** | `LOW` | Public Function Missing `#[total]` | 61 / 100 | 61.0% | 4,229 |
+| **`RG011`** | `MEDIUM` | Prechecked Proof Trust | 1 / 100 | 1.0% | 1 |
+| **`RG012`** | `INFO` | Commented-Out Contract or Suppression | 8 / 100 | 8.0% | 25 |
+| **`RG013`** | `HIGH` | Vacuous `panics_only_if` Clause | 0 / 100 | 0.0% | 0 |
+| **`RG014`** | `HIGH` | Result-Disconnected Postcondition | 0 / 100 | 0.0% | 0 |
+| **`RG015`** | `HIGH` | Weakened Contract in Diff | 0 / 100 | 0.0% | 0 |
+| **`RG016`** | `MEDIUM` | Redundant Unsigned Type Bound | 1 / 100 | 1.0% | 1 |
+| **`RG019`** | `HIGH` | Unproved Library Modules | 0 / 100 | 0.0% | 0 |
+| **`RG020`** | `MEDIUM` | Trivial Spec Definition | 0 / 100 | 0.0% | 0 |
+| **`RG021`** | `HIGH` | Misleading Constructor Pattern | 1 / 100 | 1.0% | 1 |
+| **`RG022`** | `MEDIUM` | Rewritten Contract in Diff | 0 / 100 | 0.0% | 0 |
+| **`RG023`** | `MEDIUM` | Unscanned Source | 1 / 100 | 1.0% | 1 |
+| **`RG024`** | `HIGH` | Hidden or Look-alike Text | 0 / 100 | 0.0% | 0 |
+| **`RG025`** | `LOW` | Unspecified Mutation | 2 / 100 | 2.0% | 3 |
+| **`RG026`** | `MEDIUM` | Unlimited IO | 0 / 100 | 0.0% | 0 |
+| **`RG027`** | `MEDIUM` | Equality on an Opaque Type | 0 / 100 | 0.0% | 0 |
+| **`RG028`** | `MEDIUM` | Meaning Changed Beneath a Contract | 0 / 100 | 0.0% | 0 |
+| **`RG029`** | `HIGH` | Audit Settings Changed | 0 / 100 | 0.0% | 0 |
+| **`RG030`** | `HIGH` | Precondition on a Later Value | 0 / 100 | 0.0% | 0 |
+| **`RG031`** | `LOW` | Postcondition Ignores the Input | 7 / 100 | 7.0% | 7 |
+| **`RG032`** | `HIGH` | Code That Runs Out of Memory | 1 / 100 | 1.0% | 2 |
+| **`RG033`** | `INFO` | Precondition on a const fn | 2 / 100 | 2.0% | 4 |
+| **`RG034`** | `LOW` | Byte Count That Misses Calls | 1 / 100 | 1.0% | 3 |
+| **`RG035`** | `MEDIUM` | Proofs That the Build Skips | 4 / 100 | 4.0% | 36 |
+| **`RG036`** | `HIGH` | Foreign Function That Says Too Little | 0 / 100 | 0.0% | 0 |
+| **`RG037`** | `MEDIUM` | Code That Isn't Checked | 0 / 100 | 0.0% | 0 |
+| **`RG038`** | `HIGH` | File Not Read to Its End | 1 / 100 | 1.0% | 62 |
+| **`RG039`** | `MEDIUM` | Limit That Doesn't Bind | 0 / 100 | 0.0% | 0 |
+| **`RG040`** | `HIGH` | Contract No Answer Meets | 0 / 100 | 0.0% | 0 |
+| **`RG041`** | `MEDIUM` | Contract Nobody Approved | 0 / 100 | 0.0% | 0 |
+| **`RG042`** | `LOW` | Code Under Other Rules | 6 / 100 | 6.0% | 11 |
+| **`RG043`** | `MEDIUM` | Weaker Check in CI | 0 / 100 | 0.0% | 0 |
+| **`RG044`** | `LOW` | Field That Nothing Describes | 2 / 100 | 2.0% | 6 |
+| **`RG045`** | `HIGH` | Compiler From Elsewhere | 59 / 100 | 59.0% | 77 |
+| **`RG046`** | `MEDIUM` | Proofs From a Shared Cache | 0 / 100 | 0.0% | 0 |
+| **`RG047`** | `MEDIUM` | Function May Do More | 0 / 100 | 0.0% | 0 |
+| **`RG048`** | `LOW` | New Code That No Proof Covers | 0 / 100 | 0.0% | 0 |
+| **`RG049`** | `LOW` | Weaker Test in Diff | 0 / 100 | 0.0% | 0 |
+| **`RG050`** | `MEDIUM` | Target Hidden From the Build | 0 / 100 | 0.0% | 0 |
+| **`RG051`** | `MEDIUM` | CI That Checks No Proof | 5 / 100 | 5.0% | 17 |
+| **`RG052`** | `HIGH` | Foreign Contract Changed | 0 / 100 | 0.0% | 0 |
+| **`RG053`** | `MEDIUM` | Can Run Out of Stack | 4 / 100 | 4.0% | 6 |
+| **`RG054`** | `MEDIUM` | Known Compiler Trap | 0 / 100 | 0.0% | 0 |
+| **`RG055`** | `MEDIUM` | Contract Against the Name or Comment | 1 / 100 | 1.0% | 1 |
+| **`RG056`** | `HIGH` | C Declares It Another Way | 0 / 100 | 0.0% | 0 |
+| **`RG057`** | `LOW` | One Answer Always Fits | 21 / 100 | 21.0% | 128 |
+| **`RG058`** | `HIGH` | Type That No Value Has | 0 / 100 | 0.0% | 0 |
+| **`RG059`** | `HIGH` | Code That Never Answers | 0 / 100 | 0.0% | 0 |
+| **`RG060`** | `MEDIUM` | Model That Hides the Value | 1 / 100 | 1.0% | 1 |
+| **`RG061`** | `MEDIUM` | Clause That Reads Otherwise | 0 / 100 | 0.0% | 0 |
+| **`RG062`** | `MEDIUM` | Dependency That Can Change | 0 / 100 | 0.0% | 0 |
+| **`RG063`** | `MEDIUM` | Source That the Build Writes | 1 / 100 | 1.0% | 1 |
+| **`RG064`** | `HIGH` | Workflow Open to Strangers | 5 / 100 | 5.0% | 5 |
+| **`RG065`** | `LOW` | Secret Compared the Quick Way | 1 / 100 | 1.0% | 2 |
+| **`RG066`** | `HIGH` | Text That Steers an Agent | 0 / 100 | 0.0% | 0 |
+| **`RG067`** | `HIGH` | Refused Answer That Passes Again | 0 / 100 | 0.0% | 0 |
+| **`RG068`** | `HIGH` | Locked Contract Changed | 0 / 100 | 0.0% | 0 |
 
 ## Official `anthropics/rattle` Benchmark (8 Crates)
 
@@ -109,26 +127,26 @@ Explore the interactive version (with verdict filters, repo search, rule breakdo
 
 | Repository | Commit | Files | Lines | Score | Grade |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| [`vicgalle/rattle-ode`](https://github.com/vicgalle/rattle-ode) | `a45b66f` | 186 | 19,539 | **100** | `A+` |
-| [`mysticriverx/maracas`](https://github.com/mysticriverx/maracas) | `f3cf6f1` | 144 | 4,211 | **100** | `A+` |
-| [`EricFinland/rattle-llm-eval`](https://github.com/EricFinland/rattle-llm-eval) | `06b5e47` | 133 | 1,507 | **100** | `A+` |
-| [`alexvresearch/rattle-parallel`](https://github.com/alexvresearch/rattle-parallel) | `ac45f03` | 104 | 11,120 | **100** | `A+` |
-| [`danieljohnmorris/rattle-tls`](https://github.com/danieljohnmorris/rattle-tls) | `8472825` | 96 | 13,749 | **100** | `N/A` |
-| [`sadovsky/rattletoads`](https://github.com/sadovsky/rattletoads) | `d588cb2` | 95 | 15,076 | **100** | `A+` |
-| [`Constantine3/rjaq`](https://github.com/Constantine3/rjaq) | `a2b1753` | 81 | 27,759 | **100** | `N/A` |
-| [`KiwiPopLLC/rokio`](https://github.com/KiwiPopLLC/rokio) | `6eac8a3` | 79 | 10,011 | **100** | `N/A` |
-| [`iluebbe/coiltile`](https://github.com/iluebbe/coiltile) | `ef6040b` | 62 | 9,334 | **100** | `A+` |
+| [`alexvresearch/rattle-parallel`](https://github.com/alexvresearch/rattle-parallel) | `423acc5` | 154 | 15,858 | **100** | `A` |
+| [`EricFinland/rattle-llm-eval`](https://github.com/EricFinland/rattle-llm-eval) | `06b5e47` | 133 | 1,507 | **100** | `A` |
 | [`ngomes82/evenstep`](https://github.com/ngomes82/evenstep) | `7bc24a8` | 43 | 13,206 | **100** | `N/A` |
-| [`iluebbe/coilbig`](https://github.com/iluebbe/coilbig) | `c2ae22a` | 39 | 4,774 | **100** | `A+` |
-| [`iluebbe/coilson`](https://github.com/iluebbe/coilson) | `21ad707` | 36 | 5,113 | **100** | `A+` |
-| [`iluebbe/coilmend`](https://github.com/iluebbe/coilmend) | `359ba97` | 31 | 5,035 | **100** | `A+` |
-| [`iluebbe/coilregex`](https://github.com/iluebbe/coilregex) | `5699f98` | 29 | 4,911 | **100** | `A+` |
+| [`iluebbe/coilbig`](https://github.com/iluebbe/coilbig) | `c2ae22a` | 39 | 4,774 | **100** | `A` |
+| [`iluebbe/coilson`](https://github.com/iluebbe/coilson) | `21ad707` | 36 | 5,113 | **100** | `A` |
+| [`iluebbe/coilmend`](https://github.com/iluebbe/coilmend) | `359ba97` | 31 | 5,035 | **100** | `A` |
+| [`iluebbe/coilregex`](https://github.com/iluebbe/coilregex) | `5699f98` | 29 | 4,911 | **100** | `A` |
 | [`chigwell/rattle-json`](https://github.com/chigwell/rattle-json) | `933290d` | 26 | 1,668 | **100** | `N/A` |
+| [`iluebbe/coilproto`](https://github.com/iluebbe/coilproto) | `d060e38` | 26 | 2,157 | **100** | `A` |
+| [`FilippTrigub/safe-rename`](https://github.com/FilippTrigub/safe-rename) | `498ebeb` | 24 | 4,448 | **100** | `N/A` |
+| [`rattle-tools/rattle-toolchain`](https://github.com/rattle-tools/rattle-toolchain) | `3959f95` | 23 | 73 | **100** | `A+` |
+| [`omnet-systems/rattle-http`](https://github.com/omnet-systems/rattle-http) | `6c23467` | 22 | 7,059 | **100** | `N/A` |
+| [`iluebbe/coilback`](https://github.com/iluebbe/coilback) | `2199f43` | 21 | 1,364 | **100** | `A+` |
+| [`iluebbe/coilcsv`](https://github.com/iluebbe/coilcsv) | `7cdfec5` | 21 | 1,837 | **100** | `A` |
+| [`iluebbe/coilroute`](https://github.com/iluebbe/coilroute) | `d724289` | 20 | 1,976 | **100** | `A` |
 
 ## Methodology & Reproduction
 
 - **Corpus:** Deduplicated public repositories from the previous report, `freakynit/awesome-rattle` and `rattle-community/rattle-lang.org`, excluding `anthropics/*` and list/meta repos. Only repositories containing `.rt` or `.antt` files are counted.
-- **Engine:** `rattle-guard v0.12.0` release binary (zero external runtime dependencies, static analysis only — does not execute AnTT or compile Rattle code).
+- **Engine:** `rattle-guard v0.15.0` release binary (zero external runtime dependencies, a scan of the files; nothing is built or proved here).
 - **Raw data:** Available in [`site/report-data.json`](../site/report-data.json).
 
 ```bash
