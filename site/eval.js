@@ -4,7 +4,7 @@ import { normalizeWs } from "./engine.js";
 
 export const U128 = 1n << 128n;
 // `12`, `0xff` or `0b11`.
-const isNumber = (word) => /^(?:[0-9]+|0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])$/.test(word);
+export const isNumber = (word) => /^(?:[0-9]+|0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])$/.test(word);
 export const num = (v) => (v < U128 ? { t: "num", v } : null);
 export const bool = (v) => ({ t: "bool", v });
 export const prop = (v) => ({ t: "prop", v });

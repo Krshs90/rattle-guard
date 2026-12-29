@@ -10,7 +10,7 @@ import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 import { proofsOff } from "./settings.js";
 
-export const TOOL_VERSION = "0.15.0";
+export const TOOL_VERSION = "0.15.1";
 
 export const RULES = [
   {
@@ -570,7 +570,7 @@ export function isIdentChar(ch) {
   if (c < 128) {
     return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122);
   }
-  return /[\p{Alphabetic}\p{N}]/u.test(ch);
+  return /[\p{Alphabetic}\p{N}]/u.test(ch) || (/\p{ID_Continue}/u.test(ch) && !(c >= 0xe0000 && c <= 0xe007f));
 }
 
 // Rust's white space: U+0085 counts, and U+FEFF doesn't.
@@ -781,8 +781,12 @@ function rawName(chars, i) {
 }
 
 // `open` is called with where a comment or string starts that never ends.
+// The mark that some editors put at the start of a file, and the two marks for the direction of
+// text that Rust takes for white space. Read as a part of what is next to them, they hid it.
+const spaced = (src) => Array.from(src.replace(/^\ufeff/, " ").replace(/[\u200e\u200f]/g, " "));
+
 export function cleanRt(src, open = () => {}) {
-  const chars = Array.from(src);
+  const chars = spaced(src);
   const out = chars.slice();
   // The block that a clause or `prove!` starts next, and how many braces deep
   // this is in one. The text there is AnTT, with comments of its own.
@@ -3405,7 +3409,7 @@ export function auditFiles(filesMap, targetLabel = "sandbox", settings = readSet
   for (const [rawPath, content] of entries) {
     const file = rawPath.replace(/\\/g, "/");
     // JavaScript and Rust differ on whether these two are white space.
-    const text = content.replace(/\u0085/g, "\u2000").replace(/\ufeff/g, "\u200b");
+    const text = content.replace(/\u0085/g, "\u2000").replace(/^\ufeff/, " ").replace(/\ufeff/g, "\u200b");
     const name = file.split("/").pop() || "";
     if (name.endsWith(".rt") && isForeign(text)) {
       metrics.foreignFiles += 1;

@@ -136,7 +136,7 @@ fn truth(claim: &str, vars: &Vars) -> Truth {
 
 /// `256 ≤ n`, `n ≡ 300` or `255 < n` for a `u8`.
 fn is_beyond(claim: &str, vars: &Vars) -> bool {
-    let number = |t: &str| t.parse::<u128>().ok();
+    let number = crate::eval::number;
     let most = |t: &str| vars.iter().find(|(n, _)| n == t).and_then(|(_, max)| *max);
     ["≡", "≤", "<"].iter().any(|sign| {
         let Some((left, right)) = claim.split_once(sign) else {

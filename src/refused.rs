@@ -113,6 +113,19 @@ pub fn check(target: &Path, opts: &ScanOptions, refused: &Refused) -> io::Result
                 say(FILE, entry.line, Severity::Medium, format!("`{}` has no public function `{name}` with a contract, so nothing refuses `{text}` any more.", entry.file));
                 continue;
             }
+            // Which one it was for, nobody can say. So none of them may let it through.
+            Err(n)
+                if pairs.iter().any(|p| {
+                    p.file == entry.file
+                        && p.name == *name
+                        && p.now
+                            .as_ref()
+                            .is_some_and(|c| matches!(judge(c, &entry.asked), Ok(Verdict::Yes)))
+                }) =>
+            {
+                say(FILE, entry.line, Severity::High, format!("`{}` has {n} functions named `{name}` now, and one of them lets `{text}` through. Give them different names, so that this says which one has to refuse it.", entry.file));
+                continue;
+            }
             Err(n) => {
                 say(FILE, entry.line, Severity::Low, format!("`{}` has {n} functions named `{name}`, so this can't tell which one has to refuse `{text}`.", entry.file));
                 continue;

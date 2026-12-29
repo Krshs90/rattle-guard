@@ -258,6 +258,21 @@ pub fn run(target: &Path, opts: Result<ScanOptions, String>) -> io::Result<Repor
         ),
         None => {}
     }
+    // A lock that names nothing keeps nobody out.
+    let files: Vec<String> = crate::scanner::source_files(target, &opts)
+        .map(|all| all.into_iter().map(|f| f.1).collect())
+        .unwrap_or_default();
+    let empty = opts.locked.iter().find(|l| {
+        let one = std::slice::from_ref(*l);
+        !files.iter().any(|f| crate::own::is_in(one, f))
+    });
+    if let Some(l) = empty {
+        out.add(
+            How::Todo,
+            format!("`locked` names `{}`, and no file here fits that, so it locks nothing", visible(l)),
+            Some("Write the path from the folder of rattle-guard.toml, such as `contracts/` or `contracts/*.rt`"),
+        );
+    }
     let is_guarded = [".claude/settings.json", ".claude/settings.local.json"]
         .iter()
         .any(|f| text_of(&top.join(f)).is_some_and(|t| t.contains("rattle-guard")));

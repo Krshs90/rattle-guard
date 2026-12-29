@@ -32,6 +32,7 @@ mod lexer;
 mod lock;
 mod lsp;
 mod macros;
+mod marks;
 mod mcp;
 mod model;
 mod mutate;
@@ -474,6 +475,16 @@ impl ScanArgs {
             facts: None,
             own_rules: cfg.rules,
             locked: cfg.locked,
+            settings: self.config.as_ref().and_then(|path| {
+                let file = Path::new(path).canonicalize().ok()?;
+                let dir = if target.is_dir() {
+                    target
+                } else {
+                    target.parent()?
+                };
+                let rel = file.strip_prefix(dir.canonicalize().ok()?).ok()?;
+                Some(rel.to_string_lossy().replace('\\', "/"))
+            }),
             reviewed: signoff::Reviewed::load(target)?,
             refused: refused::Refused::load(target)?.map(std::sync::Arc::new),
             is_from_stranger: false,

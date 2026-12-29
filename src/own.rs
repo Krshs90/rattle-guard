@@ -66,10 +66,58 @@ pub struct OwnRule {
     pub min_strength: Option<u32>,
 }
 
+/// Whether a pattern such as `contracts/*.rt` or `**/specs` names this file or a folder that it is in.
+fn fits_path(pattern: &[&str], parts: &[&str]) -> bool {
+    // For each place in the path, whether the pattern so far can end there.
+    let mut can = vec![false; parts.len() + 1];
+    can[0] = true;
+    for part in pattern {
+        let mut next = vec![false; parts.len() + 1];
+        for i in 0..=parts.len() {
+            if *part == "**" {
+                next[i] = can[i] || i > 0 && next[i - 1];
+            } else if i > 0 {
+                next[i] = can[i - 1] && fits_name(part, parts[i - 1]);
+            }
+        }
+        can = next;
+    }
+    // At the end of the path, or at a folder.
+    can[1..].contains(&true)
+}
+
+/// Whether a name fits a pattern with `*` and `?`.
+fn fits_name(pattern: &str, name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    let mut can = vec![false; name.len() + 1];
+    can[0] = true;
+    for p in pattern.chars() {
+        let mut next = vec![false; name.len() + 1];
+        for i in 0..=name.len() {
+            next[i] = if p == '*' {
+                can[i] || i > 0 && next[i - 1]
+            } else {
+                i > 0 && can[i - 1] && (p == '?' || p == name[i - 1])
+            };
+        }
+        can = next;
+    }
+    can[name.len()]
+}
+
 /// Whether one of these files and folders is or holds `file`.
 pub fn is_in(places: &[String], file: &str) -> bool {
     places.iter().any(|f| {
-        let f = f.trim_start_matches("./").trim_end_matches('/');
+        // `/contracts` is from the top of the project, as in CODEOWNERS.
+        let f = f
+            .trim_start_matches("./")
+            .trim_start_matches('/')
+            .trim_end_matches('/');
+        if f.contains(['*', '?']) {
+            let pattern: Vec<&str> = f.split('/').collect();
+            let parts: Vec<&str> = file.split('/').collect();
+            return fits_path(&pattern, &parts);
+        }
         let rest = file.strip_prefix(f);
         rest.is_some_and(|rest| {
             f.is_empty() || f == "." || rest.is_empty() || rest.starts_with('/')

@@ -10,7 +10,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 pub fn is_ident_char(c: char) -> bool {
     // Most of any code is plain ASCII, where this needs no table.
-    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && c.is_alphanumeric())
+    c.is_ascii_alphanumeric()
+        || c == '_'
+        || (!c.is_ascii() && (c.is_alphanumeric() || crate::marks::is_mark(c)))
 }
 
 pub fn find_word(haystack: &str, word: &str) -> Option<usize> {
@@ -388,8 +390,22 @@ pub fn lex_rt(src: &str) -> (String, Open) {
     remember(&KNOWN, src, read_rt)
 }
 
+/// The mark that some editors put at the start of a file, and the two marks for the direction of
+/// text that Rust takes for white space. Read as a part of what is next to them, they hid it.
+fn as_space(at: usize, c: char) -> char {
+    match c {
+        '\u{FEFF}' if at == 0 => ' ',
+        '\u{200E}' | '\u{200F}' => ' ',
+        c => c,
+    }
+}
+
 fn read_rt(src: &str) -> (String, Open) {
-    let chars: Vec<char> = src.chars().collect();
+    let chars: Vec<char> = src
+        .chars()
+        .enumerate()
+        .map(|(i, c)| as_space(i, c))
+        .collect();
     let mut out = chars.clone();
     let mut open = None;
     // The block that a clause or `prove!` starts next, and how many braces deep
@@ -532,6 +548,10 @@ pub fn lex_antt(src: &str) -> (String, Open) {
 /// Over the bytes, since proofs are by far the most text there is. A test holds it
 /// to what the same steps give for one character after another.
 fn read_antt(src: &str) -> (String, Open) {
+    if let Some(rest) = src.strip_prefix('\u{FEFF}') {
+        let (text, open) = read_antt(rest);
+        return (format!(" {text}"), open.map(|(at, what)| (at + 1, what)));
+    }
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
     let mut open = None;
@@ -641,7 +661,11 @@ pub fn clean_bazel(src: &str, strings: bool) -> String {
 
 /// The same, and what never ends. A string in one quote ends with its line.
 pub fn lex_bazel(src: &str, strings: bool) -> (String, Open) {
-    let chars: Vec<char> = src.chars().collect();
+    let chars: Vec<char> = src
+        .chars()
+        .enumerate()
+        .map(|(i, c)| as_space(i, c))
+        .collect();
     let mut out = chars.clone();
     let mut open = None;
     let mut i = 0;

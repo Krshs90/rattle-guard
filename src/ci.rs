@@ -75,7 +75,15 @@ fn check_of(line: &str) -> Option<String> {
 }
 
 /// Text after which a command passes even if its check fails, or proves nothing.
-const HOLLOW: [&str; 5] = ["|| true", "|| :", "|| exit 0", "; true", "set +e"];
+const HOLLOW: [&str; 7] = [
+    "|| true",
+    "|| :",
+    "|| exit 0",
+    "|| echo",
+    "|| printf",
+    "; true",
+    "set +e",
+];
 
 /// The first flag of a command with which it proves nothing, as it is written.
 fn off_flag(words: &[&str]) -> Option<String> {
@@ -545,9 +553,15 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
                     out.push((file.path.clone(), line.unwrap_or(0) + 1, message));
                 }
                 let flag = |c: &str| off_flag(&c.split_whitespace().collect::<Vec<_>>());
+                // `||:` is the same as `|| :`.
+                let apart = |c: &str| {
+                    let c = c.replace("||", " || ");
+                    c.split_whitespace().collect::<Vec<_>>().join(" ")
+                };
+                let (was, is) = (apart(check), apart(&after));
                 let how = HOLLOW
                     .iter()
-                    .find(|h| after.contains(**h) && !check.contains(**h))
+                    .find(|h| is.contains(**h) && !was.contains(**h))
                     .map(|h| (*h).to_string())
                     .or_else(|| flag(&after).filter(|_| flag(check).is_none()));
                 if let Some(how) = how {

@@ -551,7 +551,10 @@ pub fn check_file(file: &str, raw: &str, specs: &Specs) -> Vec<Says> {
             .iter()
             .any(|t| find_word(&types, t).is_some());
         let mut notes = Vec::new();
-        if has(&["-"]) {
+        let is_natural = ["u8", "u16", "u32", "u64", "u128", "usize"]
+            .iter()
+            .any(|t| find_word(&types, t).is_some());
+        if has(&["-"]) && (is_natural || !is_signed) {
             notes.push(if is_signed { SIGNED } else { SUB });
         }
         if has(&["/", "%"]) {

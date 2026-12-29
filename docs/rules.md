@@ -1170,7 +1170,7 @@ pub fn larger(a: u8, b: u8) -> u8
 
 ## `RG068` — Locked Contract Changed (**HIGH**)
 
-`locked` in `rattle-guard.toml` names files and folders whose contracts only a person may change. With `--diff`, this flags each contract there that a change edits, renames or takes out, each definition in `specs/`, and each locked build file. Another body, a proof and a new function are fine. A change that takes a file off the list is still held to it. [How to lock them](guide.md#lock-the-contracts-that-only-a-person-may-change)
+`locked` in `rattle-guard.toml` names files and folders whose contracts only a person may change. An entry can be a pattern, such as `contracts/*.rt`. With `--diff`, this flags each contract there that a change edits, renames or takes out, each definition in `specs/`, and each locked build file. Another body, a proof and a new function are fine. A change that takes a file off the list is still held to it. [How to lock them](guide.md#lock-the-contracts-that-only-a-person-may-change)
 
 It says nothing on whether the new contract is better. [`RG015`](#rg015) says if it promises less.
 

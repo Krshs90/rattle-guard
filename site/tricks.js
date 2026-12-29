@@ -2,6 +2,7 @@
 // compiler, with code that is wrong, and it proved them: `docs/attacks.md` has the list. The
 // same code as `src/tricks.rs`; `scripts/check_parity.mjs` compares the two.
 import { closingBrace, evalTruth, findWord, firstName, isIdentChar, isSpace, lineStarts, normalizeWs, splitConjuncts, splitTopLevelCommas, trim, unsignedTypeMax, wordsOf } from "./engine.js";
+import { isNumber } from "./eval.js";
 
 const has = (text, word) => findWord(text, word) !== -1;
 const text = (chars, from, to) => chars.slice(from, to).join("");
@@ -80,7 +81,7 @@ function truth(claim, vars) {
 
 // `256 ≤ n`, `n ≡ 300` or `255 < n` for a `u8`.
 function isBeyond(claim, vars) {
-  const number = (t) => (/^\+?\d+$/.test(t) && BigInt(t.replace("+", "")) < 1n << 128n ? BigInt(t.replace("+", "")) : null);
+  const number = (t) => (isNumber(t) && BigInt(t.replaceAll("_", "")) < 1n << 128n ? BigInt(t.replaceAll("_", "")) : null);
   return ["≡", "≤", "<"].some((sign) => {
     const at = claim.indexOf(sign);
     if (at === -1) return false;

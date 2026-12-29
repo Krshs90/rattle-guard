@@ -108,7 +108,7 @@ A signature says who ran it and where. What the workflow did is in its file at t
 ## In CI
 
 ```yaml
-      - uses: Krshs90/rattle-guard@v0.15.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle

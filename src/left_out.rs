@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::bazel;
 use crate::git;
-use crate::lexer::clean_bazel;
+use crate::lexer::{clean_bazel, clean_rt};
 use crate::model::{Finding, Severity};
 use crate::scanner::push_finding;
 
@@ -194,9 +194,14 @@ pub fn check_crates(
             let stem = root.rsplit('/').next().unwrap_or(&root);
             let stem = stem.strip_suffix(".rt").unwrap_or(stem);
             let is_module = files.iter().any(|(path, text)| {
-                *path != root && text.contains(&format!("mod {stem};")) && path.ends_with(".rt")
+                *path != root
+                    && path.ends_with(".rt")
+                    && text.contains(&format!("mod {stem};"))
+                    && clean_rt(text).contains(&format!("mod {stem};"))
             });
-            let is_elsewhere = now.iter().any(|(_, t)| bazel::may_build(t, &name, &root));
+            let is_elsewhere = now
+                .iter()
+                .any(|(f, t)| bazel::may_build(f, t, &name, &root, f == file));
             if is_module || is_elsewhere {
                 continue;
             }
