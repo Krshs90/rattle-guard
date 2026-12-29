@@ -446,6 +446,16 @@ fn the_action_builds_nothing_in_the_project() {
 }
 
 #[test]
+fn a_name_with_an_accent_is_one_name_in_a_contract() {
+    for (i, name) in ["e\u{301}", "m·x"].iter().enumerate() {
+        let code =
+            format!("pub fn f({name}: &u8) -> u8 ensures {{ {name}.now ≡ {name}.now }} {{ 0 }}\n");
+        let found = of(&format!("accent-in{i}"), &code);
+        assert!(has(&found, "RG001"), "{found:?}");
+    }
+}
+
+#[test]
 fn a_mark_at_the_start_of_a_file_hides_no_function() {
     let weak = "pub fn max(a: u32, b: u32) -> u32 ensures { result ≥ a } { a }\n";
     let plain = of("nobom", weak);

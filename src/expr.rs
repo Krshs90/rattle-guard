@@ -101,7 +101,7 @@ fn based_number(chars: &[char]) -> Option<(i128, usize)> {
     let len = chars
         .iter()
         .take(140)
-        .take_while(|c| c.is_alphanumeric() || **c == '_')
+        .take_while(|c| is_ident_char(**c))
         .count();
     let word: String = chars[..len].iter().collect();
     let value = crate::eval::number(&word)?;
@@ -258,14 +258,16 @@ fn tokenize(input: &str) -> Vec<Tok> {
                     toks.push(Tok::Ident(raw));
                 }
             }
-            _ if ch.is_alphabetic() || ch == '_' => {
+            _ if is_ident_char(ch) => {
                 let start = i;
                 // AnTT names may hold primes and inner dashes: `x'`, `T-Trait`.
                 while i < chars.len()
-                    && (chars[i].is_alphanumeric()
-                        || matches!(chars[i], '_' | '.' | '\'')
+                    && (is_ident_char(chars[i])
+                        || matches!(chars[i], '.' | '\'')
                         || (chars[i] == '-'
-                            && chars.get(i + 1).is_some_and(|c| c.is_alphanumeric())))
+                            && chars
+                                .get(i + 1)
+                                .is_some_and(|c| is_ident_char(*c) && *c != '_')))
                 {
                     i += 1;
                 }

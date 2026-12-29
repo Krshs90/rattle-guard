@@ -61,7 +61,7 @@ const crate = readdirSync(join(root, "tests/passes"), { recursive: true })
   .filter((name) => isScannablePath(name))
   .map((name) => [name.replaceAll("\\", "/"), Array.from(readFileSync(join(root, "tests/passes", name), "utf8"))]);
 
-const TOKENS = [" constructor ", " __proto__ ", "macro_rules! m { ", "($x:ident) => { ", "$( ", " )* ", "$x", "m!(a);", 
+const TOKENS = [" constructor ", " __proto__ ", "\u0301", "\u00b7", "\u200e", "macro_rules! m { ", "($x:ident) => { ", "$( ", " )* ", "$x", "m!(a);", 
   "specs.", "types.", "specs.larger x y", "specs.IsOk result", "\nfrom Rattle.passes.specs use ", "\nLIMIT = 3\n", " as min", "= ⊤\n",
   '"', "'", "'\"'", "r#\"", "\"#", "//", "/*", "*/", "--", "{-", "-}", "{", "}", "(", ")", "[", "]", "<", ">", "->",
   "=>", ";", ":", ",", "\n", "\r\n", "\t", " ", "\\", "#", "?", "?x", "{!", "!}", "×", "⊎", "∧", "∨₁", "¬", "≡", "≢", "↔", "^", "≤", "min", "max", "/ 0", "% 1", "/-", "namespace ",

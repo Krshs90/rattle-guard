@@ -780,11 +780,11 @@ function rawName(chars, i) {
   return name && !/^[0-9]/.test(name.text) ? name : null;
 }
 
-// `open` is called with where a comment or string starts that never ends.
 // The mark that some editors put at the start of a file, and the two marks for the direction of
 // text that Rust takes for white space. Read as a part of what is next to them, they hid it.
 const spaced = (src) => Array.from(src.replace(/^\ufeff/, " ").replace(/[\u200e\u200f]/g, " "));
 
+// `open` is called with where a comment or string starts that never ends.
 export function cleanRt(src, open = () => {}) {
   const chars = spaced(src);
   const out = chars.slice();
@@ -856,7 +856,7 @@ export function cleanAntt(src, open = () => {}) {
 }
 
 function cleanBazel(src, strings, open = () => {}) {
-  const chars = Array.from(src);
+  const chars = spaced(src);
   const out = chars.slice();
   let i = 0;
   while (i < chars.length) {
@@ -1235,7 +1235,7 @@ function tokenizeExpr(text) {
     if (/[0-9]/.test(ch)) {
       let s = "";
       // `0xff` as a whole. What isn't a number of this kind stays a `0` and a name.
-      const digits = /^(?:0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])(?![\p{Alphabetic}\p{N}_])/u.exec(input.slice(i, i + 140).join(""));
+      const digits = /^(?:0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])(?![\p{Alphabetic}\p{N}\p{ID_Continue}_])/u.exec(input.slice(i, i + 140).join(""));
       if (digits && isI128(BigInt(digits[0].replaceAll("_", "")))) { s = digits[0].replaceAll("_", ""); i += digits[0].length; }
       else while (i < input.length && /[0-9_]/.test(input[i])) { if (input[i] !== "_") s += input[i]; i += 1; }
       const v = BigInt(s);
@@ -1795,7 +1795,7 @@ function mutParams(decl) {
     const idx = param.indexOf(":");
     const name = idx === -1 ? "self" : param.slice(0, idx).trim().replace(/^(mut )+/, "").trim();
     const ty = (idx === -1 ? param : param.slice(idx + 1)).trim();
-    const m = /^&\s*(?:'[\p{Alphabetic}\p{N}_]*(?![\p{Alphabetic}\p{N}_])\s*)?mut(?![\p{Alphabetic}\p{N}_])(.*)$/su.exec(ty);
+    const m = /^&\s*(?:'[\p{Alphabetic}\p{N}\p{ID_Continue}_]*(?![\p{Alphabetic}\p{N}\p{ID_Continue}_])\s*)?mut(?![\p{Alphabetic}\p{N}\p{ID_Continue}_])(.*)$/su.exec(ty);
     // `&mut F` for a type parameter is most often a closure to call.
     if (!m || Array.from(m[1].trim()).length === 1) continue;
     if (name && !name.startsWith("_") && Array.from(name).every(isIdentChar)) out.push(name);
@@ -1956,7 +1956,7 @@ function checkHiddenText(kind, file, text, findings) {
     let message;
     if (hidden) message = `This line has ${hidden}, so it may not say what it shows.`;
     else {
-      const words = code.match(/[\p{Alphabetic}\p{N}_]+/gu) ?? [];
+      const words = code.match(/[\p{Alphabetic}\p{N}\p{ID_Continue}_]+/gu) ?? [];
       const word = words.find((w) => Array.from(w).some(isCyrillic) && /[A-Za-z]/.test(w));
       if (word) message = `The name \`${word}\` mixes Latin and Cyrillic letters, so it can pass for another name.`;
       else if (/[\t\u00a0]-- /.test(code)) message = "This `--` comes after a tab or a no-break space, so it starts no comment, and what follows it is code.";
@@ -2009,7 +2009,7 @@ export function wrongConstructor(body) {
   for (const cases of elimPatterns(body)) {
     const heads = cases.map((c) => wordsOf(c)[0]);
     const known = [["Some", "None"], ["Ok", "Err"]].find((names) => heads.some((h) => names.includes(h)));
-    const wrong = known && cases.slice(1).find((c) => /^[A-Z][\p{Alphabetic}\p{N}_]*$/u.test(c) && !known.includes(c));
+    const wrong = known && cases.slice(1).find((c) => /^[A-Z][\p{Alphabetic}\p{N}\p{ID_Continue}_]*$/u.test(c) && !known.includes(c));
     // With it come the constructors that have no case yet.
     if (wrong) return { wrong, missing: known.filter((k) => !heads.includes(k)) };
   }
@@ -2024,7 +2024,7 @@ const paramNames = (decl) => splitTopLevelCommas(decl.params)
 function quantifiedAgain(decl, body) {
   const params = paramNames(decl);
   const open = []; // The binder that each open bracket starts with.
-  const binder = /[\p{Alphabetic}\p{N}_ ]*/uy;
+  const binder = /[\p{Alphabetic}\p{N}\p{ID_Continue}_ ]*/uy;
   for (let at = 0; at < body.length; at += 1) {
     if (body[at] === "(") {
       binder.lastIndex = at + 1;
@@ -2120,7 +2120,7 @@ function constantNames(clean) {
 function constantInPattern(constants, body) {
   for (const [isLet, pattern, from] of clausePatterns(body)) {
     // After a colon there is a type, as in `let n : ℕ = ..`.
-    const words = pattern.split(":")[0].split(/[^\p{Alphabetic}\p{N}_.-]/u);
+    const words = pattern.split(":")[0].split(/[^\p{Alphabetic}\p{N}\p{ID_Continue}_.-]/u);
     const name = words.find((w) => w !== "_" && constants.has(w));
     if (name !== undefined) return [name, isLet || findWord(armOf(body.slice(from)), name) !== -1];
   }
@@ -2570,7 +2570,7 @@ const SAME_IN_TESTS = ["RG015", "RG022", "RG023", "RG024", "RG028", "RG029"];
 function findAnttHole(line) {
   const probe = line.indexOf("{!");
   if (probe !== -1) return [probe, "{! … !}"];
-  const m = /(^|[\s({[,])\?([\p{Alphabetic}\p{N}_'-]*)(?=$|[\s)}\],;])/u.exec(line);
+  const m = /(^|[\s({[,])\?([\p{Alphabetic}\p{N}\p{ID_Continue}_'-]*)(?=$|[\s)}\],;])/u.exec(line);
   if (m) return [m.index + m[1].length, `?${m[2]}`];
   for (const kw of ["sorry", "admit"]) {
     const pos = findWord(line, kw);
@@ -2721,7 +2721,7 @@ function analyzeRt(file, raw, specs, metrics, findings) {
 
   rawLines.forEach((text, i) => {
     const trimmed = trim(text);
-    if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}_]).*\{/su.test(trimmed)) {
+    if (/^\/\/\s*(requires|ensures)(?![\p{Alphabetic}\p{N}\p{ID_Continue}_]).*\{/su.test(trimmed)) {
       push("RG012", i + 1, 1, "Commented-out contract clause found; verify whether a formal specification was disabled.");
     }
     if (trimmed.includes("rattle-guard:ignore") || trimmed.includes("allow(unverified)")) {

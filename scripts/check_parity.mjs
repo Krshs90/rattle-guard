@@ -136,13 +136,15 @@ for (const dir of dirs) {
   }
 }
 
-// Names that every JavaScript object has. A table that finds one of them by mistake
-// makes the browser read another file than the CLI does.
+// Names that every JavaScript object has, which a table can find by mistake, and names with
+// an accent of their own or a hidden mark, where the two languages differ on what a letter is.
 const passes = readFileSync(join(root, "tests/passes/src/changes.rt"), "utf8");
 const named = {};
-for (const word of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+for (const word of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__", "a\u0301", "x\u00b7y", "nu\u200dmex", "\u200elevel"]) {
   named[`${word}/used.rt`] = `fn ${word}() {}\n${passes}`;
-  for (const old of ["Meter", "limits", "many", "both", "value"]) named[`${word}/${old}.rt`] = passes.replace(new RegExp(`\\b${old}\\b`, "g"), word);
+  named[`${word}/Proof.antt`] = `f : ℕ → ℕ\nf x = ?${word}\n`;
+  named[`${word}/BUILD.bazel`] = `rattle_library(name = "${word}", ${word}\u200e proved = False)\n`;
+  for (const old of ["Meter", "limits", "many", "both", "value", "level", "count"]) named[`${word}/${old}.rt`] = passes.replace(new RegExp(`\\b${old}\\b`, "g"), word);
 }
 const folder = mkdtempSync(join(tmpdir(), "rattle-guard-names-"));
 for (const [path, text] of Object.entries(named)) {
@@ -154,8 +156,8 @@ const byCli = JSON.parse(run("scan", folder, "--all", "--format", "json")).findi
 const byWeb = auditFiles(named).findings.map((f) => line(f.ruleId, f)).sort();
 rmSync(folder, { recursive: true, force: true });
 const other = [...byCli.filter((f) => !byWeb.includes(f)), ...byWeb.filter((f) => !byCli.includes(f))];
-if (other.length || byCli.length !== byWeb.length) fail(`names that JavaScript has: ${other.slice(0, 5).join("; ")}`);
-else console.log(`ok   names that JavaScript has: ${byCli.length} findings`);
+if (other.length || byCli.length !== byWeb.length) fail(`unusual names: ${other.slice(0, 5).join("; ")}`);
+else console.log(`ok   unusual names: ${byCli.length} findings`);
 
 // Work that grows with the square of a file's length shows only in a long one.
 const long = Array.from({ length: 30_000 }, (_, i) => `pub fn f${i}(x: u8) -> u8 {\n\n    x\n}\n`).join("");

@@ -15,7 +15,7 @@ const MAX_DEPTH = 40;
 // The largest value to keep while reading a body, in operations and names.
 const MAX_SIZE = 300;
 
-const isIdent = (c) => c !== undefined && /[\p{Alphabetic}\p{N}_]/u.test(c);
+const isIdent = (c) => c !== undefined && /[\p{Alphabetic}\p{N}\p{ID_Continue}_]/u.test(c);
 const isBlank = isSpace;
 
 // The tokens of a function's body, or null if one isn't understood here.

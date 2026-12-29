@@ -23,6 +23,7 @@ Fixes only. The person who audited 0.14.0 looked at 0.15.0 too, and most of thes
 - **An invariant such as `0x100 ≤ n` for a `u8`** is found to be impossible, as `256 ≤ n` was.
 - **The website called a project clean if a link in it led to code under another ending.** It says now that it didn't read that.
 - **`says` had a note on `-` for signed numbers** that isn't about them.
+- **A name with a separate accent inside of a contract** was read in pieces on the command line, so `ensures { é.now ≡ é.now }`, which says nothing, went by.
 - **The website could skip contracts that a macro writes** if the file also had the word `constructor` in it. The command line read them.
 
 ## [0.15.0] - 2026-12-28
