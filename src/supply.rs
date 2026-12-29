@@ -359,6 +359,7 @@ fn allowed_axioms(raw: &str) -> Vec<(usize, Vec<String>)> {
 
 /// What one of these files says of what checks the proofs.
 pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
+    let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     let lines: Vec<&str> = raw.lines().collect();
     let Some(kind) = File::of(file) else {
         return;
@@ -443,6 +444,7 @@ fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, lines: &[&s
 
 /// What a `.bazelrc` says of where the compiler and the checked proofs come from.
 pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
+    let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     let lines: Vec<&str> = raw.lines().collect();
     for (rule, line, level, message) in chain::options(raw) {
         push(findings, rule, file, &lines, (line, level, message));

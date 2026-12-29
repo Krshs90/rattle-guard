@@ -257,7 +257,7 @@ function partsOf(text) {
   return out;
 }
 
-const namesIn = (text) => (text.match(/[\p{Alphabetic}\p{N}_.'-]+/gu) ?? [])
+const namesIn = (text) => (text.match(/[\p{Alphabetic}\p{N}\p{ID_Continue}_.'-]+/gu) ?? [])
   .map((w) => w.replace(/^[.-]+|[.-]+$/g, ""))
   .filter((w) => /^[\p{Alphabetic}_]/u.test(w));
 

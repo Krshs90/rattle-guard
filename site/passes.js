@@ -56,7 +56,7 @@ function everyParam(decl) {
     // Behind a `&`, a clause sees the value as `x.now`.
     const whole = idx === -1 ? "" : trim(param.slice(idx + 1));
     const isRef = whole.startsWith("&");
-    const typeName = isRef ? trim(whole.slice(1)).replace(/^'[\p{Alphabetic}\p{N}_]*/u, "") : whole;
+    const typeName = isRef ? trim(whole.slice(1)).replace(/^'[\p{Alphabetic}\p{N}\p{ID_Continue}_]*/u, "") : whole;
     const type = readType(typeName);
     if (!isPlainName(name) || name === "result" || params.filter((p) => p.type !== null).length === 4) return null;
     // Two of one name don't compile, and a clause couldn't say which it means.
