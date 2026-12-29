@@ -64,6 +64,7 @@ Within a severity, the surest come first. `explain RG006` says how many of a rul
 | `gitlab` | GitLab's code quality report |
 | `markdown` | A comment or a job summary |
 | `short` | Editors: one line for each finding, as `file:line:column: severity: rule: text` |
+| `csv` | Spreadsheets, BI tools, and CI scripts |
 
 `--diff` counts edits that you haven't committed yet.
 
