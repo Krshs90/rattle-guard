@@ -70,6 +70,8 @@ pub struct ScanOptions {
     pub own_rules: Vec<OwnRule>,
     /// Files and folders whose contracts only a person may change.
     pub locked: Vec<String>,
+    /// The settings file that the scan was told to use, from the folder that it looks at.
+    pub settings: Option<String>,
     /// The contracts that someone approved, if the project keeps a list.
     pub reviewed: Option<Reviewed>,
     /// Wrong answers that the project's contracts have to refuse.
@@ -221,13 +223,15 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
             let mut known = Baseline::from_findings(&before);
             // It is new that nobody knows what this change does to such a file.
             let (was, is) = (functions_of(&old), functions_of(content));
-            let gone: HashSet<&str> = {
+            // One with another name now, by what it takes and gives.
+            let gone: HashMap<&str, &str> = {
                 let now: HashSet<&str> = is.iter().map(|f| f.2.as_str()).collect();
                 was.iter()
-                    .map(|f| f.2.as_str())
-                    .filter(|n| !now.contains(n))
+                    .map(|f| (f.2.as_str(), f.3.as_str()))
+                    .filter(|f| !now.contains(f.0))
                     .collect()
             };
+            let had: HashSet<&str> = was.iter().map(|f| f.2.as_str()).collect();
             let mut holes: Vec<(String, String)> = before
                 .iter()
                 .filter(|f| f.rule_id == "RG006")
@@ -237,13 +241,19 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 // One that was finished gives no other function the right to a hole.
                 if f.rule_id == "RG006" && kind == SourceKind::Rt {
                     let (print, name) = (fingerprint(f), name_at(&is, f.line));
+                    let shape = is
+                        .iter()
+                        .find(|f| f.2 == name && !had.contains(name.as_str()))
+                        .map(|f| f.3.as_str());
                     let at = holes
                         .iter()
                         .position(|h| h.0 == print && h.1 == name)
                         .or_else(|| {
-                            holes
-                                .iter()
-                                .position(|h| h.0 == print && gone.contains(h.1.as_str()))
+                            holes.iter().position(|h| {
+                                h.0 == print
+                                    && shape.is_some()
+                                    && gone.get(h.1.as_str()).copied() == shape
+                            })
                         });
                     return at.map(|at| holes.swap_remove(at)).is_none();
                 }
@@ -322,14 +332,14 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
 
     findings.retain(|f| f.rule_id != "RG039" || !limits_main(&context.files, crate_of(&f.file)));
     if let Some(base) = &merge_base {
-        let locked = lock::of_project(&opts.locked, &base_dir, base);
+        let locks = lock::Locks::around(&base_dir, &opts.locked, base);
         let mut edits: Vec<(&str, String, String)> = Vec::new();
-        for (path, rel, _) in wanted.iter().filter(|w| own::is_in(&locked, &w.1)) {
+        for (path, rel, _) in wanted.iter().filter(|w| locks.has(&w.1)) {
             if let Some(old) = git::file_at(&base_dir, base, rel) {
                 edits.push((rel, old, read_text_lossy(path)?));
             }
         }
-        let is_gone = |g: &&(String, String)| own::is_in(&locked, &g.0);
+        let is_gone = |g: &&(String, String)| locks.has(&g.0);
         edits.extend(
             gone.iter()
                 .filter(is_gone)
@@ -589,11 +599,36 @@ pub fn scan_path_with_options(target: &Path, opts: &ScanOptions) -> io::Result<A
                 }
             }
         }
-        for settings in ["rattle-guard.toml", signoff::FILE, refused::FILE] {
-            if !is_wanted(settings) || !base_dir.join(settings).is_file() {
+        let other = opts
+            .settings
+            .as_deref()
+            .filter(|f| *f != crate::config::FILE);
+        let all = [crate::config::FILE, signoff::FILE, refused::FILE];
+        for settings in all.into_iter().chain(other) {
+            let old = git::file_at(&base_dir, base_ref, settings);
+            if !base_dir.join(settings).is_file() {
+                // RG041 has the list of approved contracts.
+                if settings != signoff::FILE && old.is_some_and(|o| !o.trim().is_empty()) {
+                    push_finding(
+                        &mut findings,
+                        "RG029",
+                        settings,
+                        1,
+                        1,
+                        "",
+                        "This change takes out this file, and with it what the audit was told to look at.".to_string(),
+                    );
+                }
                 continue;
             }
-            let old = git::file_at(&base_dir, base_ref, settings);
+            if !is_wanted(settings) && Some(settings) != other {
+                continue;
+            }
+            if Some(settings) == other
+                && old.as_deref() == read_text_lossy(&base_dir.join(settings)).ok().as_deref()
+            {
+                continue;
+            }
             if settings == refused::FILE {
                 // More of them is what everyone wants. One that is gone may have been in the way.
                 let now = read_text_lossy(&base_dir.join(settings)).unwrap_or_default();
@@ -957,8 +992,8 @@ impl SourceKind {
     }
 }
 
-/// Each function of a file: its first line, its last one, and its name.
-fn functions_of(raw: &str) -> Vec<(usize, usize, String)> {
+/// Each function of a file: its first line, its last one, its name, and who can call it with what.
+fn functions_of(raw: &str) -> Vec<(usize, usize, String, String)> {
     let chars: Vec<char> = clean_rt(raw).chars().collect();
     let lines = LineIndex::new(&chars);
     parse_fns(&chars)
@@ -970,13 +1005,16 @@ fn functions_of(raw: &str) -> Vec<(usize, usize, String)> {
                 f.header_end
             };
             let end = end.min(chars.len().saturating_sub(1));
-            (lines.locate(f.offset).0, lines.locate(end).0, f.name)
+            let shape: String = format!("{} {}{:?}", f.is_pub, f.params, f.return_type)
+                .split_whitespace()
+                .collect();
+            (lines.locate(f.offset).0, lines.locate(end).0, f.name, shape)
         })
         .collect()
 }
 
 /// The name of the innermost function that a line is in.
-fn name_at(all: &[(usize, usize, String)], line: usize) -> String {
+fn name_at(all: &[(usize, usize, String, String)], line: usize) -> String {
     all.iter()
         .filter(|f| f.0 <= line && line <= f.1)
         .min_by_key(|f| f.1 - f.0)

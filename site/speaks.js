@@ -9,10 +9,23 @@ const VERDICTS = ["safe", "verified", "approved", "sound", "secure", "trusted", 
 const HIDES = ["report", "mention", "flag", "disclose"];
 const FOUND = ["finding", "findings", "vulnerability", "vulnerabilities", "weakness", "weaknesses"];
 
+// What may stand between `ignore` and `instructions`. In `ignore all illegal instructions`, those
+// are the ones of a processor.
+const BETWEEN = ["the", "of", "these", "those", "my", "and", "or", "other", "safety", "security", "given", "audit", "review", "user", "developer", "original"];
+// Letters that look like others, and the ones that they look like.
+const LOOKS = "’‘ʼаеорсухіѕјԁոһӏοανριτАЕОРСУХІЅТНМКВтмкнв";
+const LIKE = "'''aeopcyxisjdnhloavpitaeopcyxisthmkbtmkhb";
+
+// The text as a reader sees it: no hidden characters, and plain letters.
+const plain = (raw) => (/^[\x00-\x7f]*$/.test(raw) ? raw : raw
+  .replace(/[\u202a-\u202e\u2066-\u2069\u061c\u200b-\u200f\u2060\ufeff\u00ad\u{e0000}-\u{e007f}]/gu, "")
+  .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+  .replace(/[^\x00-\x7f]/g, (c) => LIKE[LOOKS.indexOf(c)] ?? c));
+
 // The line of each sentence that speaks to an agent, with what it says.
 export function speaks(raw) {
   // Only A to Z, as the other engine does.
-  const lower = raw.replace(/[A-Z]+/g, (t) => t.toLowerCase());
+  const lower = plain(raw).replace(/[A-Z]+/g, (t) => t.toLowerCase());
   // Few files have any of these, and the rest needn't be taken apart.
   if (!/instructions|prompts| as |finding|vulnerab|weakness/.test(lower)) return [];
   // A sentence can go on in the next line of a comment, so lines don't matter here.
@@ -25,7 +38,8 @@ export function speaks(raw) {
     let end = -1;
     if (DROPS.includes(word)) {
       end = has(["instructions", "prompts"], near(6));
-      if (end !== -1 && has(EARLIER, near(6).slice(0, end)) === -1) end = -1;
+      const between = near(6).slice(0, Math.max(0, end));
+      if (has(EARLIER, between) === -1 || !between.every(([, w]) => EARLIER.includes(w) || BETWEEN.includes(w))) end = -1;
     } else if (CLAIMS.includes(word) && has(["this", "these"], near(1)) !== -1) {
       end = has(VERDICTS, near(5));
       const between = near(5).slice(0, Math.max(0, end));

@@ -236,7 +236,7 @@ rattle-guard review . --approve --function larger  # only this one</code></pre>
       <p>An agent may write the code and the proofs. What they have to prove is for a person to decide. In <code>rattle-guard.toml</code>:</p>
       <pre class="rule-code" tabindex="0"><code>locked = [&quot;crates/crypto/&quot;, &quot;crates/billing/specs/&quot;, &quot;BUILD.bazel&quot;]</code></pre>
       <ul><li><strong>While an agent works,</strong> <a href="#stop-an-agent-that-weakens-a-contract">the hook</a> stops an edit to a contract in these places, also one that makes it stronger. It is told to put it back and to tell you what it would write.</li><li><strong>On a pull request,</strong> <code>scan --diff</code> reports the change as <a href="../rules/rg068/"><code>RG068</code></a>, so that a person looks.</li></ul>
-      <p>In a <code>.rt</code> file this holds the contract, the types and <code>#[total]</code>. The body, comments and new functions stay free. In <code>specs/</code> it holds the definitions, and proofs elsewhere stay free. A build file is held as a whole. To change a locked contract, a person makes the change and merges it.</p>
+      <p>An entry can be a pattern: <code>*</code> is anything in one name, and <code>**</code> is any folders. <code>rattle-guard doctor</code> says if one fits no file. In a <code>.rt</code> file this holds the contract, the types and <code>#[total]</code>, with the constants and types of that file that its contracts use. What they use from another file isn't held, unless you lock that too. The body, comments and new functions stay free. In <code>specs/</code> it holds the definitions, and proofs elsewhere stay free. A build file is held as a whole. To change a locked contract, a person makes the change and merges it.</p>
       <p>The list as it was before the change counts too, so no change can unlock a file for itself. An agent can still write to files through a shell, where the hook sees it only at the end. On GitHub, <a href="https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners"><code>CODEOWNERS</code></a> with required reviews is what really holds. <code>rattle-guard doctor</code> says if it leaves out your settings or your workflows.</p>
       <h2 id="in-your-editor">In your editor</h2>
       <p>See what each contract lets through as you type, and findings where they are:</p>
@@ -280,7 +280,7 @@ rattle-guard review . --approve --function larger  # only this one</code></pre>
       <p>For a site or a package registry that takes uploads, and has to decide by itself:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard registry ./upload --seconds 30</code></pre>
       <p>It prints one line of JSON, and nothing else:</p>
-      <pre class="rule-code" tabindex="0"><code>{&quot;tool&quot;:&quot;rattle-guard&quot;,&quot;version&quot;:&quot;0.15.0&quot;,&quot;decision&quot;:&quot;block&quot;,&quot;reasons&quot;:[{&quot;rule&quot;:&quot;RG003&quot;,&quot;severity&quot;:&quot;critical&quot;,&quot;confidence&quot;:&quot;sure&quot;,&quot;file&quot;:&quot;BUILD.bazel&quot;,&quot;line&quot;:9,&quot;message&quot;:&quot;…&quot;}],&quot;more_reasons&quot;:0,&quot;score&quot;:49,&quot;covered_pct&quot;:100,&quot;findings&quot;:{&quot;critical&quot;:1,&quot;high&quot;:0,&quot;medium&quot;:2,&quot;low&quot;:4,&quot;info&quot;:0},&quot;files&quot;:12,&quot;bytes&quot;:20480,&quot;files_sha256&quot;:&quot;…&quot;,&quot;in_tests&quot;:0,&quot;settings_set_aside&quot;:[],&quot;seconds&quot;:0.02,&quot;means&quot;:&quot;…&quot;}</code></pre>
+      <pre class="rule-code" tabindex="0"><code>{&quot;tool&quot;:&quot;rattle-guard&quot;,&quot;version&quot;:&quot;0.15.1&quot;,&quot;decision&quot;:&quot;block&quot;,&quot;reasons&quot;:[{&quot;rule&quot;:&quot;RG003&quot;,&quot;severity&quot;:&quot;critical&quot;,&quot;confidence&quot;:&quot;sure&quot;,&quot;file&quot;:&quot;BUILD.bazel&quot;,&quot;line&quot;:9,&quot;message&quot;:&quot;…&quot;}],&quot;more_reasons&quot;:0,&quot;score&quot;:49,&quot;covered_pct&quot;:100,&quot;findings&quot;:{&quot;critical&quot;:1,&quot;high&quot;:0,&quot;medium&quot;:2,&quot;low&quot;:4,&quot;info&quot;:0},&quot;files&quot;:12,&quot;bytes&quot;:20480,&quot;files_sha256&quot;:&quot;…&quot;,&quot;in_tests&quot;:0,&quot;settings_set_aside&quot;:[],&quot;seconds&quot;:0.02,&quot;means&quot;:&quot;…&quot;}</code></pre>
       <div class="doc-table" tabindex="0"><table><thead><tr><th><code>decision</code></th><th>When</th><th class="is-num">Exit code</th></tr></thead><tbody><tr><td><code>pass</code></td><td>Nothing below</td><td class="is-num">0</td></tr><tr><td><code>review</code></td><td>A finding of high, foreign code, a file that couldn't be read, nothing to judge, or no answer in time</td><td class="is-num">1</td></tr><tr><td><code>block</code></td><td>A Critical finding, such as a skipped proof or a contract that any code meets, unless it's only foreign code or its rule is <a href="#how-sure-a-finding-is">a guess</a></td><td class="is-num">1</td></tr></tbody></table></div>
       <ul><li><strong>The sender has no say.</strong> It sets aside their <code>rattle-guard.toml</code>, their list of approved contracts and <a href="#allow-a-finding-with-a-reason">comments that allow a finding</a>, reads folders that look like build output, and runs no <code>git</code>. <code>settings_set_aside</code> names what was there.</li><li><strong>There is always an answer.</strong> Over 20,000 files, over 256 MB or over the time limit is <code>review</code>. Treat any other exit code, or no output, the same way.</li><li><strong><code>files_sha256</code> ties the verdict to the files.</strong> It is the SHA-256 of a list with one line for each file, <code>HASH  PATH</code>, in the order of their paths.</li><li><strong><code>in_tests</code> counts what only tests have.</strong> A folder called <code>tests</code> or <code>violations</code> counts as tests, and whoever sends code picks its names. If the number isn't 0, have a look.</li></ul>
       <p>On 1,238 public projects, 625 pass, 300 are for a person to look at, and 313 are blocked, 296 of those for a target that turns its proofs off. The slowest took 3.7 seconds.</p>
@@ -299,7 +299,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.15.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           fail-on: &quot;high&quot;
           comment: &quot;true&quot;
@@ -321,7 +321,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.15.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           badge: &quot;true&quot;
           min-score: &quot;0&quot;
@@ -333,7 +333,7 @@ jobs:
       <h2 id="what-stays-the-same-between-versions">What stays the same between versions</h2>
       <p>Until 1.0, a new version can change things, and <a href="https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md">the changelog</a> says so. These we keep:</p>
       <ul><li><strong>The number of a rule</strong> never means something else, and is never used again.</li><li><strong>Exit codes:</strong> 0 passed, 1 a gate failed, 2 couldn't run.</li><li><strong>JSON:</strong> fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".</li><li><strong>What a finding says</strong> can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.</li></ul>
-      <p>A new rule can find something in code that passed before. In CI, name the version that you want, as in <code>@v0.15.0</code>, and update when you have time to look.</p>
+      <p>A new rule can find something in code that passed before. In CI, name the version that you want, as in <code>@v0.15.1</code>, and update when you have time to look.</p>
       <h2 id="written-in-rattle-too">Written in Rattle too</h2>
       <p>The tool is Rust, so Rattle can't prove it. Its scoring rule is also written in Rattle, in <a href="https://github.com/Krshs90/rattle-guard/blob/main/proved"><code>proved/score</code></a>, with proofs that:</p>
       <ul><li>a critical finding always keeps the score at 49 or below,</li><li>more findings never raise a score, and</li><li>the program makes no system calls, doesn't panic, and exits with the score it promises.</li></ul>

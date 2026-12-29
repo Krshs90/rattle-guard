@@ -5,11 +5,14 @@
 //! for a person to judge.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::{Config, FILE};
+use crate::fields::close;
 use crate::git;
-use crate::lexer::{clean_antt, clean_bazel, clean_rt, parse_fns, scopes, LineIndex};
+use crate::lexer::{
+    clean_antt, clean_bazel, clean_rt, find_word, is_ident_char, parse_fns, scopes, LineIndex,
+};
 use crate::own::is_in;
 
 /// Something that changed: the line, and what to say.
@@ -43,6 +46,45 @@ fn promises(raw: &str) -> BTreeMap<(String, String, usize), (usize, String)> {
     out
 }
 
+/// The constants and types of a file, which its contracts can be about: the line and the text.
+fn named(raw: &str) -> BTreeMap<String, (usize, String)> {
+    let chars: Vec<char> = clean_rt(raw).chars().collect();
+    let lines = LineIndex::new(&chars);
+    let mut out = BTreeMap::new();
+    let mut i = 0;
+    let mut last = String::new();
+    while i < chars.len() {
+        if !is_ident_char(chars[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len() && is_ident_char(chars[i]) {
+            i += 1;
+        }
+        let word: String = chars[start..i].iter().collect();
+        if matches!(
+            last.as_str(),
+            "const" | "static" | "type" | "struct" | "enum"
+        ) && word != "fn"
+            && word != "mut"
+        {
+            let is_value = matches!(last.as_str(), "const" | "static" | "type");
+            let mut end = i;
+            while end < chars.len() && chars[end] != ';' && (is_value || chars[end] != '{') {
+                end += 1;
+            }
+            if chars.get(end) == Some(&'{') {
+                end = close(&chars, end).unwrap_or(end);
+            }
+            let text: String = chars[start..end].iter().collect();
+            out.insert(word.clone(), (lines.locate(start).0, words(&text)));
+        }
+        last = word;
+    }
+    out
+}
+
 /// The first line where two texts differ, in the new one.
 fn first_line(old: &str, new: &str) -> usize {
     let same = old.lines().zip(new.lines()).take_while(|(a, b)| a == b);
@@ -53,8 +95,24 @@ fn first_line(old: &str, new: &str) -> usize {
 /// and something new may come.
 pub fn compare(file: &str, old: &str, new: &str) -> Vec<Change> {
     if file.ends_with(".rt") {
-        let now = promises(new);
-        return promises(old)
+        let (was, now) = (promises(old), promises(new));
+        let uses: String = was.values().map(|(_, text)| format!("{text}\n")).collect();
+        let (had, has) = (named(old), named(new));
+        let below = had.into_iter().filter(|(name, text)| {
+            find_word(&uses, name).is_some() && has.get(name).map(|t| &t.1) != Some(&text.1)
+        });
+        let below: Vec<Change> = below
+            .map(|(name, _)| {
+                let line = has.get(&name).map_or(1, |t| t.0);
+                (
+                    line,
+                    format!(
+                        "A locked contract here uses `{name}`, and this change edits what that is."
+                    ),
+                )
+            })
+            .collect();
+        return was
             .into_iter()
             .filter_map(|(key, (_, was))| match (&key.0, now.get(&key)) {
                 (_, Some((_, is))) if *is == was => None,
@@ -67,6 +125,7 @@ pub fn compare(file: &str, old: &str, new: &str) -> Vec<Change> {
                     format!("The contract of `{name}` is locked, and this change takes it out or gives it another name."),
                 )),
             })
+            .chain(below)
             .collect();
     }
     let (old, new) = if file.ends_with(".antt") {
@@ -95,6 +154,37 @@ pub fn of_project(now: &[String], dir: &Path, base: &str) -> Vec<String> {
         out.extend(then.locked);
     }
     out
+}
+
+/// Whether a file is locked by the settings of any folder that it is in, now or at `base`.
+pub struct Locks(Vec<(PathBuf, Vec<String>)>);
+
+impl Locks {
+    /// `own` is what the scan itself was given, for the folder that it looks at.
+    pub fn around(base_dir: &Path, own: &[String], base: &str) -> Locks {
+        let top = base_dir
+            .canonicalize()
+            .unwrap_or_else(|_| base_dir.to_path_buf());
+        let mut out = vec![(top.clone(), of_project(own, base_dir, base))];
+        for dir in top.ancestors().skip(1) {
+            if out.last().is_some_and(|(d, _)| d.join(".git").exists()) {
+                break;
+            }
+            let now = Config::of_project(dir).ok().flatten().unwrap_or_default();
+            out.push((dir.to_path_buf(), of_project(&now.locked, dir, base)));
+        }
+        Locks(out)
+    }
+
+    pub fn has(&self, rel: &str) -> bool {
+        let full = self.0[0].0.join(rel);
+        self.0.iter().any(|(dir, locked)| {
+            !locked.is_empty()
+                && full
+                    .strip_prefix(dir)
+                    .is_ok_and(|rel| is_in(locked, &rel.to_string_lossy().replace('\\', "/")))
+        })
+    }
 }
 
 /// What an edit of one file on disk did to what is locked in it, against the last commit.

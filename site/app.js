@@ -532,7 +532,7 @@ async function auditGithub(slug, say) {
       else if (part !== "." && part !== "") parts.push(part);
     }
     // What it leads to is in this list too, under its own name.
-    if (target === null || target.startsWith("/") || !known.has(parts.join("/"))) elsewhere.push(path);
+    if (target === null || target.startsWith("/") || !known.has(parts.join("/")) || (isScannablePath(path) && !isScannablePath(parts.join("/")))) elsewhere.push(path);
   }));
   elsewhere.push(...mayHide.slice(40).map((item) => item.path));
   if (readable.length === 0) {

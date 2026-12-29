@@ -417,7 +417,7 @@ locked = ["crates/crypto/", "crates/billing/specs/", "BUILD.bazel"]
 - **While an agent works,** [the hook](#stop-an-agent-that-weakens-a-contract) stops an edit to a contract in these places, also one that makes it stronger. It is told to put it back and to tell you what it would write.
 - **On a pull request,** `scan --diff` reports the change as [`RG068`](rules.md#rg068), so that a person looks.
 
-In a `.rt` file this holds the contract, the types and `#[total]`. The body, comments and new functions stay free. In `specs/` it holds the definitions, and proofs elsewhere stay free. A build file is held as a whole. To change a locked contract, a person makes the change and merges it.
+An entry can be a pattern: `*` is anything in one name, and `**` is any folders. `rattle-guard doctor` says if one fits no file. In a `.rt` file this holds the contract, the types and `#[total]`, with the constants and types of that file that its contracts use. What they use from another file isn't held, unless you lock that too. The body, comments and new functions stay free. In `specs/` it holds the definitions, and proofs elsewhere stay free. A build file is held as a whole. To change a locked contract, a person makes the change and merges it.
 
 The list as it was before the change counts too, so no change can unlock a file for itself. An agent can still write to files through a shell, where the hook sees it only at the end. On GitHub, [`CODEOWNERS`](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) with required reviews is what really holds. `rattle-guard doctor` says if it leaves out your settings or your workflows.
 
@@ -511,7 +511,7 @@ rattle-guard registry ./upload --seconds 30
 It prints one line of JSON, and nothing else:
 
 ```json
-{"tool":"rattle-guard","version":"0.15.0","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
+{"tool":"rattle-guard","version":"0.15.1","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
 ```
 
 | `decision` | When | Exit code |
@@ -546,7 +546,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.15.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           fail-on: "high"
           comment: "true"
@@ -579,7 +579,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.15.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           badge: "true"
           min-score: "0"
@@ -606,7 +606,7 @@ Until 1.0, a new version can change things, and [the changelog](https://github.c
 - **JSON:** fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".
 - **What a finding says** can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.
 
-A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.15.0`, and update when you have time to look.
+A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.15.1`, and update when you have time to look.
 
 ## Written in Rattle too
 

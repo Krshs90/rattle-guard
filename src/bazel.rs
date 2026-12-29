@@ -340,7 +340,12 @@ pub fn checking_targets(raw: &str) -> Vec<(String, String, usize, String)> {
 
 /// Whether a target of a build file may be this crate in a way that can't be read here, as
 /// with a macro of the project, or has a finding of its own that says it isn't proved.
-pub fn may_build(raw: &str, name: &str, root: &str) -> bool {
+pub fn may_build(file: &str, raw: &str, name: &str, root: &str, is_its_file: bool) -> bool {
+    // A build file speaks of what is in its own folder.
+    let folder = file.rfind('/').map_or("", |i| &file[..=i]);
+    if !root.starts_with(folder) {
+        return false;
+    }
     let root = root.rsplit('/').next().unwrap_or(root);
     targets(raw).into_iter().any(|t| {
         let rule = t.same[0].rsplit('.').next().unwrap_or_default();
@@ -354,13 +359,19 @@ pub fn may_build(raw: &str, name: &str, root: &str) -> bool {
                         && (quotes != 2 || value.contains(['+', '%']))
                 })
             });
-            return t.name == name && (is_unread || t.is_unproved || t.hidden.is_some());
+            return is_its_file
+                && t.name == name
+                && (is_unread || t.is_unproved || t.hidden.is_some());
         }
         let is_known = matches!(
             rule,
-            "filegroup" | "exports_files" | "genrule" | "alias" | "test_suite" | "sh_test"
-        ) || rule.starts_with("rattle_");
-        !is_known && (t.name == name || has_root)
+            "filegroup" | "exports_files" | "genrule" | "alias" | "test_suite"
+        ) || [
+            "rattle_", "cc_", "sh_", "py_", "java_", "rust_", "go_", "proto_", "pkg_",
+        ]
+        .iter()
+        .any(|known| rule.starts_with(known));
+        !is_known && (is_its_file && t.name == name || has_root)
     })
 }
 
@@ -381,7 +392,14 @@ pub fn roots(file: &str, raw: &str) -> Vec<(String, String)> {
         .filter_map(|t| {
             let root = ["root=", "crate_root="]
                 .iter()
-                .find_map(|key| t.same.iter().find_map(|s| s.strip_prefix(key)))?;
+                .find_map(|key| t.same.iter().find_map(|s| s.strip_prefix(key)));
+            let Some(root) = root else {
+                // Where Rattle's own rules look if nobody says.
+                let is_program = t.same[0].ends_with("rattle_binary");
+                let stem = if is_program { "main" } else { "lib" };
+                let is_open = t.same.iter().any(|s| s.starts_with("**"));
+                return (!is_open).then(|| (format!("{folder}src/{stem}.rt"), t.name));
+            };
             let bare = root.trim_matches(['"', '\'']).trim_start_matches("./");
             let is_plain = bare.len() + 2 == root.len() && !bare.contains(['"', '\'', '+']);
             let path = match bare.strip_prefix("//") {

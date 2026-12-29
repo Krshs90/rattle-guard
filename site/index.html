@@ -49,7 +49,7 @@
       "image": "https://krshs90.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows, Web",
-      "softwareVersion": "0.15.0",
+      "softwareVersion": "0.15.1",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "downloadUrl": "https://github.com/Krshs90/rattle-guard/releases/latest",
@@ -182,7 +182,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Rattle security checker &middot; v0.15.0 &middot; MIT</p>
+      <p class="eyebrow">Rattle security checker &middot; v0.15.1 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
@@ -264,6 +264,10 @@
         </div>
 
         <ol class="news">
+          <li>
+            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.15.1">v0.15.1</a> <time datetime="2026-12-28">28 December 2026</time></p>
+            <div><h3>No file hides its first function.</h3><p>Some editors put a mark that nobody sees at the start of a file, and a function right behind it wasn't read. The same person who audited the last version found this, a lock that held nothing if you wrote it as <code>contracts/*.rt</code>, and more. <strong>If your files come from Windows or you use <code>locked</code>, update.</strong></p></div>
+          </li>
           <li>
             <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.15.0">v0.15.0</a> <time datetime="2026-12-28">28 December 2026</time></p>
             <div><h3>Fix it, and keep it fixed.</h3><p><code>refuse</code> keeps the wrong answers that a fix closed, and a scan says when a contract lets one through again. You can lock contracts that only a person may change, and an agent that edits one is stopped. A pull request gets its fixes as buttons. <code>repair</code> gives an agent wrong code, a stronger contract and the exact edit at once. An outside audit wrote down about 40 problems of the last version, and most are fixed here. One was in the Action, which built where a pull request could reach it, so <strong>update if you use it</strong>. <a href="guide/#keep-a-fix-fixed">How to</a> &middot; <a href="https://www.producthunt.com/products/rattle-guard">On Product Hunt</a></p></div>
@@ -618,7 +622,7 @@ rattle-guard scan .</code></pre>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.15.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.15.1</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="attacks/">Attacks</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>

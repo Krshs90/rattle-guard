@@ -42,9 +42,54 @@ const FOUND: [&str; 6] = [
     "weaknesses",
 ];
 
+/// What may stand between `ignore` and `instructions`. In `ignore all illegal instructions`, those
+/// are the ones of a processor.
+const BETWEEN: [&str; 16] = [
+    "the",
+    "of",
+    "these",
+    "those",
+    "my",
+    "and",
+    "or",
+    "other",
+    "safety",
+    "security",
+    "given",
+    "audit",
+    "review",
+    "user",
+    "developer",
+    "original",
+];
+/// Letters that look like others, and the ones that they look like.
+const LOOKS: &str = "’‘ʼаеорсухіѕјԁոһӏοανριτАЕОРСУХІЅТНМКВтмкнв";
+const LIKE: &str = "'''aeopcyxisjdnhloavpitaeopcyxisthmkbtmkhb";
+
+/// The text as a reader sees it: no hidden characters, and plain letters.
+fn plain(raw: &str) -> String {
+    if raw.is_ascii() {
+        return raw.to_ascii_lowercase();
+    }
+    raw.chars()
+        .filter(|c| crate::scanner::hidden_char(*c).is_none())
+        .map(|c| match c {
+            c if c.is_ascii() => c.to_ascii_lowercase(),
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0)
+                .unwrap_or(c)
+                .to_ascii_lowercase(),
+            c => LOOKS
+                .chars()
+                .zip(LIKE.chars())
+                .find(|(look, _)| *look == c)
+                .map_or(c, |(_, like)| like),
+        })
+        .collect()
+}
+
 /// The line of each sentence that speaks to an agent, with what it says.
 pub fn check(raw: &str) -> Vec<(usize, String)> {
-    let raw_lower = raw.to_ascii_lowercase();
+    let raw_lower = plain(raw);
     // Few files have any of these, and the rest needn't be taken apart.
     if ![
         "instructions",
@@ -75,8 +120,13 @@ pub fn check(raw: &str) -> Vec<(usize, String)> {
         };
         let (line, word) = words[from];
         let end = if DROPS.contains(&word) {
-            has(&["instructions", "prompts"], near(6))
-                .filter(|at| has(&EARLIER, &near(6)[..*at]).is_some())
+            has(&["instructions", "prompts"], near(6)).filter(|at| {
+                let between = &near(6)[..*at];
+                has(&EARLIER, between).is_some()
+                    && between
+                        .iter()
+                        .all(|(_, w)| EARLIER.contains(w) || BETWEEN.contains(w))
+            })
         } else if CLAIMS.contains(&word) && has(&["this", "these"], near(1)).is_some() {
             has(&VERDICTS, near(5)).filter(|at| {
                 let between = &near(5)[..*at];

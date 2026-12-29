@@ -96,7 +96,7 @@ fn fixtures_are_caught() {
         ("bz_ml", "RG003(3)"),
         ("bz_sel", "RG003(2)"),
         ("bz_test", "RG012(1)"),
-        ("hidden", "RG024(2) RG024(4) RG024(5) RG010(1)"),
+        ("hidden", "RG024(2) RG024(4) RG024(5) RG037(5) RG010(1)"),
         ("mutation", "RG025(2) RG025(5)"),
         ("free_io", "RG026(2) RG026(6)"),
         ("opaque", "RG027(2)"),

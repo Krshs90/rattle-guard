@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-28
+
+Fixes only. The person who audited 0.14.0 looked at 0.15.0 too, and most of these come from that.
+
+### Fixed
+- **The first function of a file could go unread.** Some editors, mostly on Windows, put a mark that nobody sees at the start of a file (a UTF-8 byte order mark). A function right behind it wasn't read or counted, so a weak contract there could get 100/100. Every version had this on the command line. The same went for a name with a separate accent or a middle dot in it, and for `fn` with a hidden mark for the direction of text behind it. None of the 1,238 public projects that we scan had such a file, apart from samples made to test for it.
+- **`locked` held nothing for a pattern or a path with `/` in front,** such as `contracts/*.rt` or `/contracts/`. Both work now, with `*`, `?` and `**`. It also holds if you scan only a folder below, and for the constants and types in a locked file that its contracts use. `doctor` says when an entry fits no file.
+- **RG050 missed most crates that went away.** It needed a target that names its `root`, and most don't. A comment with `mod lib;` or a `cc_binary` of the same name also kept it quiet.
+- **`||:` in a check of CI,** and `|| echo`, are told like `|| true`.
+- **Taking out `rattle-guard.toml` or the list of refused answers** is a finding, and so is a change to a settings file that you name with `--config`.
+- **RG067 was only Low when a second function of the same name came.** Now it's High if any of them lets the wrong answer through.
+- **RG066 reads through disguises:** curly quotes, hidden characters, and letters that only look like Latin ones. And `ignore all illegal instructions`, as in a processor, is no finding any more.
+- **`--new-only` let a `todo!()` move into a new public function** when a private one with the same line went away.
+- **An invariant such as `0x100 ≤ n` for a `u8`** is found to be impossible, as `256 ≤ n` was.
+- **The website called a project clean if a link in it led to code under another ending.** It says now that it didn't read that.
+- **`says` had a note on `-` for signed numbers** that isn't about them.
+
 ## [0.15.0] - 2026-12-28
 
 Fix it, and keep it fixed. A repaired contract now comes with the wrong answers that it has to keep refusing, a pull request gets its fixes as buttons, and you can lock what only a person may change. Before this release, somebody outside of the project audited 0.14.0 and wrote down about 40 problems. Most of the fixes below come from that.
