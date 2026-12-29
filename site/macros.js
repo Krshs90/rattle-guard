@@ -10,7 +10,7 @@ const CLAUSES = ["ensures", "requires", "spec", "always", "limited_to", "total"]
 const isNameChar = (c) => c !== undefined && /[\p{Alphabetic}\p{N}_]/u.test(c);
 const isDigit = (c) => c >= "0" && c <= "9";
 const isBlank = (c) => /[\p{White_Space}]/u.test(c);
-const CLOSE = { "(": ")", "[": "]", "{": "}" };
+const CLOSE = { __proto__: null, "(": ")", "[": "]", "{": "}" };
 const CLOSERS = [")", "]", "}"];
 
 const startsName = (t) => isNameChar([...t.text][0]) && !isDigit(t.text[0]);
