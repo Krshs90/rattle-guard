@@ -29,7 +29,11 @@ fn sha256(text: &str) -> String {
 }
 
 fn hash(contract: &Contract) -> String {
-    sha256(&contract.says)
+    match &contract.scope {
+        // Approving one says nothing of another with the same name.
+        Some(scope) => sha256(&format!("{}in {scope}\n", contract.says)),
+        None => sha256(&contract.says),
+    }
 }
 
 /// A name with a line break in it would write a line of its own.
@@ -37,7 +41,7 @@ fn key(contract: &Contract) -> (String, String) {
     (visible(&contract.file), contract.name.clone())
 }
 
-fn folder(target: &Path) -> PathBuf {
+pub fn folder(target: &Path) -> PathBuf {
     if target.is_dir() {
         target.to_path_buf()
     } else {

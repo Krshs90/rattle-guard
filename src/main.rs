@@ -29,24 +29,31 @@ mod json;
 mod label;
 mod left_out;
 mod lexer;
+mod lock;
 mod lsp;
 mod macros;
+mod marks;
 mod mcp;
 mod model;
 mod mutate;
 mod output;
 mod own;
 mod own_file;
+mod owners;
 mod passes;
 mod prove;
+mod refused;
 mod registry;
+mod repair;
 mod review;
 mod rules;
 mod says;
 mod scanner;
 mod scoring;
+mod settings;
 mod setup;
 mod signoff;
+mod speaks;
 mod specs;
 mod stack;
 mod strength;
@@ -122,6 +129,8 @@ fn run() -> ExitCode {
         // Editors add options of their own, such as `--stdio`.
         "lsp" => ExitCode::from(u8::from(!lsp::serve())),
         "init" => cmd_init(&args[1..]),
+        "refuse" => cmd_refuse(&args[1..]),
+        "repair" => cmd_repair(&args[1..]),
         "allows" => cmd_allows(&args[1..]),
         "badge" => cmd_badge(&args[1..]),
         "label" => cmd_label(&args[1..]),
@@ -197,6 +206,9 @@ struct ScanArgs {
     diff: Option<String>,
     new_only: bool,
     links: Option<String>,
+    /// The commit that a review is for, and a file with the comments that are there.
+    at: Option<String>,
+    known: Option<String>,
     antt: Option<String>,
     prove: bool,
     max: Option<usize>,
@@ -219,6 +231,8 @@ struct ScanArgs {
     approve: bool,
     allow_dirty: bool,
     contracts: bool,
+    /// Whether `fix` prints hidden characters as they are.
+    exact: bool,
     strict: bool,
     no_color: bool,
     all: bool,
@@ -237,6 +251,8 @@ impl ScanArgs {
             diff: None,
             new_only: false,
             links: None,
+            at: None,
+            known: None,
             antt: None,
             prove: false,
             max: None,
@@ -258,6 +274,7 @@ impl ScanArgs {
             approve: false,
             allow_dirty: false,
             contracts: false,
+            exact: false,
             strict: false,
             no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
             all: false,
@@ -286,7 +303,7 @@ impl ScanArgs {
                 "--" => only_paths = true,
                 "--format" | "-f" => {
                     let format = value(&format!("a value ({FORMATS})"))?.to_ascii_lowercase();
-                    let is_other = matches!(format.as_str(), "md" | "cyclonedx");
+                    let is_other = matches!(format.as_str(), "md" | "cyclonedx" | "review");
                     if !is_other && !FORMATS.split('|').any(|f| f == format) {
                         return Err(format!(
                             "unknown format '{}'; expected {FORMATS}",
@@ -335,6 +352,8 @@ impl ScanArgs {
                     });
                 }
                 "--links" => out.links = Some(value("the URL of a commit's files")?),
+                "--at" => out.at = Some(value("a commit")?),
+                "--known" => out.known = Some(value("a file with comments")?),
                 "--receipt" => out.receipt = Some(value("a file from verify --receipt")?),
                 "--baseline" => out.baseline = Some(value("a baseline file path")?),
                 "--write-baseline" => out.write_baseline = Some(value("an output file path")?),
@@ -385,6 +404,7 @@ impl ScanArgs {
                 "--approve" => out.approve = true,
                 "--allow-dirty" => out.allow_dirty = true,
                 "--contracts" => out.contracts = true,
+                "--exact" => out.exact = true,
                 "--strict" => out.strict = true,
                 "--no-color" => out.no_color = true,
                 "--all" => out.all = true,
@@ -454,7 +474,19 @@ impl ScanArgs {
             baseline,
             facts: None,
             own_rules: cfg.rules,
+            locked: cfg.locked,
+            settings: self.config.as_ref().and_then(|path| {
+                let file = Path::new(path).canonicalize().ok()?;
+                let dir = if target.is_dir() {
+                    target
+                } else {
+                    target.parent()?
+                };
+                let rel = file.strip_prefix(dir.canonicalize().ok()?).ok()?;
+                Some(rel.to_string_lossy().replace('\\', "/"))
+            }),
             reviewed: signoff::Reviewed::load(target)?,
+            refused: refused::Refused::load(target)?.map(std::sync::Arc::new),
             is_from_stranger: false,
         })
     }
@@ -579,6 +611,10 @@ fn run_scan(args: &[String]) -> Result<ExitCode, String> {
             visible(path)
         ));
         return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(args.format.as_str(), "json" | "sarif") {
+        report.fixes = suggest::all_fixes(Path::new(&args.target), &opts, &report.findings)
+            .map_err(|e| visible(&e.to_string()))?;
     }
     // What the code accepts with a reason is in the report, and stops no build.
     let is_open = |f: &&model::Finding| f.allowed.is_none();
@@ -721,6 +757,21 @@ fn cmd_fix(args: &[String]) -> ExitCode {
         }
         match args.format.as_str() {
             "json" => emit(&found.json(args.write)),
+            "review" => {
+                let (Some(base), Some(at)) = (&args.diff, &args.at) else {
+                    return Err("a review needs --diff REF and --at COMMIT".into());
+                };
+                git::check_ref(at)?;
+                if args.write || !target.is_dir() {
+                    return Err("a review is of a folder, and writes nothing in it".into());
+                }
+                let known = match &args.known {
+                    Some(file) => fs::read_to_string(file)
+                        .map_err(|e| format!("can't read '{}': {e}", visible(file)))?,
+                    None => String::new(),
+                };
+                emit(&found.review(target, base, at, &known));
+            }
             "pretty" => {
                 if !args.write {
                     let dir = if target.is_dir() {
@@ -729,11 +780,11 @@ fn cmd_fix(args: &[String]) -> ExitCode {
                         target.parent().unwrap_or(target)
                     };
                     let is_terminal = std::io::stdout().is_terminal();
-                    emit(&found.patch(&git::prefix(dir), is_terminal, !args.no_color));
+                    emit(&found.patch(&git::prefix(dir), is_terminal, !args.no_color, args.exact));
                 }
                 eprint!("{}", found.summary(args.write));
             }
-            _ => return Err("`fix` prints pretty or json".into()),
+            _ => return Err("`fix` prints pretty, json or review".into()),
         }
         Ok(ExitCode::from(u8::from(
             args.strict && !args.write && !found.is_empty(),
@@ -776,6 +827,60 @@ fn cmd_strength(args: &[String]) -> ExitCode {
         eprintln!("error: {e}");
         ExitCode::from(2)
     })
+}
+
+fn cmd_repair(args: &[String]) -> ExitCode {
+    let run = || -> Result<ExitCode, String> {
+        let mut args = ScanArgs::parse(args)?;
+        if args.help {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        let opts = args.options()?;
+        let found = repair::run(Path::new(&args.target), &opts, args.function.as_deref())
+            .map_err(|e| visible(&e.to_string()))?;
+        match args.format.as_str() {
+            "json" => emit(&repair::json(&found)),
+            "pretty" => emit(&repair::text(&found, &args.target)),
+            _ => return Err("`repair` prints pretty or json".into()),
+        }
+        Ok(ExitCode::from(u8::from(args.strict && !found.is_empty())))
+    };
+    run().unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })
+}
+
+fn cmd_refuse(args: &[String]) -> ExitCode {
+    let run = || -> Result<String, String> {
+        let is_dry = args.iter().any(|a| a == "--dry-run");
+        let args: Vec<String> = args.iter().filter(|a| *a != "--dry-run").cloned().collect();
+        let mut args = ScanArgs::parse(&args)?;
+        if args.help {
+            print_help();
+            return Ok(String::new());
+        }
+        let opts = args.options()?;
+        let target = Path::new(&args.target);
+        refused::write(
+            target,
+            &opts,
+            args.function.as_deref(),
+            &args.answers,
+            is_dry,
+        )
+    };
+    match run() {
+        Ok(text) => {
+            emit(&text);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn cmd_allows(args: &[String]) -> ExitCode {
@@ -1507,15 +1612,27 @@ COMMANDS:
                      and --strict exits 1 if there is any
     allows [PATH]    Say if a contract allows an answer: --answer \"larger(1, 2) = 2\",
                      or --answer - for one a line on stdin. Exits 1 if it refuses one
+    refuse [PATH]    Write down wrong answers that the contracts refuse today, in
+                     rattle-guard.refused. A scan then fails if a contract lets
+                     one through again. With --diff REF, the ones that a fix
+                     closed. --function NAME, --answer \"larger(1, 2) = 1\" for
+                     your own, and --dry-run only shows them
     says [PATH]      Put each contract in plain words, and look up what it cites
     suggest [PATH]   Suggest a contract that leaves one answer, from the body,
                      the contract or --example \"larger(1, 2) = 2\"
     strength [PATH]  How much of what is wrong each contract refuses, as a number.
                      --min-strength N exits 1 if one refuses less than N of 100
+    repair [PATH]    All of that at once for each weak contract: wrong code that it
+                     accepts, a stronger one with the exact edit, and the wrong
+                     answers to keep. Made for agents. --function NAME, --format
+                     json, and --strict exits 1 if there is any
     fix [PATH]       Show the changes that need no judgement, as a patch: slips in
                      names, and characters that nobody can see. --write makes them.
+                     A patch shows hidden characters as \\u{{..}} unless --exact.
                      With --contracts, also full contracts taken from the code.
-                     --strict exits 1 if there is anything to fix
+                     --strict exits 1 if there is anything to fix. --format
+                     review, with --diff REF and --at COMMIT, writes them as
+                     suggestions for a pull request
     history [PATH]   Find the commits that made a contract promise less, and say if
                      that promise is back today. --function NAME, --since REF,
                      --max N commits (default 2000), --all for unclear rewrites

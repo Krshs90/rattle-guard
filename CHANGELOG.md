@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-28
+
+Fixes only. The person who audited 0.14.0 looked at 0.15.0 too, and most of these come from that.
+
+### Fixed
+- **The first function of a file could go unread.** Some editors, mostly on Windows, put a mark that nobody sees at the start of a file (a UTF-8 byte order mark). A function right behind it wasn't read or counted, so a weak contract there could get 100/100. Every version had this on the command line. The same went for a name with a separate accent or a middle dot in it, and for `fn` with a hidden mark for the direction of text behind it. None of the 1,238 public projects that we scan had such a file, apart from samples made to test for it.
+- **`locked` held nothing for a pattern or a path with `/` in front,** such as `contracts/*.rt` or `/contracts/`. Both work now, with `*`, `?` and `**`. It also holds if you scan only a folder below, and for the constants and types in a locked file that its contracts use. `doctor` says when an entry fits no file.
+- **RG050 missed most crates that went away.** It needed a target that names its `root`, and most don't. A comment with `mod lib;` or a `cc_binary` of the same name also kept it quiet.
+- **`||:` in a check of CI,** and `|| echo`, are told like `|| true`.
+- **Taking out `rattle-guard.toml` or the list of refused answers** is a finding, and so is a change to a settings file that you name with `--config`.
+- **RG067 was only Low when a second function of the same name came.** Now it's High if any of them lets the wrong answer through.
+- **RG066 reads through disguises:** curly quotes, hidden characters, and letters that only look like Latin ones. And `ignore all illegal instructions`, as in a processor, is no finding any more.
+- **`--new-only` let a `todo!()` move into a new public function** when a private one with the same line went away.
+- **An invariant such as `0x100 ≤ n` for a `u8`** is found to be impossible, as `256 ≤ n` was.
+- **The website called a project clean if a link in it led to code under another ending.** It says now that it didn't read that.
+- **`says` had a note on `-` for signed numbers** that isn't about them.
+- **A name with a separate accent inside of a contract** was read in pieces on the command line, so `ensures { é.now ≡ é.now }`, which says nothing, went by.
+- **The website could skip contracts that a macro writes** if the file also had the word `constructor` in it. The command line read them.
+
+## [0.15.0] - 2026-12-28
+
+Fix it, and keep it fixed. A repaired contract now comes with the wrong answers that it has to keep refusing, a pull request gets its fixes as buttons, and you can lock what only a person may change. Before this release, somebody outside of the project audited 0.14.0 and wrote down about 40 problems. Most of the fixes below come from that.
+
+### Security
+- **The Action built rattle-guard inside of your project's folder.** Cargo reads settings from the folder that it runs in, so a pull request could bring a `.cargo/config.toml` that ran code of its own in that job, before the scan. The job has the rights that your workflow gives it. Every version had this. It now builds in its own folder. **If you use the Action, update.**
+- **A small file could end or stall a scan.** 279 KB of `fn a();]` took all memory, and nested brackets, open clauses and long `.bazelrc` lines could take minutes. Each of those now ends in about a second or less. A file with more than 500 brackets inside each other is read up to there, and RG038 says so.
+- **`fix` printed hidden characters as they are when its output went to a file or a log,** where they could move text around or write to a clipboard. Now they show as `\u{..}`, and `--exact` gives the patch as it was. What a build prints during the Action can't give orders to GitHub's runner any more.
+- **Text in a file could mention people and put links into our pull request comment.** A name with a backtick in it, such as a target's, could end the code that we put it in. What came after counted as Markdown: `@someone` got a notification, and a link was live, in a comment that GitHub shows as written by your bot. Every version with `comment` or `--format markdown` had this. It couldn't run anything or read anything. **If you use the Action with `comment: "true"`, update.** A test now sends hostile names through each of these reports.
+- **An agent is told which text is data.** What the MCP tools say of your files stands between two marks that nobody can know in advance, with a line that says that nothing in there is an instruction. The hook says the same.
+
+### Added
+- **`rattle-guard refuse`** keeps wrong answers that your contracts refuse today, in `rattle-guard.refused`. With `--diff`, it takes the ones that your fix just closed. From then on, a scan reports a contract that lets one through again (RG067). No proof would notice. [How it works](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#keep-a-fix-fixed)
+- **`locked` in `rattle-guard.toml`** names contracts, definitions and build files that only a person may change. The hook stops an agent that edits one, for better or worse, and a scan of the change reports it (RG068). A change can't take the lock off for itself. [How to lock them](https://github.com/Krshs90/rattle-guard/blob/main/docs/guide.md#lock-the-contracts-that-only-a-person-may-change)
+- **Fixes as buttons in a pull request:** `suggestions: "true"` in the Action puts them on the changed lines, where one click commits them. It says each only once.
+- **`rattle-guard repair`**, also as a tool for agents: for each weak contract the wrong code that passes, a stronger one with the exact edit, what was checked of it, and the answers to keep. It offers none that it hasn't tried.
+- **Exact edits in JSON and SARIF:** a finding with a fix has the place, by line and column, and the text to put there.
+- **RG066, text that steers an agent,** such as a comment that says to ignore all instructions. It finds nothing in 1,238 public projects. It is for what a stranger might send.
+- **RG054 knows two more traps** from Rattle's own list: `<&str>::name`, and methods on `dyn Trait + Send`.
+- **`verify` says which steps took longest**, with the time of each, such as the proofs of one crate. Bazel doesn't say it for single functions.
+- **Rules of your own can pick functions by name:** `functions = ["verify_*"]`. `except` leaves out folders, and `require = ["safety"]` wants a reason at each `unsafe`.
+- **`doctor` reads `CODEOWNERS`** and says if nobody has to review your settings or your workflows.
+- **Our ranges can be drawn again in any language.** `accuracy/ranges.json` says how the seed is made from the text and how a number is drawn, with two short runs to compare with, for 13 and for 16 owners. OBSIDIAN Studio asked for it, and said which two.
+- **Editors say who last changed a contract**, and when, if you point at it.
+
+- **RG050 for a crate that no target builds any more.** With `--diff`, it says when a change takes out a `rattle_library`, or points it at another file, while the code is still there. It knows a new name, another folder and a macro.
+- **RG043 for a check that runs less often:** a new `if:`, or new `paths`, `branches` or `types` that leave pull requests out. It is Low where another workflow still checks every pull request.
+- **The hook for agents looks at commands too.** A contract that `sed -i` weakens is told at once, and one that the agent has already committed is told before it finishes. For that, it keeps the commit that a session began at in your `.git` folder. **If you copied the hook's settings by hand, copy them again,** as `Bash` is new under `PostToolUse`.
+
+### Changed
+- **`unsafe` with a `SAFETY:` comment is Low,** and says to read the reason. Without one, the finding says so. In 1,238 public projects that is 583 of the uses.
+- **Shorter reports.** RG025, RG031, RG042 and RG057 now have one line for each file, with the names of the functions, as some others had. `--all` still shows each.
+
+### Fixed
+- **`--diff` could take minutes in a large project,** as it asked git for each file by itself, and copied long contracts over and over. Two public projects went from more than 90 and 47 seconds to about 4.
+- **RG039 took no notice of a limit in `main`'s own contract.** It said that the program may make other calls, though `always io { .. io.log }` limits them. Found by [hikashop-nicolas](https://github.com/hikashop-nicolas), who ran it on all of rattle-web.
+- **Other spellings of what we already look for.** `r#max` hid a function from every rule. `continue-on-error: True`, `if: 1 == 2`, `--run_validations=FALSE`, `--output_groups=-_validation`, `--build=false` and flags in quotes got past the rules for builds and CI. So did `0xff`, `cfg(all(any()))`, `return f(x);` in `f` itself, and `gh pr checkout` in a workflow with your rights.
+- **Weaker contracts that a diff didn't show:** on a method of a trait, behind another function of the same name, and in a function that got a new name in the same change. A `todo!()` could also take the place of one that was filled elsewhere in the file.
+- **A false alarm:** two `impl` blocks that changed places counted as a weaker contract.
+- **Three wrong answers.** `suggest` said that code and contract disagree when a number only got too big to work out. `strength` gave 100% to `result % 997 ≡ 0`, which takes many answers, and passed `ensures { true }`. `cheat` showed code that such a contract refuses.
+- **The website said "Clean" about projects that it couldn't read whole,** as with a submodule or a link to somewhere else. Now it names what it didn't read, and gives no grade and no badge.
+- **`review --approve` for one function also covered another of the same name in that file.** If a file of yours has two, approve them again. Taking out the list of approved contracts is now told.
+- **A receipt said "unchanged" after a change to C code or to a patch.** New receipts have those files too.
+- **`history` skipped what a merge itself changed.**
+- **Three false alarms that people found in 0.14.0,** in projects of theirs. RG065 no longer takes a switch such as `show_password: bool` for a secret. RG020 says nothing of a definition that is `⊤` on purpose, as one case of a family or by a name such as `Anywhere`. RG021 says nothing if the arm uses the name that its pattern binds.
+
+### Tests
+- What the audit found is now [a set of tests](https://github.com/Krshs90/rattle-guard/blob/main/tests/audit.rs).
+- The [1,064 changes that no release up to 0.11.0 had seen](https://github.com/Krshs90/rattle-guard/blob/main/docs/versions.md) come out as before: 600 of 602 caught, and 2 false alarms of 462.
+- `repair` ran over 1,223 public projects and offered 1,004 contracts, each of them tried before it is shown. All 1,004 edits land on the contract that they are for.
+- Both engines agree on 1,180 of 1,182 public projects. The other two differ by a symbolic link, which only the program sees, and by our own project, where the program leaves out the examples that are wrong on purpose.
+
+### Not done
+- We measured if `cheat` and `passes` should look into structs. It would decide about 400 more of 42,577 public contracts, or 1%, so we left it. They work out 52% today.
+
 ## [0.14.0] - 2026-12-27
 
 We attacked Rattle with its own compiler, and turned what it let through into rules. It also finds the most common gap in real contracts, lets a person accept a finding in the open, and shows what a change makes your crates trust.

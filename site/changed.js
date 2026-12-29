@@ -12,7 +12,7 @@ import { citesOwn, expand } from "./specs.js";
 
 // What a `&mut` points to, or null for another type.
 function behindMut(ty) {
-  const found = /^\s*&\s*(?:'[\p{Alphabetic}\p{N}_]*\s*)?mut\s+([^]*)$/u.exec(ty);
+  const found = /^\s*&\s*(?:'[\p{Alphabetic}\p{N}\p{ID_Continue}_]*\s*)?mut\s+([^]*)$/u.exec(ty);
   return found && trim(found[1]);
 }
 const hasMut = (ty) => ty.includes("&mut ") || ty.includes(" mut ") || ty.includes("*mut");
@@ -55,7 +55,7 @@ export function outsOf(decl) {
 
 // Whether a text has this name, and not only as a part of another.
 function hasName(text, name) {
-  const isPart = (c) => c !== undefined && /[\p{Alphabetic}\p{N}_'-]/u.test(c);
+  const isPart = (c) => c !== undefined && /[\p{Alphabetic}\p{N}\p{ID_Continue}_'-]/u.test(c);
   for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + name.length)) {
     const before = Array.from(text.slice(Math.max(0, at - 2), at)).at(-1);
     const after = Array.from(text.slice(at + name.length, at + name.length + 2))[0];

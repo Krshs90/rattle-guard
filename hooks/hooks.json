@@ -5,7 +5,7 @@
       { "matcher": "Edit|Write|MultiEdit|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 20 }] }
     ],
     "PostToolUse": [
-      { "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }
+      { "matcher": "Edit|Write|MultiEdit|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 60 }] }

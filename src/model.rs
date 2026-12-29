@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::rules::rule_by_id;
 use crate::scanner::is_test_path;
+use crate::suggest::{Fix, Span};
 use crate::sure::Sure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -330,6 +332,8 @@ pub struct AuditReport {
     pub findings: Vec<Finding>,
     /// What the settings or a baseline kept out of this report.
     pub notes: Vec<String>,
+    /// Exact edits that answer a finding, by file, for the formats that programs read.
+    pub fixes: BTreeMap<String, Vec<(Fix, Span)>>,
     /// The scanned folder's place in its git repository, such as `crates/a/`.
     pub repo_prefix: String,
 }
@@ -378,6 +382,12 @@ impl Finding {
 }
 
 impl AuditReport {
+    pub fn fixes_for(&self, f: &Finding) -> impl Iterator<Item = &(Fix, Span)> {
+        let all = self.fixes.get(&f.file).into_iter().flatten();
+        let f = f.clone();
+        all.filter(move |(fix, _)| fix.is_for(&f))
+    }
+
     pub fn score_text(&self) -> String {
         if self.scored && self.grade == "N/A" {
             format!("{}/100", self.trust_score)

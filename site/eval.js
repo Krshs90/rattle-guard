@@ -3,6 +3,8 @@
 import { normalizeWs } from "./engine.js";
 
 export const U128 = 1n << 128n;
+// `12`, `0xff` or `0b11`.
+export const isNumber = (word) => /^(?:[0-9]+|0x[0-9a-fA-F_]*[0-9a-fA-F]|0b[01_]*[01])$/.test(word);
 export const num = (v) => (v < U128 ? { t: "num", v } : null);
 export const bool = (v) => ({ t: "bool", v });
 export const prop = (v) => ({ t: "prop", v });
@@ -200,8 +202,8 @@ class Parser {
     if (word === "None" || word === "none") return { is: NOTHING };
     if (word === "[]") return { is: EMPTY };
     if (word === "true" || word === "false") return { is: bool(word === "true") };
-    if (/^[0-9]+$/.test(word)) {
-      const value = num(BigInt(word));
+    if (isNumber(word)) {
+      const value = num(BigInt(word.replaceAll("_", "")));
       return value && { is: value };
     }
     // Uppercase, it may be the constructor of another type.
@@ -283,8 +285,8 @@ class Parser {
       return this.takes("]") ? items.reduceRight((right, left) => ({ op: "∷", left, right }), { is: EMPTY }) : null;
     }
     if (word === "⊤" || word === "⊥") return { is: prop(word === "⊤") };
-    if (/^[0-9]+$/.test(word)) {
-      const value = num(BigInt(word));
+    if (isNumber(word)) {
+      const value = num(BigInt(word.replaceAll("_", "")));
       return value && { is: value };
     }
     if (isPlainName(word)) return { name: word };

@@ -11,7 +11,7 @@ use crate::output::text::visible;
 use crate::prove::Prover;
 use crate::scanner::{scan_path_with_options, ScanOptions, TOOL_VERSION};
 use crate::verify::Bazel;
-use crate::{git, signoff};
+use crate::{git, owners, signoff};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum How {
@@ -216,6 +216,61 @@ pub fn run(target: &Path, opts: Result<ScanOptions, String>) -> io::Result<Repor
             How::Todo,
             "Nobody has written down that they read the contracts",
             Some("`rattle-guard review .`, and with --approve once you agree"),
+        );
+    }
+    // The files that decide what is checked, by their place in the repository.
+    let prefix = git::prefix(target);
+    let mut risky: Vec<String> = [crate::config::FILE, signoff::FILE, crate::refused::FILE]
+        .iter()
+        .filter(|f| target.join(f).is_file())
+        .map(|f| format!("{prefix}{f}"))
+        .collect();
+    if let Ok(list) = fs::read_dir(top.join(".github/workflows")) {
+        let mut names: Vec<_> = list.flatten().map(|e| e.file_name()).take(200).collect();
+        names.sort();
+        let names = names.iter().map(|n| n.to_string_lossy());
+        risky.extend(names.map(|n| format!(".github/workflows/{n}")));
+    }
+    match owners::without(&top, &risky) {
+        _ if risky.is_empty() => {}
+        Some(free) if free.is_empty() => out.add(
+            How::Good,
+            "CODEOWNERS names who has to review the settings and the workflows",
+            None,
+        ),
+        Some(free) => out.add(
+            How::Todo,
+            format!(
+                "CODEOWNERS names nobody for {}{}, so anyone's review is enough to change what gets checked",
+                visible(&free[0]),
+                match free.len() {
+                    1 => String::new(),
+                    n => format!(" and {} more", n - 1),
+                }
+            ),
+            Some("Add a line for each, and have the branch rules require a review from code owners"),
+        ),
+        // One person's own project needs none. One that locks its contracts means it.
+        None if !opts.locked.is_empty() => out.add(
+            How::Todo,
+            "Contracts are locked here, and no CODEOWNERS says whose review a change to them needs",
+            Some("Name a person for the locked files and for rattle-guard.toml in .github/CODEOWNERS"),
+        ),
+        None => {}
+    }
+    // A lock that names nothing keeps nobody out.
+    let files: Vec<String> = crate::scanner::source_files(target, &opts)
+        .map(|all| all.into_iter().map(|f| f.1).collect())
+        .unwrap_or_default();
+    let empty = opts.locked.iter().find(|l| {
+        let one = std::slice::from_ref(*l);
+        !files.iter().any(|f| crate::own::is_in(one, f))
+    });
+    if let Some(l) = empty {
+        out.add(
+            How::Todo,
+            format!("`locked` names `{}`, and no file here fits that, so it locks nothing", visible(l)),
+            Some("Write the path from the folder of rattle-guard.toml, such as `contracts/` or `contracts/*.rt`"),
         );
     }
     let is_guarded = [".claude/settings.json", ".claude/settings.local.json"]

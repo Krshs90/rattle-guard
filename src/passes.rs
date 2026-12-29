@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 
 use crate::changed::{self, Changed, Out};
-use crate::eval::{eval, is_plain_name, parse, Expr, List, Scope, Value};
+use crate::eval::{eval, is_plain_name, parse, Expr, List, Op, Scope, Value};
 use crate::expr::split_conjuncts;
 use crate::git;
 use crate::lexer::{clean_rt, find_word, parse_fns, FnDecl, LineIndex};
@@ -223,7 +223,11 @@ pub fn contract(decl: &FnDecl, line: usize, specs: &Specs) -> Option<Contract> {
     let result = Type::read(decl.return_type.as_deref()?)?;
     let params = parameters(decl)?;
     let read = |text: &str| {
-        let expr = with_params(parse(text)?, &params);
+        let mut expr = with_params(parse(text)?, &params);
+        // Alone, `true` is a claim.
+        if let Expr::Is(Value::Bool(b)) = expr {
+            expr = Expr::Is(Value::Prop(b));
+        }
         if cites_own(&expr) {
             specs.expand(&expr)
         } else {
@@ -435,7 +439,25 @@ impl Contract {
 
     /// The numbers that its clauses name, and the ones beside them.
     pub fn constants(&self) -> BTreeSet<u128> {
+        /// The number that a claim divides by, as in `result % 997 ≡ 0`.
+        fn divisor(expr: &Expr) -> Option<u128> {
+            match expr {
+                Expr::Bin(Op::Rem, _, by) => match **by {
+                    Expr::Is(Value::Num(n)) => Some(n),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
         fn walk(expr: &Expr, out: &mut BTreeSet<u128>) {
+            // Every so many numbers there is another that such a claim takes.
+            if let Expr::Bin(Op::Same, a, b) = expr {
+                for (of, rest) in [(a, b), (b, a)] {
+                    if let (Some(n), Expr::Is(Value::Num(rest))) = (divisor(of), &**rest) {
+                        out.extend((1..4).map(|k| n.saturating_mul(k).saturating_add(*rest)));
+                    }
+                }
+            }
             match expr {
                 Expr::Is(Value::Num(n)) => {
                     out.extend([n.saturating_sub(1), *n, n.saturating_add(1)]);
@@ -934,13 +956,18 @@ pub fn every_function(raw: &str, specs: &Specs) -> Vec<Function> {
 
 /// The ones that the text has, without what a macro writes.
 pub fn functions_in(raw: &str, specs: &Specs) -> Vec<Function> {
+    functions_if(raw, specs, |_| true)
+}
+
+/// Only those that are wanted, since to work out the rest takes time.
+fn functions_if(raw: &str, specs: &Specs, wants: impl Fn(&FnDecl) -> bool) -> Vec<Function> {
     let clean = clean_rt(raw);
     let odd = renames_prelude(&clean);
     let chars: Vec<char> = clean.chars().collect();
     let lines = LineIndex::new(&chars);
     parse_fns(&chars)
         .into_iter()
-        .filter(|d| !d.never_returns())
+        .filter(|d| !d.never_returns() && wants(d))
         .map(|decl| {
             let line = lines.locate(decl.offset).0;
             let outs = changed::outs(&decl);
@@ -1298,6 +1325,41 @@ impl Pair {
     pub fn is_read(&self, is_diff: bool) -> bool {
         self.now.is_some() && (!is_diff || self.before.is_some())
     }
+}
+
+/// One function before and after a change to its file, if it is the only one of its name, and
+/// none if the change lets in an answer that was refused.
+pub fn pair_of(file: &str, old: &str, new: &str, specs: &Specs, name: &str) -> Option<Pair> {
+    let only = |raw: &str| {
+        let raw = crate::macros::text(raw);
+        let is_it = |d: &FnDecl| d.name == name && d.is_pub && d.has("ensures");
+        let mut same = functions_if(&raw, specs, is_it).into_iter();
+        same.next().filter(|_| same.next().is_none())
+    };
+    let now = only(new)?;
+    let was = only(old);
+    let opened = match (&was, &now.contract) {
+        (Some(was), Some(after)) => match (&was.contract, &was.pinned, &now.pinned) {
+            (Some(before), _, _) => compare(file, before, after),
+            (None, Some(_), None) => unpinned(file, &was.decl, after),
+            _ => None,
+        },
+        _ => None,
+    };
+    if opened.is_some() {
+        return None;
+    }
+    let verdict = now.contract.as_ref().map_or(Verdict::Unknown, judge);
+    Some(Pair {
+        name: now.decl.name,
+        file: file.to_string(),
+        line: now.line,
+        before: was.and_then(|f| f.contract),
+        now: now.contract,
+        verdict,
+        is_pinned: now.pinned.is_some(),
+        example: None,
+    })
 }
 
 /// The public contracts, or with a base, the ones that say something else now.

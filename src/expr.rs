@@ -96,6 +96,18 @@ enum ArithOp {
     Max,
 }
 
+/// The number of `0xff` or `0b11` at the start of this, and how long it is.
+fn based_number(chars: &[char]) -> Option<(i128, usize)> {
+    let len = chars
+        .iter()
+        .take(140)
+        .take_while(|c| is_ident_char(**c))
+        .count();
+    let word: String = chars[..len].iter().collect();
+    let value = crate::eval::number(&word)?;
+    Some((i128::try_from(value).ok()?, len))
+}
+
 fn tokenize(input: &str) -> Vec<Tok> {
     let chars: Vec<char> = input.chars().collect();
     let mut i = 0;
@@ -228,6 +240,12 @@ fn tokenize(input: &str) -> Vec<Tok> {
                 toks.push(Tok::Gt);
                 i += 1;
             }
+            // What isn't a number of this kind stays a `0` and a name.
+            ('0', Some('x' | 'b')) if based_number(&chars[i..]).is_some() => {
+                let (value, len) = based_number(&chars[i..]).unwrap_or((0, 1));
+                toks.push(Tok::Int(value));
+                i += len;
+            }
             _ if ch.is_ascii_digit() => {
                 let start = i;
                 while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '_') {
@@ -240,14 +258,16 @@ fn tokenize(input: &str) -> Vec<Tok> {
                     toks.push(Tok::Ident(raw));
                 }
             }
-            _ if ch.is_alphabetic() || ch == '_' => {
+            _ if is_ident_char(ch) => {
                 let start = i;
                 // AnTT names may hold primes and inner dashes: `x'`, `T-Trait`.
                 while i < chars.len()
-                    && (chars[i].is_alphanumeric()
-                        || matches!(chars[i], '_' | '.' | '\'')
+                    && (is_ident_char(chars[i])
+                        || matches!(chars[i], '.' | '\'')
                         || (chars[i] == '-'
-                            && chars.get(i + 1).is_some_and(|c| c.is_alphanumeric())))
+                            && chars
+                                .get(i + 1)
+                                .is_some_and(|c| is_ident_char(*c) && *c != '_')))
                 {
                     i += 1;
                 }

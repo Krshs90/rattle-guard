@@ -24,8 +24,9 @@ fn is_same(a: &fs::Metadata, b: &fs::Metadata) -> bool {
 /// The text of `name`, a path with `/` below `base`, or nothing if there is no such file.
 pub fn read(base: &Path, name: &str) -> Result<Option<String>, String> {
     match bytes(base, name)? {
+        // Some editors put a mark at the start of each file.
         Some(bytes) => String::from_utf8(bytes)
-            .map(Some)
+            .map(|t| Some(t.strip_prefix('\u{FEFF}').map_or(t.clone(), String::from)))
             .map_err(|_| format!("{name} isn't UTF-8 text")),
         None => Ok(None),
     }

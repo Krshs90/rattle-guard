@@ -10,7 +10,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 pub fn is_ident_char(c: char) -> bool {
     // Most of any code is plain ASCII, where this needs no table.
-    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && c.is_alphanumeric())
+    c.is_ascii_alphanumeric()
+        || c == '_'
+        || (!c.is_ascii() && (c.is_alphanumeric() || crate::marks::is_mark(c)))
 }
 
 pub fn find_word(haystack: &str, word: &str) -> Option<usize> {
@@ -178,6 +180,13 @@ fn antt_block(chars: &[char], i: usize) -> Option<usize> {
         j = skip_ws(chars, j);
     } else if spells(word, "ghost") {
         j = skip_ws(chars, j);
+        // `ghost law: { .. }`
+        if let Some(name) = word_at(chars, j) {
+            let colon = skip_ws(chars, j + name.len());
+            if chars.get(colon) == Some(&':') {
+                j = skip_ws(chars, colon + 1);
+            }
+        }
     } else if CLAUSE_KEYWORDS.iter().any(|k| spells(word, k)) {
         j = clause_block(chars, j).0;
     } else {
@@ -206,10 +215,17 @@ fn clause_block(chars: &[char], mut j: usize) -> (usize, bool) {
 
 /// Where a comment or string starts that never ends, and what it is.
 type Open = Option<(usize, &'static str)>;
+/// The same for a bracket that is in too many others.
+const TOO_DEEP: &str = "bracket";
 
 /// Where reading a file goes wrong: a comment or string that never ends, or a
 /// bracket with no partner. A place in the text, and what is wrong with it.
 pub fn unread(open: Open, clean: &str) -> Option<(usize, String)> {
+    if let Some((at, TOO_DEEP)) = open {
+        let why =
+            format!("This bracket is inside {DEEPEST} others, and nothing after it was read.");
+        return Some((at, why));
+    }
     if let Some((at, what)) = open {
         return Some((
             at,
@@ -293,14 +309,103 @@ fn empty() -> Mutex<Memo> {
     })
 }
 
+/// Words that mean something without the `r#` that makes a name of them.
+const KEYWORDS: [&str; 60] = [
+    "as",
+    "async",
+    "await",
+    "become",
+    "box",
+    "break",
+    "const",
+    "continue",
+    "crate",
+    "default",
+    "do",
+    "dyn",
+    "else",
+    "enum",
+    "extern",
+    "final",
+    "fn",
+    "for",
+    "gen",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "macro",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "override",
+    "prove",
+    "pub",
+    "ref",
+    "return",
+    "safe",
+    "static",
+    "struct",
+    "super",
+    "trait",
+    "try",
+    "type",
+    "typeof",
+    "union",
+    "unsafe",
+    "unsized",
+    "use",
+    "virtual",
+    "where",
+    "while",
+    "yield",
+    "ensures",
+    "requires",
+    "always",
+    "spec",
+    "ghost",
+    "total",
+    "logic",
+    "limited_to",
+    "panics_only_if",
+    "total_if",
+];
+
+/// The name after `r#`, as in `r#max`, for one that starts at `i`.
+fn raw_name(chars: &[char], i: usize) -> Option<&[char]> {
+    let is_inside = i > 0 && (is_ident_char(chars[i - 1]) || chars[i - 1] == '\'');
+    if is_inside || chars.get(i + 1) != Some(&'#') {
+        return None;
+    }
+    // Not `word_at`, for which the `#` would do too.
+    let name = word_at(chars, i + 2)?;
+    (!name[0].is_ascii_digit()).then_some(name)
+}
+
 /// The same, and what never ends.
 pub fn lex_rt(src: &str) -> (String, Open) {
     static KNOWN: LazyLock<Mutex<Memo>> = LazyLock::new(empty);
     remember(&KNOWN, src, read_rt)
 }
 
+/// The mark that some editors put at the start of a file, and the two marks for the direction of
+/// text that Rust takes for white space. Read as a part of what is next to them, they hid it.
+fn as_space(at: usize, c: char) -> char {
+    match c {
+        '\u{FEFF}' if at == 0 => ' ',
+        '\u{200E}' | '\u{200F}' => ' ',
+        c => c,
+    }
+}
+
 fn read_rt(src: &str) -> (String, Open) {
-    let chars: Vec<char> = src.chars().collect();
+    let chars: Vec<char> = src
+        .chars()
+        .enumerate()
+        .map(|(i, c)| as_space(i, c))
+        .collect();
     let mut out = chars.clone();
     let mut open = None;
     // The block that a clause or `prove!` starts next, and how many braces deep
@@ -356,6 +461,16 @@ fn read_rt(src: &str) -> (String, Open) {
                 blank(&mut out, i, end);
                 i = end;
             }
+            // `r#max` is the name `max`. One that is a keyword without it stays a name.
+            'r' if raw_name(&chars, i).is_some() => {
+                let name = raw_name(&chars, i).unwrap_or_default();
+                if KEYWORDS.iter().any(|k| spells(name, k)) {
+                    out[i + 1] = '_';
+                } else {
+                    blank(&mut out, i, i + 2);
+                }
+                i += 2 + name.len();
+            }
             '"' if depth == 0 => {
                 let start = i;
                 i += 1;
@@ -393,7 +508,30 @@ fn read_rt(src: &str) -> (String, Open) {
             }
         }
     }
+    let open = cut_deep(&mut out).or(open);
     (out.into_iter().collect(), open)
+}
+
+/// How many brackets may be inside one another. People write fewer than 100, and each more is
+/// work for every check that looks for where one closes.
+const DEEPEST: usize = 500;
+
+/// Blanks what comes after too many open brackets, and says where they are.
+fn cut_deep(out: &mut [char]) -> Open {
+    let mut depth = 0usize;
+    for i in 0..out.len() {
+        match out[i] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth > DEEPEST {
+            let end = out.len();
+            blank(out, i, end);
+            return Some((i, TOO_DEEP));
+        }
+    }
+    None
 }
 
 /// Blanks `--` and nested `{- -}` comments and one-line strings in `.antt` source.
@@ -410,6 +548,10 @@ pub fn lex_antt(src: &str) -> (String, Open) {
 /// Over the bytes, since proofs are by far the most text there is. A test holds it
 /// to what the same steps give for one character after another.
 fn read_antt(src: &str) -> (String, Open) {
+    if let Some(rest) = src.strip_prefix('\u{FEFF}') {
+        let (text, open) = read_antt(rest);
+        return (format!(" {text}"), open.map(|(at, what)| (at + 1, what)));
+    }
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
     let mut open = None;
@@ -519,7 +661,11 @@ pub fn clean_bazel(src: &str, strings: bool) -> String {
 
 /// The same, and what never ends. A string in one quote ends with its line.
 pub fn lex_bazel(src: &str, strings: bool) -> (String, Open) {
-    let chars: Vec<char> = src.chars().collect();
+    let chars: Vec<char> = src
+        .chars()
+        .enumerate()
+        .map(|(i, c)| as_space(i, c))
+        .collect();
     let mut out = chars.clone();
     let mut open = None;
     let mut i = 0;
@@ -559,6 +705,7 @@ pub fn lex_bazel(src: &str, strings: bool) -> (String, Open) {
             _ => i += 1,
         }
     }
+    let open = cut_deep(&mut out).or(open);
     (out.into_iter().collect(), open)
 }
 
@@ -605,29 +752,18 @@ fn read_block(chars: &[char], i: usize) -> Option<(String, usize)> {
         return None;
     }
     let mut depth = 0i32;
-    let mut body = String::new();
-    let mut j = i;
-    while j < chars.len() {
-        match chars[j] {
-            '{' => {
-                depth += 1;
-                if depth > 1 {
-                    body.push('{');
-                }
-            }
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    let norm = body.split_whitespace().collect::<Vec<_>>().join(" ");
-                    return Some((norm, j + 1));
-                }
-                body.push('}');
-            }
-            c => body.push(c),
+    let limit = chars.len().min(i + MAX_BLOCK);
+    let size = chars[i..limit].iter().position(|c| {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
         }
-        j += 1;
-    }
-    None
+        depth == 0
+    })?;
+    let body: String = chars[i + 1..i + size].iter().collect();
+    let body = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some((body, i + size + 1))
 }
 
 /// Whether the word at `i` is a variable, as in `for spec in all {` or `match spec {`.
@@ -768,19 +904,33 @@ impl FnDecl {
 fn item_prefix(chars: &[char], fn_offset: usize) -> String {
     let mut start = fn_offset;
     let mut depth = 0i32;
-    while start > 0 {
+    let (mut size, mut ends) = (0, 0);
+    // A `]` too many would take this to the start of the file, for each function.
+    while start > 0 && size < MAX_PREFIX && fn_offset - start < 25 * MAX_PREFIX {
+        size += usize::from(!chars[start - 1].is_whitespace());
         match chars[start - 1] {
             ']' | ')' => depth += 1,
             '[' | '(' => depth -= 1,
             ';' | '{' | '}' if depth <= 0 => break,
+            // An attribute can hold `[0; 4]`, and not many of them.
+            ';' => ends += 1,
             _ => {}
         }
-        if depth < 0 {
+        if depth < 0 || ends > 4 {
             break;
         }
         start -= 1;
     }
-    chars[start..fn_offset].iter().collect()
+    // A long comment was blanked, and nobody needs all that space.
+    let mut out = String::new();
+    for c in &chars[start..fn_offset] {
+        if !c.is_whitespace() {
+            out.push(*c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
 }
 
 fn is_pub_prefix(prefix: &str) -> bool {
@@ -911,6 +1061,12 @@ fn in_full(body: &str, known: &HashMap<String, String>) -> String {
     }
 }
 
+/// The longest clause to read, in characters, for the same reason.
+const MAX_BLOCK: usize = 20_000;
+
+/// The most to read before a `fn`, in characters that aren't space.
+const MAX_PREFIX: usize = 4_000;
+
 /// The longest generics or parameters to read, in characters. Without it, a
 /// file of unclosed brackets would take quadratic time.
 const MAX_LIST: usize = 10_000;
@@ -1021,6 +1177,50 @@ fn parse_fn(chars: &[char], at: usize) -> Option<FnDecl> {
         return_type,
         clauses,
     })
+}
+
+/// What each function is in, as `mod a / impl B`, with the `cfg` it is under. Two of one name
+/// are told apart by it, wherever they stand in the file.
+pub fn scopes(chars: &[char], fns: &[FnDecl]) -> Vec<String> {
+    let mut out = Vec::with_capacity(fns.len());
+    // The blocks around this place. Only those that name something have a text.
+    let mut around: Vec<Option<String>> = Vec::new();
+    let mut from = 0;
+    let mut next = fns.iter().peekable();
+    for (i, c) in chars.iter().enumerate() {
+        while next.peek().is_some_and(|f| f.offset <= i) {
+            let Some(f) = next.next() else { break };
+            let mut scope: Vec<String> = around.iter().rev().take(8).flatten().cloned().collect();
+            scope.reverse();
+            if let Some(at) = f.prefix.find("cfg") {
+                let end = f.prefix[at..].find(']').map_or(f.prefix.len(), |e| at + e);
+                scope.push(f.prefix[at..end].to_string());
+            }
+            out.push(scope.join(" / "));
+        }
+        match c {
+            '{' => {
+                let head = &chars[from.max(i.saturating_sub(500))..i];
+                let text: String = head.iter().collect();
+                let start = ["impl", "mod", "trait"]
+                    .iter()
+                    .filter_map(|w| find_word(&text, w))
+                    .min();
+                around.push(
+                    start.map(|at| text[at..].split_whitespace().collect::<Vec<_>>().join(" ")),
+                );
+                from = i + 1;
+            }
+            '}' => {
+                around.pop();
+                from = i + 1;
+            }
+            ';' => from = i + 1,
+            _ => {}
+        }
+    }
+    out.resize(fns.len(), String::new());
+    out
 }
 
 /// Maps a character offset to a 1-based line and column.

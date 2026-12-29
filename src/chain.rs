@@ -6,6 +6,7 @@
 use crate::lexer::{clean_bazel, find_word};
 use crate::model::Severity;
 use crate::scanner::{bazel_settings, lines_of, Names};
+use crate::settings;
 use crate::supply::{calls, given};
 
 /// A finding: its rule, its line, the severity unless it is the rule's own, and what it says.
@@ -74,11 +75,16 @@ pub fn options(raw: &str) -> Vec<Said> {
             // Under a name, such as `build:fast`, it is only for who asks for it.
             let is_named = words[0].contains(':');
             if !is_named
-                && matches!(
-                    *word,
-                    "--nobuild" | "--output_groups=code" | "--output_groups=none"
-                )
+                && (*word == "--nobuild"
+                    || word.starts_with("--build=")
+                    || word.starts_with("--output_groups"))
+                && settings::proofs_off(word, next)
             {
+                let word = if word.contains('=') || *word == "--nobuild" {
+                    (*word).to_string()
+                } else {
+                    format!("{word} {next}")
+                };
                 out.push((
                     "RG035",
                     i + 1,
@@ -122,6 +128,20 @@ pub fn options(raw: &str) -> Vec<Said> {
         }
     }
     out
+}
+
+/// Whether no machine has all of these, as with two systems at once.
+pub fn fits_nothing(fits: &[&str]) -> bool {
+    let kind = |f: &str| {
+        let at = f.trim_start_matches('@').strip_prefix("platforms//")?;
+        at.split_once(':')
+            .map(|(kind, name)| (kind.to_string(), name.to_string()))
+    };
+    let kinds: Vec<(String, String)> = fits.iter().filter_map(|f| kind(f)).collect();
+    fits.iter().any(|f| f.ends_with(":incompatible"))
+        || kinds
+            .iter()
+            .any(|a| !a.0.is_empty() && kinds.iter().any(|b| a.0 == b.0 && a.1 != b.1))
 }
 
 /// What a build file makes of the sources and rules that a proof rests on.
@@ -188,7 +208,7 @@ pub fn build(raw: &str) -> Vec<Said> {
                 ));
             }
             let fits = given(&names, call, "target_compatible_with");
-            if fits.iter().any(|f| f.ends_with(":incompatible")) {
+            if fits_nothing(&fits) {
                 let is_choice = bazel_settings(call, "target_compatible_with")
                     .first()
                     .is_some_and(|(_, v)| find_word(v, "select").is_some());
@@ -283,14 +303,26 @@ pub fn workflow(file: &str, raw: &str) -> Vec<Said> {
         for (i, line) in lines.iter().enumerate() {
             let text = line.trim_start();
             let text = text.strip_prefix("- ").unwrap_or(text);
-            let is_theirs = text.starts_with("ref:")
-                && [
-                    "pull_request.head.",
-                    "github.head_ref",
-                    "workflow_run.head_",
-                ]
-                .iter()
-                .any(|w| text.contains(w));
+            let theirs = [
+                "pull_request.head.",
+                "github.head_ref",
+                "workflow_run.head_",
+                "refs/pull/",
+                "pull_request.merge_commit_sha",
+            ];
+            let is_ref = ["ref:", "repository:"].iter().any(|key| {
+                text.match_indices(key).any(|(at, _)| {
+                    let is_key = at == 0 || text[..at].trim_end().ends_with(['{', ',', '"', '\'']);
+                    is_key && theirs.iter().any(|w| text[at..].contains(w))
+                })
+            });
+            let is_fetched = find_word(text, "gh").is_some() && text.contains("pr checkout")
+                || find_word(text, "git").is_some()
+                    && ["fetch", "pull", "checkout", "switch", "clone"]
+                        .iter()
+                        .any(|w| find_word(text, w).is_some())
+                    && (text.contains("pull/") || theirs.iter().any(|w| text.contains(w)));
+            let is_theirs = is_ref || is_fetched && !text.starts_with("name:");
             if is_theirs {
                 out.push((
                     "RG064",

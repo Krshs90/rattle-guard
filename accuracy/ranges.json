@@ -4,6 +4,44 @@
  "interval": "95%, from the 2.5th to the 97.5th percentile of the draws (a percentile interval, not BCa), each a resample of whole owners",
  "quantiles": "no interpolation: of the 20,000 sorted shares, number 501 and number 19,500, counted from 1",
  "draw": "the generator starts from the seed again for each audit. For each resample, n times randrange(n), over the n owners in the order of owners_in_order. Its share is the sum of right over the sum of decided",
+ "sampling": "randrange(n) takes the top b bits of the generator's next 32-bit output, where b is n.bit_length(), and takes the next output instead while the number is n or more",
+ "seeding": "the UTF-8 bytes of the text, followed by their SHA-512, are read as one big-endian number. Its 32-bit words, lowest first, are the array that seeds the Mersenne Twister (init_by_array)",
+ "seed_version": "2, the default of random.Random(text)",
+ "golden_vectors": {
+  "note": "the generator starts from the seed again for each n. Outputs are counted from 1",
+  "why_13_and_16": "13 needs 4 bits. 16 is a power of two and needs 5 bits, though its largest pick has 4. A mask made for 15 draws nothing again there and gives picks that look fine. Eight picks, since the first five never draw n itself, and a limit that is one too high would pass. One of our audits has 16 owners, and with that mistake its range is 24.1 to 70.0 in place of 23.5 to 70.4",
+  "vectors": [
+   {
+    "seed": "audit-ranges-1",
+    "seed_version": 2,
+    "n": 13,
+    "bits": 4,
+    "outputs_used": 11,
+    "32_bit_outputs": [3235580825, 542320655, 314269104, 3890231015, 2339551081, 4261057920, 1084109131, 3639709808, 2010069703, 1361809749, 1082320220],
+    "their_top_bits": [12, 2, 1, 14, 8, 15, 4, 13, 7, 5, 4],
+    "picks": [12, 2, 1, 8, 4, 7, 5, 4],
+    "next_two_outputs": [1753964666, 2164314172]
+   },
+   {
+    "seed": "audit-ranges-1",
+    "seed_version": 2,
+    "n": 16,
+    "bits": 5,
+    "outputs_used": 17,
+    "32_bit_outputs": [3235580825, 542320655, 314269104, 3890231015, 2339551081, 4261057920, 1084109131, 3639709808, 2010069703, 1361809749, 1082320220, 1753964666, 2164314172, 3697990878, 3716424070, 2388497522, 2104710127],
+    "their_top_bits": [24, 4, 2, 28, 17, 31, 8, 27, 14, 10, 8, 13, 16, 27, 27, 17, 15],
+    "picks": [4, 2, 8, 14, 10, 8, 13, 15],
+    "next_two_outputs": [109498296, 3077547080]
+   }
+  ],
+  "outputs_624_to_626": [2546757338, 1721896085, 3687271233],
+  "about_625": "625 is the first output of the second batch. A generator that never makes a second batch has the first output again there, and one that starts it an output early is wrong at 624",
+  "wrong_on_purpose": {
+   "audit": "Seventh, first draw",
+   "bits": 4,
+   "by_owner": [24.1, 70.0]
+  }
+ },
  "owners_in_order": "lower case, by Unicode code point: [owner, right, decided]",
  "rounding": "percent, to one decimal place. --check compares that and not the floats",
  "generator": "random.Random (Mersenne Twister) of the standard library, seeded with a text",

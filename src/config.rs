@@ -12,6 +12,8 @@ pub struct Config {
     pub min_score: Option<u32>,
     pub min_covered: Option<u32>,
     pub fail_on: Option<Severity>,
+    /// Files and folders whose contracts only a person may change.
+    pub locked: Vec<String>,
     /// Rules that the project made for itself.
     pub rules: Vec<OwnRule>,
 }
@@ -40,6 +42,8 @@ impl Config {
     }
 
     pub fn parse_toml(src: &str) -> Result<Self, String> {
+        // Some editors put a mark at the start of each file.
+        let src = src.strip_prefix('\u{FEFF}').unwrap_or(src);
         let mut cfg = Config::default();
         // The line of the rule that this is in.
         let mut in_rule: Option<usize> = None;
@@ -57,6 +61,8 @@ impl Config {
                     message: String::new(),
                     severity: Severity::Medium,
                     files: Vec::new(),
+                    except: Vec::new(),
+                    functions: Vec::new(),
                     forbid: Vec::new(),
                     place: Place::Code,
                     require: Vec::new(),
@@ -83,6 +89,7 @@ impl Config {
             }
             match key {
                 "ignore" => cfg.ignore = parse_string_array(val, line_no)?,
+                "locked" => cfg.locked = parse_string_array(val, line_no)?,
                 "disable_rules" => {
                     cfg.disable_rules = parse_string_array(val, line_no)?
                         .into_iter()
@@ -164,6 +171,14 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
                 .ok_or_else(|| format!("line {line_no}: severity is info, low, medium, high or critical"))?;
         }
         "files" => rule.files = list(val)?,
+        "except" => rule.except = list(val)?,
+        "functions" => {
+            rule.functions = list(val)?;
+            let is_odd = |f: &String| f.len() > 100 || f.matches('*').count() > 4;
+            if rule.functions.iter().any(is_odd) {
+                return Err(format!("line {line_no}: a name in `functions` can have up to 4 `*`"));
+            }
+        }
         "forbid" => {
             rule.forbid = list(val)?;
             if rule
@@ -198,7 +213,7 @@ fn read_rule(rule: &mut OwnRule, key: &str, val: &str, line_no: usize) -> Result
             rule.min_strength =
                 Some(n.ok_or_else(|| format!("line {line_no}: min_strength must be in 1..=100"))?);
         }
-        _ => return Err(format!("line {line_no}: a rule has id, message, severity, files, in, forbid, require and min_strength")),
+        _ => return Err(format!("line {line_no}: a rule has id, message, severity, files, except, functions, in, forbid, require and min_strength")),
     }
     Ok(())
 }

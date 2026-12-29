@@ -2,7 +2,7 @@
 // looked up. The same code as `src/says.rs`; `scripts/check_parity.mjs` compares
 // the two.
 import { withMacros } from "./macros.js";
-import { cleanRt, lineIndex, normalizeWs, parseFnsAsWritten, splitTopLevelCommas, trim } from "./engine.js";
+import { cleanRt, findWord, lineIndex, normalizeWs, parseFnsAsWritten, splitTopLevelCommas, trim } from "./engine.js";
 import { hasCases, isPlainName, parse, showExpr } from "./eval.js";
 import { citesOwn, crateOf, expand, readSpecs, textOf } from "./specs.js";
 
@@ -257,10 +257,15 @@ function partsOf(text) {
   return out;
 }
 
-const namesIn = (text) => (text.match(/[\p{Alphabetic}\p{N}_.'-]+/gu) ?? [])
+const namesIn = (text) => (text.match(/[\p{Alphabetic}\p{N}\p{ID_Continue}_.'-]+/gu) ?? [])
   .map((w) => w.replace(/^[.-]+|[.-]+$/g, ""))
   .filter((w) => /^[\p{Alphabetic}_]/u.test(w));
 
+// On `i32` and the like, a contract is about whole numbers below 0 too.
+const hasType = (decl, types) => types.some((t) => findWord(` ${decl.params} ${decl.returnType ?? ""} `, t) !== -1);
+const isSigned = (decl) => hasType(decl, ["i8", "i16", "i32", "i64", "i128", "isize"]);
+const isNatural = (decl) => hasType(decl, ["u8", "u16", "u32", "u64", "u128", "usize"]);
+const SIGNED = "On numbers that can't be negative, `-` stops at 0: `3 - 5` is 0.";
 const SUB = "`-` stops at 0: `3 - 5` is 0.";
 const DIV = "`a / 0` is 0, and `a % 0` is `a`.";
 
@@ -337,7 +342,7 @@ export function says(filesMap) {
           words: odd || Array.from(body).length > MAX_CLAUSE ? [`\`${body}\``] : partsOf(body).map((p) => wordsOf(p, specs, 0)),
         })),
         cited: citedBy(decl, home, imports, specs),
-        notes: [...(has(["-"]) ? [SUB] : []), ...(has(["/", "%"]) ? [DIV] : [])],
+        notes: [...(has(["-"]) && (isNatural(decl) || !isSigned(decl)) ? [isSigned(decl) ? SIGNED : SUB] : []), ...(has(["/", "%"]) ? [DIV] : [])],
       });
     }
   }

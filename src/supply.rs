@@ -172,10 +172,15 @@ fn check_module(file: &str, raw: &str) -> Vec<Said> {
         "single_version_override",
     ] {
         for (at, call) in calls(&code, rule) {
-            if given(&names, call, "module_name") != ["rattle"] {
+            let line = line_of(at);
+            if call.contains("**") {
+                out.push((line, Some(Severity::Low), format!("The arguments of this `{rule}` are elsewhere, so this can't say if it replaces Rattle's compiler.")));
                 continue;
             }
-            let line = line_of(at);
+            // `"rat" + "tle"` is the same name.
+            if given(&names, call, "module_name").concat() != "rattle" {
+                continue;
+            }
             let of = |argument: &str| given(&names, call, argument);
             let has = |argument: &str| !bazel_settings(call, argument).is_empty();
             let mut say = |level, message: String| out.push((line, level, message));
@@ -354,6 +359,7 @@ fn allowed_axioms(raw: &str) -> Vec<(usize, Vec<String>)> {
 
 /// What one of these files says of what checks the proofs.
 pub fn check(file: &str, raw: &str, metrics: &mut CrateMetrics, findings: &mut Vec<Finding>) {
+    let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     let lines: Vec<&str> = raw.lines().collect();
     let Some(kind) = File::of(file) else {
         return;
@@ -438,6 +444,7 @@ fn push(findings: &mut Vec<Finding>, rule: &'static str, file: &str, lines: &[&s
 
 /// What a `.bazelrc` says of where the compiler and the checked proofs come from.
 pub fn check_options(file: &str, raw: &str, findings: &mut Vec<Finding>) {
+    let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     let lines: Vec<&str> = raw.lines().collect();
     for (rule, line, level, message) in chain::options(raw) {
         push(findings, rule, file, &lines, (line, level, message));

@@ -29,6 +29,8 @@ rattle-guard prove . --diff origin/main             # have AnTT prove that a rew
 rattle-guard verify . --run                          # have Rattle check the proofs, and say what they are worth
 rattle-guard deps .                                 # what your crates trust through other crates
 rattle-guard mutate . -- bazel build //:my_crate    # mistakes that your build would accept
+rattle-guard repair .                               # wrong code, a stronger contract and its edit, at once
+rattle-guard refuse . --diff main                   # keep the wrong answers that a fix closed
 rattle-guard review .                               # print what a person still has to read
 rattle-guard review . --approve                     # write down that you have, and hear when one changes
 rattle-guard history .                              # which commit made a contract promise less
@@ -216,9 +218,21 @@ On its own, it only makes changes that need no judgement: a slip in a constructo
 - **Build after it.** A contract that says more can need more of a proof, and rattle-guard doesn't run that.
 - **You can undo it.** `--write` refuses to touch a file with changes that git doesn't have yet, unless you add `--allow-dirty`. It leaves out tests, and never follows a link.
 
-`rattle-guard fix . --contracts > contracts.patch` saves the patch for `git apply`. `--strict` exits with 1 if there is anything to fix.
+`rattle-guard fix . --contracts > contracts.patch` saves the patch for `git apply`. Where a file has hidden characters, the patch shows them as `\u{..}` and git can't apply that part; `--exact` keeps them as they are, so don't print that one to a terminal or a log. `--strict` exits with 1 if there is anything to fix.
 
 Of 243 public projects, it had something to write in 37, and 163 changes in all. Where there was a contract before, AnTT proved for 100 of 101 that the new contract says all that the old one did. It found no proof for the last, where the old clause is still there.
+
+## Repair weak contracts in one go
+
+```sh
+rattle-guard repair . --function larger
+```
+
+For each weak contract that it can work out, this shows wrong code that passes, a stronger `ensures` with the exact place to put it, what was checked of that, and lines for [the list of answers to refuse](#keep-a-fix-fixed). It writes nothing. `--format json` has the same for programs, and `--strict` exits 1 if there is any. Coding agents get it as the tool `repair`.
+
+Each contract that it offers was tried first: one answer fits every input tried, and it lets nothing through that the old one refused. One that comes from the code says what the code does, right or wrong. So read it, and then have Rattle prove it.
+
+`scan --format json` and `--format sarif` also have the exact edit for each finding that has one: the first and last line and column, counted in characters from 1, and the text to put there.
 
 ## Prove it for every input
 
@@ -261,6 +275,26 @@ Rattle and AnTT check the project's proofs with Bazel. `verify` makes sure that 
 It says if the promise is back today. `--function larger` asks about one function, `--since v1.0` starts after a tag, and `--strict` exits with 1 if a promise is still gone. Rewrites that it can't judge are left out, unless you add `--all`. It needs the whole history, so clone without `--depth`.
 
 Weaker can be right, as when a promise was wrong. This says where to look.
+
+## Keep a fix fixed
+
+You made a contract stronger. A month later somebody loosens it, and every proof is still green. This keeps the wrong answers that it refuses today:
+
+```sh
+rattle-guard refuse . --diff main                              # what the change you just made closed
+rattle-guard refuse . --function larger                        # a few for one function
+rattle-guard refuse . --answer "larger(1, 2) = 1"              # one of your own
+```
+
+They go into `rattle-guard.refused`, one on a line, and you can write more by hand:
+
+```text
+src/lib.rt: larger(1, 2) = 1
+```
+
+Commit it. From then on each scan asks the contracts again, and [`RG067`](rules.md#rg067) reports one that lets an answer through. A pull request that takes lines off the list is told of it ([`RG029`](rules.md#rg029)). `--dry-run` only shows them.
+
+An answer that passes today can't go on the list, since it would start out red. It works for the contracts that `passes` can work out: whole numbers, booleans, options and lists of numbers.
 
 ## What your crates trust
 
@@ -350,7 +384,9 @@ min_strength = 90
 | `id` | Capitals, digits and `-`. It can't start with `RG` |
 | `forbid` | Text that mustn't be there. A word has to match as a whole, and `*` is any text on the line. Comments and strings don't count |
 | `in` | Where to look for it: `code` (the default), `contracts`, `proofs` or `builds` |
-| `require` | What each public function must have: `ensures`, `requires`, `always`, `total`, `never_panics`, or `result` for a clause about its result |
+| `require` | What each public function must have: `ensures`, `requires`, `always`, `total`, `never_panics`, or `result` for a clause about its result. `safety` wants a `SAFETY:` comment at each `unsafe` |
+| `functions` | Only functions of these names, where `*` is any text, as in `verify_*`. It is for `require` and `min_strength` |
+| `except` | Files and folders in `files` to leave out |
 | `min_strength` | The least that a contract must refuse, as [`strength`](#how-strong-each-contract-is) counts it |
 | `files` | Only these files and folders. All, if you leave it out |
 | `severity` | `medium`, if you leave it out |
@@ -370,6 +406,21 @@ rattle-guard review . --approve --function larger  # only this one
 It saves a SHA-256 of each contract in `rattle-guard.reviewed`, with its types and every definition and constant that it cites, however deep. Commit that file. From then on, [`RG041`](rules.md#rg041) reports a contract that is new, or that says something else than when you read it.
 
 **Keep the approvals for people.** An agent that can edit the file could approve its own work. On GitHub, put `rattle-guard.reviewed @your-name` in `CODEOWNERS` and require a review from code owners. [The hook](#stop-an-agent-that-weakens-a-contract) also makes Claude Code ask you first.
+
+## Lock the contracts that only a person may change
+
+An agent may write the code and the proofs. What they have to prove is for a person to decide. In `rattle-guard.toml`:
+
+```toml
+locked = ["crates/crypto/", "crates/billing/specs/", "BUILD.bazel"]
+```
+
+- **While an agent works,** [the hook](#stop-an-agent-that-weakens-a-contract) stops an edit to a contract in these places, also one that makes it stronger. It is told to put it back and to tell you what it would write.
+- **On a pull request,** `scan --diff` reports the change as [`RG068`](rules.md#rg068), so that a person looks.
+
+An entry can be a pattern: `*` is anything in one name, and `**` is any folders. `rattle-guard doctor` says if one fits no file. In a `.rt` file this holds the contract, the types and `#[total]`, with the constants and types of that file that its contracts use. What they use from another file isn't held, unless you lock that too. The body, comments and new functions stay free. In `specs/` it holds the definitions, and proofs elsewhere stay free. A build file is held as a whole. To change a locked contract, a person makes the change and merges it.
+
+The list as it was before the change counts too, so no change can unlock a file for itself. An agent can still write to files through a shell, where the hook sees it only at the end. On GitHub, [`CODEOWNERS`](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) with required reviews is what really holds. `rattle-guard doctor` says if it leaves out your settings or your workflows.
 
 ## In your editor
 
@@ -409,13 +460,14 @@ For another MCP client, add this to its settings:
 
 The plugin for Claude Code also has hooks (for others, see [Codex and Gemini](#codex-and-gemini)), which run `rattle-guard hook`:
 
-- **After each edit,** it compares the file with the last commit. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
-- **Before it says that it's done,** it looks at all that changed. The agent is stopped once for this, and not again and again.
+- **After each edit,** also one by a command such as `sed -i`, it compares the file with the commit that the session began at. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.
+- **With [`locked`](#lock-the-contracts-that-only-a-person-may-change)** in your settings, it stops any edit to those contracts, better or worse.
+- **Before it says that it's done,** it looks at all that changed since the session began, committed or not. The agent is stopped once for this, and not again and again.
 - **Before it edits** `rattle-guard.toml`, a baseline or the list of approved contracts, runs `review --approve`, or writes a comment that [allows a finding](#allow-a-finding-with-a-reason), you are asked.
 
 <img src="../assets/guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." width="820" />
 
-It only speaks up about what is surely weaker. It changes no file, and an agent can still leave the change and tell you why, since a promise can be wrong. So keep the check on your pull requests too.
+It only speaks up about what is surely weaker. It changes none of your files, and keeps one of its own in `.git` with the commit that each session began at. An agent can still leave the change and tell you why, since a promise can be wrong, and one that sets out to can get around a hook. So keep the check on your pull requests too.
 
 Without the plugin, copy the `hooks` part of [`hooks/hooks.json`](../hooks/hooks.json) into `.claude/settings.json`.
 
@@ -430,7 +482,7 @@ They run the same hook. For Codex, put this into `.codex/hooks.json`, and look a
 ```json
 { "hooks": {
   "PreToolUse":  [{ "matcher": "Edit|Write|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 20 }] }],
-  "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }],
+  "PostToolUse": [{ "matcher": "Edit|Write|Bash", "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 30 }] }],
   "Stop":        [{ "hooks": [{ "type": "command", "command": "rattle-guard hook", "timeout": 60 }] }]
 } }
 ```
@@ -460,7 +512,7 @@ rattle-guard registry ./upload --seconds 30
 It prints one line of JSON, and nothing else:
 
 ```json
-{"tool":"rattle-guard","version":"0.14.0","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
+{"tool":"rattle-guard","version":"0.15.1","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
 ```
 
 | `decision` | When | Exit code |
@@ -487,7 +539,7 @@ name: Rattle contracts
 on: [push, pull_request]
 permissions:
   contents: read
-  pull-requests: write        # only for `comment`
+  pull-requests: write        # only for `comment` and `suggestions`
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -495,15 +547,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.14.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           fail-on: "high"
           comment: "true"
+          suggestions: "true"
 ```
 
 On a pull request, it reports only what the change adds or weakens, so old problems don't bury new ones. That needs `fetch-depth: 0`. Without it, or with `changes-only: "false"`, it reports the whole project.
 
 Findings show up on the changed lines and in the job's summary. With `comment`, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. With `verify: "true"` as well, it says what Rattle proved, and names each function without a proof. If a change makes a crate trust something new, it names the other crates that now rest on it. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For [pre-commit](https://pre-commit.com), use this repo with the hook `rattle-guard`. For GitLab and other services, see [their settings](ci.md).
+
+With `suggestions`, it puts [the changes that `fix` would make](#have-it-write-the-change) on the lines of the pull request, each with GitHub's **Commit suggestion** button. Only for lines that the pull request adds, at most ten at a time, and each only once. A contract that comes from the code says so, since it says what the code does, right or wrong. Rattle has to prove it after you take it.
 
 ## A badge with your score
 
@@ -525,7 +580,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.14.0
+      - uses: Krshs90/rattle-guard@v0.15.1
         with:
           badge: "true"
           min-score: "0"
@@ -552,7 +607,7 @@ Until 1.0, a new version can change things, and [the changelog](https://github.c
 - **JSON:** fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".
 - **What a finding says** can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.
 
-A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.14.0`, and update when you have time to look.
+A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.15.1`, and update when you have time to look.
 
 ## Written in Rattle too
 

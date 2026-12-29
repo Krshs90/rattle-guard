@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- Written by scripts/rule_pages.py from docs/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>RG068: Locked Contract Changed in Rattle</title>
+  <meta name="description" content="locked in rattle-guard.toml names files and folders whose contracts only a person may change. An entry can be a pattern, such as contracts/*.rt. With…" />
+  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg068/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="rattle-guard" />
+  <meta property="og:title" content="RG068: Locked Contract Changed in Rattle" />
+  <meta property="og:description" content="locked in rattle-guard.toml names files and folders whose contracts only a person may change. An entry can be a pattern, such as contracts/*.rt. With…" />
+  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg068/" />
+  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <main class="container rule-page">
+    <nav class="rule-crumbs" aria-label="Where you are">
+      <a href="../../">rattle-guard</a> <span aria-hidden="true">/</span>
+      <a href="../../rules/">Rules</a>
+    </nav>
+    <article>
+      <p class="eyebrow">RG068 <span class="rule-sev is-high">high</span></p>
+      <h1>Locked Contract Changed</h1>
+      <div class="rule-body">
+        <p><code>locked</code> in <code>rattle-guard.toml</code> names files and folders whose contracts only a person may change. An entry can be a pattern, such as <code>contracts/*.rt</code>. With <code>--diff</code>, this flags each contract there that a change edits, renames or takes out, each definition in <code>specs/</code>, and each locked build file. Another body, a proof and a new function are fine. A change that takes a file off the list is still held to it. <a href="../../guide/#lock-the-contracts-that-only-a-person-may-change">How to lock them</a></p>
+        <p>It says nothing on whether the new contract is better. <a href="#rg015"><code>RG015</code></a> says if it promises less.</p>
+        <p><strong>Bad:</strong> an agent that can't prove <code>result ≡ max a b</code>, and writes <code>a ≤ result</code> instead.</p>
+        <p><strong>Good:</strong> the agent says that it can't prove it, and a person decides.</p>
+      </div>
+      <aside class="rule-try">
+        <h2>Check your code for it</h2>
+        <pre class="rule-code" tabindex="0"><code>cargo install rattle-guard
+rattle-guard scan .
+rattle-guard explain RG068</code></pre>
+        <p>Or <a href="../../">check a public repository in your browser</a>. It is free, and nothing is installed.</p>
+      </aside>
+      <nav class="rule-near" aria-label="Other rules"><a href="../rg067/"><span>Before</span>RG067 Refused Answer That Passes Again</a></nav>
+    </article>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>rattle-guard</strong> &middot; MIT &middot; not made by Anthropic.</span>
+      <span>Rattle and AnTT do the proving. A person still has to read the contracts.</span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -11,6 +11,8 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430)](LICENSE)
 [![Listed on made with rattle](https://madewithrattle.com/badge/rattle-guard)](https://madewithrattle.com/p/rattle-guard)
 
+<a href="https://www.producthunt.com/products/rattle-guard?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-rattle-guard"><img alt="rattle-guard on Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1386217&theme=dark" /></a>
+
 [Try it in your browser](https://krshs90.github.io/rattle-guard/?tour) · [Play "Fool the proof"](https://krshs90.github.io/rattle-guard/play/) · [Learn Rattle security](docs/learn.md) · [Guide](docs/guide.md) · [Rules](https://krshs90.github.io/rattle-guard/rules/) · [Security checklist](docs/checklist.md) · [How it compares](docs/comparison.md) · [Fair questions](docs/questions.md) · [Good first issues](https://github.com/Krshs90/rattle-guard/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 <img src="assets/verify.gif" alt="This max always returns 255. rattle-guard verify has Rattle prove it, and says that the contract is weak: max(1, 2) is 2, and the contract also lets it return 3." width="820" />
@@ -74,6 +76,8 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 | Read each contract in plain words | `rattle-guard says .` |
 | See how much of what is wrong each contract refuses | `rattle-guard strength .` |
 | Get a stronger contract | `rattle-guard suggest .` |
+| Get wrong code, a stronger contract and its exact edit at once | `rattle-guard repair .` |
+| Keep the wrong answers that a fix closed, so it stays fixed | `rattle-guard refuse . --diff main` |
 | Have it written into your code | `rattle-guard fix . --contracts` |
 | Have AnTT prove findings, and find more | `rattle-guard scan . --prove` |
 | Have AnTT prove that a rewrite isn't weaker | `rattle-guard prove . --diff main` |
@@ -91,10 +95,10 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 
 ## Use it where you work
 
-- **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through.
+- **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through, and can suggest fixes on the changed lines that you take with one click.
 - **On other CI services:** [settings to copy](docs/ci.md) for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension, and Neovim and Emacs a plugin. JetBrains IDEs, Sublime Text, Helix and Zed use `rattle-guard lsp`. [Set it up](docs/editors.md).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code, Codex or Gemini when an edit weakens a contract. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code, Codex or Gemini when an edit weakens a contract. You can also [lock contracts](docs/guide.md#lock-the-contracts-that-only-a-person-may-change) that only a person may change. JSON and SARIF reports have the exact edit for a fix. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
 - **In your browser:** [the contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
 ## Proof facts
@@ -123,7 +127,7 @@ You are a fox. A stone golem guards thirteen doors, and lets in whatever its con
 
 **We tried this on Rattle itself.** [87 pieces of wrong or empty code](docs/attacks.md) got a proof from its own compiler, and 13 builds passed with a proof that fails. The list says which rule finds each, and which ones nothing finds.
 
-[Each of the 63 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
+[Each of the 66 rules](https://krshs90.github.io/rattle-guard/rules/) has a page with a bad example and its fix. A contract that is only written another way, with its parts in another order, is no finding. You can [add rules of your own](docs/guide.md#your-own-rules).
 
 <img src="assets/compiler.gif" alt="A change moves the Rattle compiler to a copy on another account. No code changed. rattle-guard reports it as high: what a proof means here is up to that copy." width="820" />
 
@@ -140,6 +144,7 @@ Under 50% covered there is no letter, so that a high score on a few contracts do
 
 - **[FangEngine](https://github.com/Amir-BK/FangEngine/issues/11):** the contract of the function that shortens players' secrets for saving also allowed an empty result. Its author fixed the contract, and found a bug in the server while looking into it.
 - **[rjaq](https://github.com/Constantine3/rjaq/issues/161):** the contract of the function that decodes `%2f` promised nothing for lowercase digits. Fixed the same day.
+- **[rattle-web](https://github.com/hikashop-nicolas/rattle-web/issues/1):** the contracts of two functions that decide when the server stops also allowed a time limit that is already over, and a door that is always shut. Its author made both exact, fixed the same gap in the functions around them, and has the proofs refuse both wrong versions from now on.
 
 Did it find something in your project? [Tell us](https://github.com/Krshs90/rattle-guard/issues), and it can go here.
 

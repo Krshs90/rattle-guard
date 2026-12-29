@@ -6,6 +6,7 @@
 //! "yes" is right, and a "no" only means that it can't tell.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use crate::lexer::is_ident_char;
 
@@ -15,19 +16,19 @@ pub enum Term {
     Word(String),
     /// A name with its arguments.
     Call(Vec<Term>),
-    Both(Box<Term>, Box<Term>),
-    Either(Box<Term>, Box<Term>),
-    If(Box<Term>, Box<Term>),
-    Same(Box<Term>, Box<Term>),
-    AtMost(Box<Term>, Box<Term>),
-    Below(Box<Term>, Box<Term>),
+    Both(Arc<Term>, Arc<Term>),
+    Either(Arc<Term>, Arc<Term>),
+    If(Arc<Term>, Arc<Term>),
+    Same(Arc<Term>, Arc<Term>),
+    AtMost(Arc<Term>, Arc<Term>),
+    Below(Arc<Term>, Arc<Term>),
     /// Another operator, which means nothing here.
-    Other(String, Box<Term>, Box<Term>),
+    Other(String, Arc<Term>, Arc<Term>),
     /// `(x : T) → P`, and `(x : T) × P`, with the variable and its type.
-    Each((String, String), Box<Term>),
-    Some((String, String), Box<Term>),
+    Each((String, String), Arc<Term>),
+    Some((String, String), Arc<Term>),
     /// The scrutinee, and each pattern with what holds there.
-    Elim(Box<Term>, Vec<(String, Term)>),
+    Elim(Arc<Term>, Vec<(String, Term)>),
     Tuple(Vec<Term>),
     List(Vec<Term>),
 }
@@ -38,6 +39,8 @@ use Term::{AtMost, Below, Both, Call, Each, Either, Elim, If, Number, Other, Sam
 const MAX_WORDS: usize = 1_500;
 const MAX_DEPTH: usize = 60;
 const MAX_STEPS: u32 = 20_000;
+/// How many claims to look through for a name in all. That takes the most time in a long contract.
+const MAX_LOOKS: usize = 200_000;
 
 fn words(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -114,8 +117,8 @@ fn fixity(word: &str) -> Option<(u8, char)> {
 
 fn number(word: &str) -> Option<u128> {
     let digits = word.replace('_', "");
-    match digits.strip_prefix("0x") {
-        Some(hex) => u128::from_str_radix(hex, 16).ok(),
+    match digits.strip_prefix("0x").or(digits.strip_prefix("0b")) {
+        Some(_) => crate::eval::number(&digits),
         None if digits.starts_with(|c: char| c.is_ascii_digit()) => digits.parse().ok(),
         None => None,
     }
@@ -225,9 +228,9 @@ impl Parser<'_> {
         let body = self.expr(if is_each { 0 } else { 3 })?;
         let mut out = types.into_iter().rev().fold(body, |body, ty| {
             if is_each {
-                Each(ty, Box::new(body))
+                Each(ty, Arc::new(body))
             } else {
-                Term::Some(ty, Box::new(body))
+                Term::Some(ty, Arc::new(body))
             }
         });
         // `(x : T) × P → Q`
@@ -365,7 +368,7 @@ impl Parser<'_> {
             self.names.truncate(known);
             arms.push((pattern.join(" "), holds));
         }
-        (!arms.is_empty()).then(|| Elim(Box::new(of), arms))
+        (!arms.is_empty()).then(|| Elim(Arc::new(of), arms))
     }
 }
 
@@ -385,12 +388,12 @@ fn join(word: &str, a: Term, b: Term) -> Term {
             return Number(n);
         }
     }
-    let (left, right) = (Box::new(a), Box::new(b));
+    let (left, right) = (Arc::new(a), Arc::new(b));
     match word {
         "→" => If(left, right),
         "↔" => Both(
-            Box::new(If(left.clone(), right.clone())),
-            Box::new(If(right, left)),
+            Arc::new(If(left.clone(), right.clone())),
+            Arc::new(If(right, left)),
         ),
         "⊎" | "∨" => Either(left, right),
         "×" | "∧" => Both(left, right),
@@ -398,8 +401,8 @@ fn join(word: &str, a: Term, b: Term) -> Term {
         "≡" => Same(right, left),
         "≤" => AtMost(left, right),
         "<" => match (&*left, &*right) {
-            (_, Number(n)) if *n > 0 => AtMost(left, Box::new(Number(n - 1))),
-            (Number(n), _) if *n < u128::MAX => AtMost(Box::new(Number(n + 1)), right),
+            (_, Number(n)) if *n > 0 => AtMost(left, Arc::new(Number(n - 1))),
+            (Number(n), _) if *n < u128::MAX => AtMost(Arc::new(Number(n + 1)), right),
             _ => Below(left, right),
         },
         "+" | "*" if left > right => Other(word.to_string(), right, left),
@@ -426,15 +429,15 @@ pub fn read(text: &str, names: &[(String, String)]) -> Option<Term> {
 
 /// Rust's signs, where a claim is expected: `a && b` claims both.
 fn claim(term: Term) -> Term {
-    let go = |t: Box<Term>| Box::new(claim(*t));
+    let go = |t: Arc<Term>| Arc::new(claim(Arc::unwrap_or_clone(t)));
     match term {
         Other(sign, a, b) => match sign.as_str() {
             "&&" => Both(go(a), go(b)),
             "||" => Either(go(a), go(b)),
-            "==" => join("≡", *a, *b),
-            "<=" => join("≤", *a, *b),
-            ">=" => join("≤", *b, *a),
-            ">" => join("<", *b, *a),
+            "==" => join("≡", Arc::unwrap_or_clone(a), Arc::unwrap_or_clone(b)),
+            "<=" => join("≤", Arc::unwrap_or_clone(a), Arc::unwrap_or_clone(b)),
+            ">=" => join("≤", Arc::unwrap_or_clone(b), Arc::unwrap_or_clone(a)),
+            ">" => join("<", Arc::unwrap_or_clone(b), Arc::unwrap_or_clone(a)),
             _ => Other(sign, a, b),
         },
         Both(a, b) => Both(go(a), go(b)),
@@ -451,7 +454,7 @@ fn replace(term: &Term, from: &Term, to: &Term) -> Term {
     if term == from {
         return to.clone();
     }
-    let go = |t: &Term| Box::new(replace(t, from, to));
+    let go = |t: &Term| Arc::new(replace(t, from, to));
     let all = |list: &[Term]| list.iter().map(|t| replace(t, from, to)).collect();
     match term {
         Number(_) => term.clone(),
@@ -510,16 +513,20 @@ fn mentions(term: &Term, word: &str) -> bool {
 
 struct Search {
     steps: u32,
+    looks: usize,
 }
 
 impl Search {
     /// Whether `goal` follows from all of `known`.
-    fn proves(&mut self, known: &[Term], goal: &Term, depth: usize) -> bool {
+    fn proves(&mut self, known: &[Arc<Term>], goal: &Term, depth: usize) -> bool {
         self.steps += 1;
         if self.steps > MAX_STEPS || depth > 24 {
             return false;
         }
-        if known.contains(goal) || is_word(goal, "⊤") || known.iter().any(|k| is_word(k, "⊥")) {
+        if known.iter().any(|k| **k == *goal)
+            || is_word(goal, "⊤")
+            || known.iter().any(|k| is_word(k, "⊥"))
+        {
             return true;
         }
         let by_shape = match goal {
@@ -534,7 +541,7 @@ impl Search {
                 // For the same variable, what holds for each one holds for it.
                 let mut more = known.to_vec();
                 for k in known {
-                    if let Each(other, inner) = k {
+                    if let Each(other, inner) = &**k {
                         if ty.1 == other.1 || ty.1 == "_" || other.1 == "_" {
                             push(&mut more, inner);
                         }
@@ -543,10 +550,10 @@ impl Search {
                 self.proves(&more, body, depth + 1)
             }
             Term::Some(ty, body) => known.iter().any(|k| {
-                matches!(k, Term::Some(other, inner) if ty == other && self.proves(&with(known, inner), body, depth + 1))
+                matches!(&**k, Term::Some(other, inner) if ty == other && self.proves(&with(known, inner), body, depth + 1))
             }),
             Elim(of, arms) => known.iter().any(|k| {
-                let Elim(other, had) = k else {
+                let Elim(other, had) = &**k else {
                     return false;
                 };
                 // The first pattern that fits counts. So the order matters, unless each
@@ -562,7 +569,7 @@ impl Search {
                     && arms.iter().all(|(pattern, holds)| {
                         is_word(holds, "⊤")
                             || had.iter().any(|(p, t)| {
-                                p == pattern && self.proves(&with(known, t), holds, depth + 1)
+                                p == pattern && self.proves(&with(known, &Arc::new(t.clone())), holds, depth + 1)
                             })
                     })
             }),
@@ -570,7 +577,7 @@ impl Search {
             AtMost(a, b) => a == b || at_most(known, a, b),
             Below(a, b) => below(known, a, b),
             Call(parts) if parts.len() == 2 && is_word(&parts[0], "¬") => {
-                self.proves(&with(known, &parts[1]), &Word("⊥".to_string()), depth + 1)
+                self.proves(&with(known, &Arc::new(parts[1].clone())), &Word("⊥".to_string()), depth + 1)
             }
             _ => false,
         };
@@ -579,10 +586,14 @@ impl Search {
         }
         // What a known claim gives under a condition that holds.
         for (i, k) in known.iter().enumerate() {
-            if let If(condition, then) = k {
+            if let If(condition, then) = &**k {
+                // A copy of long claims takes most of the time, so only for one that may help.
+                if self.steps > MAX_STEPS || !gives(then, goal) {
+                    continue;
+                }
                 let mut rest = known.to_vec();
                 rest.remove(i);
-                if gives(then, goal) && self.proves(&rest, condition, depth + 1) {
+                if self.proves(&rest, condition, depth + 1) {
                     let more = with(&rest, then);
                     if self.proves(&more, goal, depth + 1) {
                         return true;
@@ -592,7 +603,7 @@ impl Search {
         }
         // One of two holds, and the goal follows from each.
         for (i, k) in known.iter().enumerate() {
-            if let Either(a, b) = k {
+            if let Either(a, b) = &**k {
                 let mut rest = known.to_vec();
                 rest.remove(i);
                 return self.proves(&with(&rest, a), goal, depth + 1)
@@ -601,11 +612,16 @@ impl Search {
         }
         // With `result ≡ e`, what is said of `e` is said of `result`.
         for (i, k) in known.iter().enumerate() {
-            let Same(a, b) = k else { continue };
+            let Same(a, b) = &**k else { continue };
             for (name, other) in [(a, b), (b, a)] {
                 let Word(word) = &**name else { continue };
                 if !(word == "result" || word.starts_with(['@', '#'])) || mentions(other, word) {
                     continue;
+                }
+                self.looks += known.len();
+                if self.looks > MAX_LOOKS {
+                    self.steps = MAX_STEPS;
+                    return false;
                 }
                 let used = mentions(goal, word)
                     || known
@@ -616,7 +632,12 @@ impl Search {
                     let mut rest = Vec::new();
                     for (j, t) in known.iter().enumerate() {
                         if i != j {
-                            push(&mut rest, &replace(t, name, other));
+                            // Most say nothing of it, and long ones take time to copy.
+                            if mentions(t, word) {
+                                push(&mut rest, &Arc::new(replace(t, name, other)));
+                            } else {
+                                push(&mut rest, t);
+                            }
                         }
                     }
                     return self.proves(&rest, &replace(goal, name, other), depth + 1);
@@ -631,8 +652,8 @@ fn is_word(term: &Term, word: &str) -> bool {
     matches!(term, Word(w) if w == word)
 }
 
-fn push(out: &mut Vec<Term>, term: &Term) {
-    match term {
+fn push(out: &mut Vec<Arc<Term>>, term: &Arc<Term>) {
+    match &**term {
         Both(a, b) => {
             push(out, a);
             push(out, b);
@@ -640,14 +661,14 @@ fn push(out: &mut Vec<Term>, term: &Term) {
         // `Some a ≡ Some b` says that `a ≡ b`.
         Same(a, b) if inner(a, b).is_some() => {
             let (a, b) = inner(a, b).expect("just checked");
-            push(out, &join("≡", a.clone(), b.clone()));
+            push(out, &Arc::new(join("≡", a.clone(), b.clone())));
         }
         // `leb a b ≡ true` says that `a ≤ b`.
         Same(a, b) if tested(a, b).is_some() => {
             if !out.contains(term) {
                 out.push(term.clone());
             }
-            push(out, &tested(a, b).expect("just checked"));
+            push(out, &Arc::new(tested(a, b).expect("just checked")));
         }
         _ => {
             if !out.contains(term) {
@@ -686,7 +707,7 @@ fn tested(a: &Term, b: &Term) -> Option<Term> {
     Some(join(sign, x.clone(), y.clone()))
 }
 
-fn with(known: &[Term], term: &Term) -> Vec<Term> {
+fn with(known: &[Arc<Term>], term: &Arc<Term>) -> Vec<Arc<Term>> {
     let mut out = known.to_vec();
     push(&mut out, term);
     out
@@ -702,14 +723,14 @@ fn gives(then: &Term, goal: &Term) -> bool {
     }
 }
 
-fn at_most(known: &[Term], a: &Term, b: &Term) -> bool {
+fn at_most(known: &[Arc<Term>], a: &Term, b: &Term) -> bool {
     if matches!(a, Number(0)) {
         return true;
     }
     if let (Number(x), Number(y)) = (a, b) {
         return x <= y;
     }
-    known.iter().any(|k| match (k, a, b) {
+    known.iter().any(|k| match (&**k, a, b) {
         (AtMost(x, most), _, Number(limit)) if **x == *a => {
             matches!(**most, Number(n) if n <= *limit)
         }
@@ -729,14 +750,14 @@ fn at_most(known: &[Term], a: &Term, b: &Term) -> bool {
     })
 }
 
-fn below(known: &[Term], a: &Term, b: &Term) -> bool {
+fn below(known: &[Arc<Term>], a: &Term, b: &Term) -> bool {
     // `a + n < b` and `a + n ≤ b` give `a < b`.
-    known.iter().any(|k| match k {
+    known.iter().any(|k| match &**k {
         Below(x, y) | AtMost(x, y) if **y == *b => match &**x {
             Other(sign, p, q) if sign == "+" => {
                 let some = |t: &Term| matches!(t, Number(n) if *n > 0);
-                (**p == *a && (some(q) || matches!(k, Below(..))))
-                    || (**q == *a && (some(p) || matches!(k, Below(..))))
+                (**p == *a && (some(q) || matches!(**k, Below(..))))
+                    || (**q == *a && (some(p) || matches!(**k, Below(..))))
             }
             _ => false,
         },
@@ -748,14 +769,14 @@ fn below(known: &[Term], a: &Term, b: &Term) -> bool {
 pub fn follows(known: &[Term], goal: &Term) -> bool {
     let mut flat = Vec::new();
     for term in known {
-        push(&mut flat, term);
+        push(&mut flat, &Arc::new(term.clone()));
     }
     // Long contracts have many claims, and only those about the same things help.
-    let names: BTreeSet<&Term> = flat.iter().collect();
+    let names: BTreeSet<&Term> = flat.iter().map(|t| &**t).collect();
     if names.contains(goal) {
         return true;
     }
-    Search { steps: 0 }.proves(&flat, goal, 0)
+    Search { steps: 0, looks: 0 }.proves(&flat, goal, 0)
 }
 
 #[cfg(test)]

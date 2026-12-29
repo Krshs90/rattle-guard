@@ -10,6 +10,7 @@ use crate::git;
 use crate::model::{Finding, Severity};
 use crate::own_file;
 use crate::scanner::{push_finding, ScanOptions};
+use crate::settings;
 
 /// Whether this is a file with CI settings, going by its path from the folder of the scan.
 fn is_ci(path: &str) -> bool {
@@ -28,19 +29,21 @@ fn is_ci(path: &str) -> bool {
     }
 }
 
-/// A line without its comment and with one space between words.
+/// A line without its comment, with one space between words and each switch in one spelling.
 fn plain(line: &str) -> String {
     let line = line.trim();
     if line.starts_with('#') || line.starts_with("//") {
         return String::new();
     }
     let end = line.find(" #").unwrap_or(line.len());
-    line[..end].split_whitespace().collect::<Vec<_>>().join(" ")
+    settings::normal(&line[..end].split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// What a line checks, if it does, as the command alone.
 fn check_of(line: &str) -> Option<String> {
     let line = line.trim_start_matches("- ");
+    let step = settings::in_braces(line);
+    let line = step.as_deref().unwrap_or(line);
     let is_name = ["name:", "echo ", "run: echo "]
         .iter()
         .any(|start| line.starts_with(start));
@@ -72,18 +75,32 @@ fn check_of(line: &str) -> Option<String> {
 }
 
 /// Text after which a command passes even if its check fails, or proves nothing.
-const HOLLOW: [&str; 10] = [
+const HOLLOW: [&str; 7] = [
     "|| true",
     "|| :",
     "|| exit 0",
+    "|| echo",
+    "|| printf",
     "; true",
     "set +e",
-    "--nobuild",
-    "--unproved",
-    "--output_groups=code",
-    "--norun_validations",
-    "--define proofs=off",
 ];
+
+/// The first flag of a command with which it proves nothing, as it is written.
+fn off_flag(words: &[&str]) -> Option<String> {
+    let bare = |w: &str| w.trim_matches(['"', '\'', ';', '(', ')', '`']).to_string();
+    let words: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    words.iter().enumerate().find_map(|(i, word)| {
+        let next = words.get(i + 1).map_or("", String::as_str);
+        let is_pair = !word.contains('=') && !next.is_empty();
+        settings::proofs_off(word, next).then(|| {
+            if is_pair && !settings::proofs_off(word, "") {
+                format!("{word} {next}")
+            } else {
+                word.clone()
+            }
+        })
+    })
+}
 
 /// Whether a path is for CI, a Makefile or a script, at any depth.
 pub fn is_script(path: &str) -> bool {
@@ -113,20 +130,8 @@ fn is_ci_name(path: &str) -> bool {
         || name == "pipeline.yml" && folder == Some(".buildkite")
 }
 
-/// Flags with which a build proves nothing.
-const PROOFS_OFF: [&str; 8] = [
-    "--norun_validations",
-    "--run_validations=false",
-    "--run_validations=0",
-    "--run_validations=no",
-    "--output_groups=code",
-    "--output_groups=none",
-    "--nobuild",
-    "--unproved",
-];
-
 /// The variables of a script that hold one of these flags, with that flag.
-fn named_flags<'a>(lines: &[&'a str]) -> Vec<(&'a str, &'static str)> {
+fn named_flags<'a>(lines: &[&'a str]) -> Vec<(&'a str, String)> {
     let mut out = Vec::new();
     for line in lines {
         let line = line.trim().trim_start_matches("export ");
@@ -142,11 +147,9 @@ fn named_flags<'a>(lines: &[&'a str]) -> Vec<(&'a str, &'static str)> {
         else {
             continue;
         };
-        let mut words = value
-            .split_whitespace()
-            .map(|w| w.trim_matches(['"', '\'']));
-        if let Some(flag) = words.find_map(|w| PROOFS_OFF.iter().find(|f| **f == w)) {
-            out.push((name, *flag));
+        let words: Vec<&str> = value.split_whitespace().collect();
+        if let Some(flag) = off_flag(&words) {
+            out.push((name, flag));
         }
     }
     out
@@ -162,27 +165,27 @@ fn uses(word: &str, name: &str) -> bool {
     })
 }
 
-/// What lets the step of a workflow fail, or keeps it from running, whatever it does.
+/// What lets the step of a workflow or its job fail, or keeps it from running, whatever it does.
 fn step_setting(lines: &[&str], at: usize) -> Option<&'static str> {
-    let indent = |line: &str| line.len() - line.trim_start().len();
-    let first = (0..=at).rev().find(|i| {
-        let line = lines[*i];
-        line.trim_start().starts_with("- ") && indent(line) <= indent(lines[at])
-    })?;
-    let from = indent(lines[first]);
-    let step = lines[first..]
-        .iter()
-        .enumerate()
-        .take_while(|(i, l)| *i == 0 || l.trim().is_empty() || indent(l) > from);
-    for (_, line) in step {
-        let words: Vec<&str> = line.split_whitespace().filter(|w| *w != "-").collect();
-        match words.join(" ").as_str() {
-            "continue-on-error: true" => return Some("continue-on-error: true"),
-            "if: false" | "if: ${{ false }}" => return Some("if: false"),
-            _ => {}
-        }
-    }
-    None
+    settings::switches(lines, at).into_iter().find_map(|i| {
+        let line = plain(lines[i]);
+        ["continue-on-error: true", "if: false"]
+            .into_iter()
+            .find(|s| has_setting(&line, s))
+    })
+}
+
+/// Whether a line has this setting, alone or inside of `{ .. }`.
+fn has_setting(line: &str, setting: &str) -> bool {
+    let line = line.trim_start_matches("- ");
+    line == setting
+        || line.starts_with('{')
+            && line.match_indices(setting).any(|(at, _)| {
+                line[..at].trim_end().ends_with(['{', ','])
+                    && line[at + setting.len()..]
+                        .trim_start()
+                        .starts_with([',', '}'])
+            })
 }
 
 /// The builds of a script that prove nothing, or that pass whatever they find, if
@@ -242,9 +245,8 @@ pub fn unproved_builds(file: &str, raw: &str) -> Vec<(usize, Option<Severity>, S
         let named = off
             .iter()
             .find(|(name, _)| words.iter().any(|w| uses(w, name)))
-            .map(|(_, flag)| flag);
-        let flag = PROOFS_OFF.iter().find(|flag| words.contains(*flag));
-        if let Some(flag) = flag.or(named) {
+            .map(|(_, flag)| flag.clone());
+        if let Some(flag) = off_flag(&words).or(named) {
             found.push((start, format!("With `{flag}`, this builds without checking a proof, and nothing else in this file checks them.")));
         } else if !is_bazel {
             continue;
@@ -306,24 +308,56 @@ fn gate_of(line: &str) -> Option<(&'static str, u32)> {
 
 /// A setting that lets a job or a step fail without a word.
 fn lets_it_fail(line: &str) -> bool {
-    let line = line.trim_start_matches("- ");
-    ["continue-on-error: true", "allow_failure: true", "set +e"]
+    ["continue-on-error: true", "allow_failure: true"]
         .iter()
-        .any(|w| line.starts_with(w))
+        .any(|w| has_setting(line, w))
+        || line.trim_start_matches("- ").starts_with("set +e")
 }
 
 /// A setting with which a job or a step doesn't run at all, or not by itself.
 fn never_runs(line: &str) -> bool {
-    let line = line.trim_start_matches("- ").replace(['"', '\''], "");
+    let line = line.replace(['"', '\''], "");
+    [
+        "if: false",
+        "when: never",
+        "when: manual",
+        "condition: false",
+        "enabled: false",
+    ]
+    .iter()
+    .any(|w| has_setting(&line, w))
+}
+
+/// What a check asks for before it runs, as its command with each `if:` and its line.
+fn conditions(text: &str) -> Vec<(String, Vec<(usize, String)>)> {
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            let check = check_of(&plain(line))?;
+            let of = settings::switches(&lines, i)
+                .into_iter()
+                .filter(|at| !never_runs(&plain(lines[*at])))
+                .filter_map(|at| Some((at + 1, settings::condition(&lines, at)?)));
+            Some((check, of.collect()))
+        })
+        .collect()
+}
+
+/// Whether a check with this condition still runs for each pull request, unless a step fails.
+fn is_harmless(condition: &str) -> bool {
+    let bare: String = condition.split_whitespace().collect();
     matches!(
-        line.as_str(),
-        "if: false"
-            | "if: ${{ false }}"
-            | "if: ${{false}}"
-            | "when: never"
-            | "when: manual"
-            | "condition: false"
-            | "enabled: false"
+        bare.as_str(),
+        "true"
+            | "always()"
+            | "success()"
+            | "!cancelled()"
+            | "success()||failure()"
+            | "failure()||success()"
+            | "github.event_name=='pull_request'"
+            | "github.event_name!='schedule'"
     )
 }
 
@@ -398,6 +432,69 @@ struct File {
     path: String,
     old: Vec<String>,
     new: Vec<String>,
+    /// The same two with their indentation, which says what a setting is about.
+    was: String,
+    is: String,
+}
+
+impl File {
+    fn new(path: String, was: String, is: String) -> File {
+        let lines = |text: &str| text.lines().map(plain).collect();
+        File {
+            path,
+            old: lines(&was),
+            new: lines(&is),
+            was,
+            is,
+        }
+    }
+}
+
+/// What only GitHub's workflows say: when they run, and what each check waits for.
+fn runs_less(file: &File) -> Vec<(usize, Severity, String)> {
+    if !file.path.starts_with(".github/") || file.was.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<(usize, Severity, String)> = settings::narrower(&file.was, &file.is)
+        .into_iter()
+        .map(|(line, is_minor, says)| {
+            let level = if is_minor {
+                Severity::Low
+            } else {
+                Severity::Medium
+            };
+            (
+                line,
+                level,
+                format!("{says}, in a file that runs proofs or rattle-guard."),
+            )
+        })
+        .collect();
+    let start = |c: &str| c.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+    let mut before = conditions(&file.was);
+    for (check, asks) in conditions(&file.is) {
+        let at = before
+            .iter()
+            .position(|(c, _)| *c == check)
+            .or_else(|| before.iter().position(|(c, _)| start(c) == start(&check)));
+        let Some(at) = at else { continue };
+        let (_, had) = before.remove(at);
+        for (line, asked) in asks {
+            let is_new = had.iter().all(|(_, h)| *h != asked);
+            if is_new && !is_harmless(&asked) && !out.iter().any(|o| o.0 == line) {
+                let shown: String = asked.chars().take(80).collect();
+                out.push((
+                    line,
+                    Severity::Low,
+                    format!(
+                        "Since this change, a check in CI runs only if `{}`.",
+                        shown.replace('`', "'")
+                    ),
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// What the change weakens, as a file, a line and a message.
@@ -455,10 +552,19 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
                 if let Some(message) = less.or(left) {
                     out.push((file.path.clone(), line.unwrap_or(0) + 1, message));
                 }
-                if let Some(how) = HOLLOW
+                let flag = |c: &str| off_flag(&c.split_whitespace().collect::<Vec<_>>());
+                // `||:` is the same as `|| :`.
+                let apart = |c: &str| {
+                    let c = c.replace("||", " || ");
+                    c.split_whitespace().collect::<Vec<_>>().join(" ")
+                };
+                let (was, is) = (apart(check), apart(&after));
+                let how = HOLLOW
                     .iter()
-                    .find(|h| after.contains(**h) && !check.contains(**h))
-                {
+                    .find(|h| is.contains(**h) && !was.contains(**h))
+                    .map(|h| (*h).to_string())
+                    .or_else(|| flag(&after).filter(|_| flag(check).is_none()));
+                if let Some(how) = how {
                     out.push((
                         file.path.clone(),
                         line.unwrap_or(0) + 1,
@@ -556,14 +662,9 @@ fn weaker(files: &[File]) -> Vec<(String, usize, String)> {
 
 pub fn check(dir: &Path, base: &str, opts: &ScanOptions) -> Vec<Finding> {
     let wants = |path: &str| is_ci(path) && !opts.is_ignored(path);
-    let lines = |text: &str| -> Vec<String> { text.lines().map(plain).collect() };
     let mut files: Vec<File> = git::gone_files(dir, base, wants)
         .into_iter()
-        .map(|(path, old)| File {
-            path,
-            old: lines(&old),
-            new: Vec::new(),
-        })
+        .map(|(path, old)| File::new(path, old, String::new()))
         .collect();
     let mut there: Vec<String> = own_file::folder(dir, ".github/workflows")
         .into_iter()
@@ -587,15 +688,29 @@ pub fn check(dir: &Path, base: &str, opts: &ScanOptions) -> Vec<Finding> {
             continue;
         };
         let old = git::file_at(dir, base, &path).unwrap_or_default();
-        files.push(File {
-            path,
-            old: lines(&old),
-            new: lines(&new),
-        });
+        files.push(File::new(path, old, new));
     }
     let mut out = Vec::new();
     for (path, line, message) in weaker(&files) {
         push_finding(&mut out, "RG043", &path, line, 1, "", message);
+    }
+    for file in &files {
+        let is_checked = files.iter().any(|f| {
+            f.path != file.path
+                && settings::takes_all_pulls(&f.is)
+                && f.new.iter().any(|l| check_of(l).is_some())
+        });
+        for (line, level, message) in runs_less(file) {
+            // Another workflow still checks each pull request.
+            let level = if is_checked { Severity::Low } else { level };
+            if out.iter().any(|f| f.file == file.path && f.line == line) {
+                continue;
+            }
+            push_finding(&mut out, "RG043", &file.path, line, 1, "", message);
+            if let Some(last) = out.last_mut() {
+                last.severity = level;
+            }
+        }
     }
     out
 }
@@ -605,12 +720,7 @@ mod tests {
     use super::*;
 
     fn said(old: &str, new: &str) -> Vec<String> {
-        let lines = |t: &str| t.lines().map(plain).collect();
-        let file = File {
-            path: ".github/workflows/ci.yml".into(),
-            old: lines(old),
-            new: lines(new),
-        };
+        let file = File::new(".github/workflows/ci.yml".into(), old.into(), new.into());
         weaker(&[file]).into_iter().map(|(_, _, m)| m).collect()
     }
 
@@ -697,6 +807,31 @@ mod tests {
                 "leaves `//crates/pay/...` out",
             ),
             ("    with:", "    if: false\n    with:", "from running"),
+            (
+                "    with:",
+                "    if: ${{ 1 == 2 }}\n    with:",
+                "from running",
+            ),
+            (
+                "    with:",
+                "    continue-on-error: ${{ true }}\n    with:",
+                "fail without",
+            ),
+            (
+                "- run: bazel build //...",
+                "- { run: 'bazel build //...', continue-on-error: True }",
+                "fail without",
+            ),
+            (
+                "bazel build",
+                "bazel build --run_validations=FALSE",
+                "--run_validations=FALSE",
+            ),
+            (
+                "bazel build",
+                "bazel build \"--output_groups=-_validation\"",
+                "-_validation",
+            ),
         ] {
             let new = step.replace(from, to);
             let found = said(step, &new);
@@ -752,12 +887,27 @@ mod tests {
     #[test]
     fn a_check_can_move_to_another_file() {
         let line = vec!["- run: bazel test //...".to_string()];
-        let file = |path: &str, old: &[String], new: &[String]| File {
-            path: path.into(),
-            old: old.to_vec(),
-            new: new.to_vec(),
+        let file = |path: &str, old: &[String], new: &[String]| {
+            File::new(path.into(), old.join("\n"), new.join("\n"))
         };
         assert!(weaker(&[file("a", &line, &[]), file("b", &[], &line)]).is_empty());
         assert_eq!(weaker(&[file("a", &line, &[])]).len(), 1);
+    }
+
+    #[test]
+    fn sees_new_conditions() {
+        let of = |job: &str, step: &str| {
+            format!("on: pull_request\njobs:\n  a:\n{job}    steps:\n      - run: bazel test //...\n{step}")
+        };
+        let said = |old: String, new: String| -> Vec<Severity> {
+            let file = File::new(".github/workflows/ci.yml".into(), old, new);
+            runs_less(&file).into_iter().map(|f| f.1).collect()
+        };
+        let actor = "    if: github.actor == 'x'\n";
+        let step = "        if: >\n          github.actor == 'x'\n";
+        assert_eq!(said(of("", ""), of(actor, "")), [Severity::Low]);
+        assert_eq!(said(of("", ""), of("", step)), [Severity::Low]);
+        assert!(said(of(actor, ""), of("", step)).is_empty());
+        assert!(said(of("", ""), of("", "        if: ${{ !cancelled() }}\n")).is_empty());
     }
 }

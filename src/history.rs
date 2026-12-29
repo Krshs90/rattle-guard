@@ -90,7 +90,10 @@ pub fn run(target: &Path, opts: &ScanOptions, asked: &Asked) -> Result<History, 
         let ids: BTreeSet<&str> = chunk
             .iter()
             .flat_map(|c| &c.edits)
-            .flat_map(|e| [e.old.as_str(), e.new.as_str()])
+            .flat_map(|e| {
+                let sides = e.sides.iter().map(String::as_str);
+                [e.old.as_str(), e.new.as_str()].into_iter().chain(sides)
+            })
             .collect();
         let ids: Vec<&str> = ids.into_iter().collect();
         let texts = git::texts(dir, &ids)
@@ -102,6 +105,13 @@ pub fn run(target: &Path, opts: &ScanOptions, asked: &Asked) -> Result<History, 
                     continue;
                 };
                 let mut before = None;
+                // A side that had it already has a commit of its own that says so.
+                let sides: Vec<Vec<Finding>> = edit
+                    .sides
+                    .iter()
+                    .filter_map(|s| texts.get(s))
+                    .map(|side| compare_versions(&edit.path, side, new))
+                    .collect();
                 for finding in compare_versions(&edit.path, old, new) {
                     // A new module or another version of the compiler promises no less.
                     let is_sure = match finding.rule_id {
@@ -109,6 +119,13 @@ pub fn run(target: &Path, opts: &ScanOptions, asked: &Asked) -> Result<History, 
                         "RG045" => finding.severity > Severity::Low,
                         _ => true,
                     };
+                    let is_the_merges = sides.iter().all(|side| {
+                        side.iter()
+                            .any(|f| f.rule_id == finding.rule_id && f.line == finding.line)
+                    });
+                    if !is_the_merges {
+                        continue;
+                    }
                     let name = function_of(&finding);
                     let is_asked = asked.function.is_none_or(|f| name.as_deref() == Some(f));
                     if finding.severity == Severity::Info || !(is_sure || asked.all) || !is_asked {

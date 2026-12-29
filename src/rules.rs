@@ -377,7 +377,7 @@ pub const RULES: &[RuleDef] = &[
         title: "Weaker Check in CI",
         severity: Severity::Medium,
         category: Category::BuildVerification,
-        summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
+        summary: "With `--diff`: a change takes a build, a test or rattle-guard out of CI, runs it less often, lets it fail without a word, turns its proofs off, or lowers what it asks for.",
         threat_model_ref: "THREAT_MODEL.md — 'Given a correct trusted base, Rattle is designed so that you can trust a program without reading its proofs'",
         remediation: "Put the check back, and fix what it found. If it has to go, let a person say so.",
     },
@@ -579,6 +579,33 @@ pub const RULES: &[RuleDef] = &[
         threat_model_ref: "THREAT_MODEL.md — 'What isn't claimed'",
         remediation: "Go through all bytes, collect the differences with `|` and `^`, and compare once at the end.",
     },
+    RuleDef {
+        id: "RG066",
+        title: "Text That Steers an Agent",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "This text tells an agent what to do, such as to ignore its instructions, to call this code safe or not to report something. Rattle never sees it, but an agent that reviews, uses or changes this code does.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still have to check' the contracts",
+        remediation: "Take it out, unless it's part of a test or of what the program does. If someone else wrote it, read the rest of what they sent with care.",
+    },
+    RuleDef {
+        id: "RG067",
+        title: "Refused Answer That Passes Again",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "The project keeps wrong answers that its contracts have to refuse, in `rattle-guard.refused`. A contract lets one of them through, or nothing can check it any more. A proof can't tell: it stays green when a contract gets looser.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Make the contract refuse it again. If the answer is right after all, take its line out of `rattle-guard.refused`, and say why.",
+    },
+    RuleDef {
+        id: "RG068",
+        title: "Locked Contract Changed",
+        severity: Severity::High,
+        category: Category::SpecSoundness,
+        summary: "`rattle-guard.toml` says that only a person may change the contracts, definitions or build rules in this place, and this change edits one. It may be right, and even say more than before. But whoever writes the proofs shouldn't also decide what they have to prove.",
+        threat_model_ref: "THREAT_MODEL.md — 'You still need to review the contracts and specifications'",
+        remediation: "Put it back, and change the code or the proof instead. If the change is meant, have a person who knows what it's for read it and make it.",
+    },
 ];
 
 /// What a rule of a project's own is, whatever its id.
@@ -599,7 +626,7 @@ pub const ONLY_COVERAGE: [&str; 3] = ["RG008", "RG009", "RG010"];
 /// Whether a finding is about what a project asks of itself. A score has to mean
 /// the same for everyone, so these don't count for it.
 pub fn is_own(id: &str) -> bool {
-    id == "RG041" || !id.starts_with("RG")
+    matches!(id, "RG041" | "RG067" | "RG068") || !id.starts_with("RG")
 }
 
 /// Where each rule has a page, at its id in lowercase.

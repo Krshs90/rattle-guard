@@ -37,7 +37,7 @@
       <p class="eyebrow">RG064 <span class="rule-sev is-high">high</span></p>
       <h1>Workflow Open to Strangers</h1>
       <div class="rule-body">
-        <p>Flags a GitHub workflow that lets somebody else run code with your project's rights: one on <code>pull_request_target</code> or <code>workflow_run</code> that checks out the pull request's code, and a command with the title of an issue, the name of a branch or another text that anyone can write. They could change what checks the proofs, or publish something in your name. <code>curl .. | sh</code> is LOW.</p>
+        <p>Flags a GitHub workflow that lets somebody else run code with your project's rights: one on <code>pull_request_target</code> or <code>workflow_run</code> that checks out the pull request's code in any way, such as <code>gh pr checkout</code>, and a command with the title of an issue, the name of a branch or another text that anyone can write. They could change what checks the proofs, or publish something in your name. <code>curl .. | sh</code> is LOW.</p>
         <p><strong>Bad:</strong></p>
         <pre class="rule-code" tabindex="0"><code>      - run: echo &quot;${{ github.event.pull_request.title }}&quot;</code></pre>
         <p><strong>Good:</strong></p>

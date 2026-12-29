@@ -18,6 +18,8 @@ rattle-guard passes . --diff origin/main             # wrong answers that this c
 rattle-guard cheat .                                 # wrong code that a contract would accept
 rattle-guard prove . --diff origin/main              # needs AnTT: proves that a rewritten contract isn't weaker
 rattle-guard says src/lib.rt                         # each contract in plain words, with what it cites
+rattle-guard repair . --function half                # wrong code, a stronger contract and its exact edit, at once
+rattle-guard refuse . --diff origin/main             # keep the wrong answers that a fix closed
 rattle-guard suggest . --example "half(9) = 4"       # a contract that leaves one answer
 rattle-guard deps .                                  # what these crates trust through the crates below them
 rattle-guard allows . --answer "half(9) = 4"         # whether a contract allows an answer
@@ -38,6 +40,10 @@ If this session has the `rattle-guard` MCP tools, use those in place of the comm
 `allows` tests a contract with answers that you know. Before you say that a contract is what the user asked for, try some right answers, and some wrong ones that it has to refuse.
 
 `suggest` takes a contract from the body where it can, so it says what the code does and not what the user wants. Compare it with what they asked for before you use it, and say where it came from. If it says that the body and the contract disagree, find out which one is wrong.
+
+`repair` is the quickest way to fix a weak contract. After you use one of its edits, build with the proofs, and add the lines that it gives to `rattle-guard.refused` if the project has that file. If more than one contract could be meant, ask.
+
+If the project's `rattle-guard.toml` has `locked`, never edit a contract in those places, not even to make it stronger. Tell the user what you would write.
 
 `prove` settles a rewritten contract for every input. If it says "Not proved", that isn't proof of a mistake. `rattle-guard mutate` runs the project's build many times, so ask before you use it.
 

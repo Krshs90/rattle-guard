@@ -528,8 +528,8 @@ impl Parser {
             "None" | "none" => Pattern::Is(Value::Nothing),
             "[]" => Pattern::Is(Value::List(List::default())),
             "true" | "false" => Pattern::Is(Value::Bool(word == "true")),
-            _ if word.bytes().all(|b| b.is_ascii_digit()) => {
-                Pattern::Is(Value::Num(word.parse().ok()?))
+            _ if word.starts_with(|c: char| c.is_ascii_digit()) => {
+                Pattern::Is(Value::Num(number(&word)?))
             }
             // Uppercase, it may be the constructor of another type.
             _ if is_plain_name(&word) && !word.starts_with(|c: char| c.is_ascii_uppercase()) => {
@@ -654,8 +654,8 @@ impl Parser {
             }
             "⊤" => Some(Expr::Is(Value::Prop(true))),
             "⊥" => Some(Expr::Is(Value::Prop(false))),
-            _ if word.bytes().all(|b| b.is_ascii_digit()) => {
-                word.parse().ok().map(|n| Expr::Is(Value::Num(n)))
+            _ if word.starts_with(|c: char| c.is_ascii_digit()) => {
+                number(&word).map(|n| Expr::Is(Value::Num(n)))
             }
             _ if is_plain_name(&word) => Some(Expr::Name(word)),
             _ if is_own_name(&word) => Some(Expr::Own(word, Vec::new())),
@@ -683,6 +683,25 @@ pub fn is_plain_name(word: &str) -> bool {
         && word != "_"
         && !matches!(word, "let" | "in")
         && FUNCTIONS.iter().all(|(name, _)| *name != word)
+}
+
+/// `12`, `0xff` or `0b11`.
+pub fn number(word: &str) -> Option<u128> {
+    let ends_well = !word.ends_with('_');
+    for (start, base) in [("0x", 16), ("0b", 2)] {
+        if let Some(digits) = word.strip_prefix(start) {
+            let digits = digits.replace('_', "");
+            // `from_str_radix` takes a sign too.
+            let is_plain = ends_well && digits.bytes().all(|b| b.is_ascii_hexdigit());
+            return is_plain
+                .then(|| u128::from_str_radix(&digits, base).ok())
+                .flatten();
+        }
+    }
+    word.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| word.parse().ok())
+        .flatten()
 }
 
 pub fn parse(text: &str) -> Option<Expr> {

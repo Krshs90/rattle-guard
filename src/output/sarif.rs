@@ -127,7 +127,27 @@ pub fn render(report: &AuditReport) -> String {
         );
         let _ = writeln!(out, "              }}");
         let _ = writeln!(out, "            }}");
-        let _ = writeln!(out, "          ]");
+        let fixes: Vec<String> = report
+            .fixes_for(f)
+            .map(|(fix, span)| {
+                format!(
+                    "{{ \"description\": {{ \"text\": \"{}\" }}, \"artifactChanges\": [{{ \"artifactLocation\": {{ \"uri\": \"{}\" }}, \"replacements\": [{{ \"deletedRegion\": {{ \"startLine\": {}, \"startColumn\": {}, \"endLine\": {}, \"endColumn\": {} }}, \"insertedContent\": {{ \"text\": \"{}\" }} }}] }}] }}",
+                    escape_json(&fix.title),
+                    uri_path(&format!("{}{}", report.repo_prefix, f.file)),
+                    span.from.0,
+                    span.from.1,
+                    span.to.0,
+                    span.to.1,
+                    escape_json(&fix.edit.text)
+                )
+            })
+            .collect();
+        if fixes.is_empty() {
+            let _ = writeln!(out, "          ]");
+        } else {
+            let _ = writeln!(out, "          ],");
+            let _ = writeln!(out, "          \"fixes\": [{}]", fixes.join(", "));
+        }
         let _ = writeln!(out, "        }}{}", comma);
     }
 

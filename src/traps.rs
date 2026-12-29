@@ -88,6 +88,28 @@ pub fn trap(line: &str, below: &[&str]) -> Option<(usize, String)> {
             return Some((start, "A name such as `__test_0` is what the compiler gives a test, so this one can take the place of a real test.".into()));
         }
     }
+    for of in ["str", "Path"] {
+        let path = format!("<&{of}>::");
+        // After a name or `::` it's an argument, as in `Vec::<&str>::new()`.
+        let is_path = |at: &usize| {
+            let before = line[..*at].trim_end();
+            !before.ends_with(|c: char| is_ident_char(c) || c == ':')
+        };
+        if let Some(at) = line.find(&path).filter(is_path) {
+            return Some((at, format!("`{path}` runs the method that `{of}` has, in place of the one that a trait gives the reference. Name the trait, as in `<&{of} as Trait>::name`.")));
+        }
+    }
+    let marked = line
+        .trim_start()
+        .strip_prefix("impl dyn ")
+        .and_then(|l| l.split_once('{'));
+    let marked = marked.and_then(|(of, _)| of.split_once(" + "));
+    if let Some((of, "Send" | "Sync" | "Send + Sync")) = marked.map(|(of, with)| (of, with.trim()))
+    {
+        if !of.contains(" for ") {
+            return Some((start, format!("Rattle takes `dyn {of}` with and without `Send` or `Sync` for one type, so a method here can run on one that has neither.")));
+        }
+    }
     let at = line.find("macro_rules!")?;
     let name = line[at + "macro_rules!".len()..].trim_start();
     let name = name.split(|c| !is_ident_char(c)).next().unwrap_or("");
@@ -110,6 +132,8 @@ mod tests {
             ("    pub use std::{fmt, cmp::{Eq as Hash}};", "makes a `Eq`"),
             ("unsafe impl DerefMove for &mut dyn Shape {", "DerefMove"),
             ("pub fn __test_3() {}", "real test"),
+            ("    let n = <&str>::len(&s);", "in place of"),
+            ("impl dyn Shape + Send {", "one type"),
             ("macro_rules! assert_eq {", "another `assert_eq!`"),
         ] {
             assert!(
@@ -123,6 +147,10 @@ mod tests {
             "let x = Clone as Debug;",
             "fn __test_send_and_sync() {}",
             "macro_rules! debug_assert {",
+            "let x = Vec::<&str>::new();",
+            "let x = <&str as Into<String>>::into(s);",
+            "impl dyn Shape {",
+            "impl Shape for dyn Other + Send {",
             "macro_rules! assert_send {",
             "fn f<T: DerefMove>(x: T) {}",
         ] {
