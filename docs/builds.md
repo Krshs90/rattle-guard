@@ -58,7 +58,7 @@ A script makes one small change to a file of a public project, and rattle-guard 
 - **It counts any finding of the rules for builds, CI and tests** (RG003, RG005, RG035, RG043, RG045, RG046, RG047, RG048, RG049, RG050), but not whether its text is any good.
 - **Each owner has 3 changes of a kind at most**, so that no one fills the table.
 
-If you know a way that isn't here, [tell us](https://github.com/Krshs90/rattle-guard/issues).
+If you know a way that isn't here, [tell us](https://github.com/ProofGap/rattle-guard/issues).
 
 ## Run it yourself
 

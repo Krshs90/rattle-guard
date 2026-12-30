@@ -13,8 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-URL = "https://krshs90.github.io/rattle-guard/"
-REPO = "https://github.com/Krshs90/rattle-guard"
+URL = "https://proofgap.github.io/rattle-guard/"
+REPO = "https://github.com/ProofGap/rattle-guard"
 INDEX = (SITE / "index.html").read_text(encoding="utf-8")
 
 # The theme script runs only if it is the one that the page's policy names.
@@ -191,7 +191,7 @@ def llms(rules: list[dict]) -> str:
 
 A Rattle proof shows that code meets its contract, and not that the contract says enough. For example, `ensures {{ Sorted result }}` lets a sort return an empty list. rattle-guard finds such contracts, and `rattle-guard verify` runs Rattle's own proofs and says which proved functions have one. A scan alone reads files as text, so one with no findings is no proof.
 
-Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHub Action, as a Docker image (`ghcr.io/krshs90/rattle-guard`), as a VS Code extension (`krshs90.rattle-guard`), as plugins for Neovim and Emacs, as a language server, and as an MCP server for coding agents.
+Install it with `cargo install rattle-guard`. It is also on Homebrew, as a GitHub Action, as a Docker image (`ghcr.io/proofgap/rattle-guard`), as a VS Code extension (`krshs90.rattle-guard`), as plugins for Neovim and Emacs, as a language server, and as an MCP server for coding agents.
 
 - `rattle-guard scan .` lists weak contracts and skipped proofs, with what to read first
 - `rattle-guard verify . --run` has Rattle and AnTT check the proofs with Bazel, makes sure that none was skipped, and says what each one is worth

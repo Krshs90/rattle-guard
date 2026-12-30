@@ -98,7 +98,7 @@ What was wrong in the four of 0.8.3: two builds that exist to be tested, one cas
 - **Expected first.** What to expect was written from the rule, its message and the path, before any code was shown. In the first audit a few lines had been seen by then, and in the fifth and the sixth this step was left out.
 - **Mixed.** From the second on, the findings of both versions were judged in one list, in random order. Some messages show which version they are from, so this wasn't fully blind. In the fourth, that holds for the six about `safe` functions, which only 0.8.2 counts.
 - **False** means that the claim is wrong, or that it is right but no reader would want to be told. **Undecidable** means that the rule doesn't say whether such a case counts.
-- **Who judged.** Claude, an AI assistant that also helped to write rattle-guard. Every line links to the code, so you can check it. If you disagree with one, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
+- **Who judged.** Claude, an AI assistant that also helped to write rattle-guard. Every line links to the code, so you can check it. If you disagree with one, [open an issue](https://github.com/ProofGap/rattle-guard/issues).
 
 Two steps went wrong in the second audit. The first draw had projects that hold a copy of Rattle, so they were taken out and the 20 were drawn again, before any code was shown. And one project, `crutcher/verne`, turned out to hold much of `crutcher/jattle`, which the first audit had scanned. It gave findings 1 and 28, both false. Without it, 0.8.1 is at 47% there.
 
@@ -111,7 +111,7 @@ Two draws, both with the rules committed first, at most one finding for each rul
 
 **With those eight put back, the first draw is 14 of 38 (37%, 23–53%).** What they claim is right, but their projects are wrong on purpose, and that counts as false here.
 
-**We judged these ourselves, and nobody has checked it.** [This sheet](../accuracy/seventh-audit-blank.csv) has the same 44 findings with no call, for anyone who would like to judge them without seeing ours first. If you do, [send it](https://github.com/Krshs90/rattle-guard/issues), and both will be here, with how often we agree.
+**We judged these ourselves, and nobody has checked it.** [This sheet](../accuracy/seventh-audit-blank.csv) has the same 44 findings with no call, for anyone who would like to judge them without seeing ours first. If you do, [send it](https://github.com/ProofGap/rattle-guard/issues), and both will be here, with how often we agree.
 
 "Still reported" says if 0.13.0 as it was released reports it. Those fixes came after the reading, so the share of right ones among them isn't held out.
 
@@ -180,7 +180,7 @@ Its projects were split in two before anyone looked at a finding: 55 to fix rule
 | 10 | RG003 | BackendCat/turnabout [`BUILD.bazel:9`](https://github.com/BackendCat/turnabout/blob/87357d86cca73b5179a8e3f030e08a1fa8448b66/child/BUILD.bazel#L9) | True | The library calls C, and is built without proofs. Its comment says so too. |
 | 11 | RG003 | dhkswo/RattleEngine [`BUILD.bazel:6`](https://github.com/dhkswo/RattleEngine/blob/2d09eddda3fc04c6d66ccb416e8cc5d2cf86b019/app/BUILD.bazel#L6) | True | The program itself has no proof. Its comment says that only the engine does. |
 
-Nobody else has judged them yet. If you see one differently, [open an issue](https://github.com/Krshs90/rattle-guard/issues).
+Nobody else has judged them yet. If you see one differently, [open an issue](https://github.com/ProofGap/rattle-guard/issues).
 
 ## Fifth audit
 

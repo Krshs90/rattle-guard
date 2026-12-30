@@ -84,8 +84,8 @@ License-File: LICENSE
 Keywords: rattle,antt,formal-verification,contracts,linter
 Classifier: Environment :: Console
 Classifier: Topic :: Software Development :: Quality Assurance
-Project-URL: Homepage, https://krshs90.github.io/rattle-guard/
-Project-URL: Source, https://github.com/Krshs90/rattle-guard
+Project-URL: Homepage, https://proofgap.github.io/rattle-guard/
+Project-URL: Source, https://github.com/ProofGap/rattle-guard
 Requires-Python: >=3.8
 Description-Content-Type: text/markdown
 
@@ -116,16 +116,16 @@ Description-Content-Type: text/markdown
 def scoop(folder: Path, out: Path) -> Path:
     """For Scoop on Windows, which takes a manifest from any address."""
     name = "rattle-guard-v{}-x86_64-pc-windows-msvc.zip"
-    base = "https://github.com/Krshs90/rattle-guard/releases/download"
+    base = "https://github.com/ProofGap/rattle-guard/releases/download"
     checksum = (folder / f"{name.format(VERSION)}.sha256").read_text(encoding="utf-8").split()[0].lower()
     manifest = {
         "version": VERSION,
         "description": "Finds Rattle contracts that say less than they seem to, and builds that skip proofs",
-        "homepage": "https://krshs90.github.io/rattle-guard/",
+        "homepage": "https://proofgap.github.io/rattle-guard/",
         "license": "MIT",
         "architecture": {"64bit": {"url": f"{base}/v{VERSION}/{name.format(VERSION)}", "hash": checksum}},
         "bin": "rattle-guard.exe",
-        "checkver": {"github": "https://github.com/Krshs90/rattle-guard"},
+        "checkver": {"github": "https://github.com/ProofGap/rattle-guard"},
         "autoupdate": {"architecture": {"64bit": {"url": f"{base}/v$version/{name.format('$version')}", "hash": {"url": "$url.sha256"}}}},
     }
     path = out / "rattle-guard.json"

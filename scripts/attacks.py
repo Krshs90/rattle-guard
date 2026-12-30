@@ -207,7 +207,7 @@ The same crate, with a contract that its code breaks. A plain `bazel build //...
 
 For these, somebody has to read the contract. `rattle-guard review` prints each one in plain words, with an example of what it lets through where it can work one out.
 
-**Have you found another?** [Tell us](https://github.com/Krshs90/rattle-guard/issues/new/choose): the contract, and the wrong code that Rattle proves for it. If you find something that is false and that Rattle proves anyway, that is a bug in Rattle, so please send it [to them](https://github.com/anthropics/rattle/security) and not to us.
+**Have you found another?** [Tell us](https://github.com/ProofGap/rattle-guard/issues/new/choose): the contract, and the wrong code that Rattle proves for it. If you find something that is false and that Rattle proves anyway, that is a bug in Rattle, so please send it [to them](https://github.com/anthropics/rattle/security) and not to us.
 """
 
 

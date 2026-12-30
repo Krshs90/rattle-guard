@@ -6,7 +6,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
 {
-  "Krshs90/rattle-guard",
+  "ProofGap/rattle-guard",
   config = function(plugin)
     vim.opt.rtp:append(plugin.dir .. "/editors/neovim")
     vim.cmd.runtime("ftdetect/rattle.lua")
@@ -16,7 +16,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 }
 ```
 
-With [vim-plug](https://github.com/junegunn/vim-plug): `Plug 'Krshs90/rattle-guard', { 'rtp': 'editors/neovim' }`.
+With [vim-plug](https://github.com/junegunn/vim-plug): `Plug 'ProofGap/rattle-guard', { 'rtp': 'editors/neovim' }`.
 
 | Command | What it does |
 | :--- | :--- |

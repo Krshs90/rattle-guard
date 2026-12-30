@@ -27,7 +27,7 @@ pub fn render(report: &AuditReport) -> String {
     );
     let _ = writeln!(
         out,
-        "          \"informationUri\": \"https://github.com/Krshs90/rattle-guard\","
+        "          \"informationUri\": \"https://github.com/ProofGap/rattle-guard\","
     );
     let _ = writeln!(out, "          \"rules\": [");
 

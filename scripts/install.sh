@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="Krshs90/rattle-guard"
+REPO="ProofGap/rattle-guard"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 
 OS="$(uname -s)"

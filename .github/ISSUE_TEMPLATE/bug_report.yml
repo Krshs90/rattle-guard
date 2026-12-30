@@ -30,6 +30,6 @@ body:
     id: version
     attributes:
       label: rattle-guard version & OS
-      placeholder: "v0.15.1 on Linux x86_64"
+      placeholder: "v0.16.0 on Linux x86_64"
     validations:
       required: false

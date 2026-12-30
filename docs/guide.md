@@ -66,6 +66,7 @@ Within a severity, the surest come first. `explain RG006` says how many of a rul
 | `gitlab` | GitLab's code quality report |
 | `markdown` | A comment or a job summary |
 | `short` | Editors: one line for each finding, as `file:line:column: severity: rule: text` |
+| `csv` | Spreadsheets, BI tools, and CI scripts |
 
 `--diff` counts edits that you haven't committed yet.
 
@@ -134,7 +135,7 @@ It follows definitions in `specs/` and constants, so a change to one of those co
 
 It evaluates contracts over whole numbers, booleans, `Option`s and lists of numbers, follows definitions with cases and ones that call themselves, and recognizes contracts that say outright what `result` equals. It says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add `--strict` to a `--diff` to fail when a change lets in new answers.
 
-The [contract lab](https://krshs90.github.io/rattle-guard/?tab=lab) does the same in your browser:
+The [contract lab](https://proofgap.github.io/rattle-guard/?tab=lab) does the same in your browser:
 
 <img src="../assets/lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." width="820" />
 
@@ -148,7 +149,7 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)
 
 It takes numbers, `true`, `false`, `None`, `Some 1` and short lists such as `[1, 2]`. `--answer -` reads one a line from stdin, and it exits with 1 if the contract refuses one.
 
-**Want to get a feel for it?** [Fool the proof](https://krshs90.github.io/rattle-guard/play/) is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits: catch the mouse that carries it, push a crate to reach it, or build it from numbers. In the last rooms, you write it better contracts. There is a speedrun with a ghost of your best time, and you can make a room of your own and send it to a friend as a link. [Eight short lessons](learn.md) cover the same ground in words.
+**Want to get a feel for it?** [Fool the proof](https://proofgap.github.io/rattle-guard/play/) is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits: catch the mouse that carries it, push a crate to reach it, or build it from numbers. In the last rooms, you write it better contracts. There is a speedrun with a ghost of your best time, and you can make a room of your own and send it to a friend as a link. [Eight short lessons](learn.md) cover the same ground in words.
 
 <img src="../assets/play.gif" alt="The game. A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong." width="720" />
 
@@ -186,7 +187,7 @@ rattle-guard cheat . --rattle --run    # build it, in a copy of the project
 
 <img src="../assets/holes.gif" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." width="820" />
 
-[This example](https://github.com/Krshs90/rattle-guard/tree/main/examples/empties_the_account) is in the repository, with what it printed.
+[This example](https://github.com/ProofGap/rattle-guard/tree/main/examples/empties_the_account) is in the repository, with what it printed.
 
 Each wrong function goes right beside yours, so that it sees the same imports and definitions. Next to it goes a second one that breaks its contract. If Rattle doesn't refuse that one, nothing there is checked, and the answer doesn't count. On [the golden set](golden.md), it wrote wrong code for 26 of the 30 weak contracts, and Rattle proved all 26. "No proof" means that Rattle's own tactics didn't find one, so a longer proof by hand could still exist. It needs [what `verify` needs](verify.md#what-it-needs), and options for Bazel go after `--`. A copy builds everything again unless you share a cache, as in `-- --disk_cache=$HOME/.cache/bazel-disk`.
 
@@ -346,7 +347,7 @@ It counts public functions, contracts, axioms, foreign functions, `unsafe` block
 
 <img src="../assets/proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." width="620" />
 
-[The website](https://krshs90.github.io/rattle-guard/?tab=auditor) makes one too: check a repository, then press **Proof Facts**.
+[The website](https://proofgap.github.io/rattle-guard/?tab=auditor) makes one too: check a repository, then press **Proof Facts**.
 
 ## Mistakes that your build accepts
 
@@ -433,7 +434,7 @@ In VS Code, the side panel sums up the whole folder: its score, its findings, an
 
 Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as `Nome` for `None`. In VS Code, two commands run `prove` and `mutate` for you.
 
-**VS Code**: install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace, or run `code --install-extension krshs90.rattle-guard`. For editors built on it, such as Cursor and Windsurf, download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
+**VS Code**: install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace, or run `code --install-extension krshs90.rattle-guard`. For editors built on it, such as Cursor and Windsurf, download the `.vsix` from the [latest release](https://github.com/ProofGap/rattle-guard/releases/latest), and choose **Install from VSIX** in the Extensions panel.
 
 **Neovim** and **Emacs** have a plugin, which also lists the findings of a whole project. **JetBrains IDEs, Sublime Text, Helix, Zed** and any other editor that speaks the Language Server Protocol use `rattle-guard lsp`. [docs/editors.md](editors.md) has the plugins and the settings to copy.
 
@@ -446,7 +447,7 @@ An agent can make a build pass by weakening the contract. `rattle-guard mcp` giv
 In Claude Code, the plugin has the tools and a skill that says when to use them. Install `rattle-guard` itself first:
 
 ```text
-/plugin install rattle-guard --marketplace Krshs90/rattle-guard
+/plugin install rattle-guard --marketplace ProofGap/rattle-guard
 ```
 
 For another MCP client, add this to its settings:
@@ -472,7 +473,7 @@ Without the plugin, copy the `hooks` part of [`hooks/hooks.json`](../hooks/hooks
 
 How often do agents do this? [The benchmark](../bench) is ready to find out, and needs someone with an account to run it.
 
-Its name in the MCP Registry is `mcp-name: io.github.Krshs90/rattle-guard`
+Its name in the MCP Registry is `mcp-name: io.github.ProofGap/rattle-guard`
 
 ### Codex and Gemini
 
@@ -496,7 +497,7 @@ For Gemini CLI, put this into `.gemini/settings.json`. It counts in milliseconds
 } }
 ```
 
-Neither lets a hook ask you, so where Claude Code would ask, these two are told no, and to show you what they wanted to write. We built this from their documentation and test it with the messages that it describes. We haven't tried it inside of either yet, so [tell us](https://github.com/Krshs90/rattle-guard/issues/new/choose) if something is off.
+Neither lets a hook ask you, so where Claude Code would ask, these two are told no, and to show you what they wanted to write. We built this from their documentation and test it with the messages that it describes. We haven't tried it inside of either yet, so [tell us](https://github.com/ProofGap/rattle-guard/issues/new/choose) if something is off.
 
 Any other agent can run `rattle-guard scan . --diff HEAD --new-only --fail-on medium` before it says that it's done.
 
@@ -511,7 +512,7 @@ rattle-guard registry ./upload --seconds 30
 It prints one line of JSON, and nothing else:
 
 ```json
-{"tool":"rattle-guard","version":"0.15.1","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
+{"tool":"rattle-guard","version":"0.16.0","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
 ```
 
 | `decision` | When | Exit code |
@@ -546,7 +547,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.16.0
         with:
           fail-on: "high"
           comment: "true"
@@ -561,7 +562,7 @@ With `suggestions`, it puts [the changes that `fix` would make](#have-it-write-t
 
 ## A badge with your score
 
-[The website makes one](https://krshs90.github.io/rattle-guard/#badge) for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.
+[The website makes one](https://proofgap.github.io/rattle-guard/#badge) for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.
 
 - **Every change is checked.** `rattle-guard init --badge` sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.
 - **One that stays up to date with your score.** Set `badge: "true"` on the Action, in a job for pushes with `contents: write`. After each push to the default branch, it saves the score as one small file on a branch of its own, `rattle-guard-badge`, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.
@@ -579,7 +580,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.16.0
         with:
           badge: "true"
           min-score: "0"
@@ -592,21 +593,21 @@ The badge has both numbers, such as `92/100 (A), 64% covered`. The score is what
 
 Yes. It's a picture in a README, so anyone can write one by hand, or keep an old one. Nothing that runs in their own repository can stop that. So don't go by the picture:
 
-- **Click it.** That checks the code as it is now, on [the website](https://krshs90.github.io/rattle-guard/). If the badge in the README says something else, the report says so at the top.
+- **Click it.** That checks the code as it is now, on [the website](https://proofgap.github.io/rattle-guard/). If the badge in the README says something else, the report says so at the top.
 - **See what was left out.** A project can leave out files and turn off rules in its `rattle-guard.toml`. The badge that the Action keeps says so, and so does the report.
-- **Check that the link is right.** It should lead to `krshs90.github.io/rattle-guard` with the name of the repository that you're looking at.
+- **Check that the link is right.** It should lead to `proofgap.github.io/rattle-guard` with the name of the repository that you're looking at.
 - **Or run it yourself:** `rattle-guard scan .` in a copy of the code.
 
 ## What stays the same between versions
 
-Until 1.0, a new version can change things, and [the changelog](https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md) says so. These we keep:
+Until 1.0, a new version can change things, and [the changelog](https://github.com/ProofGap/rattle-guard/blob/main/CHANGELOG.md) says so. These we keep:
 
 - **The number of a rule** never means something else, and is never used again.
 - **Exit codes:** 0 passed, 1 a gate failed, 2 couldn't run.
 - **JSON:** fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".
 - **What a finding says** can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.
 
-A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.15.1`, and update when you have time to look.
+A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.16.0`, and update when you have time to look.
 
 ## Written in Rattle too
 

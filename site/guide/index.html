@@ -16,13 +16,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>How to use rattle-guard: guide</title>
   <meta name="description" content="Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting." />
-  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/guide/" />
+  <link rel="canonical" href="https://proofgap.github.io/rattle-guard/guide/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="How to use rattle-guard: guide" />
   <meta property="og:description" content="Set up rattle-guard for Rattle on the command line, on GitHub, in VS Code and other editors, and for AI coding agents, with every command and setting." />
-  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/guide/" />
-  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta property="og:url" content="https://proofgap.github.io/rattle-guard/guide/" />
+  <meta property="og:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../logo.png" />
   <link rel="stylesheet" href="../styles.css" />
@@ -35,7 +35,7 @@
     </nav>
     <article class="doc-page rule-body">
       <h1 id="guide">Guide</h1>
-      <p>Everything that rattle-guard does, with the settings. <a href="https://github.com/Krshs90/rattle-guard/blob/main/README.md">The README</a> has the short version.</p>
+      <p>Everything that rattle-guard does, with the settings. <a href="https://github.com/ProofGap/rattle-guard/blob/main/README.md">The README</a> has the short version.</p>
       <h2 id="set-up-a-project-in-one-go">Set up a project in one go</h2>
       <pre class="rule-code" tabindex="0"><code>rattle-guard init --badge          # --dry-run shows what it would write</code></pre>
       <p>It reads the project and writes:</p>
@@ -71,7 +71,7 @@ rattle-guard registry .                             # one verdict on code that a
       <p>Each finding has a word beside it. It says how far to trust it, and not how bad it is:</p>
       <ul><li><strong>sure:</strong> the text decides it, or AnTT proved it. Whether it matters is for you to judge.</li><li><strong>likely:</strong> it goes by what a contract means, which a scan can read wrong.</li><li><strong>check:</strong> it depends on something that a scan can't read, or most of those that we checked by hand were false.</li></ul>
       <p>Within a severity, the surest come first. <code>explain RG006</code> says how many of a rule's findings were right <a href="../audit/#what-is-left-of-them-now">when we checked by hand</a>. The JSON has it as <code>confidence</code>, and code scanning on GitHub as <code>precision</code>.</p>
-      <div class="doc-table" tabindex="0"><table><thead><tr><th>Format</th><th>For</th></tr></thead><tbody><tr><td><code>json</code></td><td>Scripts</td></tr><tr><td><code>sarif</code></td><td>GitHub code scanning, and other tools that read SARIF</td></tr><tr><td><code>github</code></td><td>Notes on the lines of a pull request</td></tr><tr><td><code>gitlab</code></td><td>GitLab's code quality report</td></tr><tr><td><code>markdown</code></td><td>A comment or a job summary</td></tr><tr><td><code>short</code></td><td>Editors: one line for each finding, as <code>file:line:column: severity: rule: text</code></td></tr></tbody></table></div>
+      <div class="doc-table" tabindex="0"><table><thead><tr><th>Format</th><th>For</th></tr></thead><tbody><tr><td><code>json</code></td><td>Scripts</td></tr><tr><td><code>sarif</code></td><td>GitHub code scanning, and other tools that read SARIF</td></tr><tr><td><code>github</code></td><td>Notes on the lines of a pull request</td></tr><tr><td><code>gitlab</code></td><td>GitLab's code quality report</td></tr><tr><td><code>markdown</code></td><td>A comment or a job summary</td></tr><tr><td><code>short</code></td><td>Editors: one line for each finding, as <code>file:line:column: severity: rule: text</code></td></tr><tr><td><code>csv</code></td><td>Spreadsheets, BI tools, and CI scripts</td></tr></tbody></table></div>
       <p><code>--diff</code> counts edits that you haven't committed yet.</p>
       <p><strong>Starting with an old codebase?</strong> Save today's findings, and fail only on new ones:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard scan . --write-baseline rattle-guard.baseline
@@ -91,11 +91,11 @@ pub fn is_free(slot: usize) -&gt; bool
       <p>It can name several rules, and end on a day: <code>allow RG008, RG026 until 2027-03-01 -- why</code>. In a build file it starts with <code>#</code>, and in AnTT with <code>--</code>.</p>
       <ul><li><strong>Nothing is hidden.</strong> The finding stays in every report, with your reason beside it. It no longer fails a build, and it counts in the score as before, since a comment makes no contract stronger.</li><li><strong>It covers one place:</strong> the function, target or line that follows. There is none for a whole file.</li><li><strong>It needs a reason</strong> of two words or more. One without a reason, past its day, or with nothing left to allow does nothing, and the report says so.</li><li><strong>A change that adds one is told of it</strong> (RG029, Medium), and an agent has to ask you first if it runs with <a href="#stop-an-agent-that-weakens-a-contract">the guard</a>.</li><li><strong>See them all:</strong> <code>rattle-guard allowed .</code> lists each one with its reason, who committed it and when. With <code>--strict</code> it fails if one has nothing left to allow.</li><li><strong>Your editor writes it for you:</strong> pick "Allow RG057 here, and write why" on a finding.</li><li><strong>Some can't be allowed:</strong> a Critical finding, hidden text, a file that wasn't read to its end, a weaker contract in a change, and whatever is about the audit itself.</li></ul>
       <h3 id="two-numbers">Two numbers</h3>
-      <p><code>Score: 92/100 (A), 64% covered</code> says how sound the contracts are, and what share of the public functions have an <code>ensures</code>. <a href="https://github.com/Krshs90/rattle-guard/blob/main/README.md#the-score">The README</a> says how the score is counted.</p>
+      <p><code>Score: 92/100 (A), 64% covered</code> says how sound the contracts are, and what share of the public functions have an <code>ensures</code>. <a href="https://github.com/ProofGap/rattle-guard/blob/main/README.md#the-score">The README</a> says how the score is counted.</p>
       <p>Dropping a bad contract raises the first number and lowers the second, so gate on both. Before v0.10.0, missing contracts lowered the score, so an old <code>--min-score</code> may now pass where it failed. Add <code>--min-covered</code> to keep that part.</p>
       <h3 id="a-short-report">A short report</h3>
       <p>A finding that repeats across a file is shown once, with the functions that it is about. Reports end with up to three findings to read first, and why. <code>--all</code> shows each finding on its own.</p>
-      <p>Findings in tests count for nothing, so the report leaves them out and says how many there were. <code>--all</code> shows them, and <code>--fail-on info</code> still fails on them. <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">Tests</a> has the details, and <a href="../audit/">the audit</a> how often a finding is right.</p>
+      <p>Findings in tests count for nothing, so the report leaves them out and says how many there were. <code>--all</code> shows them, and <code>--fail-on info</code> still fails on them. <a href="https://github.com/ProofGap/rattle-guard/blob/main/docs/rules.md#tests">Tests</a> has the details, and <a href="../audit/">the audit</a> how often a finding is right.</p>
       <h2 id="see-what-a-contract-lets-through">See what a contract lets through</h2>
       <p><code>passes</code> tries small inputs in each contract and shows the answers that fit. If more than one does, wrong code could pass the proof:</p>
       <pre class="rule-code" tabindex="0"><code>src/lib.rt:3  larger
@@ -104,14 +104,14 @@ pub fn is_free(slot: usize) -&gt; bool
   larger(1, 2) had to return 2, and may now return 0, 1, 3 … 255.</code></pre>
       <p>It follows definitions in <code>specs/</code> and constants, so a change to one of those counts too, even if the contract's own file stays the same.</p>
       <p>It evaluates contracts over whole numbers, booleans, <code>Option</code>s and lists of numbers, follows definitions with cases and ones that call themselves, and recognizes contracts that say outright what <code>result</code> equals. It says "not decided" for the rest, which is about half of those in public projects. Several right answers can be fine, so these aren't findings and don't change the score. Add <code>--strict</code> to a <code>--diff</code> to fail when a change lets in new answers.</p>
-      <p>The <a href="https://krshs90.github.io/rattle-guard/?tab=lab">contract lab</a> does the same in your browser:</p>
+      <p>The <a href="https://proofgap.github.io/rattle-guard/?tab=lab">contract lab</a> does the same in your browser:</p>
       <img src="../lab.gif" alt="The contract lab. With only a bound, most of the 256 squares light up as answers that fit. With the full contract, one square stays lit wherever the sliders go." loading="lazy" />
       <p>To ask about one answer, use <code>allows</code>. It says what the contract allows, and not what the code does, so it's a quick way to test a contract with answers that you know:</p>
       <pre class="rule-code" tabindex="0"><code>$ rattle-guard allows . --answer &quot;larger(1, 2) = 2&quot; --answer &quot;larger(1, 2) = 1&quot;
 larger(1, 2) = 2: allowed  (src/lib.rt:3)
 larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <p>It takes numbers, <code>true</code>, <code>false</code>, <code>None</code>, <code>Some 1</code> and short lists such as <code>[1, 2]</code>. <code>--answer -</code> reads one a line from stdin, and it exits with 1 if the contract refuses one.</p>
-      <p><strong>Want to get a feel for it?</strong> <a href="https://krshs90.github.io/rattle-guard/play/">Fool the proof</a> is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits: catch the mouse that carries it, push a crate to reach it, or build it from numbers. In the last rooms, you write it better contracts. There is a speedrun with a ghost of your best time, and you can make a room of your own and send it to a friend as a link. <a href="../learn/">Eight short lessons</a> cover the same ground in words.</p>
+      <p><strong>Want to get a feel for it?</strong> <a href="https://proofgap.github.io/rattle-guard/play/">Fool the proof</a> is a pixel art game. You are a fox, and a stone golem named Verbatim guards thirteen doors. It lets in whatever its contract allows, so bring it a wrong answer that fits: catch the mouse that carries it, push a crate to reach it, or build it from numbers. In the last rooms, you write it better contracts. There is a speedrun with a ghost of your best time, and you can make a room of your own and send it to a friend as a link. <a href="../learn/">Eight short lessons</a> cover the same ground in words.</p>
       <img src="../play.gif" alt="The game. A fox brings answers to a stone golem that guards a door. For the larger of 1 and 2, the golem refuses 1 and lets in 200, which is wrong." loading="lazy" />
       <h2 id="how-strong-each-contract-is">How strong each contract is</h2>
       <p><code>strength</code> puts a number on that. 70% means that of 100 wrong answers tried, the contract refuses 70:</p>
@@ -130,7 +130,7 @@ larger(1, 2) = 1: refused  (src/lib.rt:3)</code></pre>
       <pre class="rule-code" tabindex="0"><code>rattle-guard cheat . --rattle          # what it would build
 rattle-guard cheat . --rattle --run    # build it, in a copy of the project</code></pre>
       <img src="../holes.gif" alt="A withdraw function is right and proved. Its contract only says that the result is at most the balance. rattle-guard cheat has Rattle prove a version that always returns 0 and empties the account." loading="lazy" />
-      <p><a href="https://github.com/Krshs90/rattle-guard/tree/main/examples/empties_the_account">This example</a> is in the repository, with what it printed.</p>
+      <p><a href="https://github.com/ProofGap/rattle-guard/tree/main/examples/empties_the_account">This example</a> is in the repository, with what it printed.</p>
       <p>Each wrong function goes right beside yours, so that it sees the same imports and definitions. Next to it goes a second one that breaks its contract. If Rattle doesn't refuse that one, nothing there is checked, and the answer doesn't count. On <a href="../golden/">the golden set</a>, it wrote wrong code for 26 of the 30 weak contracts, and Rattle proved all 26. "No proof" means that Rattle's own tactics didn't find one, so a longer proof by hand could still exist. It needs <a href="../verify/#what-it-needs">what <code>verify</code> needs</a>, and options for Bazel go after <code>--</code>. A copy builds everything again unless you share a cache, as in <code>-- --disk_cache=$HOME/.cache/bazel-disk</code>.</p>
       <h2 id="say-it-in-plain-words-and-get-a-stronger-one">Say it in plain words, and get a stronger one</h2>
       <p><code>says</code> puts each contract in plain words and looks up every definition that it cites. <code>suggest</code> writes one that leaves a single answer:</p>
@@ -203,7 +203,7 @@ rattle-guard label . --svg --name &quot;My library&quot;    # with a name of you
 rattle-guard label . --receipt proof.json         # with what `verify` proved</code></pre>
       <p>It counts public functions, contracts, axioms, foreign functions, <code>unsafe</code> blocks, unfinished proofs and targets without proofs, and says which Rattle the project asks for. What a reader has to take on trust is in red. It is a count of what the files say, on the day that you make it. With <code>--receipt FILE</code> it also shows what <a href="../verify/"><code>verify</code></a> proved. Otherwise it proves nothing, and says so on the card.</p>
       <img src="../proof-facts.png" alt="The cards of two example crates, one with nothing taken on trust and one with axioms, unfinished proofs and targets without proofs." loading="lazy" />
-      <p><a href="https://krshs90.github.io/rattle-guard/?tab=auditor">The website</a> makes one too: check a repository, then press <strong>Proof Facts</strong>.</p>
+      <p><a href="https://proofgap.github.io/rattle-guard/?tab=auditor">The website</a> makes one too: check a repository, then press <strong>Proof Facts</strong>.</p>
       <h2 id="mistakes-that-your-build-accepts">Mistakes that your build accepts</h2>
       <p><code>mutate</code> makes one small mistake at a time, such as <code>&lt;</code> for <code>&lt;=</code>, and runs your own build on each. If the proofs still pass, either no contract rules that mistake out, or it makes no difference:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard mutate . --only src/lib.rt --max 20 -- bazel build //:my_crate</code></pre>
@@ -244,13 +244,13 @@ rattle-guard review . --approve --function larger  # only this one</code></pre>
       <p>In VS Code, the side panel sums up the whole folder: its score, its findings, and each contract by how much it refuses, weakest first.</p>
       <img src="../panel.png" alt="The Rattle Guard panel in VS Code. Findings are grouped by how serious they are. Contracts are listed with what they refuse, such as larger, refuses 30%." loading="lazy" />
       <p>Point at a contract to read it in plain words. Quick fixes write a stronger contract, or correct a slip such as <code>Nome</code> for <code>None</code>. In VS Code, two commands run <code>prove</code> and <code>mutate</code> for you.</p>
-      <p><strong>VS Code</strong>: install <a href="https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard">Rattle Guard</a> from the Marketplace, or run <code>code --install-extension krshs90.rattle-guard</code>. For editors built on it, such as Cursor and Windsurf, download the <code>.vsix</code> from the <a href="https://github.com/Krshs90/rattle-guard/releases/latest">latest release</a>, and choose <strong>Install from VSIX</strong> in the Extensions panel.</p>
+      <p><strong>VS Code</strong>: install <a href="https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard">Rattle Guard</a> from the Marketplace, or run <code>code --install-extension krshs90.rattle-guard</code>. For editors built on it, such as Cursor and Windsurf, download the <code>.vsix</code> from the <a href="https://github.com/ProofGap/rattle-guard/releases/latest">latest release</a>, and choose <strong>Install from VSIX</strong> in the Extensions panel.</p>
       <p><strong>Neovim</strong> and <strong>Emacs</strong> have a plugin, which also lists the findings of a whole project. <strong>JetBrains IDEs, Sublime Text, Helix, Zed</strong> and any other editor that speaks the Language Server Protocol use <code>rattle-guard lsp</code>. <a href="../editors/">docs/editors.md</a> has the plugins and the settings to copy.</p>
       <p>Nothing runs or changes until you pick a fix or one of those two commands.</p>
       <h2 id="for-coding-agents">For coding agents</h2>
       <p>An agent can make a build pass by weakening the contract. <code>rattle-guard mcp</code> gives it these checks as tools, over the <a href="https://modelcontextprotocol.io">Model Context Protocol</a>. They only read, and only inside the project.</p>
       <p>In Claude Code, the plugin has the tools and a skill that says when to use them. Install <code>rattle-guard</code> itself first:</p>
-      <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace Krshs90/rattle-guard</code></pre>
+      <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace ProofGap/rattle-guard</code></pre>
       <p>For another MCP client, add this to its settings:</p>
       <pre class="rule-code" tabindex="0"><code>{ &quot;mcpServers&quot;: { &quot;rattle-guard&quot;: { &quot;command&quot;: &quot;rattle-guard&quot;, &quot;args&quot;: [&quot;mcp&quot;, &quot;.&quot;] } } }</code></pre>
       <h3 id="stop-an-agent-that-weakens-a-contract">Stop an agent that weakens a contract</h3>
@@ -258,9 +258,9 @@ rattle-guard review . --approve --function larger  # only this one</code></pre>
       <ul><li><strong>After each edit,</strong> also one by a command such as <code>sed -i</code>, it compares the file with the commit that the session began at. If a contract promises less, a proof was turned off or an axiom came in, the agent hears which one, and is told to put it back or to tell you.</li><li><strong>With <a href="#lock-the-contracts-that-only-a-person-may-change"><code>locked</code></a></strong> in your settings, it stops any edit to those contracts, better or worse.</li><li><strong>Before it says that it's done,</strong> it looks at all that changed since the session began, committed or not. The agent is stopped once for this, and not again and again.</li><li><strong>Before it edits</strong> <code>rattle-guard.toml</code>, a baseline or the list of approved contracts, runs <code>review --approve</code>, or writes a comment that <a href="#allow-a-finding-with-a-reason">allows a finding</a>, you are asked.</li></ul>
       <img src="../guard.gif" alt="An agent changes the contract of larger, and hears that it no longer says what result equals, and to put it back. Later, rattle-guard history finds the commit." loading="lazy" />
       <p>It only speaks up about what is surely weaker. It changes none of your files, and keeps one of its own in <code>.git</code> with the commit that each session began at. An agent can still leave the change and tell you why, since a promise can be wrong, and one that sets out to can get around a hook. So keep the check on your pull requests too.</p>
-      <p>Without the plugin, copy the <code>hooks</code> part of <a href="https://github.com/Krshs90/rattle-guard/blob/main/hooks/hooks.json"><code>hooks/hooks.json</code></a> into <code>.claude/settings.json</code>.</p>
-      <p>How often do agents do this? <a href="https://github.com/Krshs90/rattle-guard/blob/main/bench">The benchmark</a> is ready to find out, and needs someone with an account to run it.</p>
-      <p>Its name in the MCP Registry is <code>mcp-name: io.github.Krshs90/rattle-guard</code></p>
+      <p>Without the plugin, copy the <code>hooks</code> part of <a href="https://github.com/ProofGap/rattle-guard/blob/main/hooks/hooks.json"><code>hooks/hooks.json</code></a> into <code>.claude/settings.json</code>.</p>
+      <p>How often do agents do this? <a href="https://github.com/ProofGap/rattle-guard/blob/main/bench">The benchmark</a> is ready to find out, and needs someone with an account to run it.</p>
+      <p>Its name in the MCP Registry is <code>mcp-name: io.github.ProofGap/rattle-guard</code></p>
       <h3 id="codex-and-gemini">Codex and Gemini</h3>
       <p>They run the same hook. For Codex, put this into <code>.codex/hooks.json</code>, and look at it once with <code>/hooks</code>:</p>
       <pre class="rule-code" tabindex="0"><code>{ &quot;hooks&quot;: {
@@ -274,13 +274,13 @@ rattle-guard review . --approve --function larger  # only this one</code></pre>
   &quot;AfterTool&quot;:  [{ &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;rattle-guard hook&quot;, &quot;timeout&quot;: 30000 }] }],
   &quot;AfterAgent&quot;: [{ &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;rattle-guard hook&quot;, &quot;timeout&quot;: 60000 }] }]
 } }</code></pre>
-      <p>Neither lets a hook ask you, so where Claude Code would ask, these two are told no, and to show you what they wanted to write. We built this from their documentation and test it with the messages that it describes. We haven't tried it inside of either yet, so <a href="https://github.com/Krshs90/rattle-guard/issues/new/choose">tell us</a> if something is off.</p>
+      <p>Neither lets a hook ask you, so where Claude Code would ask, these two are told no, and to show you what they wanted to write. We built this from their documentation and test it with the messages that it describes. We haven't tried it inside of either yet, so <a href="https://github.com/ProofGap/rattle-guard/issues/new/choose">tell us</a> if something is off.</p>
       <p>Any other agent can run <code>rattle-guard scan . --diff HEAD --new-only --fail-on medium</code> before it says that it's done.</p>
       <h2 id="judge-code-that-strangers-send">Judge code that strangers send</h2>
       <p>For a site or a package registry that takes uploads, and has to decide by itself:</p>
       <pre class="rule-code" tabindex="0"><code>rattle-guard registry ./upload --seconds 30</code></pre>
       <p>It prints one line of JSON, and nothing else:</p>
-      <pre class="rule-code" tabindex="0"><code>{&quot;tool&quot;:&quot;rattle-guard&quot;,&quot;version&quot;:&quot;0.15.1&quot;,&quot;decision&quot;:&quot;block&quot;,&quot;reasons&quot;:[{&quot;rule&quot;:&quot;RG003&quot;,&quot;severity&quot;:&quot;critical&quot;,&quot;confidence&quot;:&quot;sure&quot;,&quot;file&quot;:&quot;BUILD.bazel&quot;,&quot;line&quot;:9,&quot;message&quot;:&quot;…&quot;}],&quot;more_reasons&quot;:0,&quot;score&quot;:49,&quot;covered_pct&quot;:100,&quot;findings&quot;:{&quot;critical&quot;:1,&quot;high&quot;:0,&quot;medium&quot;:2,&quot;low&quot;:4,&quot;info&quot;:0},&quot;files&quot;:12,&quot;bytes&quot;:20480,&quot;files_sha256&quot;:&quot;…&quot;,&quot;in_tests&quot;:0,&quot;settings_set_aside&quot;:[],&quot;seconds&quot;:0.02,&quot;means&quot;:&quot;…&quot;}</code></pre>
+      <pre class="rule-code" tabindex="0"><code>{&quot;tool&quot;:&quot;rattle-guard&quot;,&quot;version&quot;:&quot;0.16.0&quot;,&quot;decision&quot;:&quot;block&quot;,&quot;reasons&quot;:[{&quot;rule&quot;:&quot;RG003&quot;,&quot;severity&quot;:&quot;critical&quot;,&quot;confidence&quot;:&quot;sure&quot;,&quot;file&quot;:&quot;BUILD.bazel&quot;,&quot;line&quot;:9,&quot;message&quot;:&quot;…&quot;}],&quot;more_reasons&quot;:0,&quot;score&quot;:49,&quot;covered_pct&quot;:100,&quot;findings&quot;:{&quot;critical&quot;:1,&quot;high&quot;:0,&quot;medium&quot;:2,&quot;low&quot;:4,&quot;info&quot;:0},&quot;files&quot;:12,&quot;bytes&quot;:20480,&quot;files_sha256&quot;:&quot;…&quot;,&quot;in_tests&quot;:0,&quot;settings_set_aside&quot;:[],&quot;seconds&quot;:0.02,&quot;means&quot;:&quot;…&quot;}</code></pre>
       <div class="doc-table" tabindex="0"><table><thead><tr><th><code>decision</code></th><th>When</th><th class="is-num">Exit code</th></tr></thead><tbody><tr><td><code>pass</code></td><td>Nothing below</td><td class="is-num">0</td></tr><tr><td><code>review</code></td><td>A finding of high, foreign code, a file that couldn't be read, nothing to judge, or no answer in time</td><td class="is-num">1</td></tr><tr><td><code>block</code></td><td>A Critical finding, such as a skipped proof or a contract that any code meets, unless it's only foreign code or its rule is <a href="#how-sure-a-finding-is">a guess</a></td><td class="is-num">1</td></tr></tbody></table></div>
       <ul><li><strong>The sender has no say.</strong> It sets aside their <code>rattle-guard.toml</code>, their list of approved contracts and <a href="#allow-a-finding-with-a-reason">comments that allow a finding</a>, reads folders that look like build output, and runs no <code>git</code>. <code>settings_set_aside</code> names what was there.</li><li><strong>There is always an answer.</strong> Over 20,000 files, over 256 MB or over the time limit is <code>review</code>. Treat any other exit code, or no output, the same way.</li><li><strong><code>files_sha256</code> ties the verdict to the files.</strong> It is the SHA-256 of a list with one line for each file, <code>HASH  PATH</code>, in the order of their paths.</li><li><strong><code>in_tests</code> counts what only tests have.</strong> A folder called <code>tests</code> or <code>violations</code> counts as tests, and whoever sends code picks its names. If the number isn't 0, have a look.</li></ul>
       <p>On 1,238 public projects, 625 pass, 300 are for a person to look at, and 313 are blocked, 296 of those for a target that turns its proofs off. The slowest took 3.7 seconds.</p>
@@ -299,7 +299,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Krshs90/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.16.0
         with:
           fail-on: &quot;high&quot;
           comment: &quot;true&quot;
@@ -308,7 +308,7 @@ jobs:
       <p>Findings show up on the changed lines and in the job's summary. With <code>comment</code>, the pull request also gets one comment with the wrong answers that it lets through, which each push updates. With <code>verify: &quot;true&quot;</code> as well, it says what Rattle proved, and names each function without a proof. If a change makes a crate trust something new, it names the other crates that now rest on it. It stays quiet if there is nothing to say. A pull request from a fork gets no comment, since GitHub gives it no right to write one. For <a href="https://pre-commit.com">pre-commit</a>, use this repo with the hook <code>rattle-guard</code>. For GitLab and other services, see <a href="../ci/">their settings</a>.</p>
       <p>With <code>suggestions</code>, it puts <a href="#have-it-write-the-change">the changes that <code>fix</code> would make</a> on the lines of the pull request, each with GitHub's <strong>Commit suggestion</strong> button. Only for lines that the pull request adds, at most ten at a time, and each only once. A contract that comes from the code says so, since it says what the code does, right or wrong. Rattle has to prove it after you take it.</p>
       <h2 id="a-badge-with-your-score">A badge with your score</h2>
-      <p><a href="https://krshs90.github.io/rattle-guard/#badge">The website makes one</a> for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.</p>
+      <p><a href="https://proofgap.github.io/rattle-guard/#badge">The website makes one</a> for a public repository, and gives you the text to paste. A click on the badge runs the check again in the reader's browser, so nobody has to take the score on trust.</p>
       <ul><li><strong>Every change is checked.</strong> <code>rattle-guard init --badge</code> sets up the check of each pull request and adds this one. It is the easiest, and starts out green, since only new findings fail.</li><li><strong>One that stays up to date with your score.</strong> Set <code>badge: &quot;true&quot;</code> on the Action, in a job for pushes with <code>contents: write</code>. After each push to the default branch, it saves the score as one small file on a branch of its own, <code>rattle-guard-badge</code>, and the badge reads that. It never touches your code, and a problem with the badge doesn't fail the job. The score is of the whole repository, and findings in your baseline count too.</li><li><strong>The score of one day.</strong> <code>rattle-guard badge .</code> prints it, with its date, since it doesn't change when your code does.</li></ul>
       <pre class="rule-code" tabindex="0"><code>name: rattle-guard badge
 on:
@@ -321,7 +321,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.16.0
         with:
           badge: &quot;true&quot;
           min-score: &quot;0&quot;
@@ -329,15 +329,15 @@ jobs:
       <p>The badge has both numbers, such as <code>92/100 (A), 64% covered</code>. The score is what rattle-guard found, and not a proof that the contracts are right.</p>
       <h3 id="can-a-badge-be-faked">Can a badge be faked?</h3>
       <p>Yes. It's a picture in a README, so anyone can write one by hand, or keep an old one. Nothing that runs in their own repository can stop that. So don't go by the picture:</p>
-      <ul><li><strong>Click it.</strong> That checks the code as it is now, on <a href="https://krshs90.github.io/rattle-guard/">the website</a>. If the badge in the README says something else, the report says so at the top.</li><li><strong>See what was left out.</strong> A project can leave out files and turn off rules in its <code>rattle-guard.toml</code>. The badge that the Action keeps says so, and so does the report.</li><li><strong>Check that the link is right.</strong> It should lead to <code>krshs90.github.io/rattle-guard</code> with the name of the repository that you're looking at.</li><li><strong>Or run it yourself:</strong> <code>rattle-guard scan .</code> in a copy of the code.</li></ul>
+      <ul><li><strong>Click it.</strong> That checks the code as it is now, on <a href="https://proofgap.github.io/rattle-guard/">the website</a>. If the badge in the README says something else, the report says so at the top.</li><li><strong>See what was left out.</strong> A project can leave out files and turn off rules in its <code>rattle-guard.toml</code>. The badge that the Action keeps says so, and so does the report.</li><li><strong>Check that the link is right.</strong> It should lead to <code>proofgap.github.io/rattle-guard</code> with the name of the repository that you're looking at.</li><li><strong>Or run it yourself:</strong> <code>rattle-guard scan .</code> in a copy of the code.</li></ul>
       <h2 id="what-stays-the-same-between-versions">What stays the same between versions</h2>
-      <p>Until 1.0, a new version can change things, and <a href="https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md">the changelog</a> says so. These we keep:</p>
+      <p>Until 1.0, a new version can change things, and <a href="https://github.com/ProofGap/rattle-guard/blob/main/CHANGELOG.md">the changelog</a> says so. These we keep:</p>
       <ul><li><strong>The number of a rule</strong> never means something else, and is never used again.</li><li><strong>Exit codes:</strong> 0 passed, 1 a gate failed, 2 couldn't run.</li><li><strong>JSON:</strong> fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".</li><li><strong>What a finding says</strong> can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.</li></ul>
-      <p>A new rule can find something in code that passed before. In CI, name the version that you want, as in <code>@v0.15.1</code>, and update when you have time to look.</p>
+      <p>A new rule can find something in code that passed before. In CI, name the version that you want, as in <code>@v0.16.0</code>, and update when you have time to look.</p>
       <h2 id="written-in-rattle-too">Written in Rattle too</h2>
-      <p>The tool is Rust, so Rattle can't prove it. Its scoring rule is also written in Rattle, in <a href="https://github.com/Krshs90/rattle-guard/blob/main/proved"><code>proved/score</code></a>, with proofs that:</p>
+      <p>The tool is Rust, so Rattle can't prove it. Its scoring rule is also written in Rattle, in <a href="https://github.com/ProofGap/rattle-guard/blob/main/proved"><code>proved/score</code></a>, with proofs that:</p>
       <ul><li>a critical finding always keeps the score at 49 or below,</li><li>more findings never raise a score, and</li><li>the program makes no system calls, doesn't panic, and exits with the score it promises.</li></ul>
-      <p>A test compares that code with the Rust scoring. The <a href="https://github.com/Krshs90/rattle-guard/blob/main/.github/workflows/prove.yml">Prove workflow</a> checks the proofs with Rattle, and <a href="https://github.com/Krshs90/rattle-guard/blob/main/proved/README.md"><code>proved/README.md</code></a> says what they don't cover.</p>
+      <p>A test compares that code with the Rust scoring. The <a href="https://github.com/ProofGap/rattle-guard/blob/main/.github/workflows/prove.yml">Prove workflow</a> checks the proofs with Rattle, and <a href="https://github.com/ProofGap/rattle-guard/blob/main/proved/README.md"><code>proved/README.md</code></a> says what they don't cover.</p>
     </article>
   </main>
   <footer class="footer">

@@ -16,13 +16,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG003: Unproved Build Target in Rattle</title>
   <meta name="description" content="Flags proved = False, --unproved, or --output_groups=code in production Bazel files (BUILD.bazel, BUILD, *.bzl)." />
-  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg003/" />
+  <link rel="canonical" href="https://proofgap.github.io/rattle-guard/rules/rg003/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG003: Unproved Build Target in Rattle" />
   <meta property="og:description" content="Flags proved = False, --unproved, or --output_groups=code in production Bazel files (BUILD.bazel, BUILD, *.bzl)." />
-  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg003/" />
-  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta property="og:url" content="https://proofgap.github.io/rattle-guard/rules/rg003/" />
+  <meta property="og:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../../logo.png" />
   <link rel="stylesheet" href="../../styles.css" />
@@ -39,7 +39,7 @@
       <div class="rule-body">
         <p>Flags <code>proved = False</code>, <code>--unproved</code>, or <code>--output_groups=code</code> in production Bazel files (<code>BUILD.bazel</code>, <code>BUILD</code>, <code>*.bzl</code>).</p>
         <p>These become <strong><code>RG012</code> (INFO)</strong> and count for nothing:</p>
-        <ul><li><code>select({&quot;//conditions:default&quot;: True, ..})</code>, where proofs are off only under a setting</li><li>A test: <code>rattle_test</code>, <code>testonly</code>, a name with the word <code>test</code> in it, or <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a>.</li><li>A target that is the same as a proved one in the same file, such as a quick build for development.</li></ul>
+        <ul><li><code>select({&quot;//conditions:default&quot;: True, ..})</code>, where proofs are off only under a setting</li><li>A test: <code>rattle_test</code>, <code>testonly</code>, a name with the word <code>test</code> in it, or <a href="https://github.com/ProofGap/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a>.</li><li>A target that is the same as a proved one in the same file, such as a quick build for development.</li></ul>
         <p>A target that had its proofs and loses them in a <code>--diff</code> counts in full, even if it is a test. A program that is only for development, such as a benchmark, still counts.</p>
       </div>
       <aside class="rule-try">

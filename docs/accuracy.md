@@ -1,6 +1,6 @@
 # Accuracy
 
-What `rattle-guard` 0.15.1 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
+What `rattle-guard` 0.16.0 catches, and what it misses. `scripts/accuracy.py` writes this page from [these cases](../accuracy/cases.md), and CI fails if it is out of date.
 
 **It caught 39 of 39 cases, and raised no false alarms on the 39 fixed versions.**
 
@@ -20,7 +20,7 @@ A case counts as caught if something fires on the misleading version and not on 
 - **The examples are small and ours.** Rattle hasn't compiled them.
 - **Rattle's list has 78 items, and this covers its first two groups, which have 36.** The [cases](../accuracy/cases.md#not-shown-here) name the ones without an example. rattle-guard misses nearly all of those, since they turn on names, traits or proofs that it doesn't follow.
 
-If it gets something wrong, [open an issue](https://github.com/Krshs90/rattle-guard/issues) with the contract. It can become a case here.
+If it gets something wrong, [open an issue](https://github.com/ProofGap/rattle-guard/issues) with the contract. It can become a case here.
 
 ## Easy to write by accident
 

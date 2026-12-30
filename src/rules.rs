@@ -630,7 +630,7 @@ pub fn is_own(id: &str) -> bool {
 }
 
 /// Where each rule has a page, at its id in lowercase.
-pub const RULES_URL: &str = "https://krshs90.github.io/rattle-guard/rules/";
+pub const RULES_URL: &str = "https://proofgap.github.io/rattle-guard/rules/";
 
 pub fn rule_by_id(id: &str) -> &'static RuleDef {
     RULES.iter().find(|r| r.id == id).unwrap_or(&OWN)
@@ -641,6 +641,6 @@ pub fn url(id: &str) -> String {
     if id.starts_with("RG") {
         format!("{RULES_URL}{}/", id.to_lowercase())
     } else {
-        "https://krshs90.github.io/rattle-guard/guide/#your-own-rules".to_string()
+        "https://proofgap.github.io/rattle-guard/guide/#your-own-rules".to_string()
     }
 }

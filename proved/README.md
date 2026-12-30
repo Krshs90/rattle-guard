@@ -26,7 +26,7 @@ The program exits with the score of one critical finding, which is 49. It uses n
 | x86 bytes | Proved | [The backend's theorem](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/refinement/README.md) carries that to the executable. It covers programs with no foreign code, and this has none. |
 | x86 model | **Proved on the model** | The theorem is about how the executable runs on Rattle's formal model of x86-64 and Linux. There, any run that ends normally exits with 49, and the program makes no system calls of its own. |
 
-**Two things aren't proved.** The front end that turns source into MIR is trusted, and so is the match between the model and a real processor or Linux, which Rattle's authors tested. The theorem also lets a program stop early if it has no stack left. So the [Prove workflow](https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml) runs the executable too, and checks that it exits with 49.
+**Two things aren't proved.** The front end that turns source into MIR is trusted, and so is the match between the model and a real processor or Linux, which Rattle's authors tested. The theorem also lets a program stop early if it has no stack left. So the [Prove workflow](https://github.com/ProofGap/rattle-guard/actions/workflows/prove.yml) runs the executable too, and checks that it exits with 49.
 
 What is proved about this program:
 
@@ -39,7 +39,7 @@ We haven't run the executable on the Lean version of the model.
 
 ## Check it
 
-The [Prove workflow](https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml) builds it with an unofficial prebuilt compiler. A pass means that Rattle accepted the proofs. To do it yourself, you need x86-64 Linux and [a built copy of Rattle](https://github.com/anthropics/rattle/blob/main/rattle/README.md):
+The [Prove workflow](https://github.com/ProofGap/rattle-guard/actions/workflows/prove.yml) builds it with an unofficial prebuilt compiler. A pass means that Rattle accepted the proofs. To do it yourself, you need x86-64 Linux and [a built copy of Rattle](https://github.com/anthropics/rattle/blob/main/rattle/README.md):
 
 ```sh
 cd proved/score

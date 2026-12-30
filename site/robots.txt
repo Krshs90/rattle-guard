@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://krshs90.github.io/rattle-guard/sitemap.xml
+Sitemap: https://proofgap.github.io/rattle-guard/sitemap.xml

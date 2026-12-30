@@ -6,9 +6,9 @@ Thanks for helping! You don't need to know Rust for most of this.
 
 | Time | What | Where |
 | :--- | :--- | :--- |
-| 2 minutes | Tell us about a contract that passed and shouldn't have, or a false alarm | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
+| 2 minutes | Tell us about a contract that passed and shouldn't have, or a false alarm | [New issue](https://github.com/ProofGap/rattle-guard/issues/new/choose) |
 | 5 minutes | Join the [bug hunt](#bug-hunt), with a number that nobody has tried | [`scripts/fuzz.mjs`](scripts/fuzz.mjs) |
-| 5 minutes | Run `rattle-guard scan .` on your project, and say what was wrong or unclear | [New issue](https://github.com/Krshs90/rattle-guard/issues/new/choose) |
+| 5 minutes | Run `rattle-guard scan .` on your project, and say what was wrong or unclear | [New issue](https://github.com/ProofGap/rattle-guard/issues/new/choose) |
 | 15 minutes | Add a test case: one contract that misleads, and the same one fixed. It is plain Markdown | [`accuracy/cases.md`](accuracy/cases.md) |
 | 15 minutes | Judge the findings of our last audit, without looking at our calls first | [The blank sheet](accuracy/seventh-audit-blank.csv) |
 | 30 minutes | Add a case to the golden set: two contracts, and code for both. Rattle decides if it fits | [`accuracy/golden.json`](accuracy/golden.json) |
@@ -21,7 +21,7 @@ Thanks for helping! You don't need to know Rust for most of this.
 
 - **A test case:** `cargo build --release`, then `python3 scripts/accuracy.py`. A case that nothing catches yet is welcome. It goes on the page as missed until somebody fixes it.
 - **A golden case:** `python3 scripts/golden.py --rattle --only ID`, with Rattle and Bazel. Without them, send it as it is, and we run it.
-- **A room:** the game has a button for it. [Make one](https://krshs90.github.io/rattle-guard/play/), send us the link in an issue, and the best ones go into the game.
+- **A room:** the game has a button for it. [Make one](https://proofgap.github.io/rattle-guard/play/), send us the link in an issue, and the best ones go into the game.
 - **A room in the code:** `node scripts/check_levels.mjs`. It checks that the wrong answer passes, and that everything can be reached. `python3 scripts/play_game.py` plays the whole game in Chrome.
 - **Words only:** `python3 scripts/rule_pages.py` makes the web page again.
 
@@ -35,11 +35,11 @@ We want to hear about each way to break this. **You don't need to know Rust, and
 
 | What counts | How to try |
 | :--- | :--- |
-| **It passes, and it shouldn't.** A contract, build or pull request that says less than it seems to | Write one, and run `rattle-guard scan`. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=missed_case.yml) |
-| **A false alarm.** It flags something that is fine | Run it on a project that you know. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=false_alarm.yml) |
-| **It crashes, hangs or takes over 10 seconds** on one file | `node scripts/fuzz.mjs 15 SEED`, with any number as `SEED`. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=bug_report.yml) |
-| **The website and the command line disagree** | Scan the same file with both. [Report it](https://github.com/Krshs90/rattle-guard/issues/new?template=bug_report.yml) |
-| **It reads, writes or runs something that it shouldn't** | [Tell us in private](https://github.com/Krshs90/rattle-guard/security/advisories/new), please, and not in an issue |
+| **It passes, and it shouldn't.** A contract, build or pull request that says less than it seems to | Write one, and run `rattle-guard scan`. [Report it](https://github.com/ProofGap/rattle-guard/issues/new?template=missed_case.yml) |
+| **A false alarm.** It flags something that is fine | Run it on a project that you know. [Report it](https://github.com/ProofGap/rattle-guard/issues/new?template=false_alarm.yml) |
+| **It crashes, hangs or takes over 10 seconds** on one file | `node scripts/fuzz.mjs 15 SEED`, with any number as `SEED`. [Report it](https://github.com/ProofGap/rattle-guard/issues/new?template=bug_report.yml) |
+| **The website and the command line disagree** | Scan the same file with both. [Report it](https://github.com/ProofGap/rattle-guard/issues/new?template=bug_report.yml) |
+| **It reads, writes or runs something that it shouldn't** | [Tell us in private](https://github.com/ProofGap/rattle-guard/security/advisories/new), please, and not in an issue |
 
 Each one that we can repeat becomes a test, with your name in the changelog if you want it there. There is no money in it, since the project has none.
 

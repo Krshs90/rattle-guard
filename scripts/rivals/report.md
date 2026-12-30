@@ -221,4 +221,4 @@ python3 scripts/rivals/report.py target/rivals/changes.json --builds target/riva
 
 The other tools are other people's code, so they run in a container with no network, no rights and a read-only disk. The scripts have to name the tools to fetch them, and the last one prints which letter is which.
 
-If one of them is yours and we run it wrongly, please [open an issue](https://github.com/Krshs90/rattle-guard/issues) and we'll run it again.
+If one of them is yours and we run it wrongly, please [open an issue](https://github.com/ProofGap/rattle-guard/issues) and we'll run it again.

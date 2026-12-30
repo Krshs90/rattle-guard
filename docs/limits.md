@@ -45,4 +45,4 @@ We measure that, and publish what we get:
 - [On whole projects](audit.md), by hand
 - [On contracts that are built to mislead](accuracy.md)
 
-If it missed something of yours, [tell us](https://github.com/Krshs90/rattle-guard/issues/new/choose). It takes two minutes, and the next release catches it.
+If it missed something of yours, [tell us](https://github.com/ProofGap/rattle-guard/issues/new/choose). It takes two minutes, and the next release catches it.

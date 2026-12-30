@@ -83,7 +83,7 @@ export const wordsOf = (command) => [...command.matchAll(/(?:"[^"]*"|'[^']*'|[^\
 
 export function labLink(contract) {
   const code = Buffer.from(contract, "utf8").toString("base64url");
-  return `https://krshs90.github.io/rattle-guard/#lab=${code}`;
+  return `https://proofgap.github.io/rattle-guard/#lab=${code}`;
 }
 
 const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;

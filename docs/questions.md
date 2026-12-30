@@ -11,7 +11,7 @@ A proof shows that code keeps its contract. It doesn't show that the contract sa
 Rattle and AnTT do the proving. `verify` has them do it, and looks at whether they did. `scan` reads files as text and proves nothing. [What it can and can't do](limits.md) has the whole list.
 
 **I don't know Rattle. Can I still use it?**
-Yes. [Eight short lessons](learn.md) start from zero, and [the game](https://krshs90.github.io/rattle-guard/play/) needs no lesson at all.
+Yes. [Eight short lessons](learn.md) start from zero, and [the game](https://proofgap.github.io/rattle-guard/play/) needs no lesson at all.
 
 **Will it bury me in findings?**
 A first scan of an old project can have many. `rattle-guard init` keeps a list of what is there today, so only new ones fail a build. The report starts with what to read first.
@@ -42,10 +42,10 @@ What we left out is written down with the reason: 8 changes that weaken nothing,
 A scan builds and runs nothing, makes no network call and follows no link out of the folder. Only `verify` and `mutate` start a build, and only when you ask.
 
 **Does my code go anywhere?**
-No. The program and the editors run where your code is. [The website](https://krshs90.github.io/rattle-guard/) works in your browser, and only fetches public files from GitHub.
+No. The program and the editors run where your code is. [The website](https://proofgap.github.io/rattle-guard/) works in your browser, and only fetches public files from GitHub.
 
 **How do I know that the program is the one in the repository?**
-Releases are built by GitHub and have SHA-256 files and signed provenance: `gh attestation verify FILE --repo Krshs90/rattle-guard`. It has no dependencies, so there is nothing else to check. You can also build it with `cargo install rattle-guard`.
+Releases are built by GitHub and have SHA-256 files and signed provenance: `gh attestation verify FILE --repo ProofGap/rattle-guard`, or `--repo Krshs90/rattle-guard` for 0.15.1 and older, which were built before the project moved there. It has no dependencies, so there is nothing else to check. You can also build it with `cargo install rattle-guard`.
 
 **Could somebody fool it?**
 Yes. The rules are public. [We tried it ourselves](threats.md), fixed most of what got past, and list the rest. That is why `review` prints what a person still has to read.
@@ -64,4 +64,4 @@ Nothing breaks. It changes no code unless you run `fix`, and your proofs don't d
 **You compare it with other tools, and don't name them. Why?**
 The page is about how well each approach works, and not about their authors. The scripts have to name them, so you can see which is which when you run it.
 
-**Is your question missing?** [Ask it](https://github.com/Krshs90/rattle-guard/issues/new/choose), and the answer will be here.
+**Is your question missing?** [Ask it](https://github.com/ProofGap/rattle-guard/issues/new/choose), and the answer will be here.

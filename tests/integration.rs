@@ -591,7 +591,10 @@ fn init_scaffolds_workflow_and_respects_force() {
     let wf = dir.join(".github/workflows/rattle-guard.yml");
     assert!(wf.exists());
     let content = fs::read_to_string(&wf).unwrap();
-    assert!(content.contains(concat!("Krshs90/rattle-guard@v", env!("CARGO_PKG_VERSION"))));
+    assert!(content.contains(concat!(
+        "ProofGap/rattle-guard@v",
+        env!("CARGO_PKG_VERSION")
+    )));
 
     let second = Command::new(bin_path())
         .args(["init", &dir.to_string_lossy()])
@@ -990,4 +993,85 @@ fn every_file_has_the_same_version() {
             assert!(found.contains(&text), "{file} isn't for {version}");
         }
     }
+}
+
+#[test]
+fn csv_format_outputs_header_and_quotes_special_chars() {
+    let dir = std::env::temp_dir().join("rattle_guard_csv_format_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // Use a comma in the filename (Windows forbids double quotes in paths)
+    // and both a comma and double quotes in the snippet.
+    let file_name = "a,b.bazelrc";
+    fs::write(
+        dir.join(file_name),
+        "build --unproved --define=msg=\"hi,there\"\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "csv"])
+        .output()
+        .expect("run csv scan");
+    let _ = fs::remove_dir_all(&dir);
+
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(
+        lines.next(),
+        Some("rule_id,severity,category,file,line,column,message,snippet")
+    );
+    let rows: Vec<&str> = lines.collect();
+    assert!(
+        !rows.is_empty(),
+        "expected at least one CSV row, got:\n{csv}"
+    );
+    assert!(
+        rows.iter().all(|row| row.contains("\"a,b.bazelrc\"")),
+        "expected RFC 4180-quoted filename in every row, got:\n{csv}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("\"build --unproved --define=msg=\"\"hi,there\"\"\"")),
+        "expected RFC 4180-quoted snippet with commas and quotes, got:\n{csv}"
+    );
+}
+
+#[test]
+fn csv_output_neutralizes_formulas_and_hidden_text() {
+    let dir = std::env::temp_dir().join(format!("rg_csv_safe_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    fs::write(
+        dir.join("=1+2.rt"),
+        "pub fn f() -> bool {\n    // \u{202E}hidden\n    true\n}\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin_path())
+        .args(["scan", &dir.to_string_lossy(), "--format", "csv"])
+        .output()
+        .expect("run csv scan");
+    let _ = fs::remove_dir_all(&dir);
+
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    assert!(
+        !rows.is_empty(),
+        "expected at least one CSV row for =1+2.rt, got:\n{csv}"
+    );
+    assert!(
+        rows.iter().all(|row| row.contains(",'=1+2.rt,")),
+        "expected formula-prefixed filename to be neutralized with leading quote, got:\n{csv}"
+    );
+    assert!(
+        !csv.contains('\u{202E}'),
+        "expected hidden bidi control character to be escaped via visible(), got:\n{csv}"
+    );
+    assert!(
+        csv.contains("\\u{202e}"),
+        "expected escaped bidi mark in CSV output, got:\n{csv}"
+    );
 }

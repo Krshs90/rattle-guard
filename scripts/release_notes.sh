@@ -4,7 +4,7 @@
 #   sh scripts/release_notes.sh v0.4.0
 set -eu
 TAG="${1:?usage: release_notes.sh vX.Y.Z}"
-REPO="https://github.com/Krshs90/rattle-guard"
+REPO="https://github.com/ProofGap/rattle-guard"
 cd "$(dirname "$0")/.."
 
 NOTES="$(awk -v head="## [${TAG#v}]" '

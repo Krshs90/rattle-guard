@@ -32,4 +32,4 @@ Proved, and one answer fits
 Compiler: sha256 f33002fbf311…, the same as others built from Rattle 3237c14
 ```
 
-It needs x86-64 Linux, Bazel, and [a built copy of Rattle](https://github.com/anthropics/rattle/blob/main/rattle/README.md). The [Prove workflow](https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml) runs it too.
+It needs x86-64 Linux, Bazel, and [a built copy of Rattle](https://github.com/anthropics/rattle/blob/main/rattle/README.md). The [Prove workflow](https://github.com/ProofGap/rattle-guard/actions/workflows/prove.yml) runs it too.

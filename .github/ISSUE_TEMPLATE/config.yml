@@ -1,14 +1,14 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security Vulnerability Report
-    url: https://github.com/Krshs90/rattle-guard/security/advisories/new
+    url: https://github.com/ProofGap/rattle-guard/security/advisories/new
     about: Please report security issues privately via GitHub Security Advisories.
   - name: Rule Reference Documentation
-    url: https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md
+    url: https://github.com/ProofGap/rattle-guard/blob/main/docs/rules.md
     about: What each rule finds, with examples.
   - name: Bug hunt
-    url: https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt
+    url: https://github.com/ProofGap/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt
     about: What counts, and how to look for it. A number is enough to start.
   - name: Small tasks to start with
-    url: https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#ways-to-help
+    url: https://github.com/ProofGap/rattle-guard/blob/main/CONTRIBUTING.md#ways-to-help
     about: From two minutes to an afternoon, and most need no Rust.

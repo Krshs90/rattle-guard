@@ -11,7 +11,7 @@ For the maintainer. A release makes the packages and tries them, and attaches th
 | Field | Value |
 | :--- | :--- |
 | PyPI project name | `rattle-guard` |
-| Owner | `Krshs90` |
+| Owner | `ProofGap` |
 | Repository name | `rattle-guard` |
 | Workflow name | `publish-packages.yml` |
 | Environment name | `packages` |

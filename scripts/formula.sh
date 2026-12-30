@@ -7,7 +7,7 @@
 set -eu
 
 tag="$1"
-base="https://github.com/Krshs90/rattle-guard/releases/download/$tag"
+base="https://github.com/ProofGap/rattle-guard/releases/download/$tag"
 
 sum() {
   file="rattle-guard-$tag-$1.tar.gz.sha256"
@@ -28,7 +28,7 @@ cat <<END
 # Written by scripts/formula.sh when a release is made.
 class RattleGuard < Formula
   desc "Finds Rattle contracts that say less than they seem to"
-  homepage "https://krshs90.github.io/rattle-guard/"
+  homepage "https://proofgap.github.io/rattle-guard/"
   version "${tag#v}"
   license "MIT"
 

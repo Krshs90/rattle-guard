@@ -1,8 +1,8 @@
 ;;; rattle-guard.el --- Check Rattle contracts while you write -*- lexical-binding: t; -*-
 
 ;; Author: Krshs90
-;; URL: https://github.com/Krshs90/rattle-guard
-;; Version: 0.15.1
+;; URL: https://github.com/ProofGap/rattle-guard
+;; Version: 0.16.0
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: languages, tools
 ;; SPDX-License-Identifier: MIT
@@ -14,7 +14,7 @@
 ;; project and lists what it finds in a buffer whose lines lead to the code.
 ;;
 ;; It needs the program `rattle-guard':
-;; https://github.com/Krshs90/rattle-guard#install
+;; https://github.com/ProofGap/rattle-guard#install
 
 ;;; Code:
 
@@ -24,7 +24,7 @@
 (defgroup rattle-guard nil
   "Check Rattle contracts."
   :group 'tools
-  :link '(url-link "https://krshs90.github.io/rattle-guard/"))
+  :link '(url-link "https://proofgap.github.io/rattle-guard/"))
 
 (defcustom rattle-guard-program "rattle-guard"
   "The program, or its full path if it isn't on the variable `exec-path'."

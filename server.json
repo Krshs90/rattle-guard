@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.Krshs90/rattle-guard",
+  "name": "io.github.ProofGap/rattle-guard",
   "title": "Rattle Guard",
   "description": "Finds Rattle contracts that say too little, and shows wrong answers they would accept.",
-  "version": "0.15.1",
-  "websiteUrl": "https://krshs90.github.io/rattle-guard/",
+  "version": "0.16.0",
+  "websiteUrl": "https://proofgap.github.io/rattle-guard/",
   "repository": {
-    "url": "https://github.com/Krshs90/rattle-guard",
+    "url": "https://github.com/ProofGap/rattle-guard",
     "source": "github"
   },
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "rattle-guard",
-      "version": "0.15.1",
+      "version": "0.16.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }

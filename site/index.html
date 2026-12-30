@@ -16,46 +16,46 @@
   <title>rattle-guard: security checks for Rattle contracts and proofs</title>
   <meta name="google-site-verification" content="SBob8R3Lh4Yfra5SyaP-kKkYhETY_GW5Siuqy3CF090" />
   <meta name="description" content="Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth." />
-  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/" />
+  <link rel="canonical" href="https://proofgap.github.io/rattle-guard/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="rattle-guard: security checks for Rattle contracts and proofs" />
   <meta property="og:description" content="Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth." />
-  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/" />
-  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta property="og:url" content="https://proofgap.github.io/rattle-guard/" />
+  <meta property="og:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="rattle-guard: security checks for Rattle contracts and proofs" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="rattle-guard: security checks for Rattle contracts and proofs" />
   <meta name="twitter:description" content="Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth." />
-  <meta name="twitter:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta name="twitter:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@graph": [
     {
       "@type": "WebSite",
-      "@id": "https://krshs90.github.io/rattle-guard/#site",
+      "@id": "https://proofgap.github.io/rattle-guard/#site",
       "name": "rattle-guard",
-      "url": "https://krshs90.github.io/rattle-guard/",
+      "url": "https://proofgap.github.io/rattle-guard/",
       "description": "Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth."
     },
     {
       "@type": "SoftwareApplication",
       "name": "rattle-guard",
       "description": "Free security checker for Rattle, Anthropic's verified language. It finds weak contracts and builds that skip their proofs, runs the proofs, and says what each one is worth.",
-      "url": "https://krshs90.github.io/rattle-guard/",
-      "image": "https://krshs90.github.io/rattle-guard/og-image.png",
+      "url": "https://proofgap.github.io/rattle-guard/",
+      "image": "https://proofgap.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows, Web",
-      "softwareVersion": "0.15.1",
+      "softwareVersion": "0.16.0",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
-      "downloadUrl": "https://github.com/Krshs90/rattle-guard/releases/latest",
-      "releaseNotes": "https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md",
+      "downloadUrl": "https://github.com/ProofGap/rattle-guard/releases/latest",
+      "releaseNotes": "https://github.com/ProofGap/rattle-guard/blob/main/CHANGELOG.md",
       "sameAs": [
-        "https://github.com/Krshs90/rattle-guard",
+        "https://github.com/ProofGap/rattle-guard",
         "https://crates.io/crates/rattle-guard",
         "https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard"
       ],
@@ -173,7 +173,7 @@
           <li><a href="#reports" id="nav-reports-link">Reports</a></li>
           <li><a href="rules/">Rules</a></li>
           <li><a href="https://github.com/marketplace/actions/rattle-guard" target="_blank" rel="noopener">Action</a></li>
-          <li><a class="nav-cta" href="https://github.com/Krshs90/rattle-guard" target="_blank" rel="noopener">GitHub &nearr;</a></li>
+          <li><a class="nav-cta" href="https://github.com/ProofGap/rattle-guard" target="_blank" rel="noopener">GitHub &nearr;</a></li>
         </ul>
       </nav>
     </div>
@@ -182,7 +182,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Rattle security checker &middot; v0.15.1 &middot; MIT</p>
+      <p class="eyebrow">Rattle security checker &middot; v0.16.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
@@ -265,55 +265,59 @@
 
         <ol class="news">
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.15.1">v0.15.1</a> <time datetime="2026-12-28">28 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.16.0">v0.16.0</a> <time datetime="2026-12-30">30 December 2026</time></p>
+            <div><h3>A new home.</h3><p>The project moved to ProofGap. The old links still work, but <strong>if you use the Action or the Docker image, change its name</strong> to <code>ProofGap/rattle-guard</code> or <code>ghcr.io/proofgap/rattle-guard</code>. <code>--format csv</code> writes findings for a spreadsheet, thanks to a contributor. It is stable now, so updates from here on are small.</p></div>
+          </li>
+          <li>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.15.1">v0.15.1</a> <time datetime="2026-12-28">28 December 2026</time></p>
             <div><h3>No file hides its first function.</h3><p>Some editors put a mark that nobody sees at the start of a file, and a function right behind it wasn't read. The same person who audited the last version found this, a lock that held nothing if you wrote it as <code>contracts/*.rt</code>, and more. <strong>If your files come from Windows or you use <code>locked</code>, update.</strong></p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.15.0">v0.15.0</a> <time datetime="2026-12-28">28 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.15.0">v0.15.0</a> <time datetime="2026-12-28">28 December 2026</time></p>
             <div><h3>Fix it, and keep it fixed.</h3><p><code>refuse</code> keeps the wrong answers that a fix closed, and a scan says when a contract lets one through again. You can lock contracts that only a person may change, and an agent that edits one is stopped. A pull request gets its fixes as buttons. <code>repair</code> gives an agent wrong code, a stronger contract and the exact edit at once. An outside audit wrote down about 40 problems of the last version, and most are fixed here. One was in the Action, which built where a pull request could reach it, so <strong>update if you use it</strong>. <a href="guide/#keep-a-fix-fixed">How to</a> &middot; <a href="https://www.producthunt.com/products/rattle-guard">On Product Hunt</a></p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.14.0">v0.14.0</a> <time datetime="2026-12-27">27 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.14.0">v0.14.0</a> <time datetime="2026-12-27">27 December 2026</time></p>
             <div><h3>We attacked Rattle.</h3><p>We wrote wrong code, and looked for ways to have Rattle's own compiler prove it. 87 worked, and <a href="attacks/">here they are</a>, with the rule that finds each and the few that nothing finds. Another new rule finds the most common gap in real contracts: one that always answering <code>false</code> or <code>None</code> would meet. A finding that is fine can be allowed with a written reason, which stays in the report. <code>deps --diff</code> shows what a change makes your crates trust, and <code>registry</code> gives sites that take code from strangers one clear verdict. <a href="guide/#allow-a-finding-with-a-reason">How to</a></p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.13.1">v0.13.1</a> <time datetime="2026-12-27">27 December 2026</time></p>
-            <div><h3>No contract can keep it busy.</h3><p>One short line could keep a scan going for nine seconds, and <code>cheat</code> for two minutes. Now there is a limit, and two rules say less where they said too much. <a href="play/">The game</a> has mice, crates, bells and a speedrun. And there is a <a href="https://github.com/Krshs90/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt">bug hunt</a> that anyone can join.</p></div>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.13.1">v0.13.1</a> <time datetime="2026-12-27">27 December 2026</time></p>
+            <div><h3>No contract can keep it busy.</h3><p>One short line could keep a scan going for nine seconds, and <code>cheat</code> for two minutes. Now there is a limit, and two rules say less where they said too much. <a href="play/">The game</a> has mice, crates, bells and a speedrun. And there is a <a href="https://github.com/ProofGap/rattle-guard/blob/main/CONTRIBUTING.md#bug-hunt">bug hunt</a> that anyone can join.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.13.0">v0.13.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.13.0">v0.13.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Is it proved, and is it what you meant?</h3><p><code>verify</code> has Rattle check a project's proofs, makes sure that none was skipped, and says what each one is worth. A new rule compares a contract with its function's name, and finds a proved <code>max</code> that always returns 255. <code>cheat --rattle</code> has Rattle itself prove the wrong code that a contract lets through. We also attacked our own rules, and <a href="threats/">say what still gets through</a>.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.12.0">v0.12.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.12.0">v0.12.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Who checks the checker?</h3><p>A verdict is worth what its compiler is worth. A scan now says when Rattle or Bazel comes from a fork, when proofs come from a shared cache, and when a change takes a proof or a test out of the build or out of CI. <code>label</code> puts a project's proof facts on one card. And you can <a href="play/">fool a proof yourself</a>.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.11.0">v0.11.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.11.0">v0.11.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Stop an agent that weakens a contract.</h3><p>A hook tells Claude Code when an edit makes a contract promise less. <code>history</code> finds the commit that did it, <code>deps --map</code> draws what your proofs rest on, and you can add rules of your own and approve the contracts that you have read.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.10.0">v0.10.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.10.0">v0.10.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Two numbers, and more places to run it.</h3><p>The score says how sound your contracts are, and next to it is how much they cover. There are plugins for Neovim and Emacs, a Docker image, and settings for GitLab and five other services.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.9.0">v0.9.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.9.0">v0.9.0</a> <time datetime="2026-12-26">26 December 2026</time></p>
             <div><h3>Findings with a proof, and fixes.</h3><p><code>scan --prove</code> has AnTT prove what a finding says. <code>strength</code> rates each contract by how much of what is wrong it refuses. <code>fix</code> writes the change, and never weakens a contract.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.8.3">v0.8.3</a> <time datetime="2026-12-25">25 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.8.3">v0.8.3</a> <time datetime="2026-12-25">25 December 2026</time></p>
             <div><h3>Far fewer false alarms.</h3><p>In an audit by hand on projects it had never seen, 14 of 18 findings were right, up from 6 of 19 for 0.8.2. There is a new rule for limits on <code>main</code> that limit nothing, a badge that keeps itself up to date, and this page.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.8.2">v0.8.2</a> <time datetime="2026-12-25">25 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.8.2">v0.8.2</a> <time datetime="2026-12-25">25 December 2026</time></p>
             <div><h3>A file that can’t be read is no pass.</h3><p>It says <code>NOT_PARSED</code>, gets no score and fails any gate. Findings that are only about tests count for nothing. AnTT now checks what two of the rules say.</p></div>
           </li>
           <li>
-            <p class="news-when"><a href="https://github.com/Krshs90/rattle-guard/releases/tag/v0.8.0">v0.8.0</a> <time datetime="2026-12-25">25 December 2026</time></p>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.8.0">v0.8.0</a> <time datetime="2026-12-25">25 December 2026</time></p>
             <div><h3>The laziest wrong code.</h3><p><code>rattle-guard cheat</code> writes the simplest wrong function that still meets a contract. <code>init</code> sets up a project in one go.</p></div>
           </li>
         </ol>
-        <p class="home-more"><a href="https://github.com/Krshs90/rattle-guard/blob/main/CHANGELOG.md">Every change</a></p>
+        <p class="home-more"><a href="https://github.com/ProofGap/rattle-guard/blob/main/CHANGELOG.md">Every change</a></p>
 
         <div class="section-head" id="run-it">
           <h2 class="section-title">run it.</h2>
@@ -338,7 +342,7 @@ rattle-guard scan .</code></pre>
           </article>
           <article>
             <h3>AI coding agents</h3>
-            <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace Krshs90/rattle-guard</code></pre>
+            <pre class="rule-code" tabindex="0"><code>/plugin install rattle-guard --marketplace ProofGap/rattle-guard</code></pre>
             <p>Gives Claude Code the checks as tools, and stops it when an edit makes a contract promise less. Codex and Gemini run the same hook, and other agents use rattle-guard mcp. <a href="guide/#for-coding-agents">How to</a></p>
           </article>
         </div>
@@ -622,7 +626,7 @@ rattle-guard scan .</code></pre>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.15.1</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.16.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="attacks/">Attacks</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>

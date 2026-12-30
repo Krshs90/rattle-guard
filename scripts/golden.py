@@ -187,9 +187,9 @@ python3 scripts/golden.py                   # the table above
 python3 scripts/golden.py --rattle -- --override_module=rattle=/path/to/rattle/rattle   # confirm the labels again
 ```
 
-A good tool tells the two crates of a case apart: the code is the same in both, and only the contract differs. The [Prove workflow](https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml) confirms the labels again when somebody starts it.
+A good tool tells the two crates of a case apart: the code is the same in both, and only the contract differs. The [Prove workflow](https://github.com/ProofGap/rattle-guard/actions/workflows/prove.yml) confirms the labels again when somebody starts it.
 
-**Do you have a case that belongs here?** It needs a weak contract, a strong one, and code for both. [Send it](https://github.com/Krshs90/rattle-guard/issues/new/choose), and Rattle decides.
+**Do you have a case that belongs here?** It needs a weak contract, a strong one, and code for both. [Send it](https://github.com/ProofGap/rattle-guard/issues/new/choose), and Rattle decides.
 
 ## Every case
 

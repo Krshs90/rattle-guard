@@ -2,7 +2,7 @@
 
 > Static TCB, specification, and contract audit of **200 public community Rattle repositories** (`25,973` files, `5,995,954` lines, `75,359` findings) plus **8 official `anthropics/rattle` crates** (`524` files) scanned with `rattle-guard v0.12.0` (48 rules, `RG001`–`RG050`).
 
-Explore the interactive version (with verdict filters, repo search, rule breakdown bars, and live GitHub re-audit) in the **[04 Reports tab](https://krshs90.github.io/rattle-guard/?tab=reports)**.
+Explore the interactive version (with verdict filters, repo search, rule breakdown bars, and live GitHub re-audit) in the **[04 Reports tab](https://proofgap.github.io/rattle-guard/?tab=reports)**.
 
 ## Headline Metrics
 
