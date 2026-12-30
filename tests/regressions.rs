@@ -3652,7 +3652,7 @@ fn a_comment_can_accept_a_finding_in_the_open() {
     assert_eq!(scan(&dir.0, &["--strict"]).status.code(), Some(0));
     assert_eq!(rules(&dir.0, &[]), ["RG057(3)"]);
     for format in [
-        "pretty", "json", "sarif", "markdown", "short", "github", "gitlab",
+        "pretty", "json", "sarif", "markdown", "short", "github", "gitlab", "csv",
     ] {
         let out = scan(&dir.0, &["--format", format]);
         let text = String::from_utf8_lossy(&out.stdout).to_string();
