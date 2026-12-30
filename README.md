@@ -50,7 +50,7 @@ scoop install https://github.com/ProofGap/rattle-guard/releases/latest/download/
 ```
 
 ```sh
-docker run --rm -v "$PWD:/work" ghcr.io/krshs90/rattle-guard scan .
+docker run --rm -v "$PWD:/work" ghcr.io/proofgap/rattle-guard scan .
 ```
 
 </details>
@@ -98,7 +98,7 @@ rattle-guard init --badge    # check every pull request on GitHub, with a badge
 - **On GitHub:** `rattle-guard init` sets up [the Action](docs/guide.md#github-action). It comments on a pull request with the wrong answers that it lets through, and can suggest fixes on the changed lines that you take with one click.
 - **On other CI services:** [settings to copy](docs/ci.md) for GitLab, CircleCI, Azure Pipelines, Bitbucket, Buildkite and Jenkins.
 - **In your editor:** VS Code, Cursor and Windsurf have an extension, and Neovim and Emacs a plugin. JetBrains IDEs, Sublime Text, Helix and Zed use `rattle-guard lsp`. [Set it up](docs/editors.md).
-- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code, Codex or Gemini when an edit weakens a contract. You can also [lock contracts](docs/guide.md#lock-the-contracts-that-only-a-person-may-change) that only a person may change. JSON and SARIF reports have the exact edit for a fix. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.Krshs90/rattle-guard`.
+- **With a coding agent:** `rattle-guard mcp` gives Claude Code and others these checks as tools, and [a hook](docs/guide.md#stop-an-agent-that-weakens-a-contract) stops Claude Code, Codex or Gemini when an edit weakens a contract. You can also [lock contracts](docs/guide.md#lock-the-contracts-that-only-a-person-may-change) that only a person may change. JSON and SARIF reports have the exact edit for a fix. [Set it up](docs/guide.md#for-coding-agents), or look in the MCP Registry for `mcp-name: io.github.ProofGap/rattle-guard`.
 - **In your browser:** [the contract lab](https://proofgap.github.io/rattle-guard/?tab=lab) shows which answers a contract accepts as you type.
 
 ## Proof facts
@@ -186,7 +186,11 @@ On 2026-12-26, v0.12.0 scanned 200 public Rattle repos (25,973 files) in 16 seco
 
 ## Safe on code you don't trust
 
-A scan never builds or runs what it reads. Only `verify` and `mutate` start a build, and only when you ask. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo Krshs90/rattle-guard` checks.
+A scan never builds or runs what it reads. Only `verify` and `mutate` start a build, and only when you ask. It writes only the files that you ask for. It makes no network calls, and doesn't follow links out of the folder. With `--diff` it runs `git` with the repo's own hooks, filters and helper programs turned off. Text from scanned files is escaped in every report. Release archives have SHA-256 files and signed build provenance, which `gh attestation verify FILE --repo ProofGap/rattle-guard` checks.
+
+## What to expect
+
+It is stable, and does what it set out to do. Security problems get fixed first ([how to report one](SECURITY.md)). Other fixes come in small batches, and there are no big features planned. Rattle is still changing, so if its syntax moves and something is read wrongly, [tell us](https://github.com/ProofGap/rattle-guard/issues). Pull requests are welcome.
 
 ## Contributing
 

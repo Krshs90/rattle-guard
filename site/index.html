@@ -49,7 +49,7 @@
       "image": "https://proofgap.github.io/rattle-guard/og-image.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows, Web",
-      "softwareVersion": "0.15.1",
+      "softwareVersion": "0.16.0",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "downloadUrl": "https://github.com/ProofGap/rattle-guard/releases/latest",
@@ -182,7 +182,7 @@
   <main class="container">
     <section class="hero">
       <img class="hero-logo" src="logo.png" alt="rattle-guard shield logo" width="48" height="48" />
-      <p class="eyebrow">Rattle security checker &middot; v0.15.1 &middot; MIT</p>
+      <p class="eyebrow">Rattle security checker &middot; v0.16.0 &middot; MIT</p>
       <h1>rattle-guard<span class="accent-dot">.</span></h1>
       <p class="hero-sub">
         Rattle proves that code meets its contract. rattle-guard finds the contracts that say
@@ -264,6 +264,10 @@
         </div>
 
         <ol class="news">
+          <li>
+            <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.16.0">v0.16.0</a> <time datetime="2026-12-30">30 December 2026</time></p>
+            <div><h3>A new home.</h3><p>The project moved to ProofGap. The old links still work, but <strong>if you use the Action or the Docker image, change its name</strong> to <code>ProofGap/rattle-guard</code> or <code>ghcr.io/proofgap/rattle-guard</code>. <code>--format csv</code> writes findings for a spreadsheet, thanks to a contributor. It is stable now, so updates from here on are small.</p></div>
+          </li>
           <li>
             <p class="news-when"><a href="https://github.com/ProofGap/rattle-guard/releases/tag/v0.15.1">v0.15.1</a> <time datetime="2026-12-28">28 December 2026</time></p>
             <div><h3>No file hides its first function.</h3><p>Some editors put a mark that nobody sees at the start of a file, and a function right behind it wasn't read. The same person who audited the last version found this, a lock that held nothing if you wrote it as <code>contracts/*.rt</code>, and more. <strong>If your files come from Windows or you use <code>locked</code>, update.</strong></p></div>
@@ -622,7 +626,7 @@ rattle-guard scan .</code></pre>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span><strong>rattle-guard v0.15.1</strong> &middot; MIT &middot; zero runtime dependencies.</span>
+      <span><strong>rattle-guard v0.16.0</strong> &middot; MIT &middot; zero runtime dependencies.</span>
       <span>Rattle and AnTT do the proving. Not made by Anthropic. <a href="guide/">Guide</a> &middot; <a href="verify/">Verify</a> &middot; <a href="attacks/">Attacks</a> &middot; <a href="checklist/">Security checklist</a> &middot; <a href="limits/">What it can and can’t do</a> &middot; <a href="threats/">Threat model</a> &middot; <a href="comparison/">Comparison</a> &middot; <a href="audit/">Audit</a> &middot; <a href="versions/">Versions</a> &middot; <a href="rules/">Rules</a></span>
     </div>
   </footer>

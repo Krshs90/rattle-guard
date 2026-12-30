@@ -10,7 +10,7 @@ import { withMacros } from "./macros.js";
 import { LEVELS } from "./sure.js";
 import { proofsOff } from "./settings.js";
 
-export const TOOL_VERSION = "0.15.1";
+export const TOOL_VERSION = "0.16.0";
 
 export const RULES = [
   {

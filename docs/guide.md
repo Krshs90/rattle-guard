@@ -473,7 +473,7 @@ Without the plugin, copy the `hooks` part of [`hooks/hooks.json`](../hooks/hooks
 
 How often do agents do this? [The benchmark](../bench) is ready to find out, and needs someone with an account to run it.
 
-Its name in the MCP Registry is `mcp-name: io.github.Krshs90/rattle-guard`
+Its name in the MCP Registry is `mcp-name: io.github.ProofGap/rattle-guard`
 
 ### Codex and Gemini
 
@@ -512,7 +512,7 @@ rattle-guard registry ./upload --seconds 30
 It prints one line of JSON, and nothing else:
 
 ```json
-{"tool":"rattle-guard","version":"0.15.1","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
+{"tool":"rattle-guard","version":"0.16.0","decision":"block","reasons":[{"rule":"RG003","severity":"critical","confidence":"sure","file":"BUILD.bazel","line":9,"message":"…"}],"more_reasons":0,"score":49,"covered_pct":100,"findings":{"critical":1,"high":0,"medium":2,"low":4,"info":0},"files":12,"bytes":20480,"files_sha256":"…","in_tests":0,"settings_set_aside":[],"seconds":0.02,"means":"…"}
 ```
 
 | `decision` | When | Exit code |
@@ -547,7 +547,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: ProofGap/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.16.0
         with:
           fail-on: "high"
           comment: "true"
@@ -580,7 +580,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ProofGap/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.16.0
         with:
           badge: "true"
           min-score: "0"
@@ -607,7 +607,7 @@ Until 1.0, a new version can change things, and [the changelog](https://github.c
 - **JSON:** fields are added, and not renamed or taken out, unless a new minor version says so under "Changed".
 - **What a finding says** can change in any version. Go by its rule, file and line, and not by its text. A baseline holds a hash of the text, so write it again after an update.
 
-A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.15.1`, and update when you have time to look.
+A new rule can find something in code that passed before. In CI, name the version that you want, as in `@v0.16.0`, and update when you have time to look.
 
 ## Written in Rattle too
 

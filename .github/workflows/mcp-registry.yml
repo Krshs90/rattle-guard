@@ -32,7 +32,7 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           curl -fsSL "https://static.crates.io/readmes/rattle-guard/rattle-guard-$version.html" |
-            grep -qF "mcp-name: io.github.Krshs90/rattle-guard" ||
+            grep -qF "mcp-name: io.github.ProofGap/rattle-guard" ||
             { echo "::error::The README of $version on crates.io has no visible mcp-name line"; exit 1; }
 
       - name: Get mcp-publisher

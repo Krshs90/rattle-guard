@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
+A new home, and a report for spreadsheets. From here on, updates are small.
+
+### Added
+- **`--format csv`** writes findings as a table for spreadsheets and scripts, one row each. A cell that a spreadsheet could run as a formula gets a `'` in front, and hidden characters are shown. By [@ds0008](https://github.com/ds0008) in [#38](https://github.com/ProofGap/rattle-guard/pull/38).
+
 ### Changed
-- **The project lives at [ProofGap/rattle-guard](https://github.com/ProofGap/rattle-guard) now,** and its site at [proofgap.github.io/rattle-guard](https://proofgap.github.io/rattle-guard/). Links that the program prints and files that `init` writes go there. If a workflow of yours has `uses: Krshs90/rattle-guard@…`, change it to `ProofGap/rattle-guard@…`. The old site forwards to the new one.
+- **The project lives at [ProofGap/rattle-guard](https://github.com/ProofGap/rattle-guard) now,** and its site at [proofgap.github.io/rattle-guard](https://proofgap.github.io/rattle-guard/). Links that the program prints and files that `init` writes go there, and the old site forwards to the new one.
+- **If you use the Action,** change `uses: Krshs90/rattle-guard@…` to `ProofGap/rattle-guard@…`.
+- **The Docker image is `ghcr.io/proofgap/rattle-guard`.** The old one stays at 0.15.1.
+- **Its name in the MCP Registry is `io.github.ProofGap/rattle-guard`.**
+- The VS Code extension is the same one, so it updates by itself.
+- Checks on a pull request use the same random files each time. New ones are tried once a week.
 
 ## [0.15.1] - 2026-12-28
 

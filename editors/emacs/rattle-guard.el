@@ -2,7 +2,7 @@
 
 ;; Author: Krshs90
 ;; URL: https://github.com/ProofGap/rattle-guard
-;; Version: 0.15.1
+;; Version: 0.16.0
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: languages, tools
 ;; SPDX-License-Identifier: MIT
