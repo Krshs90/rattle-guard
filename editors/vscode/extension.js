@@ -6,7 +6,7 @@ const { delimiter, isAbsolute, join, relative } = require("node:path");
 const vscode = require("vscode");
 const { addPanel } = require("./panel.js");
 
-const RULES = "https://krshs90.github.io/rattle-guard/rules/";
+const RULES = "https://proofgap.github.io/rattle-guard/rules/";
 const DELAY = 250;
 
 // The program from the settings or an absolute folder on the PATH, and never one
@@ -45,7 +45,7 @@ async function runProgram(title, folder, args) {
       "This needs the rattle-guard program. Install it, or set its full path in rattleGuard.path.",
       how,
     );
-    if (picked === how) vscode.env.openExternal(vscode.Uri.parse("https://github.com/Krshs90/rattle-guard#install"));
+    if (picked === how) vscode.env.openExternal(vscode.Uri.parse("https://github.com/ProofGap/rattle-guard#install"));
     return;
   }
   const task = new vscode.Task(

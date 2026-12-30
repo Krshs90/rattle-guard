@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$Repo = "Krshs90/rattle-guard"
+$Repo = "ProofGap/rattle-guard"
 $Target = "x86_64-pc-windows-msvc"
 $InstallDir = if ($env:INSTALL_DIR) { $env:INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "rattle-guard\bin" }
 

@@ -240,7 +240,7 @@ h1 em { font-style: normal; color: #38bdf8 }
 <h1>Your Rattle code is proved.<br><em>Would wrong code pass too?</em></h1>
 <div class="row"><div class="box"><p>The contract</p><div class="code mono">fn sort(items: &[u32]) -> Vec&lt;u32><br>&nbsp;&nbsp;<span class="kw">ensures</span> { Sorted result }</div></div>
 <div class="box"><p>Also meets it</p><div class="code mono"><span class="bad">{ Vec::new() }</span><br><span class="dim">sort([2, 1]) gives []</span></div></div></div>
-<div class="foot mono"><span>cargo install rattle-guard</span><span>krshs90.github.io/rattle-guard</span></div>"""
+<div class="foot mono"><span>cargo install rattle-guard</span><span>proofgap.github.io/rattle-guard</span></div>"""
 )
 
 

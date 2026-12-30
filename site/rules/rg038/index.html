@@ -16,13 +16,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>RG038: File Not Read to Its End in Rattle</title>
   <meta name="description" content="Flags a comment, string or bracket that never closes, or a closing bracket with no partner. What comes after it was skipped, or may be read wrong, so a…" />
-  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/rules/rg038/" />
+  <link rel="canonical" href="https://proofgap.github.io/rattle-guard/rules/rg038/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="RG038: File Not Read to Its End in Rattle" />
   <meta property="og:description" content="Flags a comment, string or bracket that never closes, or a closing bracket with no partner. What comes after it was skipped, or may be read wrong, so a…" />
-  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/rules/rg038/" />
-  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta property="og:url" content="https://proofgap.github.io/rattle-guard/rules/rg038/" />
+  <meta property="og:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../../logo.png" />
   <link rel="stylesheet" href="../../styles.css" />
@@ -46,7 +46,7 @@
 pub fn larger(x: u8, y: u8) -&gt; u8
     ensures { ⊤ }
 { x }</code></pre>
-        <p>In <a href="https://github.com/Krshs90/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a> it is INFO, and the rest of the project still gets a score. Lean files and web templates, which may end in <code>.rt</code> too, are left out.</p>
+        <p>In <a href="https://github.com/ProofGap/rattle-guard/blob/main/docs/rules.md#tests">a test's path</a> it is INFO, and the rest of the project still gets a score. Lean files and web templates, which may end in <code>.rt</code> too, are left out.</p>
         <p><strong>Fix:</strong> Close it. If it's meant to be broken or is a piece of another file, leave it out with <code>ignore</code> in <code>rattle-guard.toml</code>. If it builds as it is, rattle-guard misreads it, so please report that.</p>
       </div>
       <aside class="rule-try">

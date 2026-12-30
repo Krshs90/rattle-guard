@@ -237,7 +237,7 @@ def render_markdown(payload: dict) -> str:
         f"(`{agg['total_files']:,}` files, `{agg['total_lines']:,}` lines, `{agg['total_findings']:,}` findings) "
         f"plus **{len(upstream)} official `anthropics/rattle` crates** (`{up_files:,}` files) scanned with `rattle-guard v{payload['tool_version']}` ({len(rules)} rules, {rule_range}).",
         "",
-        "Explore the interactive version (with verdict filters, repo search, rule breakdown bars, and live GitHub re-audit) in the **[04 Reports tab](https://krshs90.github.io/rattle-guard/?tab=reports)**.",
+        "Explore the interactive version (with verdict filters, repo search, rule breakdown bars, and live GitHub re-audit) in the **[04 Reports tab](https://proofgap.github.io/rattle-guard/?tab=reports)**.",
         "",
         "## Headline Metrics",
         "",

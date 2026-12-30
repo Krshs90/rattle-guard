@@ -1,6 +1,6 @@
 # Learn Rattle security
 
-Eight short lessons on what a proof does and doesn't show. They start from zero, and each ends with something to break. Read them in order, or [play the game](https://krshs90.github.io/rattle-guard/play/) first, which has the same ideas with a fox in it.
+Eight short lessons on what a proof does and doesn't show. They start from zero, and each ends with something to break. Read them in order, or [play the game](https://proofgap.github.io/rattle-guard/play/) first, which has the same ideas with a fox in it.
 
 You need nothing installed. To try things for real, `cargo install rattle-guard` is enough, and you only need Rattle itself to run proofs.
 
@@ -204,8 +204,8 @@ Pay out the money and leave the balance as it was. [The golden set](golden.md#fr
 ## Where to go from here
 
 - [The checklist](checklist.md) puts all of this in the order that you'd use it.
-- [Fool the proof](https://krshs90.github.io/rattle-guard/play/) lets you be the one who cheats.
+- [Fool the proof](https://proofgap.github.io/rattle-guard/play/) lets you be the one who cheats.
 - [The rules](rules.md) have a page for each mistake, with a bad and a good example.
 - [Rattle's own threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) is the best text on the subject.
 
-**Was something here unclear, or wrong?** [Tell us](https://github.com/Krshs90/rattle-guard/issues/new/choose). We'd rather fix a sentence than explain it twice. We aren't Anthropic, and this course isn't theirs.
+**Was something here unclear, or wrong?** [Tell us](https://github.com/ProofGap/rattle-guard/issues/new/choose). We'd rather fix a sentence than explain it twice. We aren't Anthropic, and this course isn't theirs.

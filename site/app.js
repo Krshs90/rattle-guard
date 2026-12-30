@@ -260,7 +260,7 @@ function renderReport(mount, fullReport, state) {
   );
 
   const shareUrlForReport = () => {
-    const base = "https://krshs90.github.io/rattle-guard/";
+    const base = "https://proofgap.github.io/rattle-guard/";
     if (report.target === "examples/verified_bytes") return `${base}?demo=clean`;
     if (report.target === "examples/ai_cheated_crate") return `${base}?demo=cheated`;
     if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(report.target || "")) {
@@ -685,7 +685,7 @@ function badgePreview(report) {
 
 function renderBadge(report) {
   const slug = report.target;
-  const link = `https://krshs90.github.io/rattle-guard/?repo=${slug}`;
+  const link = `https://proofgap.github.io/rattle-guard/?repo=${slug}`;
   const data = encodeURIComponent(`https://raw.githubusercontent.com/${slug}/rattle-guard-badge/badge.json`);
   badgeOut.replaceChildren(
     copyBlock("Every change is checked", "The easiest one, and it starts out green. Run this in your project, then commit what it writes: a check of each pull request, a list of what is there today, so that only new findings fail, and the badge in your README.",
@@ -706,7 +706,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Krshs90/rattle-guard@v${TOOL_VERSION}
+      - uses: ProofGap/rattle-guard@v${TOOL_VERSION}
         with:
           badge: "true"
           min-score: "0"
@@ -886,7 +886,7 @@ function buildReportsView(data) {
 
   const mdLink = el("a", {
     className: "btn-secondary report-btn-link",
-    href: "https://github.com/Krshs90/rattle-guard/blob/main/docs/report-latest.md",
+    href: "https://github.com/ProofGap/rattle-guard/blob/main/docs/report-latest.md",
     target: "_blank",
     rel: "noopener",
     textContent: "Markdown \u2197",
@@ -899,7 +899,7 @@ function buildReportsView(data) {
     onClick: async (e) => {
       const btn = e.currentTarget;
       try {
-        await navigator.clipboard.writeText("https://krshs90.github.io/rattle-guard/?tab=reports");
+        await navigator.clipboard.writeText("https://proofgap.github.io/rattle-guard/?tab=reports");
         btn.textContent = "Copied!";
         setTimeout(() => { btn.textContent = "Copy Link"; }, 1400);
       } catch (_) {}

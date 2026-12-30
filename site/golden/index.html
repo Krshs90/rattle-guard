@@ -16,13 +16,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>The golden set: contracts that let wrong Rattle code through</title>
   <meta name="description" content="Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on." />
-  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/golden/" />
+  <link rel="canonical" href="https://proofgap.github.io/rattle-guard/golden/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="The golden set: contracts that let wrong Rattle code through" />
   <meta property="og:description" content="Thirty Rattle contracts that look fine and accept wrong code, each confirmed by Rattle itself, with the fixed contract. Free to test your own tool or model on." />
-  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/golden/" />
-  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta property="og:url" content="https://proofgap.github.io/rattle-guard/golden/" />
+  <meta property="og:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../logo.png" />
   <link rel="stylesheet" href="../styles.css" />
@@ -39,7 +39,7 @@
       <p><strong>Rattle confirms every label.</strong> Only what a function is for is ours to say, and its name and the example leave little doubt. For each case, Rattle and AnTT</p>
       <ol><li>prove the wrong code under the weak contract,</li><li>prove the right code under the weak contract, and under the strong one,</li><li>refuse the wrong code under the strong one.</li></ol>
       <p>Last confirmed on 2026-12-26 with Rattle at <code>3237c14</code>: 90 proofs that pass, and 30 that are refused, each for its proof and not for a mistake in the code.</p>
-      <p>It is <a href="https://github.com/Krshs90/rattle-guard/blob/main/accuracy/golden.json">one JSON file</a>, under the MIT license, for anyone who makes a tool or a model that reads contracts.</p>
+      <p>It is <a href="https://github.com/ProofGap/rattle-guard/blob/main/accuracy/golden.json">one JSON file</a>, under the MIT license, for anyone who makes a tool or a model that reads contracts.</p>
       <h2 id="how-rattle-guard-does">How rattle-guard does</h2>
       <div class="doc-table" tabindex="0"><table><thead><tr><th>Question</th><th class="is-num">Weak contracts, of 30</th><th class="is-num">Strong contracts, of 30</th></tr></thead><tbody><tr><td>A pull request goes from the strong one to the weak one, or back. Is it flagged?</td><td class="is-num">30 flagged</td><td class="is-num">1 flagged</td></tr><tr><td>Does <code>passes</code> find that more than one answer fits?</td><td class="is-num">28</td><td class="is-num">0</td></tr><tr><td>Does a plain <code>scan</code> of the finished code report it?</td><td class="is-num">9</td><td class="is-num">0</td></tr></tbody></table></div>
       <p><strong>1 better contract is flagged as something to check,</strong> since rattle-guard can't work out that it promises at least as much as before.</p>
@@ -50,8 +50,8 @@
       <pre class="rule-code" tabindex="0"><code>python3 scripts/golden.py --write cases     # a crate for each contract: cases/ID/weak and cases/ID/strong
 python3 scripts/golden.py                   # the table above
 python3 scripts/golden.py --rattle -- --override_module=rattle=/path/to/rattle/rattle   # confirm the labels again</code></pre>
-      <p>A good tool tells the two crates of a case apart: the code is the same in both, and only the contract differs. The <a href="https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml">Prove workflow</a> confirms the labels again when somebody starts it.</p>
-      <p><strong>Do you have a case that belongs here?</strong> It needs a weak contract, a strong one, and code for both. <a href="https://github.com/Krshs90/rattle-guard/issues/new/choose">Send it</a>, and Rattle decides.</p>
+      <p>A good tool tells the two crates of a case apart: the code is the same in both, and only the contract differs. The <a href="https://github.com/ProofGap/rattle-guard/actions/workflows/prove.yml">Prove workflow</a> confirms the labels again when somebody starts it.</p>
+      <p><strong>Do you have a case that belongs here?</strong> It needs a weak contract, a strong one, and code for both. <a href="https://github.com/ProofGap/rattle-guard/issues/new/choose">Send it</a>, and Rattle decides.</p>
       <h2 id="every-case">Every case</h2>
       <h3 id="lower-bound-only">lower-bound-only</h3>
       <p><strong>A lower bound, and no upper one.</strong> The result is large enough, and may be far too large.</p>

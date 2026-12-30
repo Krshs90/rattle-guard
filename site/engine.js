@@ -3590,11 +3590,11 @@ export function badgeMarkdown(report, day = new Date().toISOString().slice(0, 10
   const less = report.isLess ? ",%20some%20left%20out" : "";
   const target = report.target || "";
   const link =
-    target === "examples/verified_bytes" ? "https://krshs90.github.io/rattle-guard/?demo=clean" :
-    target === "examples/ai_cheated_crate" ? "https://krshs90.github.io/rattle-guard/?demo=cheated" :
+    target === "examples/verified_bytes" ? "https://proofgap.github.io/rattle-guard/?demo=clean" :
+    target === "examples/ai_cheated_crate" ? "https://proofgap.github.io/rattle-guard/?demo=cheated" :
     /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target)
-      ? `https://krshs90.github.io/rattle-guard/?repo=${encodeURIComponent(target).replace(/%2F/g, "/")}`
-      : "https://krshs90.github.io/rattle-guard/";
+      ? `https://proofgap.github.io/rattle-guard/?repo=${encodeURIComponent(target).replace(/%2F/g, "/")}`
+      : "https://proofgap.github.io/rattle-guard/";
   const img = `https://img.shields.io/badge/rattle--guard-${score}${covered}${less}%20on%20${day.replaceAll("-", "--")}-${color}?style=flat-square`;
   return `[![rattle-guard](${img})](${link})`;
 }
@@ -3611,7 +3611,7 @@ export function toSarif(report) {
             driver: {
               name: "rattle-guard",
               version: TOOL_VERSION,
-              informationUri: "https://github.com/Krshs90/rattle-guard",
+              informationUri: "https://github.com/ProofGap/rattle-guard",
               rules: RULES.map((r) => ({
                 id: r.id,
                 name: r.title,

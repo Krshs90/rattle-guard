@@ -7,10 +7,10 @@ npx rattle-guard scan .      # with Node.js
 uvx rattle-guard scan .      # with uv, or `pipx run rattle-guard scan .`
 ```
 
-It reads text and makes no network calls. This package holds the same programs as [the release](https://github.com/Krshs90/rattle-guard/releases), for Linux, macOS and Windows, so installing it downloads and runs nothing else.
+It reads text and makes no network calls. This package holds the same programs as [the release](https://github.com/ProofGap/rattle-guard/releases), for Linux, macOS and Windows, so installing it downloads and runs nothing else.
 
-- [Guide](https://krshs90.github.io/rattle-guard/guide/)
-- [Try it in your browser](https://krshs90.github.io/rattle-guard/)
-- [Source](https://github.com/Krshs90/rattle-guard)
+- [Guide](https://proofgap.github.io/rattle-guard/guide/)
+- [Try it in your browser](https://proofgap.github.io/rattle-guard/)
+- [Source](https://github.com/ProofGap/rattle-guard)
 
 MIT license. It isn't made by Anthropic.

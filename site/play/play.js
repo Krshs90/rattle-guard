@@ -289,7 +289,7 @@ function showRunEnd() {
   if (isBest) state.run = times;
   save();
   const gold = sum(ROOMS.map((room) => room.gold));
-  const share = copier("Copy my time", `I fooled the proof in ${clockText(all)}, all ${LEVELS.length} rooms (${times.map((t) => clockText(t)).join(" · ")}). Beat it: https://krshs90.github.io/rattle-guard/play/`);
+  const share = copier("Copy my time", `I fooled the proof in ${clockText(all)}, all ${LEVELS.length} rooms (${times.map((t) => clockText(t)).join(" · ")}). Beat it: https://proofgap.github.io/rattle-guard/play/`);
   game.mode = "end";
   game.time = 0;
   brief.replaceChildren();
@@ -383,7 +383,7 @@ function copier(name, text) {
 
 function showEnd() {
   const stars = LEVELS.reduce((n, _, i) => n + count(starsOf(i)), 0);
-  const text = `I fooled a proof ${LEVELS.filter((l) => l.kind === "fool").length} times, then fixed it: ${stars} of ${LEVELS.length * 3} stars in "Fool the proof". https://krshs90.github.io/rattle-guard/play/`;
+  const text = `I fooled a proof ${LEVELS.filter((l) => l.kind === "fool").length} times, then fixed it: ${stars} of ${LEVELS.length * 3} stars in "Fool the proof". https://proofgap.github.io/rattle-guard/play/`;
   const share = copier("Copy my result", text);
   brief.replaceChildren();
   side.replaceChildren(

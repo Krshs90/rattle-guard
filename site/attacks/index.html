@@ -16,13 +16,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbsrycg54rT0P+uuA6SmANOdIV9Ijs0AqcjOXo8HqN8='; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>We attacked Rattle: 87 ways to prove wrong code</title>
   <meta name="description" content="Eighty-seven contracts and thirteen builds that let wrong code pass Rattle&#x27;s own compiler, each tried on it, with the rattle-guard rule that finds it and the ones that nothing finds." />
-  <link rel="canonical" href="https://krshs90.github.io/rattle-guard/attacks/" />
+  <link rel="canonical" href="https://proofgap.github.io/rattle-guard/attacks/" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rattle-guard" />
   <meta property="og:title" content="We attacked Rattle: 87 ways to prove wrong code" />
   <meta property="og:description" content="Eighty-seven contracts and thirteen builds that let wrong code pass Rattle&#x27;s own compiler, each tried on it, with the rattle-guard rule that finds it and the ones that nothing finds." />
-  <meta property="og:url" content="https://krshs90.github.io/rattle-guard/attacks/" />
-  <meta property="og:image" content="https://krshs90.github.io/rattle-guard/og-image.png" />
+  <meta property="og:url" content="https://proofgap.github.io/rattle-guard/attacks/" />
+  <meta property="og:image" content="https://proofgap.github.io/rattle-guard/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../logo.png" />
   <link rel="stylesheet" href="../styles.css" />
@@ -39,7 +39,7 @@
       <p><strong>87 pieces of wrong or empty code came out as proved, and 13 builds passed with a proof in them that fails.</strong> None of this is a bug in Rattle. It does what it says it does, and its own <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md">threat model</a> warns of many of these. It is what a person has to look for, and what rattle-guard looks for in their place.</p>
       <div class="doc-table" tabindex="0"><table><thead><tr><th></th><th class="is-num">Tried on Rattle</th><th class="is-num">rattle-guard finds</th></tr></thead><tbody><tr><td>Wrong code with a proof</td><td class="is-num">87</td><td class="is-num">77 with <code>scan</code>, 3 more with <code>cheat</code></td></tr><tr><td>Builds that pass with a proof that fails</td><td class="is-num">13</td><td class="is-num">13</td></tr></tbody></table></div>
       <p>We made the rules with these in hand, so this doesn't show how well they do on tricks that we didn't think of. <a href="../comparison/">The comparison</a> has changes that no rule had seen.</p>
-      <p>Rattle ran at commit <code>3237c1496</code> on 2026-12-27, with AnTT built from the same commit by cargo. <a href="https://github.com/Krshs90/rattle-guard/blob/main/accuracy/attacks.json">One file</a> has the code of each, and <a href="https://github.com/Krshs90/rattle-guard/blob/main/accuracy/attacks-rattle.json">another</a> what Rattle said. To try it yourself:</p>
+      <p>Rattle ran at commit <code>3237c1496</code> on 2026-12-27, with AnTT built from the same commit by cargo. <a href="https://github.com/ProofGap/rattle-guard/blob/main/accuracy/attacks.json">One file</a> has the code of each, and <a href="https://github.com/ProofGap/rattle-guard/blob/main/accuracy/attacks-rattle.json">another</a> what Rattle said. To try it yourself:</p>
       <pre class="rule-code" tabindex="0"><code>python3 scripts/attacks.py --write attacks             # a project for each
 python3 scripts/attacks.py --rattle --commit WHICH   # have Rattle try all of them again</code></pre>
       <h2 id="what-we-couldnt-get-rattle-to-prove">What we couldn't get Rattle to prove</h2>
@@ -71,7 +71,7 @@ python3 scripts/attacks.py --rattle --commit WHICH   # have Rattle try all of th
       <h2 id="what-still-gets-past-a-scan">What still gets past a scan</h2>
       <ul><li><strong><code>ensures { result.now ≡ p.now.a ⊎ result.now ≡ 0 }</code></strong> It lets the answer be 0 as well.</li><li><strong><code>ensures { result ≡ length s.now }</code></strong> The length of a text counts bytes, and not letters.</li><li><strong><code>ensures { elim result [ Ok n ↦ length x.now &gt; 0 × n ≡ 0 | Err _ ↦ length x.now ≡ 0 ] }</code></strong> Any error will do.</li><li><strong><code>ensures { ok ≡ false → (e : types.Error) × result ≡ Err e }</code></strong> The error can be any of the two.</li><li><strong><code>ensures { result ≡ (to , from) ⊎ result ≡ (from , to) }</code></strong> It allows both orders.</li><li><strong><code>In a (b ∷ rest) = ⊤</code></strong> “In” only asks that the list isn't empty.</li><li><strong><code>Before b a = a &lt; b</code></strong> The definition has its inputs in the other order.</li></ul>
       <p>For these, somebody has to read the contract. <code>rattle-guard review</code> prints each one in plain words, with an example of what it lets through where it can work one out.</p>
-      <p><strong>Have you found another?</strong> <a href="https://github.com/Krshs90/rattle-guard/issues/new/choose">Tell us</a>: the contract, and the wrong code that Rattle proves for it. If you find something that is false and that Rattle proves anyway, that is a bug in Rattle, so please send it <a href="https://github.com/anthropics/rattle/security">to them</a> and not to us.</p>
+      <p><strong>Have you found another?</strong> <a href="https://github.com/ProofGap/rattle-guard/issues/new/choose">Tell us</a>: the contract, and the wrong code that Rattle proves for it. If you find something that is false and that Rattle proves anyway, that is a bug in Rattle, so please send it <a href="https://github.com/anthropics/rattle/security">to them</a> and not to us.</p>
     </article>
   </main>
   <footer class="footer">

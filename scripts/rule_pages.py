@@ -13,8 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-URL = "https://krshs90.github.io/rattle-guard/"
-REPO = "https://github.com/Krshs90/rattle-guard"
+URL = "https://proofgap.github.io/rattle-guard/"
+REPO = "https://github.com/ProofGap/rattle-guard"
 INDEX = (SITE / "index.html").read_text(encoding="utf-8")
 
 # The theme script runs only if it is the one that the page's policy names.

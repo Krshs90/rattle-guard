@@ -3,8 +3,8 @@
   "version": "0.15.1",
   "description": "Checks that Rattle contracts say something, and that a change didn't weaken them to get a green build.",
   "author": { "name": "Krshs90", "url": "https://github.com/Krshs90" },
-  "homepage": "https://krshs90.github.io/rattle-guard/",
-  "repository": "https://github.com/Krshs90/rattle-guard",
+  "homepage": "https://proofgap.github.io/rattle-guard/",
+  "repository": "https://github.com/ProofGap/rattle-guard",
   "license": "MIT",
   "mcpServers": {
     "rattle-guard": { "command": "rattle-guard", "args": ["mcp", "${CLAUDE_PROJECT_DIR}"] }

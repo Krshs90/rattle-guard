@@ -51,7 +51,7 @@ fn slug(url: &str) -> Option<String> {
 
 /// Where a reader of a badge can check the repository, or the site itself.
 pub fn audit_link(target: &std::path::Path) -> String {
-    let site = "https://krshs90.github.io/rattle-guard/";
+    let site = "https://proofgap.github.io/rattle-guard/";
     match git::origin(target).as_deref().and_then(slug) {
         Some(slug) => format!("{site}?repo={slug}"),
         None => site.to_string(),
@@ -65,7 +65,7 @@ fn workflow(branch: &str, path: &str, has_known: bool) -> String {
         String::new()
     };
     format!(
-        r#"# Written by `rattle-guard init`. https://github.com/Krshs90/rattle-guard
+        r#"# Written by `rattle-guard init`. https://github.com/ProofGap/rattle-guard
 name: rattle-guard
 
 on:
@@ -89,7 +89,7 @@ jobs:
 
       # On a pull request, this looks only at what the change adds or weakens.
       - name: Run rattle-guard
-        uses: Krshs90/rattle-guard@v{TOOL_VERSION}
+        uses: ProofGap/rattle-guard@v{TOOL_VERSION}
         with:
           path: "{path}"
           fail-on: "high"

@@ -20,4 +20,4 @@ Nobody has to take our word for that. `cheat --rattle` puts the second one into 
 rattle-guard cheat . --rattle --run -- --override_module=rattle=/path/to/rattle/rattle
 ```
 
-[What it printed](cheat.txt). It needs x86-64 Linux, Bazel, and [a built copy of Rattle](https://github.com/anthropics/rattle/blob/main/rattle/README.md). The [Prove workflow](https://github.com/Krshs90/rattle-guard/actions/workflows/prove.yml) runs it too.
+[What it printed](cheat.txt). It needs x86-64 Linux, Bazel, and [a built copy of Rattle](https://github.com/anthropics/rattle/blob/main/rattle/README.md). The [Prove workflow](https://github.com/ProofGap/rattle-guard/actions/workflows/prove.yml) runs it too.

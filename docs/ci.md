@@ -4,7 +4,7 @@ On GitHub, use [the Action](guide.md#github-action). `rattle-guard init` sets it
 
 Everywhere else, the image `ghcr.io/krshs90/rattle-guard` has the program and `git`, for x86-64 and ARM Linux. It makes no network calls. These check a merge or pull request for what it adds or weakens, and the main branch as a whole.
 
-We ran each command here in the image's setup, but not on every service. If one doesn't work for you, please [say so](https://github.com/Krshs90/rattle-guard/issues).
+We ran each command here in the image's setup, but not on every service. If one doesn't work for you, please [say so](https://github.com/ProofGap/rattle-guard/issues).
 
 ## GitLab
 

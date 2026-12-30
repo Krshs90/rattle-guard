@@ -14,11 +14,11 @@
 | Sublime Text | [Syntax, build system and settings](../editors/sublime) | No |
 | Others that speak LSP | Language server | No |
 
-If you use one that isn't tested, please [say how it went](https://github.com/Krshs90/rattle-guard/issues).
+If you use one that isn't tested, please [say how it went](https://github.com/ProofGap/rattle-guard/issues).
 
 ## VS Code and editors built on it
 
-In VS Code, install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace. In the others, download the `.vsix` from the [latest release](https://github.com/Krshs90/rattle-guard/releases/latest). Open the Extensions panel, choose **Install from VSIX** in its `…` menu, and pick the file. It needs nothing else for findings, answers and fixes.
+In VS Code, install [Rattle Guard](https://marketplace.visualstudio.com/items?itemName=krshs90.rattle-guard) from the Marketplace. In the others, download the `.vsix` from the [latest release](https://github.com/ProofGap/rattle-guard/releases/latest). Open the Extensions panel, choose **Install from VSIX** in its `…` menu, and pick the file. It needs nothing else for findings, answers and fixes.
 
 The shield in the activity bar opens a panel for the whole folder: its score, its findings, and each contract by how much of what is wrong it refuses, weakest first. A click leads to the code.
 
@@ -85,7 +85,7 @@ display-inlay-hints = true
 
 ```elisp
 (use-package rattle-guard
-  :vc (:url "https://github.com/Krshs90/rattle-guard" :lisp-dir "editors/emacs" :rev :newest)
+  :vc (:url "https://github.com/ProofGap/rattle-guard" :lisp-dir "editors/emacs" :rev :newest)
   :config (rattle-guard-setup))
 ```
 

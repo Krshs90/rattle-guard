@@ -31,7 +31,7 @@ function steps() {
 }
 
 function share() {
-  const text = `I solved all ${levels.length} levels of "Fool the proof" in ${state.tries} tries: wrong answers that proved Rattle code would still pass. https://krshs90.github.io/rattle-guard/play/`;
+  const text = `I solved all ${levels.length} levels of "Fool the proof" in ${state.tries} tries: wrong answers that proved Rattle code would still pass. https://proofgap.github.io/rattle-guard/play/`;
   const button = el("button", { type: "button", className: "btn-secondary", textContent: "Copy my result" });
   button.addEventListener("click", async () => {
     try {

@@ -6,7 +6,7 @@ In Emacs 30 or later:
 
 ```elisp
 (use-package rattle-guard
-  :vc (:url "https://github.com/Krshs90/rattle-guard" :lisp-dir "editors/emacs" :rev :newest)
+  :vc (:url "https://github.com/ProofGap/rattle-guard" :lisp-dir "editors/emacs" :rev :newest)
   :config (rattle-guard-setup))
 ```
 

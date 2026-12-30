@@ -10,7 +10,7 @@ rattle-guard verify . --run -- --jobs=2        # what comes after -- goes to Baz
 
 ## Why a green build isn't enough
 
-This `max` always returns 255, and [Rattle proves it](https://github.com/Krshs90/rattle-guard/tree/main/examples/proved_and_wrong):
+This `max` always returns 255, and [Rattle proves it](https://github.com/ProofGap/rattle-guard/tree/main/examples/proved_and_wrong):
 
 ```rattle
 pub fn max(a: u8, b: u8) -> u8
@@ -108,7 +108,7 @@ A signature says who ran it and where. What the workflow did is in its file at t
 ## In CI
 
 ```yaml
-      - uses: Krshs90/rattle-guard@v0.15.1
+      - uses: ProofGap/rattle-guard@v0.15.1
         with:
           verify: true
           verify-options: --override_module=rattle=/path/to/rattle
